@@ -7,7 +7,7 @@ import { parseMoney } from "@/lib/format";
 import { DENOMINATIONS } from "@/lib/kasse/labels";
 import { addCashMovement, closeDay, closingInput, type ExpectedCash, expectedCash, EXTERNAL_REGISTER_SUPPORT_DENIED, externalRegisterReason, KasseDifferenceError, KasseError, movementInput, retryClosingRegistration, setExternalRegister } from "@/server/kasse";
 
-/** `expected`: aktuelles Soll, wenn der Abschluss wegen einer Differenz ohne Begründung abgelehnt wurde */
+/** `expected`: aktuelles Soll, wenn der Abschluss abgelehnt wurde (Soll veraltet oder Differenz ohne Begründung) */
 export type KasseState = { error?: string; ok?: string; expected?: ExpectedCash } | undefined;
 
 function errorMessage(e: unknown): string {
@@ -41,12 +41,17 @@ export async function closeDayAction(_: KasseState, form: FormData): Promise<Kas
   const openingRaw = String(form.get("opening") ?? "").trim();
   const opening = openingRaw ? parseMoney(openingRaw) : undefined;
   if (opening === null) return { error: "Anfangsbestand ungültig." };
+  // angezeigtes Soll ist Pflicht (fehlt nur bei einer Seite von vor dem Update)
+  const shownDay = form.get("shownDay");
+  const shownCents = form.get("shownCents");
+  if (!shownDay || !shownCents) return { error: "Die Seite ist veraltet – bitte neu laden und den Abschluss erneut prüfen." };
   const parsed = closingInput.safeParse({
     businessDate: form.get("businessDate"),
     denominations,
     openingCents: opening,
     differenceReason: form.get("differenceReason"),
     note: form.get("note"),
+    shown: { day: shownDay, cents: Number(shownCents) },
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   let id: string;

@@ -81,7 +81,16 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect((err as InstanceType<typeof kasse.KasseDifferenceError>).expected).toEqual({ businessDate: yesterday, openingCents: null, expectedWithoutOpeningCents: 2000 });
     expect((err as Error).message).toMatch(/21,00.*-6,00.*Begründung/);
     expect(await closings()).toHaveLength(0);
-    await kasse.closeDay(auth, { businessDate: yesterday, denominations: den(2000), openingCents: 0 });
+    // angezeigtes Soll weicht ab (Betrag oder Buchungstag) → abgelehnt, auch mit Begründung und auch ohne Differenz
+    const base = { businessDate: yesterday, denominations: den(2000), openingCents: 0, differenceReason: "Test" };
+    for (const shown of [{ day: yesterday, cents: 1900 }, { day: today, cents: 2000 }]) {
+      const e2 = await kasse.closeDay(auth, { ...base, shown }).catch((e: unknown) => e);
+      expect(e2, JSON.stringify(shown)).toBeInstanceOf(kasse.KasseDifferenceError);
+      expect((e2 as Error).message).toMatch(/Soll.*geändert.*20,00/);
+      expect((e2 as InstanceType<typeof kasse.KasseDifferenceError>).expected.expectedWithoutOpeningCents).toBe(2000);
+    }
+    expect(await closings()).toHaveLength(0);
+    await kasse.closeDay(auth, { businessDate: yesterday, denominations: den(2000), openingCents: 0, shown: { day: yesterday, cents: 2000 } });
     expect(await kasse.expectedCash(auth, today)).toEqual({ businessDate: today, openingCents: 2000, expectedWithoutOpeningCents: 4500 });
     await expect(kasse.expectedCash(auth, yesterday)).rejects.toThrow(/bereits abgeschlossen/);
   });

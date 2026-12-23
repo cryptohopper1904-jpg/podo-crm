@@ -175,6 +175,9 @@ export function CloseDayForm({
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
       <FormError message={state?.error} revealKey={state} />
+      {/* das angezeigte Soll: weicht es beim Abschluss vom aktuellen ab, lehnt der Server ab */}
+      <input type="hidden" name="shownDay" value={soll.day} />
+      <input type="hidden" name="shownCents" value={expected} />
       <Card>
         <ol aria-label="Schritte des Tagesabschlusses" className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold">
           {CLOSE_STEPS.map((label, i) => (

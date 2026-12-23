@@ -55,7 +55,7 @@ import { chainHash } from "@/lib/records";
 export class KasseError extends Error {}
 /** Soll-Bestand zu einem Buchungstag; `openingCents` null = erster Abschluss (Anfangsbestand kommt aus dem Formular) */
 export type ExpectedCash = { businessDate: string; openingCents: number | null; expectedWithoutOpeningCents: number };
-/** Abschluss mit Differenz, aber ohne Begründung – mit dem aktuellen Soll, damit das Formular es zeigen kann */
+/** Abschluss abgelehnt: Differenz ohne Begründung oder angezeigtes Soll veraltet – mit dem aktuellen Soll, damit das Formular es zeigen kann */
 export class KasseDifferenceError extends KasseError {
   constructor(message: string, readonly expected: ExpectedCash) {
     super(message);
@@ -93,6 +93,8 @@ export const closingInput = z.object({
   openingCents: z.number().int().min(0).max(10_000_000).optional(),
   differenceReason: optText(300),
   note: optText(500),
+  /** im Formular angezeigtes Soll samt Buchungstag; weicht es vom aktuellen ab, wird nicht abgeschlossen */
+  shown: z.object({ day: isoDate, cents: z.number().int() }).optional(),
 });
 export type ClosingInput = z.infer<typeof closingInput>;
 
@@ -567,10 +569,19 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
         movements: items.movements,
         operator,
       });
+      const current: ExpectedCash = { businessDate: parsedInput.businessDate, openingCents: prev ? prev.countedCashCents : null, expectedWithoutOpeningCents: calc.cashPaymentsCents + calc.movementsCents };
+      const { shown } = parsedInput;
+      // nie mit Zahlen abschließen, die niemand gesehen hat – auch nicht, wenn schon eine Begründung eingetragen ist
+      if (shown && (shown.day !== parsedInput.businessDate || shown.cents !== calc.expectedCashCents)) {
+        throw new KasseDifferenceError(
+          `Das Soll hat sich geändert: zum ${dateDeIso(parsedInput.businessDate)} jetzt ${money(calc.expectedCashCents)}, Differenz ${money(calc.differenceCents)}. Bitte prüfen${calc.differenceCents !== 0 ? ", Begründung anpassen" : ""} und neu bestätigen.`,
+          current,
+        );
+      }
       if (calc.differenceCents !== 0 && !parsedInput.differenceReason) {
         throw new KasseDifferenceError(
           `Soll zum ${dateDeIso(parsedInput.businessDate)} aktuell ${money(calc.expectedCashCents)}, Differenz ${money(calc.differenceCents)}. Bei einer Kassendifferenz ist eine Begründung Pflicht.`,
-          { businessDate: parsedInput.businessDate, openingCents: prev ? prev.countedCashCents : null, expectedWithoutOpeningCents: calc.cashPaymentsCents + calc.movementsCents },
+          current,
         );
       }
 

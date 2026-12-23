@@ -250,12 +250,23 @@ test("Tagesabschluss: Soll zum gewählten Buchungstag; neue Barzahlung während 
     await reason.fill("Zahlung kam nach dem Zählen");
     await pg.getByRole("button", { name: "Weiter: Abschließen" }).click();
     await expect(confirm).not.toBeChecked();
+    // noch eine Barzahlung, die Begründung steht schon da: trotzdem kein Abschluss mit einer nie gezeigten Differenz
+    await confirm.check();
+    await cash(500);
+    await submit.click();
+    await expect(pg.getByRole("alert").filter({ hasText: /Soll.*geändert.*60,00/ })).toBeVisible();
+    await expect(box("Soll laut PodoHero")).toHaveText(/60,00/);
+    await expect(box("Differenz")).toHaveText(/-15,00/);
+    await expect(reason).toHaveValue("Zahlung kam nach dem Zählen");
+    expect(await closings(own)).toHaveLength(1);
+    await pg.getByRole("button", { name: "Weiter: Abschließen" }).click();
+    await expect(confirm).not.toBeChecked();
     await confirm.check();
     await submit.click();
     await expect(pg).toHaveURL(/\/kasse\/abschluss\//);
     expect(await closings(own)).toEqual([
       { day: YESTERDAY, counted_cash_cents: 0, expected_cash_cents: 0, difference_cents: 0, difference_reason: null },
-      { day: TODAY, counted_cash_cents: 4500, expected_cash_cents: 5500, difference_cents: -1000, difference_reason: "Zahlung kam nach dem Zählen" },
+      { day: TODAY, counted_cash_cents: 4500, expected_cash_cents: 6000, difference_cents: -1500, difference_reason: "Zahlung kam nach dem Zählen" },
     ]);
   } finally {
     await ctx.close();
