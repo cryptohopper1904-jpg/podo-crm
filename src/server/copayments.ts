@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
-import { invoiceLines, invoices, patients, payments, prescriptions, treatmentRecords } from "@/db/schema";
+import { auditLog, invoiceLines, invoices, patients, payments, prescriptions, treatmentRecords } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
@@ -14,7 +14,7 @@ import { nextNumber } from "@/lib/numbering";
 import { PRAXISKASSE_BON_RE } from "@/lib/kasse/model";
 import { COPAYMENT_RECEIPT_METHODS, copaymentBreakdown, copaymentExpectedNote, copaymentLegalNote, copaymentReceiptLines, legacyCopayment, legacyCopaymentNote, type CopaymentBreakdown } from "@/lib/rules/copayment";
 import { copaymentFlatChangeNote, copaymentFlatCents } from "@/lib/rules/copayment-flat";
-import { COPAYMENT_FREE_UNDER_AGE, addDaysIso, THERAPY_REPORT_HPNR, ageOn, copaymentPaidHint, exemptOn, priceSnapshot, type PriceSnapshot } from "@/lib/rules/prescription";
+import { COPAYMENT_FREE_UNDER_AGE, THERAPY_REPORT_HPNR, addDaysIso, ageOn, autoExpired, copaymentPaidHint, exemptOn, priceSnapshot, type PriceSnapshot } from "@/lib/rules/prescription";
 import { TREATMENT_START_UNCLEAR, isImportedPrescription, startedElsewhereOn, treatmentStart, treatmentStartEditable, treatmentStartProblem, treatmentStartUnclear, withTreatmentStart } from "@/lib/rules/treatment-start";
 import { positionInfo } from "@/lib/rules/podologie-verguetung";
 import { withArchiveCleanup } from "./document-archive";
@@ -163,45 +163,59 @@ export type CopaymentDue = {
   startAtReceipt: boolean;
   /** Verordnung ohne Behandlung storniert bzw. verfallen: keine Zuzahlung fällig, quittierte Beträge sind zu erstatten */
   untreatedEnd: "cancelled" | "expired" | null;
+  /** verfallen, aber eine frühere Behandlung lässt sich noch nachtragen (nicht bei von Hand verfallenen) */
+  backdatable: boolean;
+  /**
+   * abgerechnete Übernahme, bezahlt für einen Beginn vor dem 01.01.2027: dieser Betrag käme bei einem späteren Beginn dazu.
+   * Nur ein Hinweis, kein offener Betrag. `startedOn`: beim Quittieren angegebener Beginn (null = unbekannt).
+   */
+  restIfLater: { cents: number; startedOn: string | null } | null;
   /** Preisstand nach geändertem Behandlungsbeginn veraltet (nicht mehr anzeigen) */
   snapshotStale: boolean;
 };
 
 /** Offene Zuzahlung für die Anzeige – dieselbe Berechnung wie beim Quittieren (Review R3-2) */
 export function copaymentDue(
-  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk" | "copaymentPaidAt" | "copaymentPaidCents" | "copaymentCents"> & CopaymentStart & { startBy?: string | null; status?: string; units?: number },
+  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk" | "copaymentPaidAt" | "copaymentPaidCents" | "copaymentCents"> & CopaymentStart & { startBy?: string | null; status?: string; units?: number; expiredReason?: string | null },
   patient: { birthDate: string | null; copaymentExemptions: typeof patients.$inferSelect.copaymentExemptions },
   dates: string[],
   receipts: CopaymentReceiptRow[] | undefined,
   today = berlinDateIso(),
+  /** beim Quittieren protokollierter Beginn (receiptStarts) – zählt nur, wenn die Verordnung ihn nicht mehr aufnehmen kann */
+  receiptStart: string | null = null,
 ): CopaymentDue {
   // ohne Behandlung storniert/verfallen: keine Leistung, also keine Zuzahlung – alles Quittierte ist zurückzuzahlen
   const ended = untreatedEnd(vo, dates);
   if (ended) {
-    return { manual: false, expectedCents: 0, openCents: 0, overpaidCents: collectedCents(receipts), estimated: false, flatChangeNote: null, beforeTreatment: false, startUnclear: false, startAtReceipt: false, untreatedEnd: ended, snapshotStale: false };
+    return { manual: false, expectedCents: 0, openCents: 0, overpaidCents: collectedCents(receipts), estimated: false, flatChangeNote: null, beforeTreatment: false, startUnclear: false, startAtReceipt: false, untreatedEnd: ended, backdatable: ended === "expired" && autoExpired(vo.expiredReason), restIfLater: null, snapshotStale: false };
   }
-  const exp = expectedCopayment(vo, patient, dates, today);
+  const startingOn = (on: string) => expectedCopayment({ ...vo, importData: withTreatmentStart(vo.importData, { on }) }, patient, dates, today);
+  const unknown = expectedCopayment(vo, patient, dates, today);
   const legacy = legacyCopayment(vo);
-  const startAtReceipt = exp.startUnclear && !!vo.status && !treatmentStartEditable({ status: vo.status });
-  const start = { startAtReceipt, beforeTreatment: exp.estimated && dates.length === 0, startUnclear: exp.startUnclear, untreatedEnd: null, snapshotStale: exp.snapshotStale };
+  const startAtReceipt = unknown.startUnclear && !!vo.status && !treatmentStartEditable({ status: vo.status });
+  const known = startAtReceipt ? receiptStart : null;
+  const exp = known ? startingOn(known) : unknown;
+  const start = { startAtReceipt, beforeTreatment: exp.estimated && dates.length === 0, startUnclear: exp.startUnclear, untreatedEnd: null, backdatable: false, restIfLater: null, snapshotStale: exp.snapshotStale };
   // ohne Preis: frei einzugebender Betrag – außer der Altvermerk gilt als vollständig erhalten (Paket-B-Nachzug)
   // ohne Preis (manuell) lässt sich nicht sagen, ob die Pauschale anfällt → Hinweis trotzdem zeigen
   const flatChangeNote = exp.firstDayAssumed && (!exp.snapshot.complete || exp.snapshot.flatFeeCents > 0) ? copaymentFlatChangeNote(today, vo.startBy ?? null) : null;
   if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full ? 0 : null, overpaidCents: 0, estimated: exp.estimated, flatChangeNote, ...start };
   const receipted = collectedCents(receipts);
   const diff = exp.breakdown.totalCents - receipted - (legacy?.cents ?? 0);
-  // Beginn nur beim Quittieren angegeben: mit dem Betrag für einen Beginn im alten Jahr (10 €) ist nichts mehr offen
-  const settled = startAtReceipt && receipted > 0 && diff > 0 && receipted + (legacy?.cents ?? 0) >= expectedCopayment({ ...vo, importData: withTreatmentStart(vo.importData, { on: vo.issuedAt! }) }, patient, dates, today).breakdown.totalCents;
+  // Beginn unbekannt: mit dem Betrag für einen Beginn im alten Jahr (10 €) gilt nichts als offen – nur ein Hinweis (restIfLater)
+  const settled = startAtReceipt && !known && receipted > 0 && diff > 0 && receipted + (legacy?.cents ?? 0) >= startingOn(vo.issuedAt!).breakdown.totalCents;
   const open = legacy?.full || settled ? 0 : Math.max(0, diff);
   const overpaid = receipted > 0 && !legacy?.full && !exp.firstDayAssumed && !exp.startUnclear ? Math.max(0, -diff) : 0;
-  return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, overpaidCents: overpaid, estimated: exp.estimated, flatChangeNote, ...start };
+  const later = unknown.breakdown.totalCents - receipted - (legacy?.cents ?? 0);
+  const restIfLater = startAtReceipt && receipted > 0 && open === 0 && !legacy?.full && later > 0 ? { cents: later, startedOn: known } : null;
+  return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, overpaidCents: overpaid, estimated: exp.estimated, flatChangeNote, ...start, restIfLater };
 }
 
 /** Hinweis bei zu viel erhaltener Zuzahlung (Weg: refundCopaymentReceipt, danach neu quittieren) – null, wenn nichts überzahlt ist */
-export function overpaidText(due: Pick<CopaymentDue, "overpaidCents" | "expectedCents"> & { untreatedEnd?: CopaymentDue["untreatedEnd"] }): string | null {
+export function overpaidText(due: Pick<CopaymentDue, "overpaidCents" | "expectedCents"> & { untreatedEnd?: CopaymentDue["untreatedEnd"]; backdatable?: boolean }): string | null {
   if (due.overpaidCents <= 0) return null;
   if (due.untreatedEnd) {
-    return `Verordnung ohne Behandlung ${due.untreatedEnd === "expired" ? "verfallen" : "storniert"}: ${euro(due.overpaidCents)} Zuzahlung sind zu erstatten – Quittung stornieren und den Betrag zurückzahlen${due.untreatedEnd === "expired" ? " (außer es wird noch eine Behandlung nachgetragen)" : ""}.`;
+    return `Verordnung ohne Behandlung ${due.untreatedEnd === "expired" ? "verfallen" : "storniert"}: ${euro(due.overpaidCents)} Zuzahlung sind zu erstatten – Quittung stornieren und den Betrag zurückzahlen${due.backdatable ? " (außer es wird noch eine Behandlung nachgetragen)" : ""}.`;
   }
   return `Überzahlt: ${euro(due.overpaidCents)} – Quittung stornieren${(due.expectedCents ?? 0) > 0 ? ", erstatten und neu quittieren" : " und erstatten"}.`;
 }
@@ -256,6 +270,28 @@ export async function copaymentReceiptsFor(tx: Tx, org: string, prescriptionIds:
   return out;
 }
 
+/**
+ * Beim Quittieren angegebener Behandlungsbeginn (Protokoll) je Verordnung: jüngste gültige Quittung mit Angabe. Nur für
+ * abgerechnete Übernahmen nötig, an denen der Beginn nicht mehr eintragbar ist – deshalb eine eigene Abfrage.
+ */
+export async function receiptStarts(tx: Tx, org: string, receipts: Map<string, CopaymentReceiptRow[]>, prescriptionIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const valid = new Map(prescriptionIds.map((id) => [id, (receipts.get(id) ?? []).filter((r) => r.status !== "cancelled" && r.status !== "draft")]));
+  const ids = prescriptionIds.filter((id) => valid.get(id)!.length);
+  if (!ids.length) return out;
+  const rows = await tx
+    .select({ prescriptionId: auditLog.entityId, meta: auditLog.meta })
+    .from(auditLog)
+    .where(and(eq(auditLog.organizationId, org), eq(auditLog.action, "prescription.copayment_receipt"), inArray(auditLog.entityId, ids)))
+    .orderBy(desc(auditLog.at), desc(auditLog.id));
+  for (const r of rows) {
+    const id = r.prescriptionId!;
+    const on = r.meta?.startedOn;
+    if (!out.has(id) && typeof on === "string" && valid.get(id)!.some((x) => x.invoiceId === r.meta!.invoiceId)) out.set(id, on);
+  }
+  return out;
+}
+
 /** Summe der gültigen (nicht stornierten) Zuzahlungsquittungen */
 export const collectedCents = (rows: CopaymentReceiptRow[] | undefined) => (rows ?? []).filter((r) => r.status !== "cancelled" && r.status !== "draft").reduce((s, r) => s + r.totalCents, 0);
 
@@ -306,11 +342,14 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
         const dates = await treatmentDates(tx, org, vo.id);
         if (untreatedEnd(vo, dates)) throw new InvoiceError("Die Verordnung ist ohne Behandlung verfallen – keine Zuzahlung.");
         let exp = expectedCopayment(vo, p, dates, today);
+        /** geprüfter und für den Betrag verwendeter Beginn – nur der kommt ins Protokoll */
+        let usedStart: string | null = null;
         if (exp.startUnclear && exp.snapshot.complete && !treatmentStartEditable(vo)) {
           if (!input.startedOn) throw new InvoiceError("Bitte angeben, wann die erste Behandlung war – davon hängt ab, ob 10 € oder 15 € je Verordnung anfallen.");
           const problem = treatmentStartProblem(input.startedOn, vo, dates[0] ?? null, today);
           if (problem) throw new InvoiceError(problem);
           exp = expectedCopayment({ ...vo, importData: withTreatmentStart(vo.importData, { on: input.startedOn }) }, p, dates, today);
+          usedStart = input.startedOn;
         }
         // ohne Preis/Positionsnummer lässt sich die Zuzahlung nicht berechnen → frei eingegebener Betrag (Review R2-4)
         const manual = !exp.snapshot.complete;
@@ -391,7 +430,7 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
           totals.groups,
         );
         const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
-        return { id: draft.id, number, amountCents: totals.totalCents, archived, expected: manual ? null : exp.breakdown.totalCents, already, estimated: exp.estimated, manual };
+        return { id: draft.id, number, amountCents: totals.totalCents, archived, expected: manual ? null : exp.breakdown.totalCents, already, estimated: exp.estimated, manual, usedStart };
       }),
     );
     await reportInvoiceArchivePending(org, result);
@@ -401,7 +440,7 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
       action: "prescription.copayment_receipt",
       entity: "prescription",
       entityId: input.prescriptionId,
-      meta: { invoiceId: result.id, number: result.number, cents: result.amountCents, method: input.method, expectedCents: result.expected, estimated: result.estimated, manual: result.manual, ...(input.startedOn ? { startedOn: input.startedOn } : {}), overpayConfirmed: !!input.confirmOverpay },
+      meta: { invoiceId: result.id, number: result.number, cents: result.amountCents, method: input.method, expectedCents: result.expected, estimated: result.estimated, manual: result.manual, ...(result.usedStart ? { startedOn: result.usedStart } : {}), overpayConfirmed: !!input.confirmOverpay },
     });
     return { id: result.id, number: result.number, amountCents: result.amountCents, warning: copaymentPaidHint(result.already + result.amountCents, result.expected) };
   } catch (e) {

@@ -531,4 +531,62 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
       expect((await w.due(s.id)).status).toBe("billed");
     }
   });
+
+  it("7: 10 € quittiert, Beginn unbekannt → Hinweis auf möglichen Rest statt offenem Betrag; Rest quittierbar", async () => {
+    const w = await world();
+    // im Dezember quittiert (Beginn noch egal), erste Behandlung erst im Januar
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-20T10:00:00Z") });
+    const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+    const receipt = (startedOn?: string, amountCents: number | null = null) => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents, method: "transfer", startedOn });
+    // ungeprüft mitgeschickter Beginn wird nicht protokolliert
+    expect(await receipt("1999-01-01")).toMatchObject({ amountCents: 1519 });
+    expect(await w.meta("prescription.copayment_receipt", vo)).not.toHaveProperty("startedOn");
+    vi.useRealTimers();
+    in2027();
+    await treatedAt(w, vo, "2027-01-14");
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 0, restIfLater: { cents: 500, startedOn: null } });
+    expect(await receipt("2026-12-15")).toEqual({ error: expect.stringMatching(/vollständig quittiert/) });
+    expect(await receipt("2027-01-14")).toMatchObject({ amountCents: 500 });
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 0, overpaidCents: 0, restIfLater: null });
+  });
+
+  it("7: Beginn beim Quittieren protokolliert → 2026: kein Hinweis, aber korrigierbar; 2027 mit zu niedrigem Betrag: Rest offen", async () => {
+    const setup = async () => {
+      const w = await world();
+      in2027();
+      const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+      await treatedAt(w, vo, "2027-01-14");
+      return { w, vo, receipt: (startedOn: string, amountCents: number | null = null) => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents, method: "transfer", startedOn }) };
+    };
+    const a = await setup();
+    expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 1519 });
+    expect((await a.w.due(a.vo)).copaymentDue).toMatchObject({ expectedCents: 1519, openCents: 0, restIfLater: { cents: 500, startedOn: "2026-12-15" } });
+    // versehentlich 2026 angegeben → Rest mit richtigem Beginn
+    expect(await a.receipt("2027-01-14")).toMatchObject({ amountCents: 500 });
+    expect((await a.w.due(a.vo)).copaymentDue).toMatchObject({ expectedCents: 2019, openCents: 0, overpaidCents: 0, restIfLater: null });
+    vi.useRealTimers();
+    // Betrag von Hand zu niedrig: Beginn 2027 ist bekannt, also ist der Rest offen
+    const b = await setup();
+    expect(await b.receipt("2027-01-14", 1519)).toMatchObject({ amountCents: 1519 });
+    expect((await b.w.due(b.vo)).copaymentDue).toMatchObject({ openCents: 500, restIfLater: null });
+    expect(await b.receipt("2027-01-14")).toMatchObject({ amountCents: 500 });
+    expect((await b.w.due(b.vo)).copaymentDue).toMatchObject({ openCents: 0 });
+    // stornierte Quittung zählt mit ihrem Beginn nicht mehr
+    vi.useRealTimers();
+    const c = await setup();
+    const r = (await c.receipt("2026-12-15")) as { id: string };
+    expect(await copay.refundCopaymentReceipt(c.w.auth, { invoiceId: r.id, patientId: c.w.patient, method: "transfer", reason: "Beginn war falsch" })).not.toHaveProperty("error");
+    expect((await c.w.due(c.vo)).copaymentDue).toMatchObject({ startUnclear: true, openCents: 2019, restIfLater: null });
+  });
+
+  it("3: Hinweis auf Nachtragen nur, wenn Nachtragen möglich ist (automatisch abgelaufen, nicht von Hand)", async () => {
+    const w = await world();
+    const vo = await w.vo();
+    await copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents: null, method: "transfer" });
+    const res = (await presc.changePrescriptionStatus(w.auth, { id: vo, patientId: w.patient, to: "expired" })) as { warning: string };
+    expect(res.warning).not.toMatch(/nachgetragen/);
+    expect(copay.overpaidText((await w.due(vo)).copaymentDue)).not.toMatch(/nachgetragen/);
+    await w.q("update prescriptions set expired_reason = 'start_missed' where id = $1", [vo]);
+    expect(copay.overpaidText((await w.due(vo)).copaymentDue)).toMatch(/nachgetragen/);
+  });
 });

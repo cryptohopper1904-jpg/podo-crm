@@ -30,7 +30,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Abrechnung: weniger doppelt, weniger übersehen",
     items: [
       { tag: "neu", text: "Privat und Krankenkasse: Läuft eine Behandlung schon über eine Verordnung, fragt PodoHero beim privaten Beleg nach – und umgekehrt beim Setzen auf „abrechnungsreif“ und beim Abrechnungslauf. Zusätzliche private Leistungen bestätigst du mit einem Haken.", href: "/rechnungen" },
-      { tag: "neu", text: "Verordnung aus einem anderen Programm: Du kannst angeben, wann die erste Behandlung war. Davon hängt ab, ob 10 € oder ab 01.01.2027 15 € Zuzahlung je Verordnung anfallen. Ist der Tag unbekannt, fragt PodoHero nach.", href: "/verordnungen" },
+      { tag: "neu", text: "Verordnung aus einem anderen Programm: Du kannst angeben, wann die erste Behandlung war. Davon hängt ab, ob 10 € oder ab 01.01.2027 15 € Zuzahlung je Verordnung anfallen. Ist der Tag unbekannt, fragt PodoHero nach. Wurden bei einer schon abgerechneten Verordnung 10 € quittiert, erinnert ein Hinweis an den möglichen Rest.", href: "/verordnungen" },
       { tag: "verbessert", text: "Vor der ersten Behandlung steht bei der Zuzahlung jetzt überall „geschätzt“." },
       { tag: "verbessert", text: "Neue Hinweise an der Verordnung: wenn eine Befreiung erst nach „abrechnungsreif“ eingetragen wurde und wenn eine schon gezahlte Zuzahlung zu erstatten ist, weil die Verordnung ohne Behandlung storniert wurde oder verfallen ist." },
       { tag: "verbessert", text: "Tagesabschluss: Kommt nach dem Anzeigen noch eine Zahlung dazu, auch mit Karte, zeigt PodoHero den neuen Stand und lässt dich neu bestätigen.", href: "/kasse" },

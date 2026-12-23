@@ -228,6 +228,9 @@ export function statusAfterUnit(status: PrescriptionStatus, unitsUsedAfter: numb
 /** Gründe, aus denen PodoHero eine Verordnung selbst als „Frist überschritten“ kennzeichnet (expireOverdue) – nicht „manual“ */
 const AUTO_EXPIRED: readonly (string | null | undefined)[] = ["start_missed", "interrupted"];
 
+/** Von PodoHero selbst als abgelaufen gekennzeichnet? Nur dann lässt sich eine frühere Behandlung noch nachtragen. */
+export const autoExpired = (reason: string | null | undefined) => AUTO_EXPIRED.includes(reason);
+
 /** Behandlungstag und heute (Berliner Datum) sowie der Grund des Ablaufs – nur zum Nachtragen nötig */
 export type BackdateContext = { date: string; today: string; expiredReason: string | null | undefined };
 
@@ -237,7 +240,7 @@ export type BackdateContext = { date: string; today: string; expiredReason: stri
  * dieses Tages. Für heute und für von Hand als verfallen gekennzeichnete Verordnungen gilt das nie.
  */
 export function expiredButBackdatable(status: string, back: BackdateContext | undefined): boolean {
-  return status === "expired" && !!back && back.date < back.today && AUTO_EXPIRED.includes(back.expiredReason);
+  return status === "expired" && !!back && back.date < back.today && autoExpired(back.expiredReason);
 }
 
 /** Kann auf diese Verordnung eine (weitere) Behandlung gebucht werden? `back`: Behandlungstag beim Nachtragen (expiredButBackdatable) */

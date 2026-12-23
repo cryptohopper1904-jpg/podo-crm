@@ -41,7 +41,7 @@ import { prescriptionLabel, type BackdatablePrescription } from "@/lib/rules/pre
 import { isImportedPrescription, startedElsewhereOn, treatmentStart, treatmentStartAllowed, treatmentStartEditable, treatmentStartProblem, treatmentStartUnclear, withImportOrigin, withTreatmentStart, TREATMENT_START_UNCLEAR, type TreatmentStart } from "@/lib/rules/treatment-start";
 import { INSURED_STATUS, normalizeId } from "@/lib/rules/gkv-ids";
 import { copaymentFlatChangeNote } from "@/lib/rules/copayment-flat";
-import { collectedCents, copaymentDue, copaymentReceiptsFor, legacyCopayment, overpaidText, type CopaymentReceiptRow } from "./copayments";
+import { collectedCents, copaymentDue, copaymentReceiptsFor, legacyCopayment, overpaidText, receiptStarts, type CopaymentReceiptRow } from "./copayments";
 import { lockInvoiceRecords } from "./invoices";
 import { privateDocumentsFor, privateDocumentsQuestion, type PrivateDocument, PRIVATE_DOCUMENTS_NEUTRAL } from "./private-insurance-overlap";
 import { privateAckKey } from "@/lib/private-ack";
@@ -270,6 +270,8 @@ export async function listPatientPrescriptions(auth: AuthContext, patientId: str
     const ids = rows.map((r) => r.id);
     const signatures = await missingSignatureCounts(tx, org, ids);
     const receipts = await copaymentReceiptsFor(tx, org, ids);
+    const dueOf = (r: (typeof rows)[number], start?: string) => copaymentDue(r, p, usage.get(r.id) ?? [], receipts.get(r.id), undefined, start);
+    const starts = await receiptStarts(tx, org, receipts, rows.filter((r) => dueOf(r).startAtReceipt).map((r) => r.id));
     const reports = await reportsFor(tx, org, ids);
     const followUps = await followUpForPatient(tx, org, patientId);
     const deductions = await deductionsFor(tx, org, ids);
@@ -293,7 +295,7 @@ export async function listPatientPrescriptions(auth: AuthContext, patientId: str
         /** Altvermerk (vor Paket B, ohne Beleg) – zählt als erhalten (Review R2-5), wird aber getrennt ausgewiesen */
         copaymentLegacyCents: legacyCopayment(r)?.cents ?? 0,
         /** erwartete und offene Zuzahlung – dieselbe Berechnung wie beim Quittieren (Review R3-2) */
-        copaymentDue: copaymentDue(r, p, usage.get(r.id) ?? [], receipts.get(r.id)),
+        copaymentDue: dueOf(r, starts.get(r.id)),
         /** Befreiung erst nach „abrechnungsreif“ hinterlegt (Beträge bleiben stehen) */
         exemptionHint: exemptionHint(r, p.copaymentExemptions),
         /** Behandlungsbeginn vor PodoHero: Angabe (null = noch keine) */
@@ -702,7 +704,7 @@ export async function changePrescriptionStatus(
     if (vo.status === "billing_ready" && input.to === "completed" && vo.priceSnapshot) auditMeta = { previousSnapshot: vo.priceSnapshot };
     if (input.to === "cancelled" || input.to === "expired") {
       // ohne Behandlung storniert bzw. verfallen, Zuzahlung schon quittiert → Erstattung
-      warning = overpaidText(copaymentDue({ ...vo, status: input.to }, { birthDate: null, copaymentExemptions: [] }, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
+      warning = overpaidText(copaymentDue({ ...vo, status: input.to, expiredReason: vo.expiredReason ?? "manual" }, { birthDate: null, copaymentExemptions: [] }, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
     }
     if (input.to === "expired") extra.expiredReason = vo.expiredReason ?? "manual";
     if (reopen) Object.assign(extra, { expiredReason: null, reopenedAt: today, reopenNote: note });

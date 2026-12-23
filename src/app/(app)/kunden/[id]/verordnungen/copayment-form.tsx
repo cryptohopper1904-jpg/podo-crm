@@ -64,6 +64,23 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
   );
 }
 
+/**
+ * Bezahlt für einen Beginn vor dem 01.01.2027, der Beginn ist aber unbekannt oder war falsch angegeben: Hinweis auf den
+ * möglichen Rest bzw. bei angegebenem Beginn nur der Weg zur Berichtigung. Das Quittungsformular öffnet erst der Knopf – offen ist nichts, solange der spätere Beginn nicht feststeht.
+ */
+export function CopaymentRestForm({ rest, startedOnText, ...form }: { rest: string; /** beim Quittieren angegebener Beginn */ startedOnText: string | null; prescriptionId: string; patientId: string; external: boolean; askStart: { min: string; max: string } }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex w-full flex-col items-start gap-1 text-xs">
+      <p className={startedOnText ? "text-muted" : "font-medium text-warn-soft-text"}>
+        {startedOnText ? `Erste Behandlung laut Quittung: ${startedOnText}` : `Quittiert mit 10 € Pauschale. Beginn erst ab 01.01.2027? Dann ${rest} offen.`}
+      </p>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2">{open ? "Abbrechen" : startedOnText ? "Datum falsch? Rest quittieren" : "Rest quittieren"}</button>
+      {open ? <CopaymentReceiptForm {...form} openCents={null} manual={false} /> : null}
+    </div>
+  );
+}
+
 /** Zuzahlungsquittung stornieren und den Betrag erstatten (z. B. Überzahlung) – danach ggf. neu quittieren */
 export function CopaymentRefundForm({ invoiceId, patientId, external }: { invoiceId: string; patientId: string; external: boolean }) {
   const [state, action, pending] = useActionState<CopaymentPaidState, FormData>(copaymentRefundAction, undefined);

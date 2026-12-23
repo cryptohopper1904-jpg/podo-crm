@@ -19,7 +19,7 @@ import type { PriceSnapshot } from "@/lib/rules/prescription";
 import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
-import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm } from "./copayment-form";
+import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm, CopaymentRestForm } from "./copayment-form";
 import { PrescriptionForm, type PrescriptionInitial } from "./prescription-form";
 import { TreatmentStartForm } from "./treatment-start-form";
 import { StatusControls } from "./status-controls";
@@ -241,6 +241,9 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       {/* offen laut Berechnung (Altvermerk angerechnet, Review R3-3) oder ohne Preis: Betrag frei eingeben (R3-2) */}
                       {canCash && (current || !vo.copaymentExempt) && vo.status !== "cancelled" && copaymentFormVisible(vo.copaymentDue) && (!vo.copaymentDue.startUnclear || vo.copaymentDue.startAtReceipt || vo.copaymentDue.manual) ? (
                         <CopaymentReceiptForm prescriptionId={vo.id} patientId={id} openCents={vo.copaymentDue.openCents} manual={vo.copaymentDue.manual} external={external} estimated={vo.copaymentDue.beforeTreatment} askStart={vo.copaymentDue.startAtReceipt && !vo.copaymentDue.manual ? { min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() } : undefined} />
+                      ) : null}
+                      {canCash && (current || !vo.copaymentExempt) && vo.copaymentDue.restIfLater ? (
+                        <CopaymentRestForm prescriptionId={vo.id} patientId={id} external={external} rest={money(vo.copaymentDue.restIfLater.cents)} startedOnText={vo.copaymentDue.restIfLater.startedOn ? dateDe(vo.copaymentDue.restIfLater.startedOn) : null} askStart={{ min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() }} />
                       ) : null}
                     </dd>
                   </div>
