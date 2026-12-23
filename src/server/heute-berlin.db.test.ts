@@ -54,6 +54,8 @@ const fd = (o: Record<string, string>) => {
     const patientId = await f.patient(org);
     const base = { patientId, findings: "Unguis incarnatus (erfunden)", confirm: "on", missingPhotoReason: "Foto wird nachgereicht" };
 
+    // kein Kalendertag: Meldung im Formular statt allgemeiner Fehlerseite (Datenbankfehler beim Anlegen der Episode)
+    expect(await doku.saveTreatmentAction(undefined, fd({ ...base, treatedOn: "2026-02-31", braceAction: "set", braceSide: "left", braceToe: "1", braceType: "Testspange" }))).toMatchObject({ error: "Bitte ein gültiges Behandlungsdatum angeben." });
     await expect(doku.saveTreatmentAction(undefined, fd({ ...base, braceAction: "set", braceSide: "left", braceToe: "1", braceType: "Testspange" }))).rejects.toThrow("REDIRECT");
     const [ep] = (await f.asOrg(org, (c) => c.query("select id, started_at::text s, ended_at::text e from brace_episodes where patient_id = $1", [patientId]))).rows;
     expect(ep).toMatchObject({ s: today, e: null });

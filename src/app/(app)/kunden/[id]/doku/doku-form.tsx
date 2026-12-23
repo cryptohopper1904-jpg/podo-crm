@@ -6,7 +6,10 @@ import { deviationHint } from "@/lib/deviation-hint";
 import { Camera, Check, ChevronDown, Loader2, Mic, ScanLine, Square, Trash2 } from "lucide-react";
 import type { FootPoint } from "@/db/schema";
 import { FootFindings } from "@/components/foot3d";
+import { appointmentChoice, type DokuAppointment, type OriginAppointment } from "@/lib/doku-appointment";
 import { serializeFootPoints } from "@/lib/foot3d";
+import { bookableOn, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
+import { BACKDATE_MAX_DAYS } from "@/lib/treatment-date";
 import { Badge, Button, Card, Checkbox, Field, FormActions, FormError, Input, Select, Textarea, cx } from "@/components/ui";
 import { SignatureField } from "@/components/signature-field";
 import { insertSnippet, isSnippetField, SNIPPET_FIELD_LABEL, type DocSnippet, type SnippetField } from "@/lib/doc-snippets";
@@ -31,32 +34,40 @@ const VIEWS = ["plantar", "dorsal", "medial", "lateral", "Nahaufnahme"];
 
 export function DokuForm({
   patientId,
-  appointmentId,
+  appointment = null,
+  openAppointments = [],
   services,
   activeBrace,
   voiceEnabled,
   prescriptions = [],
   defaultPrescriptionId,
   patientName = "",
+  treatedOn,
   snippets = [],
   canEditSnippets = false,
 }: {
   patientId: string;
-  appointmentId?: string;
+  /** Termin, aus dem das Formular geöffnet wurde (?termin=) */
+  appointment?: OriginAppointment | null;
+  /** noch nicht dokumentierte Termine der Person im Nachtragszeitraum */
+  openAppointments?: DokuAppointment[];
   services: Service[];
   activeBrace: { id: string; side: string; toe: number; braceType: string | null; stage: string | null } | null;
   voiceEnabled: boolean;
-  /** buchbare Verordnungen (open/active mit Resteinheiten) */
-  prescriptions?: { id: string; label: string; remaining: number; warning: string | null; deviationText?: string | null }[];
+  /** Verordnungen mit freien Einheiten; welche am gewählten Behandlungstag buchbar ist, entscheidet bookableOn */
+  prescriptions?: BackdatablePrescription[];
   defaultPrescriptionId?: string | null;
   /** Vorbelegung „Name der unterschreibenden Person“ (Leistungsnachweis) */
   patientName?: string;
+  /** Behandlungsdatum: Vorbelegung (Tag des Termins, sonst heute; leer bei zu altem Termin) und erlaubter Bereich (JJJJ-MM-TT), max = heute */
+  treatedOn: { value: string; min: string; max: string };
   /** eigene Textbausteine der Praxis (Einstellungen → Textbausteine) */
   snippets?: DocSnippet[];
   /** darf Textbausteine anlegen/ändern (Inhaber:in, Podolog:in) */
   canEditSnippets?: boolean;
 }) {
   const [state, action, pending] = useActionState<DokuFormState, FormData>(saveTreatmentAction, undefined);
+  const [treatedOnValue, setTreatedOnValue] = useState(treatedOn.value);
   const [points, setPoints] = useState<FootPoint[]>([]);
   const [uploads, setUploads] = useState<Uploaded[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -88,11 +99,11 @@ export function DokuForm({
   }
   const [batch, setBatch] = useState("");
   const [batchHint, setBatchHint] = useState<{ ok: boolean; message: string } | null>(null);
-  async function checkBatch(code: string) {
+  async function checkBatch(code: string, day = treatedOnValue) {
     setBatchHint(null);
     if (code.trim().length < 3) return;
     try {
-      const res = await fetch(`/api/hygiene/batch/${encodeURIComponent(code.trim())}`);
+      const res = await fetch(`/api/hygiene/batch/${encodeURIComponent(code.trim())}${day ? `?datum=${day}` : ""}`);
       const json = await res.json();
       if (res.ok) setBatchHint({ ok: !!json.ok, message: json.message ?? (json.ok ? "Charge freigegeben." : "Charge nicht verwendbar.") });
       else setBatchHint({ ok: false, message: json.error ?? "Charge konnte nicht geprüft werden." });
@@ -101,8 +112,17 @@ export function DokuForm({
     }
   }
   const [ai, setAi] = useState(false);
-  const [prescriptionId, setPrescriptionId] = useState(defaultPrescriptionId && prescriptions.some((p) => p.id === defaultPrescriptionId) ? defaultPrescriptionId : "");
-  const selectedVo = prescriptions.find((p) => p.id === prescriptionId);
+  const [prescriptionId, setPrescriptionId] = useState(defaultPrescriptionId ?? "");
+  // Auswahl, Warnung und Frequenzhinweis mit dem Stand am gewählten Behandlungstag (nicht: heute)
+  const today = treatedOn.max;
+  const bookable = prescriptions.flatMap((p) => bookableOn(p, treatedOnValue || today, today) ?? []);
+  const selectedVo = bookable.find((p) => p.id === prescriptionId);
+  // Terminbezug: Ursprungstermin bleibt vorbelegt, dazu Termine am gewählten Tag; die eigene Wahl gilt nur für den Tag, an dem sie getroffen wurde
+  const [picker, setPicker] = useState<{ day: string; id: string } | null>(null);
+  const choice = appointmentChoice({ treatedOn: treatedOnValue, earliest: treatedOn.min, maxDays: BACKDATE_MAX_DAYS, origin: appointment, open: openAppointments, picked: picker?.day === treatedOnValue ? picker.id : null });
+  const chosenAppointment = choice.selected;
+  // lässt sich der ursprüngliche Termin nicht verknüpfen (z. B. abgesagt), geht er trotzdem mit: der Server meldet es bzw. lehnt ab
+  const submittedAppointment = chosenAppointment || (appointment && !appointment.linkable ? appointment.id : "");
   // Server-Hinweis gehört zur beim Speichern gewählten VO: nach einem Wechsel der Auswahl verwerfen (bis zum nächsten Speichern)
   const [staleState, setStaleState] = useState<DokuFormState>(undefined);
   // Abweichung laut Seitenstand oder – falls erst beim Speichern erkannt – laut Server (PR #111 C5)
@@ -166,7 +186,8 @@ export function DokuForm({
       className="flex flex-col gap-6"
     >
       <input type="hidden" name="patientId" value={patientId} />
-      {appointmentId ? <input type="hidden" name="appointmentId" value={appointmentId} /> : null}
+      {submittedAppointment ? <input type="hidden" name="appointmentId" value={submittedAppointment} /> : null}
+      {choice.options.length && !chosenAppointment ? <input type="hidden" name="withoutAppointment" value="1" /> : null}
       <input type="hidden" name="footPoints" value={serializeFootPoints(points)} />
       <input type="hidden" name="mediaIds" value={JSON.stringify(uploads.map((u) => u.id))} />
       <input type="hidden" name="serviceIds" value={JSON.stringify(picked)} />
@@ -175,16 +196,42 @@ export function DokuForm({
       {activeBrace ? <input type="hidden" name="braceEpisodeId" value={activeBrace.id} /> : null}
       <FormError message={state?.error} revealKey={state} />
 
-      {prescriptions.length ? (
+        <Card>
+          <Field
+            label="Behandlungsdatum"
+            hint={treatedOnValue && treatedOnValue !== today ? "Du trägst eine frühere Behandlung nach – Fristen, Preise und Abrechnung richten sich nach diesem Tag. In der Akte steht „nachgetragen am …“." : `Tag der Behandlung. Nachtragen kannst du bis zu ${BACKDATE_MAX_DAYS} Tage rückwirkend.`}
+            className="max-w-xs"
+          >
+            <Input type="date" name="treatedOn" required min={treatedOn.min} max={treatedOn.max} value={treatedOnValue} onChange={(e) => {
+                setTreatedOnValue(e.target.value);
+                // Servermeldung zur Frequenz und Chargen-Hinweis gehören zum bisherigen Tag
+                setStaleState(state);
+                if (batch) void checkBatch(batch, e.target.value);
+              }} />
+          </Field>
+          {choice.options.length ? (
+            <Field label="Termin" hint="Die Doku wird mit diesem Termin verknüpft, der Termin gilt damit als erledigt." className="mt-4 max-w-md">
+              <Select value={chosenAppointment} onChange={(e) => setPicker({ day: treatedOnValue, id: e.target.value })}>
+                {choice.options.map((a) => <option key={a.id} value={a.id}>{`${a.day.split("-").reverse().join(".")}, ${a.time} Uhr${a.invoiced ? " · abgerechnet oder angezahlt" : ""}`}</option>)}
+                <option value="">– ohne Termin –</option>
+              </Select>
+            </Field>
+          ) : null}
+          {choice.notice ? (
+            <p role="status" className={cx("mt-3 rounded-xl p-3 text-sm font-medium", choice.notice.tone === "error" ? "bg-accent-soft text-accent-soft-text" : "bg-warn-soft text-warn-soft-text")}>{choice.notice.text}</p>
+          ) : null}
+        </Card>
+
+      {bookable.length ? (
         <Card>
           <h2 className="mb-3 font-display text-lg font-semibold">Verordnung</h2>
           <Field label="Behandlung auf Verordnung buchen" hint="Mit dem Speichern wird eine Einheit der Verordnung gezählt.">
-            <Select name="prescriptionId" value={prescriptionId} onChange={(e) => {
+            <Select name="prescriptionId" value={selectedVo ? prescriptionId : ""} onChange={(e) => {
                 setPrescriptionId(e.target.value);
                 setStaleState(state);
               }}>
               <option value="">– ohne Verordnung (Selbstzahler) –</option>
-              {prescriptions.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              {bookable.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </Select>
           </Field>
           {selectedVo ? (

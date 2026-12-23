@@ -77,8 +77,21 @@ describe("24-h-Erinnerung", () => {
         appointments: [appt("a-in", 24), appt("a-early", 10), appt("a-late", 30), appt("a-cancel", 24, "cancelled"), appt("a-conf", 21, "confirmed")],
       }),
     );
-    expect(plan.planned.map((p) => p.dedupeKey).sort()).toEqual(["r24:a-conf", "r24:a-in"]);
+    // Schlüssel je Termin UND Tag des Termins (L-4): NOW = 08.11., 11:00 Uhr Berlin → beide Termine am 09.11.
+    expect(plan.planned.map((p) => p.dedupeKey).sort()).toEqual(["r24:a-conf:2026-11-09", "r24:a-in:2026-11-09"]);
     expect(plan.planned[0].channel).toBe("sms");
+  });
+
+  it("verschobener Termin: anderer Tag → neuer Schlüssel; nur andere Uhrzeit am selben Tag → derselbe (L-4)", () => {
+    const key = (hours: number) =>
+      planReminders(base({ patients: new Map([["p1", pat("p1")]]), consents: new Map([["p1", new Set(["sms_reminders"])]]), appointments: [appt("a", hours)] })).planned[0]?.dedupeKey;
+    // NOW = 08.11., 11:00 Uhr Berlin: +21 h = 09.11. 08:00, +27 h = 09.11. 14:00, +38 h wäre 10.11. (außerhalb des Fensters)
+    expect(key(21)).toBe("r24:a:2026-11-09");
+    expect(key(27)).toBe(key(21));
+    const later = planReminders(
+      base({ now: new Date(NOW.getTime() + 24 * 3600_000), patients: new Map([["p1", pat("p1")]]), consents: new Map([["p1", new Set(["sms_reminders"])]]), appointments: [{ id: "a", patientId: "p1", startsAt: new Date(NOW.getTime() + 48 * 3600_000), status: "planned" }] }),
+    ).planned[0]?.dedupeKey;
+    expect(later).toBe("r24:a:2026-11-10");
   });
 
   it("überspringt Personen ohne Einwilligung", () => {
@@ -114,6 +127,17 @@ describe("Rückholung und Spangen-Kontrolle", () => {
     expect(planReminders(base({ ...c, lastVisit: new Map([["p1", weeksAgo(9)]]), visitIntervalWeeks: new Map([["p1", 12]]) })).planned).toHaveLength(0);
   });
 
+  it("Rückhol-Intervall über 50 Wochen: erst überfällig, dann inaktiv – die Rückholung greift (L-11)", () => {
+    const c = { settings: { ...all, braceCheck: false, recallAfterWeeks: 52 }, patients, consents };
+    // 52 + 2 Wochen = 378 Tage: Woche 54 noch nicht, Woche 55 überfällig (früher ab Tag 366 schon „inaktiv“ → nie Rückholung)
+    expect(planReminders(base({ ...c, lastVisit: new Map([["p1", weeksAgo(54)]]) })).planned).toHaveLength(0);
+    expect(planReminders(base({ ...c, lastVisit: new Map([["p1", weeksAgo(55)]]) })).planned).toHaveLength(1);
+    // 8 Wochen nach der Fälligkeit ist Schluss (inaktiv)
+    expect(planReminders(base({ ...c, lastVisit: new Map([["p1", weeksAgo(63)]]) })).planned).toHaveLength(0);
+    // Standard 6 Wochen: unverändert inaktiv nach 12 Monaten
+    expect(planReminders(base({ ...c, settings: { ...all, braceCheck: false }, lastVisit: new Map([["p1", weeksAgo(53)]]) })).planned).toHaveLength(0);
+  });
+
   it("Spangen-Kontrolle bei aktiver Episode und letzter Doku vor > 4 Wochen", () => {
     const ep = (lastRecordAt: Date | null) => [{ id: "e1", patientId: "p1", startedAt: "2026-08-01", lastRecordAt }];
     const c = { settings: { ...all, recall: false }, patients, consents };
@@ -135,5 +159,24 @@ describe("CHANNEL_LABEL", () => {
     const { channelEnum } = await import("@/db/schema");
     for (const c of channelEnum.enumValues) expect(CHANNEL_LABEL[c], c).toBeTruthy();
     expect([CHANNEL_LABEL.sms, CHANNEL_LABEL.phone, CHANNEL_LABEL.email, CHANNEL_LABEL.whatsapp]).toEqual(["SMS", "Telefon", "E-Mail", "WhatsApp"]);
+  });
+});
+
+describe("Rückholung und Spangen-Kontrolle: gleichlautender Text nur einmal", () => {
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86400_000);
+  const c = (patch: Partial<ReminderCandidates>) =>
+    base({
+      patients: new Map([["p1", pat("p1")]]),
+      consents: new Map([["p1", new Set(["sms_reminders"])]]),
+      lastVisit: new Map([["p1", ago(80)]]),
+      braceEpisodes: [{ id: "b1", patientId: "p1", startedAt: "2026-06-01", lastRecordAt: ago(80) }],
+      ...patch,
+    });
+  it("nach einer Rückholung keine Spangen-Kontrolle im nächsten Lauf – und umgekehrt", () => {
+    expect(planReminders(c({})).planned.map((x) => x.kind)).toEqual(["recall"]);
+    expect(planReminders(c({ lastRecallAt: new Map([["p1", ago(1)]]) })).planned).toEqual([]);
+    expect(planReminders(c({ lastBraceCheckAt: new Map([["p1", ago(1)]]) })).planned).toEqual([]);
+    // nach Ablauf des Abstands wieder genau eine
+    expect(planReminders(c({ lastRecallAt: new Map([["p1", ago(40)]]), lastBraceCheckAt: new Map([["p1", ago(40)]]) })).planned).toHaveLength(1);
   });
 });

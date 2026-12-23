@@ -1,4 +1,5 @@
 import "server-only";
+import { pastDueSinceSet } from "./past-due";
 import { and, count, eq, ne, notInArray, or, sql } from "drizzle-orm";
 import { db, withOrg, type Db, type Tx } from "@/db";
 import { auditLog, billingEvents, memberships, organizations, promoRedemptions } from "@/db/schema";
@@ -140,7 +141,7 @@ async function applyPatch(
   const touchesSettings = lastEventAt !== undefined || cancel.cancelAtPeriodEnd !== undefined || cancel.reset;
   await tx
     .update(organizations)
-    .set({ ...patch, ...(touchesSettings ? { settings } : {}) })
+    .set({ ...patch, ...pastDueSinceSet(patch.subscriptionStatus, lastEventAt !== undefined ? new Date(lastEventAt * 1000) : undefined), ...(touchesSettings ? { settings } : {}) })
     .where(eq(organizations.id, organizationId));
 }
 
@@ -213,6 +214,7 @@ export async function loadOrgBilling(organizationId: string) {
       subscriptionStatus: organizations.subscriptionStatus,
       trialEndsAt: organizations.trialEndsAt,
       currentPeriodEnd: organizations.currentPeriodEnd,
+      pastDueSince: organizations.pastDueSince,
       seats: organizations.seats,
       stripeCustomerId: organizations.stripeCustomerId,
       stripeSubscriptionId: organizations.stripeSubscriptionId,
@@ -255,6 +257,7 @@ async function freeSwitchTx(
       subscriptionStatus: organizations.subscriptionStatus,
       trialEndsAt: organizations.trialEndsAt,
       currentPeriodEnd: organizations.currentPeriodEnd,
+      pastDueSince: organizations.pastDueSince,
       seats: organizations.seats,
       stripeSubscriptionId: organizations.stripeSubscriptionId,
       settings: organizations.settings,
@@ -279,6 +282,7 @@ async function freeSwitchTx(
       plan: "free",
       seats: 1,
       subscriptionStatus: "none",
+      pastDueSince: null,
       stripeSubscriptionId: null,
       settings: sql`(coalesce(${organizations.settings}, '{}'::jsonb) - 'promoReturnFree') || jsonb_build_object('billingLastEventAt', greatest(coalesce((${organizations.settings}->>'billingLastEventAt')::bigint, 0), ${nowSec}::bigint))`,
     })

@@ -27,3 +27,11 @@ export class IntegrationHttpError extends Error {
     this.name = "IntegrationHttpError";
   }
 }
+
+/** Der Anbieter hat die Nachricht womöglich angenommen, das Ergebnis ist aber unbekannt → nicht erneut senden. */
+export class DeliveryUnclearError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DeliveryUnclearError";
+  }
+}

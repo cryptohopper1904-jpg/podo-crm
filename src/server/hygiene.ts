@@ -77,7 +77,7 @@ export async function checkBatchUsable(tx: Tx, org: string, code: string, onDate
 }
 
 /** Status für den Client-Hinweis im Doku-Formular (GET /api/hygiene/batch/[code]). */
-export async function batchStatus(org: string, code: string) {
+export async function batchStatus(org: string, code: string, onDateIso = berlinDateIso()) {
   return withOrg(org, async (tx) => {
     const n = normalizeBatchCode(code);
     const [b] = await tx
@@ -85,7 +85,7 @@ export async function batchStatus(org: string, code: string) {
       .from(sterileBatches)
       .where(and(eq(sterileBatches.organizationId, org), sql`${normCol(sterileBatches.code)} = ${n}`))
       .limit(1);
-    const check = batchUsability(b, berlinDateIso());
+    const check = batchUsability(b, onDateIso);
     return {
       code: b?.code ?? n,
       ok: check.ok,

@@ -90,7 +90,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
   const now = deps.now ?? new Date();
   if (!z.uuid().safeParse(appointmentId).success) return { offered: 0, manual: 0, skipped: "invalid" };
   const [o] = await db
-    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, seats: organizations.seats })
+    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, pastDueSince: organizations.pastDueSince, seats: organizations.seats })
     .from(organizations)
     .where(eq(organizations.id, org));
   // Löschung beantragt oder Nur-Lesen-Modus (Abo/Testphase abgelaufen): niemandem mehr Termine anbieten
@@ -334,7 +334,7 @@ async function findOffer(token: string, now: Date) {
     .limit(1);
   if (!l || l.purpose !== OFFER_PURPOSE || !l.appointmentId) return null;
   const [row] = await db
-    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, seats: organizations.seats })
+    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, pastDueSince: organizations.pastDueSince, seats: organizations.seats })
     .from(organizations)
     .where(eq(organizations.id, l.organizationId));
   if (!row) return null;

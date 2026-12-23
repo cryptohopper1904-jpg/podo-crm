@@ -225,9 +225,24 @@ export function statusAfterUnit(status: PrescriptionStatus, unitsUsedAfter: numb
   return unitsUsedAfter >= units ? "completed" : "active";
 }
 
-/** Kann auf diese Verordnung eine (weitere) Behandlung gebucht werden? */
-export function acceptsUnit(status: string, unitsUsed: number, units: number): boolean {
-  return (status === "open" || status === "active") && unitsUsed < units;
+/** Gründe, aus denen PodoHero eine Verordnung selbst als „Frist überschritten“ kennzeichnet (expireOverdue) – nicht „manual“ */
+const AUTO_EXPIRED: readonly (string | null | undefined)[] = ["start_missed", "interrupted"];
+
+/** Behandlungstag und heute (Berliner Datum) sowie der Grund des Ablaufs – nur zum Nachtragen nötig */
+export type BackdateContext = { date: string; today: string; expiredReason: string | null | undefined };
+
+/**
+ * Nachtrag auf eine automatisch abgelaufene Verordnung: Die Behandlung fand an einem früheren Tag statt und wurde nur
+ * später erfasst. Ob die Verordnung an diesem Tag noch gültig war, prüfen prescriptionGate bzw. bookableOn mit dem Stand
+ * dieses Tages. Für heute und für von Hand als verfallen gekennzeichnete Verordnungen gilt das nie.
+ */
+export function expiredButBackdatable(status: string, back: BackdateContext | undefined): boolean {
+  return status === "expired" && !!back && back.date < back.today && AUTO_EXPIRED.includes(back.expiredReason);
+}
+
+/** Kann auf diese Verordnung eine (weitere) Behandlung gebucht werden? `back`: Behandlungstag beim Nachtragen (expiredButBackdatable) */
+export function acceptsUnit(status: string, unitsUsed: number, units: number, back?: BackdateContext): boolean {
+  return (status === "open" || status === "active" || expiredButBackdatable(status, back)) && unitsUsed < units;
 }
 
 // ───────────────────────── Fristen & Frequenz ─────────────────────────

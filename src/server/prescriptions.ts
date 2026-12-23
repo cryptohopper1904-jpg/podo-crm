@@ -37,9 +37,10 @@ import {
   type PrescriptionStatus,
   type PriceSnapshot,
 } from "@/lib/rules/prescription";
+import { prescriptionLabel, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
 import { INSURED_STATUS, normalizeId } from "@/lib/rules/gkv-ids";
 import { copaymentFlatChangeNote } from "@/lib/rules/copayment-flat";
-import { collectedCents, copaymentDue, copaymentReceiptsFor, legacyCopayment, type CopaymentReceiptRow } from "./copayments";
+import { collectedCents, copaymentDue, copaymentReceiptsFor, legacyCopayment, overpaidText, type CopaymentReceiptRow } from "./copayments";
 import { missingSignatureCounts, signatureRequired } from "./signatures";
 import { reportOrdered, reportsFor, therapyReportDate } from "./therapy-reports";
 import { followUpForPatient } from "./follow-ups";
@@ -233,10 +234,6 @@ export function redact(vo: PrescriptionRow): PrescriptionRow {
   };
 }
 
-export function prescriptionLabel(vo: Pick<PrescriptionRow, "diagnosisGroup" | "issuedAt" | "units">, remaining: number) {
-  return `${vo.diagnosisGroup} vom ${dateDe(vo.issuedAt)} · noch ${remaining} von ${vo.units} Einheiten`;
-}
-
 export async function listPatientPrescriptions(auth: AuthContext, patientId: string) {
   assertCan(auth, "medical.read");
   const org = auth.organization.id;
@@ -366,6 +363,42 @@ export async function bookablePrescriptionsFor(tx: Tx, org: string, patientIds: 
 /** wie bookablePrescriptionsFor, für eine Person */
 export async function bookablePrescriptions(tx: Tx, org: string, patientId: string, opts: { medical?: boolean; today?: string } = {}): Promise<BookablePrescription[]> {
   return (await bookablePrescriptionsFor(tx, org, [patientId], opts)).get(patientId) ?? [];
+}
+
+/**
+ * Für das Doku-Formular: laufende und automatisch abgelaufene Verordnungen mit freien Einheiten. Welche davon am gewählten
+ * Behandlungstag gültig waren, entscheidet bookableOn (src/lib/rules/prescription-bookable.ts). Rein lesend.
+ */
+export async function backdatablePrescriptions(tx: Tx, org: string, patientId: string): Promise<BackdatablePrescription[]> {
+  const rows = await tx
+    .select()
+    .from(prescriptions)
+    .where(
+      and(
+        eq(prescriptions.organizationId, org),
+        eq(prescriptions.patientId, patientId),
+        or(inArray(prescriptions.status, ["open", "active"]), and(eq(prescriptions.status, "expired"), inArray(prescriptions.expiredReason, ["start_missed", "interrupted"]))),
+      ),
+    )
+    .orderBy(asc(prescriptions.issuedAt), asc(prescriptions.createdAt));
+  const usage = await usageFor(tx, org, rows.map((r) => r.id));
+  return rows
+    .map((r) => ({
+      id: r.id,
+      issuedAt: r.issuedAt,
+      urgent: r.urgent,
+      units: r.units,
+      status: r.status,
+      expiredReason: r.expiredReason,
+      diagnosisGroup: r.diagnosisGroup,
+      frequency: r.frequencyPerWeek,
+      startBy: r.startBy,
+      reopenedAt: r.reopenedAt,
+      rulesVersion: r.rulesVersion,
+      importedOn: r.createdAt ? berlinDateIso(r.createdAt) : null,
+      dates: usage.get(r.id) ?? [],
+    }))
+    .filter((r) => r.dates.length < r.units);
 }
 
 /** Übersicht aller laufenden Verordnungen der Praxis (Ampel). */
@@ -594,6 +627,10 @@ export async function changePrescriptionStatus(
       // Erstabrechnung und gegenüber bereits ausgestellten Zuzahlungsquittungen (+ Altvermerk)
       if (openCorrection) {
         const hint = rebillCopaymentHint(snap.copaymentCents, openCorrection.originalCopaymentCents, collectedCents((await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)) + (legacyCopayment(vo)?.cents ?? 0));
+        if (hint) warning = warning ? `${warning} ${hint}` : hint;
+      } else if (pt) {
+        // zu viel quittiert (z. B. nach nachgetragener früherer Behandlung) – bei offener Korrektur meldet das schon rebillCopaymentHint
+        const hint = overpaidText(copaymentDue({ ...vo, priceSnapshot: snap }, pt, dates, (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
         if (hint) warning = warning ? `${warning} ${hint}` : hint;
       }
     }

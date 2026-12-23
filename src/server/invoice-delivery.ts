@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gte, inArray, lt, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import { appointmentServices, archiveCatchupAttempts, billingContacts, invoiceLines, invoices, messages, patients, services, treatmentRecords } from "@/db/schema";
@@ -260,7 +260,7 @@ export const collectiveLineKey = (p: { lastName: string; firstName: string | nul
  * verknüpften Termins (Katalogpreis), sonst als Freitext ohne Preis.
  *
  * „Noch nicht abgerechnet“: übersprungen wird ein Eintrag, wenn
- *  - eine nicht stornierte Rechnung bereits eine Position mit diesem Doku-Eintrag (treatment_record_id) hat, oder
+ *  - eine nicht stornierte Rechnung bereits eine Position mit diesem Doku-Eintrag oder seinem Termin hat, oder
  *  - (Altbestand ohne Bezug) für die Person am selben Tag bereits eine eigene Rechnung ausgestellt wurde.
  * createInvoice prüft die Doppelabrechnung zusätzlich verbindlich.
  * Es werden nur Datum/Termin der Doku gelesen, keine medizinischen Inhalte.
@@ -295,14 +295,16 @@ export async function collectiveSuggestion(auth: AuthContext, billingContactId: 
       : [];
     // bereits abgerechnet? → exakt über invoice_lines.treatment_record_id (nicht stornierte Rechnungen)
     const recIds = recs.map((r) => r.id);
+    // … oder über den verknüpften Termin (Quittung vor der Doku, Behandlung evtl. an einem anderen Tag)
     const billedRows = recIds.length
       ? await tx
-          .select({ recordId: invoiceLines.treatmentRecordId })
+          .select({ recordId: invoiceLines.treatmentRecordId, appointmentId: invoiceLines.appointmentId })
           .from(invoiceLines)
           .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
-          .where(and(eq(invoiceLines.organizationId, org), inArray(invoiceLines.treatmentRecordId, recIds), notInArray(invoices.status, ["cancelled", "draft"]), ne(invoices.kind, "deposit")))
+          .where(and(eq(invoiceLines.organizationId, org), or(inArray(invoiceLines.treatmentRecordId, recIds), ...(apptIds.length ? [inArray(invoiceLines.appointmentId, apptIds)] : [])), notInArray(invoices.status, ["cancelled", "draft"]), ne(invoices.kind, "deposit")))
       : [];
     const billed = new Set(billedRows.map((b) => b.recordId));
+    const billedAppts = new Set(billedRows.map((b) => b.appointmentId).filter(Boolean));
     // Zusatz-Heuristik für Altbestand ohne Behandlungsbezug: eigene Rechnung der Person am Behandlungstag
     const own = await tx
       .select({ patientId: invoices.patientId, issuedAt: invoices.issuedAt })
@@ -314,7 +316,7 @@ export async function collectiveSuggestion(auth: AuthContext, billingContactId: 
     let skipped = 0;
     for (const r of recs) {
       const p = byId.get(r.patientId)!;
-      if (billed.has(r.id) || ownKeys.has(`${r.patientId}|${berlinDateIso(r.treatedAt)}`)) {
+      if (billed.has(r.id) || (r.appointmentId && billedAppts.has(r.appointmentId)) || ownKeys.has(`${r.patientId}|${berlinDateIso(r.treatedAt)}`)) {
         skipped++;
         continue;
       }

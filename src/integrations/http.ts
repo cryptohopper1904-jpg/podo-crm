@@ -44,6 +44,8 @@ export interface RequestOptions {
   rawBody?: BodyInit;
   limiter?: RateLimiter;
   maxRetries?: number;
+  /** Statuscodes, bei denen wiederholt wird. Beim Versand von Nachrichten nur, wenn sicher nichts angenommen wurde. */
+  retryOn?: readonly number[];
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -68,7 +70,7 @@ export async function requestJson<T = unknown>(opts: RequestOptions): Promise<T>
       const text = await res.text();
       return (text ? JSON.parse(text) : undefined) as T;
     }
-    const retryable = res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504;
+    const retryable = (opts.retryOn ?? [429, 502, 503, 504]).includes(res.status);
     if (retryable && attempt < maxRetries) {
       const retryAfter = Number(res.headers.get("retry-after"));
       const delay = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** attempt;

@@ -11,10 +11,11 @@ import { requireAuth } from "@/lib/auth/session";
 import { gkvGuard } from "@/lib/features";
 import { parseFootPoints } from "@/lib/foot3d-schema";
 import { chainHash } from "@/lib/records";
-import { BRACE_RULES_VERSION, checkBracePhotos, type BraceAction } from "@/lib/rules/brace";
-import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain } from "@/server/records";
+import { BRACE_RULES_VERSION, braceEndProblem, checkBracePhotos, type BraceAction } from "@/lib/rules/brace";
+import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain, recordAuditMeta, type SavedTreatment } from "@/server/records";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, prepareSignature, signatureFields, type PendingSignatureFiles } from "@/server/signatures";
 import { berlinDateIso } from "@/lib/format";
+import { isIsoDay } from "@/lib/treatment-date";
 
 /** `deviationText`: Frequenzabweichung ohne Begründung → Formular zeigt das Begründungsfeld (PR #111 C5) */
 export type DokuFormState = { error?: string; deviationText?: string | null } | undefined;
@@ -24,7 +25,11 @@ const text = z.string().trim().max(5000).optional().transform((v) => (v ? v : nu
 const schema = z.object({
   patientId: z.string().uuid(),
   appointmentId: z.string().uuid().optional(),
+  /** „– ohne Termin –“ ausdrücklich gewählt */
+  withoutAppointment: z.literal("1").optional(),
   prescriptionId: z.string().uuid().optional(),
+  /** Behandlungstag (JJJJ-MM-TT); Grenzen prüft insertTreatmentRecord (src/lib/treatment-date.ts) */
+  treatedOn: z.string().refine(isIsoDay, "Bitte ein gültiges Behandlungsdatum angeben.").optional(),
   frequencyDeviationNote: z.string().trim().max(500).optional().transform((v) => v || null),
   findings: text,
   servicesText: text,
@@ -74,15 +79,17 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
   let savedSignature: { id: string; prescriptionId: string } | null = null;
 
   const ctx = { org, userId: auth.user.id, role: auth.role };
-  let recordId: { id: string } | { error: string };
+  let recordId: SavedTreatment | { error: string };
   try {
     recordId = await withOrg(org, async (tx) => {
       await lockPatientChain(tx, d.patientId);
-      const refError = await checkTreatmentRefs(tx, ctx, { patientId: d.patientId, appointmentId: d.appointmentId, prescriptionId: d.prescriptionId });
+      const refError = await checkTreatmentRefs(tx, ctx, { patientId: d.patientId, appointmentId: d.appointmentId, prescriptionId: d.prescriptionId, treatedOn: d.treatedOn });
       if (refError) return { error: refError } as const;
       if (d.braceEpisodeId) {
-        const [b] = await tx.select({ id: braceEpisodes.id }).from(braceEpisodes).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.id, d.braceEpisodeId), eq(braceEpisodes.patientId, d.patientId)));
+        const [b] = await tx.select({ startedAt: braceEpisodes.startedAt }).from(braceEpisodes).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.id, d.braceEpisodeId), eq(braceEpisodes.patientId, d.patientId)));
         if (!b) return { error: "Die Spangen-Episode gehört nicht zu diesem Patienten." } as const;
+        const endProblem = d.braceAction === "remove" ? braceEndProblem(b.startedAt, d.treatedOn ?? berlinDateIso()) : null;
+        if (endProblem) return { error: endProblem } as const;
       }
       const photos = mediaIds.length
         ? await tx.select({ id: media.id, purpose: media.purpose }).from(media).where(and(eq(media.organizationId, org), eq(media.patientId, d.patientId), inArray(media.id, mediaIds), isNull(media.recordId), eq(media.uploadedBy, auth.user.id)))
@@ -99,11 +106,11 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
         if (!d.braceSide || !d.braceToe || !d.braceType) return { error: "Bitte Seite, Zehe und Spangentyp angeben." } as const;
         const [ep] = await tx
           .insert(braceEpisodes)
-          .values({ organizationId: org, patientId: d.patientId, side: d.braceSide, toe: d.braceToe, stage: d.braceStage, braceType: d.braceType, startedAt: berlinDateIso() })
+          .values({ organizationId: org, patientId: d.patientId, side: d.braceSide, toe: d.braceToe, stage: d.braceStage, braceType: d.braceType, startedAt: d.treatedOn ?? berlinDateIso() })
           .returning({ id: braceEpisodes.id });
         braceEpisodeId = ep.id;
       } else if (braceEpisodeId && d.braceAction === "remove") {
-        await tx.update(braceEpisodes).set({ status: "completed", endedAt: berlinDateIso() }).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.id, braceEpisodeId), eq(braceEpisodes.patientId, d.patientId)));
+        await tx.update(braceEpisodes).set({ status: "completed", endedAt: d.treatedOn ?? berlinDateIso() }).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.id, braceEpisodeId), eq(braceEpisodes.patientId, d.patientId)));
       } else if (braceEpisodeId && d.braceChange) {
         await tx.update(braceEpisodes).set({ braceType: d.braceChange }).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.id, braceEpisodeId), eq(braceEpisodes.patientId, d.patientId)));
       }
@@ -111,7 +118,9 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
       const rec = await insertTreatmentRecord(tx, ctx, {
         patientId: d.patientId,
         appointmentId: d.appointmentId ?? null,
+        withoutAppointment: d.withoutAppointment === "1",
         prescriptionId: d.prescriptionId ?? null,
+        treatedOn: d.treatedOn ?? null,
         frequencyDeviationNote: d.frequencyDeviationNote,
         findings: d.findings,
         servicesText: d.servicesText,
@@ -147,11 +156,11 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
     await cleanupSignatureFiles(pendingFiles);
     return { error: recordId.error };
   }
-  await audit({ organizationId: org, userId: auth.user.id, action: "record.create", entity: "treatment_record", entityId: recordId.id, meta: { patientId: d.patientId, prescriptionId: d.prescriptionId ?? null } });
+  await audit({ organizationId: org, userId: auth.user.id, action: "record.create", entity: "treatment_record", entityId: recordId.id, meta: { patientId: d.patientId, prescriptionId: d.prescriptionId ?? null, ...recordAuditMeta(recordId) } });
   if (savedSignature && signature) await auditSignature(org, auth.user.id, savedSignature, recordId.id, signature.kind, signature.signerRole, false);
   if (d.prescriptionId) revalidatePath(`/kunden/${d.patientId}/verordnungen`);
   revalidatePath(`/kunden/${d.patientId}`);
-  redirect(`/kunden/${d.patientId}/doku/${recordId.id}?gespeichert=1`);
+  redirect(`/kunden/${d.patientId}/doku/${recordId.id}?gespeichert=1${recordId.appointmentNotLinked ? `&ohneTermin=${recordId.appointmentNotLinked.id}` : ""}`);
 }
 
 export async function addAddendumAction(form: FormData) {

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNull, lt, max, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
 import { db, withOrg, type Tx } from "@/db";
 import { appointments, braceEpisodes, consents, messages, organizations, patients, reminderLog, treatmentRecords } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -10,6 +10,7 @@ import {
   parseReminderSettings,
   planReminders,
   R24_WINDOW,
+  r24LegacyKey,
   type PlannedReminder,
   type ReminderCandidates,
   type ReminderChannel,
@@ -17,6 +18,9 @@ import {
   type ReminderSettings,
   noRemindersFlag,
 } from "@/lib/reminders";
+import { entitlements } from "@/lib/plans";
+import { deliveryUnclear } from "@/integrations/delivery";
+import { log } from "@/lib/log";
 import { describeError } from "@/integrations/test-connection";
 import type { MessagingPort, MessagingProvider } from "@/integrations/types";
 import { adapterFor, logSync } from "./integrations";
@@ -66,10 +70,15 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
       .from(appointments)
       .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, now), inArray(appointments.status, ["planned", "confirmed"])));
     for (const u of upcoming) if (u.patientId) c.hasUpcoming.add(u.patientId);
+    // „unklar“ zählt wie gesendet; „in Versand“ nur, solange der Versuch noch laufen kann (danach gilt er als gescheitert)
+    const contacted = or(
+      inArray(reminderLog.status, ["sent", "unclear"]),
+      and(eq(reminderLog.status, "pending"), sql`${reminderLog.at} > now() - make_interval(mins => ${REMINDER_STALE_PENDING_MINUTES})`),
+    );
     const logs = await tx
       .select({ patientId: reminderLog.patientId, kind: reminderLog.kind, at: max(reminderLog.at) })
       .from(reminderLog)
-      .where(and(eq(reminderLog.organizationId, org), inArray(reminderLog.kind, ["recall", "brace_check"]), inArray(reminderLog.status, ["sent", "pending"])))
+      .where(and(eq(reminderLog.organizationId, org), inArray(reminderLog.kind, ["recall", "brace_check"]), contacted))
       .groupBy(reminderLog.patientId, reminderLog.kind);
     for (const l of logs) {
       if (!l.patientId || !l.at) continue;
@@ -100,6 +109,22 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
     for (const r of rows) {
       if (!r.patientId) continue;
       c.lastVisit.set(r.patientId, r.last ? new Date(r.last) : null);
+      c.visitIntervalWeeks.set(r.patientId, r.interval);
+      ids.add(r.patientId);
+    }
+    // Auch dokumentierte Behandlungen ohne Kalendertermin sind ein Besuch (Doku ohne Terminbezug ist möglich) – sonst
+    // käme die Rückholung kurz nach einer Behandlung. Es zählt das spätere Datum; nur das Datum, keine Inhalte (L-8).
+    const treated = await tx
+      .select({ patientId: treatmentRecords.patientId, last: max(treatmentRecords.treatedAt), interval: patients.visitIntervalWeeks })
+      .from(treatmentRecords)
+      .innerJoin(patients, eq(patients.id, treatmentRecords.patientId))
+      .where(and(eq(treatmentRecords.organizationId, org), eq(patients.organizationId, org), isNull(patients.archivedAt), notDeceased(), inArray(treatmentRecords.patientId, consenting)))
+      .groupBy(treatmentRecords.patientId, patients.visitIntervalWeeks);
+    for (const r of treated) {
+      if (!r.last) continue;
+      const last = new Date(r.last);
+      const prev = c.lastVisit.get(r.patientId);
+      if (!prev || last > prev) c.lastVisit.set(r.patientId, last);
       c.visitIntervalWeeks.set(r.patientId, r.interval);
       ids.add(r.patientId);
     }
@@ -159,44 +184,120 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
   return c;
 }
 
-export type ReminderRunSummary = { organizationId: string; planned: number; sent: number; failed: number; duplicates: number; skipped: number; mock: boolean };
+export type ReminderRunSummary = {
+  organizationId: string;
+  planned: number;
+  sent: number;
+  failed: number;
+  /** an den Anbieter übergeben, Ausgang unbekannt – womöglich zugestellt, wird nicht wiederholt */
+  unclear: number;
+  duplicates: number;
+  skipped: number;
+  mock: boolean;
+  /** "org": Praxis im Nur-Lesen-Modus oder Löschung beantragt → nichts geplant, nichts versendet */
+  blocked?: "org";
+};
 
-/** Reserviert eine Erinnerung (Dedupe über reminder_log). false = schon vorhanden → nicht senden. */
-export async function claimReminder(org: string, r: PlannedReminder): Promise<string | null> {
-  const rows = await withOrg(org, (tx) =>
-    tx
+/** Höchstzahl der Versandversuche je Erinnerung (erster Versuch + Wiederholungen nach Fehlern) */
+export const REMINDER_MAX_ATTEMPTS = 3;
+/** Wartezeit nach einem Fehlversuch – der nächste Lauf (alle 15 Minuten) versucht es erneut, ein paralleler nicht */
+export const REMINDER_RETRY_MINUTES = 10;
+/** „in Versand“ ohne Ergebnis (Absturz zwischen Reservierung und Versand): danach gilt der Versuch als gescheitert */
+export const REMINDER_STALE_PENDING_MINUTES = 30;
+
+/**
+ * Reserviert eine Erinnerung (Dedupe über reminder_log). null = schon vorhanden → nicht senden.
+ *
+ * Ein Fehlversuch belegt den Schlüssel nicht endgültig (Logik-Review L-3): Eine fehlgeschlagene Zeile – oder eine, die
+ * seit REMINDER_STALE_PENDING_MINUTES „in Versand“ hängt – wird nach der Wartezeit erneut beansprucht, höchstens
+ * REMINDER_MAX_ATTEMPTS Versuche. „Gesendet“ bleibt gesendet, „Versand unklar“ wird nie wiederholt. Nach Terminbeginn gibt es keinen Versuch mehr: Geplant
+ * wird die 24-h-Erinnerung nur im Fenster R24_WINDOW vor dem Termin (planReminders).
+ */
+export async function claimReminder(org: string, r: PlannedReminder): Promise<{ id: string; attempts: number } | null> {
+  return withOrg(org, async (tx) => {
+    if (r.kind === "reminder_24h" && r.appointmentId) {
+      // Übergang: Bis zur Umstellung hieß der Schlüssel r24:<Termin> (ohne Tag). Eine damit in den letzten Stunden
+      // versendete Erinnerung gilt weiter – sonst bekämen beim Rollout alle Termine im Fenster eine zweite. Ältere
+      // Zeilen (Termin inzwischen verschoben) sperren nicht. Kann einige Tage nach dem Rollout entfallen.
+      const since = new Date(Date.now() - (R24_WINDOW.toHours - R24_WINDOW.fromHours + 1) * 3600_000);
+      const [legacy] = await tx
+        .select({ id: reminderLog.id })
+        .from(reminderLog)
+        .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.dedupeKey, r24LegacyKey(r.appointmentId)), inArray(reminderLog.status, ["sent", "pending"]), gt(reminderLog.at, since)))
+        .limit(1);
+      if (legacy) return null;
+    }
+    const rows = await tx
       .insert(reminderLog)
       .values({ organizationId: org, patientId: r.patientId, appointmentId: r.appointmentId, kind: r.kind, channel: r.channel, status: "pending", dedupeKey: r.dedupeKey })
-      .onConflictDoNothing({ target: [reminderLog.organizationId, reminderLog.dedupeKey] })
-      .returning({ id: reminderLog.id }),
-  );
-  return rows[0]?.id ?? null;
+      .onConflictDoUpdate({
+        target: [reminderLog.organizationId, reminderLog.dedupeKey],
+        set: { status: "pending", detail: null, channel: r.channel, attempts: sql`${reminderLog.attempts} + 1`, at: sql`now()` },
+        setWhere: sql`${reminderLog.attempts} < ${REMINDER_MAX_ATTEMPTS} and (
+          (${reminderLog.status} = 'failed' and ${reminderLog.at} < now() - make_interval(mins => ${REMINDER_RETRY_MINUTES}))
+          or (${reminderLog.status} = 'pending' and ${reminderLog.at} < now() - make_interval(mins => ${REMINDER_STALE_PENDING_MINUTES})))`,
+      })
+      .returning({ id: reminderLog.id, attempts: reminderLog.attempts });
+    return rows[0] ?? null;
+  });
 }
 
 type SendDeps = { getPort?: (org: string, provider: MessagingProvider) => Promise<MessagingPort> };
 
-/** Versendet geplante Erinnerungen einer Praxis: erst Log-Zeile (Dedupe), dann Versand, dann Status. */
+/**
+ * Versendet geplante Erinnerungen einer Praxis: erst Log-Zeile (Dedupe), dann Versand, dann Status, zuletzt der Verlauf.
+ *
+ * Direkt vor der Übergabe an den Anbieter steht die Zeile auf „unclear“: Bricht danach irgendetwas ab (Absturz,
+ * Datenbank nicht erreichbar, Zeitüberschreitung), wird nicht noch einmal gesendet. „failed“ – und damit eine
+ * Wiederholung – gibt es nur, wenn die Nachricht sicher nicht übergeben wurde (deliveryUnclear). Fehler bei einer Person
+ * halten den Lauf für die übrigen nicht auf. Protokolliert wird ohne personenbezogene Daten.
+ */
 export async function sendPlannedReminders(org: string, list: PlannedReminder[], deps: SendDeps = {}) {
   // E-Mail über den MailPort (Drosselung, Fehler-Audit), SMS/WhatsApp über die Registry
   const getPort = deps.getPort ?? ((o, p) => (p === "email_imap" ? mailMessagingPort(o, { purpose: "reminder" }) : adapterFor(o, p)));
-  const out = { sent: 0, failed: 0, duplicates: 0, mock: false };
+  const out = { sent: 0, failed: 0, unclear: 0, duplicates: 0, mock: false };
   const ports = new Map<MessagingProvider, MessagingPort | Error>();
+  const setLog = (id: string, status: "unclear" | "sent" | "failed", detail: string) =>
+    withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, id))));
+  const problem = (step: string, r: PlannedReminder, reminderId: string | null, e: unknown) => log.error("reminders.step_failed", { organizationId: org, step, kind: r.kind, reminderId, error: describeError(e) });
+
   for (const r of list) {
-    const logId = await claimReminder(org, r);
-    if (!logId) {
+    let claim: { id: string; attempts: number } | null;
+    try {
+      claim = await claimReminder(org, r);
+    } catch (e) {
+      problem("claim", r, null, e);
+      out.failed++;
+      continue;
+    }
+    if (!claim) {
       out.duplicates++;
       continue;
     }
+    const id = claim.id;
     const provider = PROVIDER[r.channel];
-    let status: "sent" | "failed" = "sent";
-    let detail: string;
+    let port: MessagingPort;
+    let externalId: string;
     try {
       if (!ports.has(provider)) ports.set(provider, await getPort(org, provider).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))));
-      const port = ports.get(provider)!;
-      if (port instanceof Error) throw port;
-      const res = await port.send({ to: r.to, body: r.body, subject: r.channel === "email" ? r.subject : undefined });
-      out.mock ||= port.isMock;
-      detail = port.isMock ? "Testmodus – nicht wirklich versendet" : `versendet (${res.externalId})`.slice(0, 200);
+      const p = ports.get(provider)!;
+      if (p instanceof Error) throw p;
+      port = p;
+      await setLog(id, "unclear", "an den Anbieter übergeben, Ergebnis nicht gespeichert – wird nicht wiederholt");
+      externalId = (await port.send({ to: r.to, body: r.body, subject: r.channel === "email" ? r.subject : undefined })).externalId;
+    } catch (e) {
+      const unclear = deliveryUnclear(e);
+      out[unclear ? "unclear" : "failed"]++;
+      const attempt = claim.attempts > 1 ? ` (Versuch ${claim.attempts} von ${REMINDER_MAX_ATTEMPTS})` : "";
+      const detail = unclear ? `Ausgang unklar: ${describeError(e)} – womöglich zugestellt, wird nicht wiederholt` : `${describeError(e)}${attempt}`;
+      await setLog(id, unclear ? "unclear" : "failed", detail.slice(0, 300)).catch((err: unknown) => problem("status", r, id, err));
+      continue;
+    }
+    // ab hier gilt: gesendet – nichts darf mehr zu einer Wiederholung führen
+    out.sent++;
+    out.mock ||= port.isMock;
+    await setLog(id, "sent", port.isMock ? "Testmodus – nicht wirklich versendet" : `versendet (${externalId})`.slice(0, 200)).catch((e: unknown) => problem("status", r, id, e));
+    try {
       await withOrg(org, (tx) =>
         tx.insert(messages).values({
           organizationId: org,
@@ -207,17 +308,13 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
           subject: r.channel === "email" ? r.subject : null,
           body: r.body,
           status: "answered",
-          externalId: res.externalId,
+          externalId,
           threadKey: r.to,
         }),
       );
-      out.sent++;
     } catch (e) {
-      status = "failed";
-      detail = describeError(e).slice(0, 300);
-      out.failed++;
+      problem("messages", r, id, e);
     }
-    await withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, logId))));
   }
   return out;
 }
@@ -225,16 +322,23 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
 /** Eine Praxis abarbeiten. */
 export async function runRemindersForOrg(org: { id: string; name: string; phone: string | null; settings: unknown }, now = new Date(), deps: SendDeps = {}): Promise<ReminderRunSummary> {
   const settings = parseReminderSettings((org.settings as Record<string, unknown> | null)?.reminders);
-  const empty = { organizationId: org.id, planned: 0, sent: 0, failed: 0, duplicates: 0, skipped: 0, mock: false };
+  const empty = { organizationId: org.id, planned: 0, sent: 0, failed: 0, unclear: 0, duplicates: 0, skipped: 0, mock: false };
   if (!settings.r24 && !settings.recall && !settings.braceCheck) return empty;
+  // Löschung beantragt oder Nur-Lesen-Modus (Abo/Testphase abgelaufen): im Namen der Praxis niemanden mehr anschreiben –
+  // weder Terminerinnerung noch Rückholung oder Spangen-Kontrolle (wie die Warteliste, src/server/waitlist.ts; L-2)
+  const [state] = await db
+    .select({ deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, pastDueSince: organizations.pastDueSince, seats: organizations.seats })
+    .from(organizations)
+    .where(eq(organizations.id, org.id));
+  if (!state || state.deletionRequestedAt || entitlements(state, now).readOnly) return { ...empty, blocked: "org" };
   const candidates = await withOrg(org.id, (tx) => loadReminderCandidates(tx, org.id, settings, { name: org.name, phone: org.phone }, now));
   const plan = planReminders(candidates);
   if (!plan.planned.length) return { ...empty, skipped: plan.skipped.length };
   const res = await sendPlannedReminders(org.id, plan.planned, deps);
   const summary = { organizationId: org.id, planned: plan.planned.length, skipped: plan.skipped.length, ...res };
-  if (res.sent || res.failed) {
-    await audit({ organizationId: org.id, action: "reminders.run", meta: { sent: res.sent, failed: res.failed, duplicates: res.duplicates, mock: res.mock } });
-    if (res.failed) await logSync(org.id, "sms", { direction: "out", ok: false, message: `Erinnerungen: ${res.failed} fehlgeschlagen (Details unter Einstellungen → Erinnerungen)` }).catch(() => undefined);
+  if (res.sent || res.failed || res.unclear) {
+    await audit({ organizationId: org.id, action: "reminders.run", meta: { sent: res.sent, failed: res.failed, unclear: res.unclear, duplicates: res.duplicates, mock: res.mock } });
+    if (res.failed || res.unclear) await logSync(org.id, "sms", { direction: "out", ok: false, message: `Erinnerungen: ${res.failed} fehlgeschlagen${res.unclear ? `, ${res.unclear} mit unklarem Versand` : ""} (Details unter Einstellungen → Erinnerungen)` }).catch(() => undefined);
   }
   return summary;
 }
@@ -258,6 +362,7 @@ export async function runReminders(opts: { now?: Date; organizationId?: string }
     organizations: orgs.length,
     sent: results.reduce((s, r) => s + r.sent, 0),
     failed: results.reduce((s, r) => s + r.failed, 0),
+    unclear: results.reduce((s, r) => s + r.unclear, 0),
     duplicates: results.reduce((s, r) => s + r.duplicates, 0),
     skipped: results.reduce((s, r) => s + r.skipped, 0),
     errors,
@@ -300,7 +405,7 @@ export async function loadReminderSettings(auth: AuthContext) {
 export async function runRemindersForPractice(auth: AuthContext) {
   assertCan(auth, "settings.manage");
   const r = await runReminders({ organizationId: auth.organization.id });
-  await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "reminders.run_manual", meta: { sent: r.sent, failed: r.failed } });
+  await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "reminders.run_manual", meta: { sent: r.sent, failed: r.failed, unclear: r.unclear } });
   return r;
 }
 

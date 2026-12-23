@@ -73,6 +73,7 @@ export default async function DataSettings() {
       subscriptionStatus: organizations.subscriptionStatus,
       stripeSubscriptionId: organizations.stripeSubscriptionId,
       currentPeriodEnd: organizations.currentPeriodEnd,
+      pastDueSince: organizations.pastDueSince,
       trialEndsAt: organizations.trialEndsAt,
       seats: organizations.seats,
       settings: organizations.settings,

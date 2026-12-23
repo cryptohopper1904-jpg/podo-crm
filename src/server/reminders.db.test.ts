@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import type { MessagingPort, OutboundMessage } from "@/integrations/types";
+import { berlinDateIso, dateDe } from "@/lib/format";
 import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
 (TEST_DB ? describe : describe.skip)("Erinnerungen (DB)", () => {
@@ -60,16 +61,226 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(log[0].log).toMatchObject({ kind: "reminder_24h", status: "sent", channel: "sms" });
   });
 
-  it("protokolliert Fehler und versucht nicht erneut", async () => {
+  const backdate = (org: string, minutes: number) =>
+    f.asOrg(org, (c) => c.query("update reminder_log set at = at - make_interval(mins => $2) where organization_id = $1", [org, minutes]));
+
+  it("fehlgeschlagene Erinnerung: nach Wartezeit erneut, höchstens 3 Versuche (L-3)", async () => {
     const org = await f.org();
     const p = await f.patient(org, { phoneMobile: "+49 170 3333333" });
     const planned = [{ kind: "recall" as const, dedupeKey: `recall:${p}:2026-11`, patientId: p, appointmentId: null, channel: "sms" as const, to: "+49 170 3333333", subject: "s", body: "b" }];
     const r1 = await mod.sendPlannedReminders(org, planned, { getPort: async () => port(true) });
     expect(r1).toMatchObject({ sent: 0, failed: 1 });
-    const r2 = await mod.sendPlannedReminders(org, planned, { getPort: async () => port() });
-    expect(r2).toMatchObject({ sent: 0, duplicates: 1 });
+    let log = await mod.reminderLogFor(org);
+    expect(log[0].log).toMatchObject({ status: "failed", detail: "Error", attempts: 1 }); // describeError gibt bewusst keine Upstream-Texte weiter
+    // sofort danach (z. B. paralleler Lauf): noch kein neuer Versuch
+    expect(await mod.sendPlannedReminders(org, planned, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
+    // nächster Lauf (15 Minuten später): zweiter Versuch, wieder Fehler; dritter Versuch gelingt
+    await backdate(org, 15);
+    expect(await mod.sendPlannedReminders(org, planned, { getPort: async () => port(true) })).toMatchObject({ sent: 0, failed: 1 });
+    log = await mod.reminderLogFor(org);
+    expect(log).toHaveLength(1);
+    expect(log[0].log).toMatchObject({ status: "failed", attempts: 2 });
+    expect(log[0].log.detail).toMatch(/Versuch 2 von 3/);
+    await backdate(org, 15);
+    expect(await mod.sendPlannedReminders(org, planned, { getPort: async () => port() })).toMatchObject({ sent: 1, failed: 0 });
+    log = await mod.reminderLogFor(org);
+    expect(log[0].log).toMatchObject({ status: "sent", attempts: 3 });
+    // gesendet bleibt gesendet
+    await backdate(org, 600);
+    expect(await mod.sendPlannedReminders(org, planned, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
+  });
+
+  it("nach drei Fehlversuchen ist Schluss; hängengebliebenes „in Versand“ wird nach 30 Minuten übernommen (L-3)", async () => {
+    const org = await f.org();
+    const p = await f.patient(org, { phoneMobile: "+49 170 3333334" });
+    const planned = [{ kind: "recall" as const, dedupeKey: `recall:${p}:2026-11`, patientId: p, appointmentId: null, channel: "sms" as const, to: "+49 170 3333334", subject: "s", body: "b" }];
+    for (let i = 0; i < 3; i++) {
+      expect(await mod.sendPlannedReminders(org, planned, { getPort: async () => port(true) })).toMatchObject({ failed: 1 });
+      await backdate(org, 15);
+    }
+    expect(await mod.sendPlannedReminders(org, planned, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
+    expect((await mod.reminderLogFor(org))[0].log).toMatchObject({ status: "failed", attempts: 3 });
+
+    // Absturz zwischen Reservierung und Versand: Zeile bleibt „pending“
+    const q = await f.patient(org, { lastName: "Zwei", phoneMobile: "+49 170 3333335" });
+    const stuck = [{ ...planned[0], dedupeKey: `recall:${q}:2026-11`, patientId: q }];
+    expect(await mod.claimReminder(org, stuck[0])).not.toBeNull();
+    await backdate(org, 20);
+    expect(await mod.sendPlannedReminders(org, stuck, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
+    await backdate(org, 20);
+    expect(await mod.sendPlannedReminders(org, stuck, { getPort: async () => port() })).toMatchObject({ sent: 1 });
+  });
+
+  it("verschobener Termin bekommt eine neue 24-h-Erinnerung; gleiche Erinnerung am selben Tag nicht doppelt (L-4)", async () => {
+    const settings = { reminders: { r24: true } };
+    const org = await f.org({ settings });
+    const p = await f.patient(org, { phoneMobile: "+49 170 4444444" });
+    await f.consent(org, p, "sms_reminders");
+    const now = new Date();
+    const start = new Date(now.getTime() + 24 * 3600_000);
+    const id = await f.asOrg(org, async (c) => (await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned') returning id", [org, p, start, new Date(start.getTime() + 30 * 60_000)])).rows[0].id as string);
+    const o = { id: org, name: "Testpraxis Fuß", phone: null, settings };
+    const run = (at: Date) => mod.runRemindersForOrg(o, at, { getPort: async () => port() });
+    expect(await run(now)).toMatchObject({ sent: 1 });
+    // nur die Uhrzeit ändert sich (15 Minuten später, gleicher Tag aus Sicht der Erinnerung) → nichts doppelt
+    const sameDay = new Date(start.getTime() + (berlinDateIso(new Date(start.getTime() + 15 * 60_000)) === berlinDateIso(start) ? 15 : -15) * 60_000);
+    await f.asOrg(org, (c) => c.query("update appointments set starts_at = $2, ends_at = $3 where id = $1", [id, sameDay, new Date(sameDay.getTime() + 30 * 60_000)]));
+    expect(await run(now)).toMatchObject({ sent: 0, duplicates: 1 });
+    // zwei Tage weiter verschoben → am Vortag des neuen Termins kommt eine neue Erinnerung mit der neuen Zeit
+    const moved = new Date(start.getTime() + 48 * 3600_000);
+    await f.asOrg(org, (c) => c.query("update appointments set starts_at = $2, ends_at = $3 where id = $1", [id, moved, new Date(moved.getTime() + 30 * 60_000)]));
+    expect(await run(now)).toMatchObject({ planned: 0 });
+    const before = sent.length;
+    expect(await run(new Date(now.getTime() + 48 * 3600_000))).toMatchObject({ sent: 1 });
+    expect(sent.length).toBe(before + 1);
+    expect(sent.at(-1)?.body).toContain(dateDe(moved));
+    expect((await mod.reminderLogFor(org)).filter((l) => l.log.kind === "reminder_24h")).toHaveLength(2);
+  });
+
+  it("Übergang: Erinnerung mit altem Schlüssel (ohne Tag) aus den letzten Stunden zählt weiter als gesendet (L-4)", async () => {
+    const settings = { reminders: { r24: true } };
+    const org = await f.org({ settings });
+    const p = await f.patient(org, { phoneMobile: "+49 170 4444445" });
+    await f.consent(org, p, "sms_reminders");
+    const start = new Date(Date.now() + 24 * 3600_000);
+    const id = await f.asOrg(org, async (c) => (await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned') returning id", [org, p, start, new Date(start.getTime() + 30 * 60_000)])).rows[0].id as string);
+    await f.asOrg(org, (c) => c.query("insert into reminder_log (organization_id, patient_id, appointment_id, kind, channel, status, dedupe_key) values ($1,$2,$3,'reminder_24h','sms','sent',$4)", [org, p, id, `r24:${id}`]));
+    const o = { id: org, name: "Testpraxis Fuß", phone: null, settings };
+    expect(await mod.runRemindersForOrg(o, new Date(), { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
+  });
+
+  it("Nur-Lesen-Modus und Löschantrag: keine Erinnerung, keine Rückholung (L-2)", async () => {
+    const settings = { reminders: { r24: true, recall: true } };
+    const mk = async (sql: string) => {
+      const org = await f.org({ settings });
+      await f.pool.query(`update organizations set ${sql} where id = $1`, [org]);
+      const p = await f.patient(org, { phoneMobile: "+49 170 5555555" });
+      await f.consent(org, p, "sms_reminders");
+      const start = new Date(Date.now() + 24 * 3600_000);
+      const old = new Date(Date.now() - 70 * 86400_000);
+      const q = await f.patient(org, { lastName: "Rückhol", phoneMobile: "+49 170 5555556" });
+      await f.consent(org, q, "sms_reminders");
+      await f.asOrg(org, async (c) => {
+        await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned')", [org, p, start, new Date(start.getTime() + 30 * 60_000)]);
+        await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'done')", [org, q, old, new Date(old.getTime() + 30 * 60_000)]);
+      });
+      return { id: org, name: "Testpraxis Fuß", phone: null, settings };
+    };
+    const before = sent.length;
+    // Gegenprobe: aktive Praxis versendet beides
+    expect(await mod.runRemindersForOrg(await mk("plan = 'starter', subscription_status = 'active'"), new Date(), { getPort: async () => port() })).toMatchObject({ sent: 2 });
+    expect(sent.length).toBe(before + 2);
+    for (const state of [
+      "deletion_requested_at = now()",
+      "plan = 'trial', subscription_status = 'trialing', trial_ends_at = now() - interval '1 day'",
+      "plan = 'starter', subscription_status = 'canceled', current_period_end = now() - interval '20 days'",
+    ]) {
+      const o = await mk(state);
+      const r = await mod.runRemindersForOrg(o, new Date(), { getPort: async () => port() });
+      expect(r).toMatchObject({ planned: 0, sent: 0, blocked: "org" });
+      expect(await mod.reminderLogFor(o.id)).toHaveLength(0);
+    }
+    expect(sent.length).toBe(before + 2);
+  });
+
+  it("Rückholung: dokumentierte Behandlung ohne Kalendertermin zählt als letzter Besuch (L-8)", async () => {
+    const settings = { reminders: { recall: true } };
+    const org = await f.org({ settings });
+    const user = await f.user(org);
+    const o = { id: org, name: "Testpraxis Fuß", phone: null, settings };
+    const mk = async (lastName: string, phone: string) => {
+      const p = await f.patient(org, { lastName, phoneMobile: phone });
+      await f.consent(org, p, "sms_reminders");
+      return p;
+    };
+    const rec = (p: string, daysAgo: number) =>
+      f.asOrg(org, (c) => c.query("insert into treatment_records (organization_id, patient_id, author_id, treated_at, hash) values ($1,$2,$3,$4,md5(random()::text))", [org, p, user, new Date(Date.now() - daysAgo * 86400_000)]));
+    const done = (p: string, daysAgo: number) => {
+      const s = new Date(Date.now() - daysAgo * 86400_000);
+      return f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'done')", [org, p, s, new Date(s.getTime() + 30 * 60_000)]));
+    };
+    // A: letzter Termin vor 10 Wochen, Behandlung ohne Termin vor 1 Woche → keine Rückholung
+    const a = await mk("Kürzlich", "+49 170 6666661");
+    await done(a, 70);
+    await rec(a, 7);
+    // B: nie ein Kalendertermin, nur Doku vor 10 Wochen → Rückholung
+    const b = await mk("NurDoku", "+49 170 6666662");
+    await rec(b, 70);
+    // C: Termin vor 10 Wochen, ältere Doku → Rückholung (spätestes Datum zählt)
+    const c = await mk("Termin", "+49 170 6666663");
+    await done(c, 70);
+    await rec(c, 100);
+    const r = await mod.runRemindersForOrg(o, new Date(), { getPort: async () => port() });
+    expect(r).toMatchObject({ sent: 2 });
     const log = await mod.reminderLogFor(org);
-    expect(log[0].log.status).toBe("failed");
-    expect(log[0].log.detail).toBe("Error"); // describeError gibt bewusst keine Upstream-Texte weiter
+    expect(log.map((l) => l.log.patientId).sort()).toEqual([b, c].sort());
+  });
+
+  const recallTo = (p: string, phone: string, patch: Record<string, unknown> = {}) => ({ kind: "recall" as const, dedupeKey: `recall:${p}:2026-12`, patientId: p, appointmentId: null, channel: "sms" as const, to: phone, subject: "s", body: "b", ...patch });
+
+  it("Speichern im Verlauf scheitert nach dem Versand: gilt als gesendet, kein zweiter Versand, der Lauf geht weiter", async () => {
+    const org = await f.org();
+    const a = await f.patient(org, { phoneMobile: "+49 170 7777771" });
+    const b = await f.patient(org, { lastName: "Zwei", phoneMobile: "+49 170 7777772" });
+    // NUL-Zeichen im Betreff: PostgreSQL lehnt den Eintrag in messages ab
+    const list = [recallTo(a, "a@example.org", { channel: "email", subject: "Betreff\u0000" }), recallTo(b, "+49 170 7777772")];
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const before = sent.length;
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => port() })).toMatchObject({ sent: 2, failed: 0 });
+    // protokolliert ohne personenbezogene Daten
+    expect(err).toHaveBeenCalled();
+    expect(JSON.stringify(err.mock.calls)).not.toMatch(/example\.org|Betreff|7777771/);
+    err.mockRestore();
+    expect((await mod.reminderLogFor(org)).map((l) => l.log.status)).toEqual(["sent", "sent"]);
+    await backdate(org, 600);
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 2 });
+    expect(sent.length).toBe(before + 2);
+  });
+
+  it("Status „gesendet“ lässt sich nicht speichern: kein zweiter Versand nach 30 Minuten, die übrigen Personen werden bedient", async () => {
+    const org = await f.org();
+    const a = await f.patient(org, { phoneMobile: "+49 170 7777773" });
+    const b = await f.patient(org, { lastName: "Zwei", phoneMobile: "+49 170 7777774" });
+    const list = [recallTo(a, "+49 170 7777773"), recallTo(b, "+49 170 7777774")];
+    let n = 0;
+    // NUL-Zeichen in der Kennung des Anbieters: weder reminder_log noch messages lassen sich schreiben
+    const broken: MessagingPort = { ...port(), isMock: false, send: async () => ({ externalId: n++ === 0 ? "x\u0000" : `ok${n}` }) };
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => broken })).toMatchObject({ sent: 2 });
+    err.mockRestore();
+    expect(n).toBe(2);
+    const status = async (p: string) => (await mod.reminderLogFor(org)).find((l) => l.log.patientId === p)!.log.status;
+    expect(await status(b)).toBe("sent");
+    expect(await status(a)).toBe("unclear");
+    await backdate(org, 600);
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => broken })).toMatchObject({ sent: 0, duplicates: 2 });
+    expect(n).toBe(2);
+  });
+
+  it("unklarer Ausgang (Zeitüberschreitung nach der Übergabe) wird nicht wiederholt", async () => {
+    const org = await f.org();
+    const p = await f.patient(org, { phoneMobile: "+49 170 7777775" });
+    const list = [recallTo(p, "+49 170 7777775")];
+    const timeout: MessagingPort = { ...port(), send: async () => Promise.reject(new DOMException("The operation timed out", "TimeoutError")) };
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => timeout })).toMatchObject({ sent: 0, failed: 0, unclear: 1 });
+    const [l] = await mod.reminderLogFor(org);
+    expect(l.log).toMatchObject({ status: "unclear", attempts: 1 });
+    expect(l.log.detail).toMatch(/nicht wiederholt/);
+    await backdate(org, 600);
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
+  });
+
+  it("hängendes „in Versand“ zählt nur 30 Minuten als letzte Rückholung", async () => {
+    const settings = { reminders: { recall: true } };
+    const org = await f.org({ settings });
+    const p = await f.patient(org, { phoneMobile: "+49 170 7777776" });
+    const last = async () => {
+      const c = await import("@/db").then(({ withOrg }) => withOrg(org, (tx) => mod.loadReminderCandidates(tx, org, mod.parseReminderSettings(settings.reminders), { name: "T", phone: null })));
+      return c.lastRecallAt.has(p);
+    };
+    expect(await mod.claimReminder(org, recallTo(p, "+49 170 7777776"))).not.toBeNull();
+    expect(await last()).toBe(true);
+    await backdate(org, 40);
+    expect(await last()).toBe(false);
   });
 });
