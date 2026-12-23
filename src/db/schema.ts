@@ -1001,7 +1001,7 @@ export const reminderLog = pgTable(
     /** reminder_24h | recall | brace_check | birthday */
     kind: text("kind").notNull(),
     channel: channelEnum("channel").notNull(),
-    /** pending | sent | skipped | failed | unclear (an den Anbieter übergeben, Ergebnis unbekannt – nie wiederholen) */
+    /** pending | sent | skipped | failed | deferred (Mail-Kontingent erreicht, wird erneut versucht) | unclear (an den Anbieter übergeben, Ergebnis unbekannt – nie wiederholen) */
     status: text("status").notNull(),
     detail: text("detail"),
     dedupeKey: text("dedupe_key").notNull(),

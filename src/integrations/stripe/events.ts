@@ -1,6 +1,7 @@
 /**
  * Übersetzt Stripe-Events in Änderungen am Abo einer Praxis (rein, ohne DB – testbar).
- * Verarbeitet: checkout.session.completed, customer.subscription.created/updated/deleted, invoice.payment_failed.
+ * Verarbeitet: checkout.session.completed, customer.subscription.created/updated/deleted, invoice.payment_failed,
+ * invoice.paid.
  */
 import { isPaidPlan, PLANS, type PaidPlan } from "@/lib/plans";
 import type { PriceIds } from "./stripe";
@@ -12,6 +13,7 @@ export const HANDLED_EVENTS = [
   "customer.subscription.updated",
   "customer.subscription.deleted",
   "invoice.payment_failed",
+  "invoice.paid",
 ] as const;
 
 export type OrgBillingPatch = {
@@ -34,6 +36,14 @@ export type BillingUpdate = {
    * Landet in organizations.settings.billingCancelAtPeriodEnd (src/lib/subscription-cancel.ts).
    */
   cancelAtPeriodEnd?: boolean;
+  /**
+   * Das Event belegt eine Zahlung (nur dann endet der Zahlungsverzug, src/server/past-due.ts). Der Status „active“ allein
+   * belegt sie nicht: Bei Lastschrift ist ein neues Abo laut Stripe sofort aktiv, die Zahlung läuft noch
+   * (https://docs.stripe.com/billing/subscriptions/overview, Abschnitt zu verzögerten Zahlungsarten).
+   */
+  paid?: boolean;
+  /** invoice.paid: erste Rechnung des Abos (davor kann keine weitere offen sein) */
+  firstInvoice?: boolean;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -96,6 +106,24 @@ function periodEnd(sub: Record<string, unknown>): Date | undefined {
   return ends.length ? new Date(Math.max(...ends.map((d) => d.getTime()))) : undefined;
 }
 
+/** So weit muss die laufende Periode nach dem Abo-Beginn starten, damit sie sicher eine Verlängerung ist (Lastschrift scheitert deutlich früher). */
+const RENEWED_AFTER_SEC = 20 * 86_400;
+
+/**
+ * Belegt ein aktives Abo eine Zahlung? Ja, wenn es aus dem Verzug (past_due/unpaid) wieder aktiv wurde – das geht erst
+ * nach dem Begleichen – oder schon verlängert ist: Die erste Zahlung kann dann nicht mehr offen sein (Rückfallweg, falls
+ * invoice.paid am Stripe-Webhook nicht eingerichtet ist).
+ */
+function activeAfterPayment(ev: StripeEvent, sub: Record<string, unknown>): boolean {
+  if (sub.status !== "active") return false;
+  const before = obj(ev.data.previous_attributes).status;
+  if (before === "past_due" || before === "unpaid") return true;
+  const items = Array.isArray(obj(sub.items).data) ? (obj(sub.items).data as unknown[]) : [];
+  const start = [sub.current_period_start, ...items.map((i) => obj(i).current_period_start)].find((v): v is number => typeof v === "number");
+  const begun = typeof sub.start_date === "number" ? sub.start_date : null;
+  return start !== undefined && begun !== null && start - begun > RENEWED_AFTER_SEC;
+}
+
 export function billingUpdateFromEvent(ev: StripeEvent, prices: PriceIds): BillingUpdate | null {
   const o = obj(ev.data.object);
   switch (ev.type) {
@@ -120,7 +148,7 @@ export function billingUpdateFromEvent(ev: StripeEvent, prices: PriceIds): Billi
       if (customer) patch.stripeCustomerId = customer;
       if (sub) patch.stripeSubscriptionId = sub;
       // neues Abo: nie gekündigt
-      return { organizationId: uuid(o.client_reference_id) ?? uuid(meta.organizationId), customerId: customer, patch, ...(sub ? { cancelAtPeriodEnd: false } : {}) };
+      return { organizationId: uuid(o.client_reference_id) ?? uuid(meta.organizationId), customerId: customer, patch, ...(paid && o.payment_status !== "no_payment_required" ? { paid: true } : {}), ...(sub ? { cancelAtPeriodEnd: false } : {}) };
     }
     case "customer.subscription.created":
     case "customer.subscription.updated":
@@ -140,11 +168,22 @@ export function billingUpdateFromEvent(ev: StripeEvent, prices: PriceIds): Billi
       if (sid) patch.stripeSubscriptionId = sid;
       if (customer) patch.stripeCustomerId = customer;
       const cancelAtPeriodEnd = ev.type === "customer.subscription.deleted" ? false : o.cancel_at_period_end === true || (typeof o.cancel_at === "number" && o.cancel_at > 0);
-      return { organizationId: uuid(obj(o.metadata).organizationId), customerId: customer, patch, cancelAtPeriodEnd };
+      return { organizationId: uuid(obj(o.metadata).organizationId), customerId: customer, patch, cancelAtPeriodEnd, ...(activeAfterPayment(ev, o) ? { paid: true } : {}) };
     }
     case "invoice.payment_failed": {
       const customer = idOf(o.customer);
       return { organizationId: uuid(obj(obj(obj(o.parent).subscription_details).metadata).organizationId), customerId: customer, patch: { subscriptionStatus: "past_due" } };
+    }
+    case "invoice.paid": {
+      // Rechnungen über 0 € (z. B. Beginn einer Testphase) belegen keine Zahlung
+      if (!(typeof o.total === "number" && o.total > 0)) return null;
+      return {
+        organizationId: uuid(obj(obj(obj(o.parent).subscription_details).metadata).organizationId),
+        customerId: idOf(o.customer),
+        patch: {},
+        paid: true,
+        firstInvoice: o.billing_reason === "subscription_create",
+      };
     }
     default:
       return null;

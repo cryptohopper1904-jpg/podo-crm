@@ -37,7 +37,7 @@ export const INVITES_PER_HOUR = 20;
 const inviteLimiter = createRateLimiter({ windowMs: 3600_000, max: INVITES_PER_HOUR });
 const INVITE_LIMIT = `Zu viele Einladungen in kurzer Zeit (höchstens ${INVITES_PER_HOUR} je Stunde). Bitte später erneut versuchen.`;
 
-export type InviteResult = { ok: true; userId: string } | { error: string };
+export type InviteResult = { ok: true; userId: string; membershipId: string } | { error: string };
 
 async function currentSeatBilling(tx: Tx, org: string) {
   const [o] = await tx.select({ plan: organizations.plan, seats: organizations.seats }).from(organizations).where(eq(organizations.id, org));
@@ -74,8 +74,11 @@ export async function inviteMember(org: string, input: { name: string; email: st
       // Tarif frisch unter der Sperre lesen; ausstehende Einladungen zählen als belegt (usedSeats)
       const problem = seatProblem(await currentSeatBilling(tx, org), await usedSeats(org, tx), input.role);
       if (problem) throw new Abort(problem);
-      await tx.insert(memberships).values({ organizationId: org, userId: user.id, role: input.role, active: false, invitePending: true, inviteAuto: created });
-      return { ok: true as const, userId: user.id };
+      const [m] = await tx
+        .insert(memberships)
+        .values({ organizationId: org, userId: user.id, role: input.role, active: false, invitePending: true, inviteAuto: created })
+        .returning({ id: memberships.id });
+      return { ok: true as const, userId: user.id, membershipId: m.id };
     });
   } catch (e) {
     // Abbruch rollt die Transaktion zurück (auch ein eben angelegtes Konto)

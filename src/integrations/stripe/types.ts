@@ -70,7 +70,8 @@ export interface StripeEvent {
   type: string;
   created: number;
   livemode?: boolean;
-  data: { object: Record<string, unknown> };
+  /** previous_attributes: nur bei *.updated – die geänderten Felder mit ihrem alten Wert */
+  data: { object: Record<string, unknown>; previous_attributes?: Record<string, unknown> };
 }
 
 export interface BillingPort {

@@ -55,13 +55,38 @@ export const MAIL_RELAY_TRIAL_PER_DAY = Math.max(1, Number(process.env.MAIL_RELA
 const relayLimiter = createRateLimiter({ windowMs: 24 * 3600_000, max: MAIL_RELAY_TRIAL_PER_DAY });
 export const relayRestricted = (o: { plan: string; subscriptionStatus: string }) => o.plan === "trial" || o.plan === "free" || o.subscriptionStatus === "trialing";
 
+/**
+ * Eigenes Tageskontingent für Terminerinnerungen (Standard 100, MAIL_RELAY_TRIAL_REMINDERS_PER_DAY) – sonst gingen in einer
+ * normal ausgelasteten Praxis Erinnerungen verloren, sobald 20 andere E-Mails verschickt sind. Kein Schlupfloch für Spam:
+ *  - Nur `quota: "appointment_reminder"` nutzt es; das setzt allein src/server/reminders.ts für die 24-h-Erinnerung (fester
+ *    Text, echter Termin, Person mit Einwilligung, je Termin eine). Rückholung, Warteliste, Belege … zählen zu den 20.
+ *  - Enthält der Text einen Link oder eine Web-Adresse (über Praxisname/Telefon eingeschleust), gilt das kleine Kontingent.
+ *  - Höchstens REMINDERS_PER_RECIPIENT Erinnerungen je Empfängeradresse und Tag.
+ */
+export const MAIL_RELAY_TRIAL_REMINDERS_PER_DAY = Math.max(1, Number(process.env.MAIL_RELAY_TRIAL_REMINDERS_PER_DAY) || 100);
+export const REMINDERS_PER_RECIPIENT = 20;
+const reminderRelayLimiter = createRateLimiter({ windowMs: 24 * 3600_000, max: MAIL_RELAY_TRIAL_REMINDERS_PER_DAY });
+const reminderRecipientLimiter = createRateLimiter({ windowMs: 24 * 3600_000, max: REMINDERS_PER_RECIPIENT, maxKeys: 50_000 });
+const LINK_RE = /https?:|www\.|[a-z0-9-]\.[a-z]{2,}\/\S|[a-z0-9-]\.(?:com|net|org|info|biz|io|de|eu|at|ch|ru|xyz|top|shop|site|online|app|link|me|co)\b/i;
+export type MailQuota = "default" | "appointment_reminder";
+
 export class MailRelayLimitError extends MailSendError {
-  constructor() {
+  constructor(quota: MailQuota = "default") {
     super(
-      `In der Testphase und im Kostenlos-Tarif sind über den PodoHero-Mailserver höchstens ${MAIL_RELAY_TRIAL_PER_DAY} E-Mails je Tag möglich. Für mehr bitte einen eigenen E-Mail-Zugang hinterlegen (Einstellungen → Schnittstellen → E-Mail) oder einen Tarif buchen.`,
+      quota === "appointment_reminder"
+        ? `In der Testphase und im Kostenlos-Tarif sind über den PodoHero-Mailserver höchstens ${MAIL_RELAY_TRIAL_REMINDERS_PER_DAY} Terminerinnerungen je Tag möglich. Für mehr bitte einen eigenen E-Mail-Zugang hinterlegen (Einstellungen → Schnittstellen → E-Mail) oder einen Tarif buchen.`
+        : `In der Testphase und im Kostenlos-Tarif sind über den PodoHero-Mailserver höchstens ${MAIL_RELAY_TRIAL_PER_DAY} E-Mails je Tag möglich. Für mehr bitte einen eigenen E-Mail-Zugang hinterlegen (Einstellungen → Schnittstellen → E-Mail) oder einen Tarif buchen.`,
       "RELAY_LIMIT",
     );
     this.name = "MailRelayLimitError";
+  }
+}
+
+/** Zu viele Terminerinnerungen an dieselbe Adresse (Schutz vor Missbrauch des größeren Kontingents) */
+export class MailRecipientLimitError extends MailSendError {
+  constructor() {
+    super(`Höchstens ${REMINDERS_PER_RECIPIENT} Terminerinnerungen je Tag an dieselbe E-Mail-Adresse.`, "RECIPIENT_LIMIT");
+    this.name = "MailRecipientLimitError";
   }
 }
 
@@ -69,7 +94,11 @@ export class MailRelayLimitError extends MailSendError {
 export const _resetMailRateLimit = () => {
   limiter.reset();
   relayLimiter.reset();
+  reminderRelayLimiter.reset();
+  reminderRecipientLimiter.reset();
 };
+/** Versand nur wegen eines Kontingents abgelehnt (nichts übergeben) – später erneut versuchen, kein Fehlversuch */
+export const isMailQuotaError = (e: unknown): e is MailSendError => e instanceof MailRelayLimitError || e instanceof MailRecipientLimitError || e instanceof MailRateLimitError;
 let factoryOverride: TransportFactory | undefined;
 /** nur für Tests: nodemailer-Transport ersetzen */
 export const _setTransportFactory = (f: TransportFactory | undefined) => {
@@ -144,7 +173,26 @@ export function platformMailPort(env: Record<string, string | undefined> = proce
   return mailAdapterFor(settings, factoryOverride);
 }
 
-export type MailContext = { purpose: string; userId?: string | null; entity?: string; entityId?: string };
+export type MailContext = {
+  purpose: string;
+  /** Kontingent auf dem Plattform-Server (nur Terminerinnerungen haben ein eigenes) */
+  quota?: MailQuota;
+  userId?: string | null;
+  entity?: string;
+  entityId?: string;
+};
+
+/** Tageskontingent auf dem Plattform-Server belegen; wirft, wenn es erreicht ist (dann wird nichts gezählt) */
+function takeRelay(org: string, quota: MailQuota, to?: string): void {
+  if (quota !== "appointment_reminder") {
+    if (!relayLimiter.take(org)) throw new MailRelayLimitError();
+    return;
+  }
+  const recipient = `${org}:${(to ?? "").trim().toLowerCase()}`;
+  if (reminderRelayLimiter.exceeded(org)) throw new MailRelayLimitError(quota);
+  if (!reminderRecipientLimiter.take(recipient)) throw new MailRecipientLimitError();
+  reminderRelayLimiter.take(org);
+}
 
 /**
  * Bereitet einen Versand vor: Drosselung, Versandweg (Verbindung/Zugangsdaten) und – mit `branded` – Logo/Praxisname
@@ -155,8 +203,11 @@ export type MailContext = { purpose: string; userId?: string | null; entity?: st
  * Verbraucht ein Drossel-Kontingent: erst aufrufen, wenn die Nachricht fertig ist. Genau EIN `send` pro Vorbereitung
  * (ein zweiter Aufruf wirft), danach genau einmal `failed` oder `succeeded`.
  */
-export async function prepareMail(org: string, ctx: MailContext, opts: { branded?: boolean } = {}) {
+export async function prepareMail(org: string, ctx: MailContext, opts: { branded?: boolean; to?: string } = {}) {
   const fail = async (err: Error) => {
+    // Terminerinnerung nur zurückgestellt: steht sichtbar im Erinnerungs-Protokoll; der Lauf versucht es alle 15 Minuten
+    // erneut – ohne jedes Mal einen Eintrag im Protokoll der Praxis zu hinterlassen
+    if (ctx.quota === "appointment_reminder" && isMailQuotaError(err)) return err;
     const message = err.message.slice(0, 300);
     await audit({ organizationId: org, userId: ctx.userId ?? null, action: "mail.failed", entity: ctx.entity, entityId: ctx.entityId, meta: { purpose: ctx.purpose, error: message, code: (err as MailSendError).code ?? null } }).catch(() => undefined);
     await logSync(org, "email_imap", { direction: "out", ok: false, message: `E-Mail (${ctx.purpose}): ${message}`, entity: ctx.entity, entityId: ctx.entityId }).catch(() => undefined);
@@ -171,7 +222,7 @@ export async function prepareMail(org: string, ctx: MailContext, opts: { branded
     port = r.port;
     // ab hier synchron: Stundengrenze (ggf. inzwischen durch parallele Mails erreicht) vor der Tagesgrenze, erst dann zählen
     if (limiter.exceeded(org)) throw new MailRateLimitError();
-    if (!port.isMock && port.source === "platform" && relayRestricted(r.practice) && !relayLimiter.take(org)) throw new MailRelayLimitError();
+    if (!port.isMock && port.source === "platform" && relayRestricted(r.practice)) takeRelay(org, ctx.quota ?? "default", opts.to);
     limiter.take(org);
   } catch (e) {
     throw await fail(e instanceof MailNotConfiguredError || e instanceof MailSendError ? e : toMailError(e));
@@ -213,7 +264,8 @@ export type PreparedMail = Awaited<ReturnType<typeof prepareMail>>;
  * Fehler werden immer protokolliert (Audit + Sync-Protokoll), nie mit Passwort oder Server-Antwort.
  */
 export async function sendMail(org: string, msg: MailMessage, ctx: MailContext): Promise<{ messageId: string; mock: boolean }> {
-  const mail = await prepareMail(org, ctx);
+  const quota = ctx.quota === "appointment_reminder" && LINK_RE.test(`${msg.subject} ${msg.text}`) ? "default" : ctx.quota;
+  const mail = await prepareMail(org, { ...ctx, quota }, { to: msg.to });
   try {
     const res = await mail.send(msg);
     await mail.succeeded();

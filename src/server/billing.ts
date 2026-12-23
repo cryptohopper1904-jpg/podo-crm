@@ -9,7 +9,7 @@ import { freeSwitchProblem, SEAT_FREE_ROLES } from "@/lib/plans";
 import { readonlyExpiry } from "@/lib/readonly-expiry";
 import { hasRunningSubscription } from "@/lib/subscription-cancel";
 import { removeUnusedInviteAccount } from "./invite-accounts";
-import { pastDueSinceSet } from "./past-due";
+import { lapsedSince, pastDueSinceSet } from "./past-due";
 import { countedPatients } from "./patient-limit";
 import { stopAutoDeletion } from "./readonly-expiry";
 
@@ -48,10 +48,23 @@ export async function processBillingEvent(ev: StripeEvent, opts: { prices?: Pric
     if (org.stripeCustomerId && upd.customerId && org.stripeCustomerId !== upd.customerId) {
       return done("unassigned", org.id, "Stripe-Kunde passt nicht zur Praxis");
     }
+    // Bezahlte Rechnung des aktuellen Abos: beendet nur den Zahlungsverzug. Status, Tarif und Event-Stand kommen aus den
+    // Abo-Events (die in beliebiger Reihenfolge eintreffen). Ist die Praxis noch im Verzug, kann eine weitere Rechnung
+    // offen sein – dann entscheidet der Wechsel des Abos auf „active“; nur vor der ersten Rechnung gibt es keine andere.
+    const paidAt = new Date(ev.created * 1000);
+    const endsPastDue = !!upd.paid && !!org.pastDueSince && org.pastDueSince <= paidAt;
+    if (ev.type === "invoice.paid") {
+      if (!org.stripeSubscriptionId || invoiceSubscriptionId(ev) !== org.stripeSubscriptionId) return done("ignored", org.id, "Rechnung eines alten/fremden Abos");
+      if (!endsPastDue || (org.subscriptionStatus === "past_due" && !upd.firstInvoice)) return done("ignored", org.id, "kein Zahlungsverzug zu beenden");
+      await clearPastDue(tx, org.id, ev);
+      return done("processed", org.id);
+    }
     // Reihenfolge: ältere Abo-Events überschreiben keine neueren
     const settings = (org.settings ?? {}) as Record<string, unknown>;
     const last = typeof settings.billingLastEventAt === "number" ? settings.billingLastEventAt : 0;
     if ((ev.type.startsWith("customer.subscription.") || ev.type.startsWith("invoice.")) && ev.created < last) {
+      // … belegen aber weiterhin eine Zahlung (writeCancelState hebt den Event-Stand an und kann sie überholen)
+      if (endsPastDue && org.subscriptionStatus === "active" && upd.patch.stripeSubscriptionId === org.stripeSubscriptionId) await clearPastDue(tx, org.id, ev);
       return done("ignored", org.id, "veraltetes Event");
     }
 
@@ -87,7 +100,7 @@ export async function processBillingEvent(ev: StripeEvent, opts: { prices?: Pric
       cancelAtPeriodEnd: upd.cancelAtPeriodEnd,
       // Abo beendet oder neues Abo abgeschlossen: Herkunft und Fehlermerker einer früheren Kündigung entfallen
       reset: ev.type === "customer.subscription.deleted" || ev.type === "checkout.session.completed",
-    });
+    }, { paid: upd.paid, lapsed: lapsedSince(org, paidAt) });
     await tx.insert(auditLog).values({
       organizationId: org.id,
       action: "billing.event",
@@ -99,6 +112,12 @@ export async function processBillingEvent(ev: StripeEvent, opts: { prices?: Pric
     if (!readonlyExpiry({ ...org, ...upd.patch })) await stopAutoDeletion(tx, org.id, { trigger: `billing:${ev.type}` });
     return done("processed", org.id);
   });
+}
+
+/** Zahlungsverzug beenden, ohne Status oder Event-Stand anzufassen (nur bei belegter Zahlung) */
+async function clearPastDue(tx: Tx, organizationId: string, ev: StripeEvent) {
+  await withBillingWrite(tx, (bw) => bw.update(organizations).set({ pastDueSince: null }).where(eq(organizations.id, organizationId)));
+  await tx.insert(auditLog).values({ organizationId, action: "billing.event", entity: "billing_event", entityId: ev.id, meta: { type: ev.type, pastDueEnded: true } });
 }
 
 async function findOrg(tx: Tx, organizationId: string | null, customerId: string | null) {
@@ -133,6 +152,7 @@ async function applyPatch(
   patch: OrgBillingPatch,
   lastEventAt?: number,
   cancel: { cancelAtPeriodEnd?: boolean; reset?: boolean } = {},
+  payment: { paid?: boolean; lapsed?: Date | null } = {},
 ) {
   let settings = sql`coalesce(${organizations.settings}, '{}'::jsonb)`;
   if (cancel.reset) settings = sql`(${settings} - 'billingCancelReason' - 'billingCancelMarks' - 'billingCancelError')`;
@@ -142,7 +162,7 @@ async function applyPatch(
   const touchesSettings = lastEventAt !== undefined || cancel.cancelAtPeriodEnd !== undefined || cancel.reset;
   await withBillingWrite(tx, (bw) => bw
     .update(organizations)
-    .set({ ...patch, ...pastDueSinceSet(patch.subscriptionStatus, lastEventAt !== undefined ? new Date(lastEventAt * 1000) : undefined), ...(touchesSettings ? { settings } : {}) })
+    .set({ ...patch, ...pastDueSinceSet(patch.subscriptionStatus, { ...payment, at: lastEventAt !== undefined ? new Date(lastEventAt * 1000) : undefined }), ...(touchesSettings ? { settings } : {}) })
     .where(eq(organizations.id, organizationId)));
 }
 
@@ -169,7 +189,7 @@ export async function applyMockSubscription(organizationId: string, userId: stri
       currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
       // Pseudo-Abo-ID: „Abo kündigen“ und die Kündigung per Löschantrag laufen im Testmodus gegen StripeMock
       stripeSubscriptionId: `sub_mock_${organizationId.replace(/-/g, "").slice(0, 12)}`,
-    }, undefined, { cancelAtPeriodEnd: false, reset: true });
+    }, undefined, { cancelAtPeriodEnd: false, reset: true }, { paid: true });
     await tx.insert(auditLog).values({ organizationId, userId, action: "billing.mock_switch", meta: { plan, seats } });
     await stopAutoDeletion(tx, organizationId, { trigger: "billing.mock_switch", userId });
   });

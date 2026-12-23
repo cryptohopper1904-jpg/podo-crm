@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gt, gte, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
 import { db, withOrg, type Tx } from "@/db";
 import { appointments, braceEpisodes, consents, messages, organizations, patients, reminderLog, treatmentRecords } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -9,6 +9,7 @@ import {
   grantedConsents,
   parseReminderSettings,
   planReminders,
+  R24_DEFERRED_MIN_HOURS,
   R24_WINDOW,
   r24LegacyKey,
   type PlannedReminder,
@@ -25,7 +26,7 @@ import { describeError } from "@/integrations/test-connection";
 import type { MessagingPort, MessagingProvider } from "@/integrations/types";
 import { adapterFor, logSync } from "./integrations";
 import { isDeceased, notDeceased } from "./patient-deceased";
-import { mailMessagingPort } from "./mail";
+import { isMailQuotaError, mailMessagingPort, MailRecipientLimitError, type MailQuota } from "./mail";
 
 export * from "@/lib/reminders";
 
@@ -51,12 +52,26 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
   const ids = new Set<string>();
 
   if (settings.r24) {
-    const from = new Date(now.getTime() + R24_WINDOW.fromHours * 3600_000);
+    const regularFrom = new Date(now.getTime() + R24_WINDOW.fromHours * 3600_000);
+    const from = new Date(now.getTime() + R24_DEFERRED_MIN_HOURS * 3600_000);
     const to = new Date(now.getTime() + R24_WINDOW.toHours * 3600_000);
+    const isDeferred = exists(
+      tx.select({ one: sql`1` }).from(reminderLog).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.appointmentId, appointments.id), eq(reminderLog.kind, "reminder_24h"), eq(reminderLog.status, "deferred"))),
+    );
     const rows = await tx
       .select({ id: appointments.id, patientId: appointments.patientId, startsAt: appointments.startsAt, status: appointments.status })
       .from(appointments)
-      .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, from), lt(appointments.startsAt, to), inArray(appointments.status, ["planned", "confirmed"])));
+      .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, from), lt(appointments.startsAt, to), inArray(appointments.status, ["planned", "confirmed"]), or(gte(appointments.startsAt, regularFrom), isDeferred)))
+      // reicht das Tageslimit nicht für alle, gehen die nächsten Termine vor
+      .orderBy(appointments.startsAt, appointments.id);
+    const late = rows.filter((r) => r.startsAt < regularFrom).map((r) => r.id);
+    if (late.length) {
+      const keys = await tx
+        .select({ key: reminderLog.dedupeKey })
+        .from(reminderLog)
+        .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.status, "deferred"), inArray(reminderLog.appointmentId, late)));
+      c.deferred = new Set(keys.map((k) => k.key));
+    }
     for (const r of rows) {
       if (!r.patientId) continue;
       c.appointments.push({ id: r.id, patientId: r.patientId, startsAt: r.startsAt, status: r.status });
@@ -191,6 +206,8 @@ export type ReminderRunSummary = {
   failed: number;
   /** an den Anbieter übergeben, Ausgang unbekannt – womöglich zugestellt, wird nicht wiederholt */
   unclear: number;
+  /** Tageslimit des Plattform-Mailservers erreicht: nicht versendet, wird erneut versucht (zählt nicht als Fehlversuch) */
+  deferred: number;
   duplicates: number;
   skipped: number;
   mock: boolean;
@@ -212,6 +229,8 @@ export const REMINDER_STALE_PENDING_MINUTES = 30;
  * seit REMINDER_STALE_PENDING_MINUTES „in Versand“ hängt – wird nach der Wartezeit erneut beansprucht, höchstens
  * REMINDER_MAX_ATTEMPTS Versuche. „Gesendet“ bleibt gesendet, „Versand unklar“ wird nie wiederholt. Nach Terminbeginn gibt es keinen Versuch mehr: Geplant
  * wird die 24-h-Erinnerung nur im Fenster R24_WINDOW vor dem Termin (planReminders).
+ * „deferred“ (Mail-Kontingent erreicht, nichts übergeben) wird ebenso erneut beansprucht, verbraucht aber keinen Versuch:
+ * deferReminder nimmt die Zählung zurück. Solche Erinnerungen gehen noch bis R24_DEFERRED_MIN_HOURS vor dem Termin raus.
  */
 export async function claimReminder(org: string, r: PlannedReminder): Promise<{ id: string; attempts: number } | null> {
   return withOrg(org, async (tx) => {
@@ -234,7 +253,7 @@ export async function claimReminder(org: string, r: PlannedReminder): Promise<{ 
         target: [reminderLog.organizationId, reminderLog.dedupeKey],
         set: { status: "pending", detail: null, channel: r.channel, attempts: sql`${reminderLog.attempts} + 1`, at: sql`now()` },
         setWhere: sql`${reminderLog.attempts} < ${REMINDER_MAX_ATTEMPTS} and (
-          (${reminderLog.status} = 'failed' and ${reminderLog.at} < now() - make_interval(mins => ${REMINDER_RETRY_MINUTES}))
+          (${reminderLog.status} in ('failed', 'deferred') and ${reminderLog.at} < now() - make_interval(mins => ${REMINDER_RETRY_MINUTES}))
           or (${reminderLog.status} = 'pending' and ${reminderLog.at} < now() - make_interval(mins => ${REMINDER_STALE_PENDING_MINUTES})))`,
       })
       .returning({ id: reminderLog.id, attempts: reminderLog.attempts });
@@ -242,7 +261,7 @@ export async function claimReminder(org: string, r: PlannedReminder): Promise<{ 
   });
 }
 
-type SendDeps = { getPort?: (org: string, provider: MessagingProvider) => Promise<MessagingPort> };
+type SendDeps = { getPort?: (org: string, provider: MessagingProvider, quota: MailQuota) => Promise<MessagingPort> };
 
 /**
  * Versendet geplante Erinnerungen einer Praxis: erst Log-Zeile (Dedupe), dann Versand, dann Status, zuletzt der Verlauf.
@@ -253,10 +272,20 @@ type SendDeps = { getPort?: (org: string, provider: MessagingProvider) => Promis
  * halten den Lauf für die übrigen nicht auf. Protokolliert wird ohne personenbezogene Daten.
  */
 export async function sendPlannedReminders(org: string, list: PlannedReminder[], deps: SendDeps = {}) {
-  // E-Mail über den MailPort (Drosselung, Fehler-Audit), SMS/WhatsApp über die Registry
-  const getPort = deps.getPort ?? ((o, p) => (p === "email_imap" ? mailMessagingPort(o, { purpose: "reminder" }) : adapterFor(o, p)));
-  const out = { sent: 0, failed: 0, unclear: 0, duplicates: 0, mock: false };
-  const ports = new Map<MessagingProvider, MessagingPort | Error>();
+  // E-Mail über den MailPort (Drosselung, Fehler-Audit), SMS/WhatsApp über die Registry. Nur die 24-h-Erinnerung zu einem
+  // Termin nutzt das eigene Kontingent für Terminerinnerungen (mail.ts).
+  const getPort =
+    deps.getPort ?? ((o, p, quota) => (p === "email_imap" ? mailMessagingPort(o, { purpose: quota === "appointment_reminder" ? "appointment_reminder" : "reminder", quota }) : adapterFor(o, p)));
+  const out = { sent: 0, failed: 0, unclear: 0, deferred: 0, duplicates: 0, mock: false };
+  const ports = new Map<string, MessagingPort | Error>();
+  /** Kontingent in diesem Lauf erreicht: die übrigen Terminerinnerungen ohne weiteren Versuch (und Protokolleintrag) zurückstellen */
+  let limitDetail: string | null = null;
+  const deferReminder = async (id: string, detail: string, r: PlannedReminder) => {
+    out.deferred++;
+    await withOrg(org, (tx) =>
+      tx.update(reminderLog).set({ status: "deferred", detail, attempts: sql`greatest(${reminderLog.attempts} - 1, 0)` }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, id))),
+    ).catch((e: unknown) => problem("status", r, id, e));
+  };
   const setLog = (id: string, status: "unclear" | "sent" | "failed", detail: string) =>
     withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, id))));
   const problem = (step: string, r: PlannedReminder, reminderId: string | null, e: unknown) => log.error("reminders.step_failed", { organizationId: org, step, kind: r.kind, reminderId, error: describeError(e) });
@@ -276,16 +305,29 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
     }
     const id = claim.id;
     const provider = PROVIDER[r.channel];
+    const quota: MailQuota = r.kind === "reminder_24h" && r.appointmentId ? "appointment_reminder" : "default";
+    if (limitDetail && r.channel === "email" && quota === "appointment_reminder") {
+      await deferReminder(id, limitDetail, r);
+      continue;
+    }
+    const portKey = `${provider}:${quota}`;
     let port: MessagingPort;
     let externalId: string;
     try {
-      if (!ports.has(provider)) ports.set(provider, await getPort(org, provider).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))));
-      const p = ports.get(provider)!;
+      if (!ports.has(portKey)) ports.set(portKey, await getPort(org, provider, quota).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))));
+      const p = ports.get(portKey)!;
       if (p instanceof Error) throw p;
       port = p;
       await setLog(id, "unclear", "an den Anbieter übergeben, Ergebnis nicht gespeichert – wird nicht wiederholt");
       externalId = (await port.send({ to: r.to, body: r.body, subject: r.channel === "email" ? r.subject : undefined })).externalId;
     } catch (e) {
+      if (quota === "appointment_reminder" && isMailQuotaError(e)) {
+        const detail = `${e.message} Wird bis ${R24_DEFERRED_MIN_HOURS} Stunden vor dem Termin automatisch erneut versucht.`.slice(0, 500);
+        // nur das Kontingent der Praxis betrifft auch die übrigen – das je Empfängeradresse nicht
+        if (!(e instanceof MailRecipientLimitError)) limitDetail = detail;
+        await deferReminder(id, detail, r);
+        continue;
+      }
       const unclear = deliveryUnclear(e);
       out[unclear ? "unclear" : "failed"]++;
       const attempt = claim.attempts > 1 ? ` (Versuch ${claim.attempts} von ${REMINDER_MAX_ATTEMPTS})` : "";
@@ -322,7 +364,7 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
 /** Eine Praxis abarbeiten. */
 export async function runRemindersForOrg(org: { id: string; name: string; phone: string | null; settings: unknown }, now = new Date(), deps: SendDeps = {}): Promise<ReminderRunSummary> {
   const settings = parseReminderSettings((org.settings as Record<string, unknown> | null)?.reminders);
-  const empty = { organizationId: org.id, planned: 0, sent: 0, failed: 0, unclear: 0, duplicates: 0, skipped: 0, mock: false };
+  const empty = { organizationId: org.id, planned: 0, sent: 0, failed: 0, unclear: 0, deferred: 0, duplicates: 0, skipped: 0, mock: false };
   if (!settings.r24 && !settings.recall && !settings.braceCheck) return empty;
   // Löschung beantragt oder Nur-Lesen-Modus (Abo/Testphase abgelaufen): im Namen der Praxis niemanden mehr anschreiben –
   // weder Terminerinnerung noch Rückholung oder Spangen-Kontrolle (wie die Warteliste, src/server/waitlist.ts; L-2)
@@ -337,7 +379,7 @@ export async function runRemindersForOrg(org: { id: string; name: string; phone:
   const res = await sendPlannedReminders(org.id, plan.planned, deps);
   const summary = { organizationId: org.id, planned: plan.planned.length, skipped: plan.skipped.length, ...res };
   if (res.sent || res.failed || res.unclear) {
-    await audit({ organizationId: org.id, action: "reminders.run", meta: { sent: res.sent, failed: res.failed, unclear: res.unclear, duplicates: res.duplicates, mock: res.mock } });
+    await audit({ organizationId: org.id, action: "reminders.run", meta: { sent: res.sent, failed: res.failed, unclear: res.unclear, deferred: res.deferred, duplicates: res.duplicates, mock: res.mock } });
     if (res.failed || res.unclear) await logSync(org.id, "sms", { direction: "out", ok: false, message: `Erinnerungen: ${res.failed} fehlgeschlagen${res.unclear ? `, ${res.unclear} mit unklarem Versand` : ""} (Details unter Einstellungen → Erinnerungen)` }).catch(() => undefined);
   }
   return summary;
@@ -363,6 +405,7 @@ export async function runReminders(opts: { now?: Date; organizationId?: string }
     sent: results.reduce((s, r) => s + r.sent, 0),
     failed: results.reduce((s, r) => s + r.failed, 0),
     unclear: results.reduce((s, r) => s + r.unclear, 0),
+    deferred: results.reduce((s, r) => s + r.deferred, 0),
     duplicates: results.reduce((s, r) => s + r.duplicates, 0),
     skipped: results.reduce((s, r) => s + r.skipped, 0),
     errors,

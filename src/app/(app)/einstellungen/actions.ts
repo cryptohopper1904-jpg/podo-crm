@@ -38,6 +38,7 @@ import { dunningSettingsInput, saveDunningSettings } from "@/server/dunning";
 import { DUNNING_STAGES } from "@/lib/dunning";
 import { isClosedWeek, validateWeek, weekSummary, weekToList } from "@/lib/opening-hours";
 import { DEFAULT_PROFESSION_STATE, DEFAULT_REGULATIONS, isKnownLegalForm, isKnownProfession, registerApplicable, requiresRegister } from "@/lib/imprint";
+import { SUPPORT_PAYEE_MESSAGE } from "@/integrations/support-guard";
 import { AI_PROVIDER_MAX, aiCountry, aiReplySettings } from "@/lib/ai-replies";
 import { avvReacceptance, LEGAL_VERSIONS, storedLegalAcceptance } from "@/lib/legal";
 
@@ -57,6 +58,14 @@ export async function savePracticeAction(_: SettingsState, form: FormData): Prom
     .safeParse(Object.fromEntries(form));
   if (!d.success) return { error: d.error.issues[0]?.message };
   const { smallBusiness, materialCost, ...rest } = d.data;
+  // Support: Name (GiroCode, Kontoinhaber) und Umsatzsteuer-Status bleiben, der Rest (Anschrift, Kontakt …) ist erlaubt
+  if (auth.support) {
+    const [cur] = await db
+      .select({ name: organizations.name, legalName: organizations.legalName, smallBusiness: organizations.smallBusiness })
+      .from(organizations)
+      .where(eq(organizations.id, auth.organization.id));
+    if (!cur || cur.name.trim() !== rest.name || (cur.legalName?.trim() || null) !== rest.legalName || cur.smallBusiness !== (smallBusiness === "on")) return { error: SUPPORT_PAYEE_MESSAGE };
+  }
   // settings atomar zusammenführen (||), statt gelesene Einstellungen zurückzuschreiben – sonst überschreibt ein
   // gleichzeitiges Speichern (z. B. Impressum, Fahrten) die Änderung des anderen (AppSec)
   await withOrg(auth.organization.id, (tx) =>
@@ -255,7 +264,8 @@ export async function inviteMemberAction(_: SettingsState, form: FormData): Prom
   if (seatPre) return { error: seatPre };
   const r = await inviteMember(org, d.data);
   if ("error" in r) return { error: r.error };
-  await audit({ organizationId: org, userId: auth.user.id, action: "member.invite", entity: "user", entityId: r.userId, meta: { role: d.data.role } });
+  // Mitgliedschafts- statt Benutzer-ID: die Benutzer-ID verriete, dass (und welches) Konto es schon gibt
+  await audit({ organizationId: org, userId: auth.user.id, action: "member.invite", entity: "membership", entityId: r.membershipId, meta: { role: d.data.role } });
   revalidatePath("/einstellungen/team");
   return { ok: INVITE_OK };
 }
@@ -266,7 +276,7 @@ export async function revokeInviteAction(form: FormData) {
   const id = z.string().uuid().safeParse(form.get("id"));
   if (!id.success) return;
   const r = await revokeInvite(auth.organization.id, id.data);
-  if (r) await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "member.invite_revoked", entity: "user", entityId: r.userId });
+  if (r) await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "member.invite_revoked", entity: "membership", entityId: id.data });
   revalidatePath("/einstellungen/team");
 }
 
@@ -510,6 +520,7 @@ export async function saveBillingModeAction(_: SettingsState, form: FormData): P
  */
 export async function saveGkvMasterDataAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("settings.manage");
+  if (auth.support) return { error: SUPPORT_PAYEE_MESSAGE };
   const d = z
     .object({
       ik: z.string().trim().max(20).optional().transform((v) => (v ? v.replace(/\s+/g, "") : null)),
@@ -536,6 +547,7 @@ export async function saveGkvMasterDataAction(_: SettingsState, form: FormData):
  */
 export async function applyGkvSuggestionAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("settings.manage");
+  if (auth.support) return { error: SUPPORT_PAYEE_MESSAGE };
   const ik = String(form.get("ik") ?? "").replace(/\s+/g, "") || null;
   const admission = String(form.get("gkvAdmissionDate") ?? "") || null;
   if (ik && ikProblem(ik, "IK aus dem Import")) return { error: ikProblem(ik, "IK aus dem Import")! };
@@ -555,9 +567,10 @@ export async function applyGkvSuggestionAction(_: SettingsState, form: FormData)
   return { ok: "Übernommen – bitte unter Einstellungen → Praxis → Kassenzulassung prüfen." };
 }
 
-/** Bankverbindung und Steuerangaben für Rechnungen (Fußzeile, GiroCode) – nur settings.manage, protokolliert. */
+/** Bankverbindung und Steuerangaben für Rechnungen (Fußzeile, GiroCode) – nur settings.manage, nie im Support-Modus, protokolliert. */
 export async function saveBankTaxAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("settings.manage");
+  if (auth.support) return { error: SUPPORT_PAYEE_MESSAGE };
   const d = z
     .object({ accountHolder: opt, iban: opt, bic: opt, bankName: opt, taxNumber: opt, vatId: opt })
     .safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
@@ -626,6 +639,7 @@ export async function saveDocumentsAction(_: SettingsState, form: FormData): Pro
 /** Mahnwesen: Fristen, Gebühren (nur konkrete Kosten) und Textvorlagen je Stufe – nur settings.manage, protokolliert. */
 export async function saveDunningSettingsAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("settings.manage");
+  if (auth.support) return { error: SUPPORT_PAYEE_MESSAGE };
   const stages: Record<string, unknown> = {};
   for (const s of DUNNING_STAGES) {
     const feeRaw = String(form.get(`${s}.fee`) ?? "").trim();

@@ -36,7 +36,7 @@ export async function withOrg<T>(organizationId: string, fn: (tx: Tx) => Promise
 
 /**
  * Schreibzugriff auf die geschützten Abo-/Tariffelder der Praxis (organizations: plan, subscription_status,
- * trial_ends_at, current_period_end, seats, stripe_*; reservierte settings-Schlüssel – Trigger podo_org_billing_guard,
+ * trial_ends_at, current_period_end, past_due_since, seats, stripe_*; reservierte settings-Schlüssel – Trigger podo_org_billing_guard,
  * Migration 0074). Setzt `app.billing_write = on` nur für `fn` und nur in dieser Transaktion.
  *
  * NUR an den Stellen verwenden, die Tarif/Abo ändern dürfen: Stripe-Webhooks und Abo-Aktionen (src/server/billing.ts,

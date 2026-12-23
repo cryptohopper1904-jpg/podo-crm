@@ -372,7 +372,8 @@ export async function respondInviteAction(form: FormData) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) redirect(INVITES_PATH);
   if (accept && row.user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
   const r = await respondToInvite(row.user.id, id, accept);
-  if (r) await audit({ organizationId: r.organizationId, userId: row.user.id, action: accept ? "member.invite_accepted" : "member.invite_declined", meta: { role: r.role } });
+  // Ablehnung ohne Benutzer-ID: Die Person gehört nicht zur Praxis – das Protokoll nennt weder Name, Konto noch IP-Adresse
+  if (r) await audit({ organizationId: r.organizationId, userId: accept ? row.user.id : null, action: accept ? "member.invite_accepted" : "member.invite_declined", entity: "membership", entityId: id, meta: { role: r.role }, withoutIp: !accept });
   if (r?.accountDeleted) {
     await destroySession();
     redirect("/login?einladung=abgelehnt");

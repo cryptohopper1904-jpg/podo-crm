@@ -40,7 +40,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
       c.release();
     }
   }
-  const row = async (org: string) => (await fx.pool.query("select plan, subscription_status, seats, trial_ends_at, current_period_end, stripe_customer_id, stripe_subscription_id, settings, name from organizations where id = $1", [org])).rows[0];
+  const row = async (org: string) => (await fx.pool.query("select plan, subscription_status, seats, trial_ends_at, current_period_end, past_due_since, stripe_customer_id, stripe_subscription_id, settings, name from organizations where id = $1", [org])).rows[0];
 
   it("Praxis kann den eigenen Tarif, Status, Fristen, Plätze und die Stripe-Zuordnung nicht ändern", async () => {
     const org = await fx.org();
@@ -50,6 +50,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
       "subscription_status = 'active'",
       "trial_ends_at = now() + interval '10 years'",
       "current_period_end = now() + interval '10 years'",
+      "past_due_since = now() + interval '10 years'",
       "seats = 99",
       "stripe_customer_id = 'cus_fremd'",
       "stripe_subscription_id = 'sub_fremd'",
@@ -130,6 +131,23 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect((await row(org)).seats).toBe(5);
     // die Freigabe hängt nicht an der Pool-Verbindung
     await expect(db.update(organizations).set({ seats: 6 }).where(eq(organizations.id, org))).rejects.toThrow();
+  });
+
+  it("Beginn des Zahlungsverzugs (past_due_since): ohne withBillingWrite abgelehnt, mit Helfer erlaubt", async () => {
+    const { db, withBillingWrite, withOrg } = dbm;
+    const { organizations } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const org = await fx.org();
+    const since = new Date("2026-12-01T10:00:00Z");
+    await withBillingWrite(db, (bw) => bw.update(organizations).set({ pastDueSince: since }).where(eq(organizations.id, org)));
+    expect((await row(org)).past_due_since).toEqual(since);
+    for (const v of [null, new Date()]) {
+      await expect(db.update(organizations).set({ pastDueSince: v }).where(eq(organizations.id, org))).rejects.toMatchObject({ cause: { message: expect.stringMatching(/podo_billing_guard/) } });
+      await expect(withOrg(org, (tx) => tx.update(organizations).set({ pastDueSince: v }).where(eq(organizations.id, org)))).rejects.toMatchObject({ cause: { message: expect.stringMatching(/podo_billing_guard/) } });
+    }
+    expect((await row(org)).past_due_since).toEqual(since);
+    await withOrg(org, (tx) => withBillingWrite(tx, (bw) => bw.update(organizations).set({ pastDueSince: null }).where(eq(organizations.id, org))));
+    expect((await row(org)).past_due_since).toBeNull();
   });
 
   it("legitime Wege funktionieren: Plattform-Konsole (Tarif, Testphase, Zusatzmodul) und Wechsel in den Kostenlos-Tarif", async () => {

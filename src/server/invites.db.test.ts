@@ -37,7 +37,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const email = `vorhanden-${sfx()}@example.org`;
     const existing = (await fx.pool.query("insert into users (email, name, password_hash) values ($1, 'Echter Name', 'alt-hash') returning id", [email])).rows[0].id as string;
     const r = await inv.inviteMember(org, { name: "Falscher Name", email, role: "therapist", password: PW });
-    expect(r).toEqual({ ok: true, userId: existing });
+    expect(r).toEqual({ ok: true, userId: existing, membershipId: (await membership(org, existing)).id });
     expect(await membership(org, existing)).toMatchObject({ active: false, invite_pending: true, invite_auto: false, role: "therapist" });
     expect((await fx.pool.query("select name, password_hash from users where id = $1", [existing])).rows[0]).toEqual({ name: "Echter Name", password_hash: "alt-hash" });
     // die Anmeldung allein aktiviert nichts (nur Einladungen an eigens angelegte Konten)

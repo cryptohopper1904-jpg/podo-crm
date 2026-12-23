@@ -126,6 +126,7 @@ main() {
     git log --oneline --no-decorate -n 15 "$PREV..$TARGET" 2>/dev/null | sed 's/^/    /' || true
     if ! git merge-base --is-ancestor "$PREV" "$TARGET" 2>/dev/null; then
       warn "Das Ziel ist kein Nachfolger des aktuellen Stands (Downgrade/anderer Zweig). Neuere Datenbank-Migrationen werden NICHT zurückgenommen."
+      billing_guard_hint "$PREV" "$TARGET"
     fi
   fi
 
@@ -210,11 +211,14 @@ main() {
     # falls jemals versehentlich gestartet: eigener Caddy würde 80/443 des vorhandenen Webservers blockieren
     run "${COMPOSE[@]}" rm -sf caddy
   fi
-  local started=1
+  local started=1 caddy_skipped=0
   if [ "$DRY_RUN" = 1 ]; then
+    [ "$PODO_MODE" = standalone ] && run "${COMPOSE[@]}" run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
     run "${COMPOSE[@]}" up -d "${SERVICES[@]}"
     run "${COMPOSE[@]}" up -d --force-recreate --no-deps "${RECREATE[@]}"
   else
+    # vor dem ersten "up": auch das würde Caddy bei geänderter Compose-Definition neu erstellen
+    caddy_check || caddy_skipped=1
     "${COMPOSE[@]}" up -d "${SERVICES[@]}" || started=0
     # backup/cron (und eigener caddy) neu erstellen: eingebundene Dateien (backup.sh, Caddyfile) sonst evtl. noch alte Fassung
     [ "$started" = 1 ] && { "${COMPOSE[@]}" up -d --force-recreate --no-deps "${RECREATE[@]}" >/dev/null || started=0; }
@@ -234,6 +238,7 @@ main() {
     "${COMPOSE[@]}" ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || true
     say "Update erfolgreich: $(git log -1 --format='%h %s')"
     [ -n "$BACKUP_FILE" ] && info "Sicherung von vorher: $BACKUP_FILE"
+    [ "$caddy_skipped" = 1 ] && warn "Caddy läuft noch mit der bisherigen Konfiguration (Caddyfile ungültig, siehe oben) – nach der Korrektur update.sh erneut ausführen."
     return 0
   fi
 
@@ -247,6 +252,8 @@ main() {
   rollback_code
   GIT_SHA=$(git rev-parse --short HEAD); export GIT_SHA
   local rb_ok=0
+  podo_detect # Dienste neu bestimmen: caddy_check kann Caddy für die neue Version ausgelassen haben
+  caddy_check || true
   if "${COMPOSE[@]}" up -d --build "${SERVICES[@]}" && "${COMPOSE[@]}" up -d --force-recreate --no-deps "${RECREATE[@]}" >/dev/null && wait_healthy "$TIMEOUT"; then
     rb_ok=1
   fi
@@ -271,6 +278,7 @@ main() {
     ${COMPOSE[*]} exec backup ls -lt /backups
 
 HINT
+  billing_guard_hint "$TARGET" "$PREV"
   exit 1
 }
 

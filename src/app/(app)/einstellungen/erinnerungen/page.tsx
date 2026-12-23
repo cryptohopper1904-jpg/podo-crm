@@ -9,7 +9,7 @@ import { RunNowButton } from "./run-now";
 
 export const metadata = { title: "Erinnerungen" };
 
-const TONE: Record<string, "primary" | "warn" | "neutral" | "accent"> = { sent: "primary", pending: "warn", skipped: "neutral", failed: "accent", unclear: "warn" };
+const TONE: Record<string, "primary" | "warn" | "neutral" | "accent"> = { sent: "primary", pending: "warn", skipped: "neutral", failed: "accent", deferred: "warn", unclear: "warn" };
 
 export default async function ReminderSettingsPage() {
   const auth = await requireAuth("settings.manage");
