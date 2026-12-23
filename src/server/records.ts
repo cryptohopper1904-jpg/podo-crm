@@ -27,6 +27,7 @@ import { statusForDay } from "@/lib/rules/prescription-bookable";
 import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinDateIso, berlinToUtc, dateDe, timeDe } from "@/lib/format";
 import { appointmentLinkable, backdatedInfo, earliestTreatmentDay, resolveTreatedAt } from "@/lib/treatment-date";
+import { startedElsewhereOn } from "@/lib/rules/treatment-start";
 import { invoicedAppointmentIdsInTx } from "./appointment-invoiced";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, type PendingSignatureFiles, type PreparedSignature } from "./signatures";
 
@@ -212,6 +213,7 @@ export async function prescriptionGate(
   // Stand am Behandlungstag: Beim Nachtragen einer früheren Behandlung zählen spätere, schon dokumentierte Behandlungen
   // nicht als „letzte Behandlung“ (Unterbrechung, Frequenz). Die Einheitenzahl prüft checkTreatmentRefs über alle Einträge.
   const dates = recs.map((r) => berlinDateIso(r.treatedAt)).filter((d) => d <= input.date).sort();
+  const startedOn = startedElsewhereOn(vo.importData);
   const ev = evaluatePrescription({
     issuedAt: vo.issuedAt,
     urgent: vo.urgent,
@@ -225,6 +227,7 @@ export async function prescriptionGate(
     reopenedOn: vo.reopenedAt,
     rulesVersion: vo.rulesVersion,
     importedOn: vo.createdAt ? berlinDateIso(vo.createdAt) : null,
+    startedOn: startedOn && startedOn <= input.date ? startedOn : null,
   });
   if (ev.expiry === "start_missed") return { error: `Frist überschritten: Die Behandlung hätte bis ${ev.startBy.split("-").reverse().join(".")} beginnen müssen – die Verordnung ist ungültig.` };
   if (ev.expiry === "interrupted") {

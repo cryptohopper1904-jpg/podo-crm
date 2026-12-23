@@ -3,6 +3,7 @@
 import { keepValues } from "@/lib/forms";
 import { useActionState, useState } from "react";
 import { Button, FormError, Input } from "@/components/ui";
+import { PrivateDocumentsConfirm } from "@/components/private-documents-confirm";
 import type { PrescriptionStatus } from "@/lib/rules/prescription";
 import { prescriptionStatusAction, type PrescriptionFormState } from "./actions";
 
@@ -26,7 +27,7 @@ export function StatusControls({ id, patientId, status, unitsUsed, units, openCo
     <form onSubmit={keepValues(action)} className="flex flex-col gap-2">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="patientId" value={patientId} />
-      <FormError message={state?.error} />
+      {state?.confirm && state.error ? <PrivateDocumentsConfirm message={state.error} documents={state.confirm} /> : <FormError message={state?.error} />}
       {status === "billing_ready" && openCorrection ? (
         <p className="text-xs text-muted">Korrekturvermerk offen: geht mit dem nächsten Abrechnungslauf als Neuabrechnung. „Zurück zu „Korrektur nötig““ öffnet die Korrektur wieder – z. B. um sie ohne Neuabrechnung abzuschließen (nur, wenn die Verordnung unverändert ist).</p>
       ) : null}

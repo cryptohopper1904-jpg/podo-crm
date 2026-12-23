@@ -13,7 +13,7 @@ const inputCls = "h-11 rounded-lg border border-border bg-surface px-2 text-sm";
  * bei eigener Praxiskasse ein Vermerk mit Bon-Nr. Betrag leer = offene Zuzahlung laut Berechnung. Ohne Preis bzw.
  * Positionsnummer (`manual`) lässt sich nichts berechnen – dann ist der erhaltene Betrag Pflicht.
  */
-export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, manual, external }: { prescriptionId: string; patientId: string; openCents: number | null; manual: boolean; external: boolean }) {
+export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, manual, external, estimated = false }: { prescriptionId: string; patientId: string; openCents: number | null; manual: boolean; external: boolean; /** noch keine Behandlung: Betrag ist geschätzt */ estimated?: boolean }) {
   const [state, action, pending] = useActionState<CopaymentPaidState, FormData>(copaymentReceiptAction, undefined);
   const [method, setMethod] = useState("cash");
   const register = method === "cash" || method === "card";
@@ -43,6 +43,7 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
         {manual ? "Ungewöhnlich hohen Betrag (insgesamt über 200 €) geprüft und bestätigt" : "Betrag über der offenen Zuzahlung ausdrücklich bestätigen (Überzahlung)"}
       </label>
       {manual ? <p className="text-xs font-medium text-warn-soft-text">Preis bzw. Positionsnummer fehlt – die Zuzahlung lässt sich nicht berechnen. Bitte den erhaltenen Betrag eingeben.</p> : null}
+      {estimated && !manual ? <p className="text-xs font-medium text-warn-soft-text">Betrag geschätzt – noch keine Behandlung erfasst. Maßgeblich sind die Behandlungstage; eine Abweichung zeigt PodoHero nach der ersten Behandlung an.</p> : null}
       <p className="text-xs text-muted">
         {external && register
           ? "Erst in der Praxiskasse buchen (Zahlung auf Beleg), dann hier mit Bon-Nr. vermerken – die Quittung trägt den Praxiskassen-Vermerk."

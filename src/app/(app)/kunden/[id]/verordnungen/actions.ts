@@ -5,17 +5,18 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
 import { EURO_INPUT_MAX_LENGTH, parseEuroInputCents } from "@/lib/euro-input";
+import type { ConfirmDocument } from "@/components/private-documents-confirm";
 import { PRESCRIPTION_STATUSES } from "@/lib/rules/prescription";
 import type { OcrSuggestion } from "@/integrations/ocr/schema";
 import { extractPrescriptionFromMedia } from "@/server/ocr";
-import { changePrescriptionStatus, prescriptionInput, savePrescription, setCopaymentPaid } from "@/server/prescriptions";
+import { changePrescriptionStatus, prescriptionInput, savePrescription, setCopaymentPaid, setTreatmentStart } from "@/server/prescriptions";
 import { createCopaymentReceipt, refundCopaymentReceipt, type CopaymentReceiptInput, type CopaymentRefundInput } from "@/server/copayments";
 import { addSignature, markPaperSignatures, signatureFields } from "@/server/signatures";
 import { saveTherapyReport, therapyReportInput } from "@/server/therapy-reports";
 import { markFollowUpRequested, setFollowUpExpected } from "@/server/follow-ups";
 import { addCopaymentExemption, exemptionInput, removeCopaymentExemption } from "@/server/copayment-exemptions";
 
-export type PrescriptionFormState = { error?: string; warning?: string } | undefined;
+export type PrescriptionFormState = { error?: string; warning?: string; /** private Belege zur selben Behandlung – Bestätigung nötig */ confirm?: ConfirmDocument[] } | undefined;
 
 export async function savePrescriptionAction(_: PrescriptionFormState, form: FormData): Promise<PrescriptionFormState> {
   const auth = await requireAuth("medical.write");
@@ -34,17 +35,33 @@ const statusSchema = z.object({
   patientId: z.string().uuid(),
   to: z.enum(PRESCRIPTION_STATUSES),
   interruptionNote: z.string().trim().max(500).optional(),
+  privateAck: z.array(z.string().uuid()).max(500),
 });
 
 export async function prescriptionStatusAction(_: PrescriptionFormState, form: FormData): Promise<PrescriptionFormState> {
   const auth = await requireAuth("medical.write");
-  const parsed = statusSchema.safeParse(Object.fromEntries(form));
+  const parsed = statusSchema.safeParse({ ...Object.fromEntries(form), privateAck: form.getAll("privateAck") });
   if (!parsed.success) return { error: "Ungültige Anfrage." };
   const res = await changePrescriptionStatus(auth, parsed.data);
-  if ("error" in res) return { error: res.error };
+  if ("error" in res) return { error: res.error, ...(res.confirm ? { confirm: res.confirm.map((d) => ({ id: d.id, number: d.number, label: d.label })) } : {}) };
   revalidatePath(`/kunden/${parsed.data.patientId}/verordnungen`);
   revalidatePath("/verordnungen");
   return res.warning ? { warning: res.warning } : undefined;
+}
+
+export type TreatmentStartState = { error?: string; ok?: string } | undefined;
+
+/** Übernommene Verordnung: erste Behandlung im bisherigen Programm (Datum) bzw. „dort noch nicht behandelt“ */
+export async function treatmentStartAction(_: TreatmentStartState, form: FormData): Promise<TreatmentStartState> {
+  const auth = await requireAuth("medical.write");
+  const parsed = z.object({ id: z.string().uuid(), patientId: z.string().uuid(), mode: z.enum(["date", "here"]), startedOn: z.string().max(10).optional() }).safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: "Ungültige Anfrage – bitte Seite neu laden." };
+  const d = parsed.data;
+  if (d.mode === "date" && !d.startedOn) return { error: "Bitte das Datum der ersten Behandlung eintragen." };
+  const res = await setTreatmentStart(auth, { id: d.id, patientId: d.patientId, startedOn: d.mode === "date" ? d.startedOn! : null });
+  if ("error" in res) return { error: res.error };
+  revalidatePath(`/kunden/${d.patientId}/verordnungen`);
+  return { ok: "Behandlungsbeginn gespeichert." };
 }
 
 const legacyResetSchema = z.object({ id: z.string().uuid(), patientId: z.string().uuid(), reason: z.string().max(300).optional() });

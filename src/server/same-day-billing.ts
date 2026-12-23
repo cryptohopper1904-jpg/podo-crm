@@ -14,19 +14,33 @@ import { berlinDateIso, berlinToUtc } from "@/lib/format";
  * Keine Rückfrage, wenn beide Seiten eindeutig verschiedene Termine an diesem Tag sind. Leistungstag = Behandlungstag
  * der Doku, ohne Doku der Tag des Termins. Nur Datum und Bezüge werden gelesen, keine medizinischen Inhalte.
  */
-type Unit = { patientId: string; day: string; recordId: string | null; appointmentId: string | null; /** eigener Termin am Leistungstag */ clear: boolean; own: boolean };
+export type DayUnit = {
+  patientId: string;
+  day: string;
+  recordId: string | null;
+  appointmentId: string | null;
+  /** Verordnung der Doku; ohne Doku die des Termins */
+  prescriptionId: string | null;
+  /** Status des Termins, solange keine Doku vorliegt (null = dokumentiert) */
+  openStatus: string | null;
+  /** eigener Termin am Leistungstag */
+  clear: boolean;
+  own: boolean;
+};
+
+/** Kennung einer Leistung: Doku, ohne Doku der Termin */
+export const unitId = (u: DayUnit) => u.recordId ?? u.appointmentId!;
+/** Lassen sich zwei Leistungen desselben Tages nicht sicher unterscheiden? (nicht beide mit eigenem Termin an dem Tag) */
+export const unclearPair = (a: DayUnit, b: DayUnit) => a.patientId === b.patientId && a.day === b.day && !(a.clear && b.clear);
 
 export type SameDayDocument = { id: string; number: string | null; kind: string; day: string };
 
-export async function sameDayDocuments(
-  tx: Tx,
-  org: string,
-  input: { recordIds: string[]; appointmentIds: string[]; /** hier angerechnete Quittungen/Anzahlungen */ creditedIds: string[] },
-): Promise<SameDayDocument[]> {
-  const recCols = { id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId };
+/** Leistungen zu den angegebenen Dokus/Terminen (`own`) und alle weiteren derselben Personen an denselben Tagen (`others`) */
+export async function loadDayUnits(tx: Tx, org: string, input: { recordIds: string[]; appointmentIds: string[] }): Promise<{ own: DayUnit[]; others: DayUnit[] }> {
+  const recCols = { id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId };
   const recsWhere = (cond: SQL | undefined) => tx.select(recCols).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), cond));
   const apptsWhere = (cond: SQL | undefined) =>
-    tx.select({ id: appointments.id, patientId: appointments.patientId, startsAt: appointments.startsAt }).from(appointments).where(and(eq(appointments.organizationId, org), cond));
+    tx.select({ id: appointments.id, patientId: appointments.patientId, startsAt: appointments.startsAt, prescriptionId: appointments.prescriptionId, status: appointments.status }).from(appointments).where(and(eq(appointments.organizationId, org), cond));
   type Rec = Awaited<ReturnType<typeof recsWhere>>[number];
   type Appt = Awaited<ReturnType<typeof apptsWhere>>[number];
   const recs = new Map<string, Rec>();
@@ -46,22 +60,22 @@ export async function sameDayDocuments(
   await complete();
   const ownRecs = new Set(recs.keys());
   const ownAppts = new Set(appts.keys());
-  const units = (): Unit[] => {
+  const units = (): DayUnit[] => {
     const documented = new Set([...recs.values()].map((r) => r.appointmentId));
-    const out: Unit[] = [];
+    const out: DayUnit[] = [];
     for (const r of recs.values()) {
       const day = berlinDateIso(r.treatedAt);
       const a = r.appointmentId ? appts.get(r.appointmentId) : undefined;
-      out.push({ patientId: r.patientId, day, recordId: r.id, appointmentId: r.appointmentId, clear: !!a && berlinDateIso(a.startsAt) === day, own: ownRecs.has(r.id) || (!!r.appointmentId && ownAppts.has(r.appointmentId)) });
+      out.push({ patientId: r.patientId, day, recordId: r.id, appointmentId: r.appointmentId, prescriptionId: r.prescriptionId, openStatus: null, clear: !!a && berlinDateIso(a.startsAt) === day, own: ownRecs.has(r.id) || (!!r.appointmentId && ownAppts.has(r.appointmentId)) });
     }
     for (const a of appts.values()) {
       if (!a.patientId || documented.has(a.id)) continue;
-      out.push({ patientId: a.patientId, day: berlinDateIso(a.startsAt), recordId: null, appointmentId: a.id, clear: true, own: ownAppts.has(a.id) });
+      out.push({ patientId: a.patientId, day: berlinDateIso(a.startsAt), recordId: null, appointmentId: a.id, prescriptionId: a.prescriptionId, openStatus: a.status, clear: true, own: ownAppts.has(a.id) });
     }
     return out;
   };
   const own = units();
-  if (!own.length) return [];
+  if (!own.length) return { own, others: [] };
 
   // 2) andere Leistungen derselben Personen im selben Zeitraum
   const pids = [...new Set(own.map((u) => u.patientId))];
@@ -71,10 +85,21 @@ export async function sameDayDocuments(
   addRecs(await recsWhere(and(inArray(treatmentRecords.patientId, pids), gte(treatmentRecords.treatedAt, from), lt(treatmentRecords.treatedAt, to))));
   addAppts(await apptsWhere(and(inArray(appointments.patientId, pids), gte(appointments.startsAt, from), lt(appointments.startsAt, to))));
   await complete();
-  const others = units().filter((v) => !v.own && own.some((u) => u.patientId === v.patientId && u.day === v.day && !(u.clear && v.clear)));
+  return { own, others: units().filter((v) => !v.own && own.some((u) => u.patientId === v.patientId && u.day === v.day)) };
+}
+
+/** Leistungen desselben Belegs, die am selben Tag nicht sicher zu unterscheiden sind – je Person und Tag eine Gruppe */
+export function sameDayGroups(own: DayUnit[]): DayUnit[][] {
+  const byDay = new Map<string, DayUnit[]>();
+  for (const u of own) byDay.set(`${u.patientId}|${u.day}`, [...(byDay.get(`${u.patientId}|${u.day}`) ?? []), u]);
+  return [...byDay.values()].filter((g) => g.some((a, i) => g.slice(i + 1).some((b) => unclearPair(a, b)))).sort((a, b) => a[0].day.localeCompare(b[0].day));
+}
+
+export async function sameDayDocuments(tx: Tx, org: string, units: { own: DayUnit[]; others: DayUnit[] }, /** hier angerechnete Quittungen/Anzahlungen */ creditedIds: string[]): Promise<SameDayDocument[]> {
+  const others = units.others.filter((v) => units.own.some((u) => unclearPair(u, v)));
   if (!others.length) return [];
 
-  // 3) gültige Belege dazu (Anzahlungen nur, solange sie offen sind – angerechnete stehen auf der Rechnung)
+  // gültige Belege dazu (Anzahlungen nur, solange sie offen sind – angerechnete stehen auf der Rechnung)
   const recIds = others.map((v) => v.recordId).filter((x): x is string => !!x);
   const apptIds = others.map((v) => v.appointmentId).filter((x): x is string => !!x);
   const refs: SQL[] = [];
@@ -92,7 +117,7 @@ export async function sameDayDocuments(
         inArray(invoices.kind, ["invoice", "receipt", "collective", "deposit"]),
         notInArray(invoices.status, ["cancelled", "draft"]),
         or(ne(invoices.kind, "deposit"), and(eq(invoices.status, "paid"), isNull(invoices.collectiveInvoiceId))),
-        ...(input.creditedIds.length ? [notInArray(invoices.id, input.creditedIds)] : []),
+        ...(creditedIds.length ? [notInArray(invoices.id, creditedIds)] : []),
       ),
     )
     .orderBy(asc(invoices.issuedAt), asc(invoices.number));

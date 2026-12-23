@@ -83,6 +83,8 @@ export interface ImportChoice {
   diagnosisGroup?: string;
   units?: number;
   issuedAt?: string;
+  /** erste Behandlung in einem anderen Programm (bestimmt die Zuzahlung je Verordnung) */
+  startedOn?: string;
 }
 
 const DUPLICATE_MSG = "Diese eVerordnung wurde bereits importiert.";
@@ -125,6 +127,8 @@ export async function importEverordnung(auth: AuthContext, text: string, choice:
   const input = prescriptionInput.safeParse({
     patientId: PLACEHOLDER_ID,
     issuedAt,
+    startedOn: choice.startedOn,
+    startedOnAsked: "1",
     doctorName: s.practitioner.name ?? s.organization.name ?? "",
     doctorLanr: s.practitioner.lanr ?? "",
     doctorBsnr: s.organization.bsnr ?? "",

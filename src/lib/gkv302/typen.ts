@@ -173,6 +173,11 @@ export interface Abrechnungsfall {
    * Die Bibliothek erzeugt den Nachweis nicht; sie verlangt nur die Referenz auf das abgelegte Dokument.
    */
   nachweisErfolgloserEinzug?: { referenz: string; datum: IsoDatum };
+  /**
+   * Erste Behandlung, falls sie vor den Leistungen dieses Falls lag (Beginn in einem anderen Programm). Steht nicht in
+   * der Datei; bestimmt nur die Höhe der Pauschale (`pauschaleFuerFall`).
+   */
+  behandlungsbeginn?: IsoDatum;
   /** EHE (1–n) */
   leistungen: Einzelleistung[];
   /** nur bei Verarbeitungskennzeichen ≠ 01 */

@@ -18,7 +18,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/verordnu
   if (!auth.can("medical.read")) redirect("/kein-zugriff");
   const quelle = quelleAus((await searchParams).p302);
   const [ready, batches, payouts] = [await listRunningPrescriptions(auth, ["billing_ready"]), await listBillingBatches(auth), await payoutTotals(auth)];
-  const rows: ReadyRow[] = ready.map(({ vo, p, evaluation: ev }) => {
+  const rows: ReadyRow[] = ready.map(({ vo, p, evaluation: ev, exemptionHint }) => {
     const missing = [!vo.icd10 && "ICD-10", !vo.doctorLanr && "LANR", !vo.doctorBsnr && "BSNR"].filter(Boolean);
     return {
       id: vo.id,
@@ -34,6 +34,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/verordnu
           vo.remedyCostCents === null ? "Kein Preis-Snapshot (erneut auf abrechnungsreif setzen)" : null,
           // GKV Paket C: ohne bestätigtes Kennzeichen kein Abrechnungslauf (Bestand vor Paket C)
           !vo.prescriptionKind ? "Verordnungsart nicht bestätigt (Akte → Abrechnungsangaben)" : null,
+          exemptionHint,
         ]
           .filter(Boolean)
           .join(" · ") || null,

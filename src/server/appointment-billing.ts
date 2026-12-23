@@ -81,13 +81,14 @@ async function unbilledItems(tx: Tx, org: string, opts: { from: Date; to: Date; 
       ),
     )
     .orderBy(asc(appointments.startsAt));
-  // Termine mit Doku-Eintrag (verknüpft oder am selben Tag) zählen über den Doku-Eintrag
+  // Termine mit verknüpftem Doku-Eintrag zählen über diesen; ein Eintrag ohne eigenen Termin steht für die Termine seines
+  // Behandlungstags. Ein Eintrag zu einem ANDEREN Termin (an einem anderen Tag behandelt) blendet nichts aus.
   const apptIdsAll = apptsAll.map((a) => a.id);
   const linked = apptIdsAll.length
     ? await tx.select({ appointmentId: treatmentRecords.appointmentId }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.appointmentId, apptIdsAll)))
     : [];
   const linkedSet = new Set(linked.map((l) => l.appointmentId));
-  const recDays = new Set(recsAll.map((r) => `${r.patientId}|${berlinDateIso(r.treatedAt)}`));
+  const recDays = new Set(recsAll.filter((r) => !r.appointmentId).map((r) => `${r.patientId}|${berlinDateIso(r.treatedAt)}`));
   const recs = recsAll.filter((r) => opts.includePrescriptions || !r.prescriptionId);
   const appts = apptsAll.filter(
     (a): a is typeof a & { patientId: string } =>

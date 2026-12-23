@@ -15,6 +15,7 @@ import { PRAXISKASSE_BON_RE } from "@/lib/kasse/model";
 import { COPAYMENT_RECEIPT_METHODS, copaymentBreakdown, copaymentExpectedNote, copaymentLegalNote, copaymentReceiptLines, legacyCopayment, legacyCopaymentNote, type CopaymentBreakdown } from "@/lib/rules/copayment";
 import { copaymentFlatChangeNote, copaymentFlatCents } from "@/lib/rules/copayment-flat";
 import { COPAYMENT_FREE_UNDER_AGE, addDaysIso, ageOn, copaymentPaidHint, exemptOn, priceSnapshot, type PriceSnapshot } from "@/lib/rules/prescription";
+import { TREATMENT_START_UNCLEAR, startedElsewhereOn, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { positionInfo } from "@/lib/rules/podologie-verguetung";
 import { withArchiveCleanup } from "./document-archive";
 import { InvoiceError, addPayments, applyPayments, archiveIssued, cancelInvoice, issuedSnapshot, loadOrg, reportInvoiceArchivePending } from "./invoices";
@@ -73,23 +74,26 @@ async function treatmentDates(tx: Tx, org: string, prescriptionId: string): Prom
   return rows.map((r) => berlinDateIso(r.treatedAt));
 }
 
+/** Angaben zum Behandlungsbeginn (übernommene Verordnungen, src/lib/rules/treatment-start.ts) */
+type CopaymentStart = { rulesVersion?: string | null; issuedAt?: string | null; importData?: unknown };
+
 /**
  * Erwartete Zuzahlung: Preis-Snapshot der Verordnung (bei Abrechnungsreife), sonst Schätzung wie beim Anlegen – erbrachte
  * Behandlungstage plus gedachte Folgetage ab heute für die noch offenen Einheiten (Zuzahlung wird oft vorab für die ganze
  * Verordnung kassiert).
  */
 export function expectedCopayment(
-  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk">,
+  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk"> & CopaymentStart,
   patient: { birthDate: string | null; copaymentExemptions: typeof patients.$inferSelect.copaymentExemptions },
   dates: string[],
   today = berlinDateIso(),
-): { snapshot: PriceSnapshot; breakdown: CopaymentBreakdown; estimated: boolean; flatNominalCents: number; firstDayAssumed: boolean } {
+): { snapshot: PriceSnapshot; breakdown: CopaymentBreakdown; estimated: boolean; flatNominalCents: number; firstDayAssumed: boolean; /** übernommene Verordnung ohne Angabe zum Beginn: Pauschale nur vorläufig */ startUnclear: boolean } {
   const stored = vo.priceSnapshot as PriceSnapshot | null;
   // Pauschale je Verordnung (ungedeckelt) nach dem ersten Behandlungstag: 10 €, ab 01.01.2027 15 € (copayment-flat.ts)
   const flatNominal = (days: string[]) => copaymentFlatCents(days.length ? days.reduce((a, d) => (d < a ? d : a)) : today);
   if (stored?.complete) {
     // erster Behandlungstag = frühester Tag im Snapshot; der Therapiebericht (78530) liegt nie davor
-    return { snapshot: stored, breakdown: copaymentBreakdown(stored), estimated: false, flatNominalCents: flatNominal(stored.lines.map((l) => l.date)), firstDayAssumed: false };
+    return { snapshot: stored, breakdown: copaymentBreakdown(stored), estimated: false, flatNominalCents: flatNominal([...stored.lines.map((l) => l.date), ...(stored.firstTreatmentOn ? [stored.firstTreatmentOn] : [])]), firstDayAssumed: false, startUnclear: false };
   }
   const maxUnits = Math.max(0, ...vo.positions.map((p) => p.units));
   const future: string[] = [];
@@ -98,9 +102,11 @@ export function expectedCopayment(
     const d = addDaysIso(today, i);
     if (!days.has(d)) future.push(d);
   }
-  const snapshot = priceSnapshot({ positions: vo.positions, treatmentDates: [...dates, ...future], birthDate: patient.birthDate, exemptions: patient.copaymentExemptions, computedOn: today, insurerIk: vo.insurerIk });
+  const startUnclear = treatmentStartUnclear(vo, dates, today);
+  const startedOn = startedElsewhereOn(vo.importData);
+  const snapshot = priceSnapshot({ positions: vo.positions, treatmentDates: [...dates, ...future], birthDate: patient.birthDate, exemptions: patient.copaymentExemptions, computedOn: today, insurerIk: vo.insurerIk, startedOn });
   // noch keine Behandlung erfasst: die Schätzung nimmt „Beginn heute“ an (`firstDayAssumed`)
-  return { snapshot, breakdown: copaymentBreakdown(snapshot), estimated: true, flatNominalCents: flatNominal([...dates, ...future]), firstDayAssumed: dates.length === 0 };
+  return { snapshot, breakdown: copaymentBreakdown(snapshot), estimated: true, flatNominalCents: flatNominal([...dates, ...future, ...(startedOn ? [startedOn] : [])]), firstDayAssumed: dates.length === 0 && !startedOn, startUnclear };
 }
 
 /** Altvermerk (vor Paket B) als bereits erhaltener Betrag – reine Funktion in @/lib/rules/copayment */
@@ -126,32 +132,44 @@ export type CopaymentDue = {
    * die Schätzung rechnet mit 10 € je Verordnung, bei Beginn ab 01.01.2027 sind es 15 € (sonst null)
    */
   flatChangeNote: string | null;
+  /** noch keine Behandlung erfasst: der Betrag ist geschätzt und kann sich mit der ersten Behandlung ändern */
+  beforeTreatment: boolean;
+  /** übernommene Verordnung, Behandlungsbeginn unbekannt → Betrag nur vorläufig, Quittung und Abrechnung fragen nach */
+  startUnclear: boolean;
+  /** Verordnung ohne Behandlung storniert: es ist keine Zuzahlung fällig, quittierte Beträge sind zu erstatten */
+  cancelledUntreated: boolean;
 };
 
 /** Offene Zuzahlung für die Anzeige – dieselbe Berechnung wie beim Quittieren (Review R3-2) */
 export function copaymentDue(
-  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk" | "copaymentPaidAt" | "copaymentPaidCents" | "copaymentCents"> & { startBy?: string | null },
+  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk" | "copaymentPaidAt" | "copaymentPaidCents" | "copaymentCents"> & CopaymentStart & { startBy?: string | null; status?: string },
   patient: { birthDate: string | null; copaymentExemptions: typeof patients.$inferSelect.copaymentExemptions },
   dates: string[],
   receipts: CopaymentReceiptRow[] | undefined,
   today = berlinDateIso(),
 ): CopaymentDue {
+  // ohne Behandlung storniert: keine Leistung, also keine Zuzahlung – alles Quittierte ist zurückzuzahlen
+  if (vo.status === "cancelled" && dates.length === 0) {
+    return { manual: false, expectedCents: 0, openCents: 0, overpaidCents: collectedCents(receipts), estimated: false, flatChangeNote: null, beforeTreatment: false, startUnclear: false, cancelledUntreated: true };
+  }
   const exp = expectedCopayment(vo, patient, dates, today);
   const legacy = legacyCopayment(vo);
+  const start = { beforeTreatment: exp.estimated && dates.length === 0, startUnclear: exp.startUnclear, cancelledUntreated: false };
   // ohne Preis: frei einzugebender Betrag – außer der Altvermerk gilt als vollständig erhalten (Paket-B-Nachzug)
   // ohne Preis (manuell) lässt sich nicht sagen, ob die Pauschale anfällt → Hinweis trotzdem zeigen
   const flatChangeNote = exp.firstDayAssumed && (!exp.snapshot.complete || exp.snapshot.flatFeeCents > 0) ? copaymentFlatChangeNote(today, vo.startBy ?? null) : null;
-  if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full ? 0 : null, overpaidCents: 0, estimated: exp.estimated, flatChangeNote };
+  if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full ? 0 : null, overpaidCents: 0, estimated: exp.estimated, flatChangeNote, ...start };
   const receipted = collectedCents(receipts);
   const diff = exp.breakdown.totalCents - receipted - (legacy?.cents ?? 0);
   const open = legacy?.full ? 0 : Math.max(0, diff);
-  const overpaid = receipted > 0 && !legacy?.full && !exp.firstDayAssumed ? Math.max(0, -diff) : 0;
-  return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, overpaidCents: overpaid, estimated: exp.estimated, flatChangeNote };
+  const overpaid = receipted > 0 && !legacy?.full && !exp.firstDayAssumed && !exp.startUnclear ? Math.max(0, -diff) : 0;
+  return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, overpaidCents: overpaid, estimated: exp.estimated, flatChangeNote, ...start };
 }
 
 /** Hinweis bei zu viel erhaltener Zuzahlung (Weg: refundCopaymentReceipt, danach neu quittieren) – null, wenn nichts überzahlt ist */
-export function overpaidText(due: Pick<CopaymentDue, "overpaidCents" | "expectedCents">): string | null {
+export function overpaidText(due: Pick<CopaymentDue, "overpaidCents" | "expectedCents"> & { cancelledUntreated?: boolean }): string | null {
   if (due.overpaidCents <= 0) return null;
+  if (due.cancelledUntreated) return `Verordnung ohne Behandlung storniert: ${euro(due.overpaidCents)} Zuzahlung sind zu erstatten – Quittung stornieren und den Betrag zurückzahlen.`;
   return `Überzahlt: ${euro(due.overpaidCents)} – Quittung stornieren${(due.expectedCents ?? 0) > 0 ? ", erstatten und neu quittieren" : " und erstatten"}.`;
 }
 
@@ -256,6 +274,8 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
         const exp = expectedCopayment(vo, p, dates, today);
         // ohne Preis/Positionsnummer lässt sich die Zuzahlung nicht berechnen → frei eingegebener Betrag (Review R2-4)
         const manual = !exp.snapshot.complete;
+        // Höhe der Pauschale hängt am unbekannten Beginn im bisherigen Programm → nachfragen statt annehmen
+        if (exp.startUnclear && !manual) throw new InvoiceError(TREATMENT_START_UNCLEAR);
         let amount: number;
         let open = 0;
         if (manual) {
@@ -296,6 +316,7 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
           : copaymentReceiptLines(already ? null : exp.breakdown, amount, { prescriptionLabel: `Verordnung vom ${dateDe(vo.issuedAt)}`, positionLabel: (code) => positionInfo(code)?.label ?? null });
         const totals = computeTotals(lines.map((l) => ({ totalCents: l.cents, vatRate: 0 })));
         const expectedNote = manual ? "Betrag manuell, Berechnung nicht möglich (Preis bzw. Positionsnummer fehlt)." : copaymentExpectedNote(exp.breakdown, amount, receipted, legacy?.cents ?? 0);
+        const estimateNote = !manual && exp.estimated && dates.length === 0 ? "Zuzahlung vor der ersten Behandlung geschätzt – endgültig nach den Behandlungstagen (erster Behandlungstag, Preisstand)." : null;
         const legacyNote = legacy ? legacyCopaymentNote(legacy) : null;
         const [draft] = await tx
           .insert(invoices)
@@ -308,7 +329,7 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
             serviceDate: dates[0] ?? null,
             serviceDateTo: dates.length > 1 ? dates.at(-1)! : null,
             serviceDateFixed: true,
-            notes: [`${label}.`, expectedNote, legacyNote].filter(Boolean).join("\n"),
+            notes: [`${label}.`, expectedNote, estimateNote, legacyNote].filter(Boolean).join("\n"),
             createdBy: auth.user.id,
           })
           .returning({ id: invoices.id });

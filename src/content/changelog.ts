@@ -25,6 +25,20 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-23-h",
+    date: "2026-12-23",
+    title: "Abrechnung: weniger doppelt, weniger übersehen",
+    items: [
+      { tag: "neu", text: "Privat und Krankenkasse: Läuft eine Behandlung schon über eine Verordnung, fragt PodoHero beim privaten Beleg nach – und umgekehrt beim Setzen auf „abrechnungsreif“ und beim Abrechnungslauf. Zusätzliche private Leistungen bestätigst du mit einem Haken.", href: "/rechnungen" },
+      { tag: "neu", text: "Verordnung aus einem anderen Programm: Du kannst angeben, wann die erste Behandlung war. Davon hängt ab, ob 10 € oder ab 01.01.2027 15 € Zuzahlung je Verordnung anfallen. Ist der Tag unbekannt, fragt PodoHero nach.", href: "/verordnungen" },
+      { tag: "verbessert", text: "Vor der ersten Behandlung steht bei der Zuzahlung jetzt überall „geschätzt“." },
+      { tag: "verbessert", text: "Neue Hinweise an der Verordnung: wenn eine Befreiung erst nach „abrechnungsreif“ eingetragen wurde und wenn eine schon gezahlte Zuzahlung nach dem Stornieren zu erstatten ist." },
+      { tag: "verbessert", text: "Weicht der Behandlungstag in der Doku vom Leistungsdatum einer schon ausgestellten Quittung ab, zeigt die Doku die Quittung an, damit du sie berichtigen kannst." },
+      { tag: "behoben", text: "Der Vorschlag für Sammelrechnungen lässt keinen Termin mehr aus, wenn am selben Tag eine Behandlung zu einem anderen Termin dokumentiert wurde. Stehen zwei Leistungen vom selben Tag auf einem Beleg, fragt PodoHero im Zweifel nach." },
+      { tag: "behoben", text: "Doku: Werden zwei Einträge zur selben Person fast gleichzeitig gespeichert, lassen sich danach weiterhin neue Einträge anlegen." },
+    ],
+  },
+  {
     id: "2026-12-23-g",
     date: "2026-12-23",
     title: "Kalender-Abo: bitte neuen Link erzeugen",

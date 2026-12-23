@@ -503,6 +503,10 @@ export type PriceSnapshot = {
   complete: boolean;
   lines: SnapshotLine[];
   notes: string[];
+  /** erste Behandlung vor PodoHero (anderes Programm) – bestimmt die Pauschale; fehlt, wenn die erste Zeile der Beginn ist */
+  firstTreatmentOn?: string;
+  /** private Belege (IDs), die beim Setzen auf „abrechnungsreif“ als zusätzliche Leistung bestätigt wurden */
+  confirmedPrivateDocuments?: string[];
 };
 
 /**
@@ -546,6 +550,8 @@ export function priceSnapshot(input: {
    * wird 78530 nicht angesetzt (Hinweis).
    */
   therapyReportDate?: string | null;
+  /** erste Behandlung vor PodoHero (./treatment-start.ts): zählt als erster Behandlungstag für die Pauschale, ergibt aber keine Zeile */
+  startedOn?: string | null;
 }): PriceSnapshot {
   const dates = [...input.treatmentDates].sort();
   const lines: SnapshotLine[] = [];
@@ -635,7 +641,8 @@ export function priceSnapshot(input: {
     }
   });
   if (input.birthDate === null || input.birthDate === undefined) notes.push("Geburtsdatum fehlt – Zuzahlungspflicht (ab 18) bitte prüfen.");
-  const first = dates[0];
+  const startedEarlier = dates.length > 0 && !!input.startedOn && input.startedOn < dates[0];
+  const first = startedEarlier ? input.startedOn! : dates[0];
   const firstAge = first ? ageOn(input.birthDate, first) : null;
   // Gebühr höchstens bis zu den Kosten abzüglich 10-%-Anteil (nie negativ) → Zuzahlung = Anteil + Gebühr ≤ Kosten
   const flatDue = first && firstDayPriced && !(firstAge !== null && firstAge < COPAYMENT_FREE_UNDER_AGE) && !exemptOn(input.exemptions, first) && remedy > 0;
@@ -644,7 +651,7 @@ export function priceSnapshot(input: {
   const eur = (c: number) => (c / 100).toFixed(2).replace(".", ",");
   if (flatDue && flat < flatNominal) notes.push(`Pauschale auf ${eur(flat)} € gedeckelt (Kosten ${eur(remedy)} € − 10 % ${eur(percent)} €).`);
   const copay = Math.min(remedy, percent + flat);
-  return { rulesVersion: RULES_VERSION, computedOn: input.computedOn, remedyCents: remedy, copaymentPercentCents: percent, flatFeeCents: flat, copaymentCents: copay, complete, lines, notes: [...new Set(notes)] };
+  return { rulesVersion: RULES_VERSION, computedOn: input.computedOn, remedyCents: remedy, copaymentPercentCents: percent, flatFeeCents: flat, copaymentCents: copay, complete, lines, notes: [...new Set(notes)], ...(startedEarlier ? { firstTreatmentOn: first } : {}) };
 }
 
 /**
@@ -860,6 +867,8 @@ export function evaluatePrescription(p: {
   rulesVersion?: string | null;
   /** Tag der Übernahme/Erfassung in PodoHero (created_at) – Unterbrechung einer Übernahme ohne erfassten Tag zählt ab hier */
   importedOn?: string | null;
+  /** erfasster Behandlungsbeginn vor PodoHero (./treatment-start.ts) */
+  startedOn?: string | null;
 }): PrescriptionEvaluation {
   const startBy = p.startBy ?? startDeadline(p.issuedAt, p.urgent);
   const unitsUsed = p.treatmentDates.length;
@@ -869,7 +878,9 @@ export function evaluatePrescription(p: {
   // Status „in Behandlung“ ohne erfassten Behandlungstag: Beginn liegt außerhalb von PodoHero (Übernahme aus anderer
   // Praxissoftware) → Beginnfrist gilt als eingehalten (PR #111 C1) – aber nur für Übernahmen/Altbestand, nicht für mit
   // PodoHero erfasste Verordnungen (Review-Runde 2, S-1). Ebenso nach bestätigter Wiederaufnahme.
-  const startedElsewhere = !firstDate && p.status === "active" && !autoExpiryApplies(p.rulesVersion);
+  const startedElsewhere = !firstDate && (!!p.startedOn || (p.status === "active" && !autoExpiryApplies(p.rulesVersion)));
+  // maßgeblicher Beginn für die Frist: angegebener Tag im anderen Programm bzw. erste erfasste Behandlung
+  const begun = p.startedOn && (!firstDate || p.startedOn < firstDate) ? p.startedOn : firstDate;
   const startConfirmed = startedElsewhere || !!p.reopenedOn;
   // Unterbrechung zählt ab der letzten Behandlung bzw. ab der Wiederaufnahme, falls diese später liegt; bei einer
   // Übernahme ohne erfassten Tag ab dem Übernahmedatum (Review-Runde 2, S-2)
@@ -892,10 +903,12 @@ export function evaluatePrescription(p: {
   const expiry: PrescriptionEvaluation["expiry"] = !running ? null : startState === "missed" ? "start_missed" : interrupted ? "interrupted" : null;
   const messages: string[] = [];
   const de = (iso: string) => iso.split("-").reverse().join(".");
-  if (firstDate && firstDate > startBy && !p.reopenedOn) messages.push(`Behandlungsbeginn (${de(firstDate)}) nach der Frist (${de(startBy)}).`);
+  if (begun && begun > startBy && !p.reopenedOn) messages.push(`Behandlungsbeginn (${de(begun)}) nach der Frist (${de(startBy)}).`);
   if (startedElsewhere) {
     messages.push(
-      p.importedOn
+      p.startedOn
+        ? `Behandlungsbeginn im bisherigen Programm: ${de(p.startedOn)}.${p.importedOn ? ` Die ${INTERRUPTION_WEEKS}-Wochen-Unterbrechung zählt ab der Erfassung in PodoHero (${de(p.importedOn)}).` : ""}`
+        : p.importedOn
         ? `Übernommene Verordnung ohne erfassten Behandlungstag – Beginn und letzte Behandlung bitte mit der Vorakte abgleichen. Die ${INTERRUPTION_WEEKS}-Wochen-Unterbrechung zählt ab der Übernahme (${de(p.importedOn)}).`
         : "Behandlungsbeginn nicht in PodoHero erfasst (Übernahme) – Unterbrechung wird ab der ersten erfassten Behandlung geprüft.",
     );
@@ -913,7 +926,7 @@ export function evaluatePrescription(p: {
   if (p.status === "correction_needed") light = "red";
   else if (p.status === "billing_ready") light = "blue";
   else if (!running) light = "gray";
-  else if (expiry || (firstDate && firstDate > startBy && !p.reopenedOn)) light = "red";
+  else if (expiry || (begun && begun > startBy && !p.reopenedOn)) light = "red";
   else if (startState === "soon" || startedElsewhere || freq.length || (unitsRemaining <= 1 && unitsUsed > 0)) light = "yellow";
   return { startBy, daysToStartDeadline, startState, unitsUsed, unitsRemaining, frequency: freq, interruptionBy, interrupted, interruptionSince, expiry, light, messages };
 }

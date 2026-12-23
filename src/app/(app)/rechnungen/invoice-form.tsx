@@ -459,7 +459,8 @@ export function InvoiceForm({
         <div role="alert" className="rounded-xl bg-warn-soft p-3 text-sm text-warn-soft-text">
           <p className="font-semibold">
             {state.error}{" "}
-            <Link href={`/rechnungen/${state.duplicate.id}`} className="underline" target="_blank">{state.duplicate.number} ansehen</Link>
+            {/* Beleg bzw. Verordnung; null = nichts zu öffnen (zwei Leistungen auf diesem Beleg) */}
+            {state.duplicate.href !== null ? <Link href={state.duplicate.href ?? `/rechnungen/${state.duplicate.id}`} className="underline" target="_blank">{state.duplicate.label ?? `${state.duplicate.number} ansehen`}</Link> : null}
           </p>
           <Checkbox checked={confirmDuplicate} onChange={(e) => setConfirmDuplicate(e.target.checked)} label="Trotzdem erstellen (wird protokolliert)" />
           {/* Bestätigung gilt nur für genau diesen Beleg (und zuvor einzeln bestätigte) */}

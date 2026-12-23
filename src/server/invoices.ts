@@ -57,7 +57,9 @@ import { findInvoiceArchive, reportToInbox, withArchiveCleanup, type PendingFile
 import { archivePaymentReceipts, paymentReceiptsFor, paymentsMissingReceipt, recordPaymentReceipts, reportReceiptRecordFailure } from "./payment-receipts";
 import { log } from "@/lib/log";
 import { discardStored } from "@/lib/storage";
-import { sameDayDocuments } from "./same-day-billing";
+import { isPrivateOnly } from "@/lib/features";
+import { loadDayUnits, sameDayDocuments, sameDayGroups, unitId, type DayUnit } from "./same-day-billing";
+import { insuranceTreatmentsFor, insuranceQuestion } from "./private-insurance-overlap";
 
 export class InvoiceError extends Error {}
 
@@ -91,7 +93,8 @@ export class OpenDepositError extends InvoiceError {
 export class DuplicateInvoiceError extends InvoiceError {
   constructor(
     message: string,
-    readonly duplicate: { id: string; number: string | null },
+    /** `id` = Bestätigung (duplicateAck); `href`/`label` ersetzen den Link auf den Beleg, href null = kein Link */
+    readonly duplicate: { id: string; number: string | null; href?: string | null; label?: string },
   ) {
     super(message);
   }
@@ -169,8 +172,9 @@ export const invoiceInput = z.object({
   /** Leistungsjahr der Sammelrechnung: nur Quittungen aus diesem Jahr sind anrechenbar (Standard: Jahr des Rechnungsdatums) */
   collectiveYear: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number().int().min(2000).max(2100).optional()),
   /** Bestätigung „Trotzdem erstellen“: ID genau des Belegs, auf den der Hinweis zeigte (DuplicateInvoiceError); mehrere
-   *  nacheinander bestätigte Belege durch Komma getrennt */
-  duplicateAck: z.preprocess(emptyToNull, z.string().max(2000).regex(/^[0-9a-f-]{36}(,[0-9a-f-]{36})*$/i, "Bestätigung ungültig.").nullable().optional()),
+   *  nacheinander bestätigte Belege durch Komma getrennt. Ebenso bestätigt werden Verordnungen (private-insurance-overlap)
+   *  und zwei Leistungen desselben Tages auf diesem Beleg (IDs der Dokus/Termine). */
+  duplicateAck: z.preprocess(emptyToNull, z.string().max(15_000).regex(/^[0-9a-f-]{36}(,[0-9a-f-]{36})*$/i, "Bestätigung ungültig.").nullable().optional()),
 });
 type ParsedInvoiceInput = z.infer<typeof invoiceInput>;
 /** Positionen ohne Termin-/Doku-Bezug und ohne Anzahlungen dürfen die Felder weglassen. */
@@ -477,7 +481,7 @@ const DOC_WITH_ARTICLE: Record<string, string> = {
 };
 
 /** Abrechnung von Behandlungen je Praxis serialisieren (zwei gleichzeitige Belege für dieselbe Behandlung → nur einer) */
-async function lockInvoiceRecords(tx: Tx, org: string) {
+export async function lockInvoiceRecords(tx: Tx, org: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`invoice-records:${org}`}))`);
 }
 
@@ -940,10 +944,13 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
       receiptPool.splice(i, 1);
       return true;
     };
-    const ownFreeLines = input.lines
-      .filter((l) => !l.treatmentRecordId && !l.appointmentId)
-      .map((l) => !(l.fromReceipt && takeReceiptLine(l)))
-      .some(Boolean);
+    const ownFree = input.lines
+      .map((l, i) => ({ l, i }))
+      .filter(({ l }) => !l.treatmentRecordId && !l.appointmentId)
+      .filter(({ l }) => !(l.fromReceipt && takeReceiptLine(l)));
+    const ownFreeLines = ownFree.length > 0;
+    /** freie Position, die eine Heilbehandlung sein kann (keine Produkte, keine Kosmetik mit 19 %) */
+    const ownFreeTreatment = ownFree.some(({ i }) => lines[i].lineKind === "service" && lines[i].vatRate === 0);
     const freeRange = { from: input.serviceDate ?? input.issuedAt, to: (input.kind === "collective" ? input.serviceDateTo : null) ?? null };
     const range = serviceRange(refDays, ownFreeLines || !refDays.length ? freeRange : null);
 
@@ -1059,8 +1066,12 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
     }
     // Positionen mit Bezug: anderer Beleg am selben Leistungstag, bei dem Doku und Termin nicht verknüpft sind. Die
     // Sperre invoice-records hält assertNotInvoiced bereits. Das Ausfallhonorar ist keine Behandlung.
-    if (input.kind !== "no_show_fee" && (recordIds.length || appointmentIds.length)) {
-      for (const d of await sameDayDocuments(tx, org, { recordIds, appointmentIds, creditedIds: partials.receipts.concat(partials.deposits).map((r) => r.id) })) {
+    const treatmentKind = input.kind !== "no_show_fee";
+    const units = treatmentKind && (recordIds.length || appointmentIds.length) ? await loadDayUnits(tx, org, { recordIds, appointmentIds }) : { own: [] as DayUnit[], others: [] as DayUnit[] };
+    let sameDayConfirmed = 0;
+    let alongsidePrescriptions: string[] = [];
+    if (treatmentKind) {
+      for (const d of await sameDayDocuments(tx, org, units, partials.receipts.concat(partials.deposits).map((r) => r.id))) {
         const doc = { id: d.id, number: d.number };
         if (!acknowledged.has(d.id)) {
           const label = `${INVOICE_KIND_LABEL[d.kind] ?? "Beleg"} ${d.number}`;
@@ -1070,6 +1081,32 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
           );
         }
         if (!confirmedDuplicates.some((x) => x.id === d.id)) confirmedDuplicates.push(doc);
+      }
+      // Zwei Leistungen desselben Tages auf DIESEM Beleg, von denen eine keinen eigenen Termin an dem Tag hat
+      const groups = sameDayGroups(units.own);
+      const open = groups.filter((g) => !g.every((u) => acknowledged.has(unitId(u))));
+      if (open.length) {
+        const days = [...new Set(open.map((g) => dateDe(g[0].day)))].join(", ");
+        throw new DuplicateInvoiceError(
+          `Auf diesem Beleg stehen für dieselbe Person zwei Leistungen vom selben Tag (${days}), und zu mindestens einer gehört kein eigener Termin an diesem Tag. War es nur eine Behandlung, bitte eine der Positionen entfernen – waren es wirklich zwei Behandlungen?`,
+          { id: open.flatMap((g) => g.map(unitId)).sort().join(","), number: null, href: null },
+        );
+      }
+      sameDayConfirmed = groups.length;
+      // Behandlung läuft über eine Verordnung → die Krankenkasse bezahlt sie; private Zusatzleistungen sind zulässig
+      if (!isPrivateOnly(auth.organization)) {
+        const freeDay = ownFreeTreatment && input.patientId && (!freeRange.to || freeRange.to === freeRange.from) ? { patientId: input.patientId, day: freeRange.from } : null;
+        // Sperre vor dem Lesen: „abrechnungsreif“ prüft unter derselben Sperre die privaten Belege
+        if (freeDay) await lockInvoiceRecords(tx, org);
+        const covered = await insuranceTreatmentsFor(tx, org, units, freeDay);
+        const ask = covered.filter((c) => !acknowledged.has(c.prescriptionId));
+        if (ask.length) throw new DuplicateInvoiceError(insuranceQuestion(ask), {
+          id: ask.map((c) => c.prescriptionId).sort().join(","),
+          number: null,
+          href: ask.every((c) => c.patientId === ask[0].patientId) ? `/kunden/${ask[0].patientId}/verordnungen` : null,
+          label: "Verordnungen ansehen",
+        });
+        alongsidePrescriptions = covered.map((c) => c.prescriptionId);
       }
     }
 
@@ -1158,6 +1195,8 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
       receiptCents,
       duplicateOf: confirmedDuplicates[0] ?? null,
       confirmedDuplicates,
+      sameDayConfirmed,
+      alongsidePrescriptions,
       ...paid,
       ustWaechter: needsConfirm ? (fromSetting ? "setting" : "manual") : null,
       productLines,
@@ -1182,6 +1221,8 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
       receipts: receiptIds.length,
       receiptCents: result.receiptCents,
       duplicateOf: result.confirmedDuplicates.map((d) => d.number).join(", ") || null,
+      ...(result.sameDayConfirmed ? { sameDayConfirmed: result.sameDayConfirmed } : {}),
+      ...(result.alongsidePrescriptions.length ? { alongsidePrescriptions: result.alongsidePrescriptions } : {}),
       ustWaechter: result.ustWaechter,
       productLines: result.productLines,
       productsInTreatment: result.productsInTreatment,

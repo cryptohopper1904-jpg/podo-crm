@@ -106,12 +106,13 @@ function pauschaleFaellt(fall: Abrechnungsfall, vkz: string): boolean {
 /**
  * Pauschale je Verordnung (ungedeckelt) für einen Fall: 10 € bzw. ab erstem Behandlungstag 01.01.2027 15 € (§ 61
  * Satz 3 SGB V i. d. F. BGBl. 2026 I Nr. 228; Vertrag Podologie § 8 Abs. 2 Satz 3 – Quellen in
- * ../rules/copayment-flat.ts). Erster Behandlungstag = frühestes Datum der Leistungserbringung des Falls. Eine Datei
+ * ../rules/copayment-flat.ts). Erster Behandlungstag = frühestes Datum der Leistungserbringung des Falls
+ * bzw. ein davor liegender Beginn in einem anderen Programm (`behandlungsbeginn`). Eine Datei
  * kann beide Beträge enthalten (Verordnung im Dezember 2026 begonnen neben einer im Januar 2027 begonnenen), deshalb
  * je Fall und nicht je Datei.
  */
-export function pauschaleFuerFall(fall: Pick<Abrechnungsfall, "leistungen">): number {
-  const tage = (fall.leistungen ?? []).map((l) => l.datum).filter((d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d));
+export function pauschaleFuerFall(fall: Pick<Abrechnungsfall, "leistungen" | "behandlungsbeginn">): number {
+  const tage = [fall.behandlungsbeginn, ...(fall.leistungen ?? []).map((l) => l.datum)].filter((d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d));
   return copaymentFlatCents(tage.length ? tage.reduce((a, d) => (d < a ? d : a)) : null);
 }
 
