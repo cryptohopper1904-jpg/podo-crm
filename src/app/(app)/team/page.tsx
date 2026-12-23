@@ -56,7 +56,7 @@ export default async function TeamPlanningPage() {
   const recent = past.absences.filter((a) => a.a.endsOn < today).reverse().slice(0, 10);
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader title="Team-Planung" subtitle="Arbeitszeiten, Urlaub, Krankheit und Fortbildung" />
 
       {conflicts.length ? (

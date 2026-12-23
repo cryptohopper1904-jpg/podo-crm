@@ -17,7 +17,7 @@ export default async function NeuigkeitenPage() {
   if (!v) redirect("/login");
   const entries = visibleEntries(CHANGELOG, v.viewer);
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader title="Neuigkeiten" subtitle="Was sich in PodoHero getan hat" />
       {entries.length ? (
         <div className="flex flex-col gap-4">

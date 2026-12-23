@@ -8,7 +8,7 @@ export const metadata = { title: "Neuer Patient" };
 export default async function NewPatientPage() {
   const auth = await requireAuth("patients.write");
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <PageHeader title="Neuer Patient" />
       <PatientForm privateOnly={isPrivateOnly(auth.organization)} />
     </div>

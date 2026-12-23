@@ -55,7 +55,7 @@ export default async function StatsAppointmentsPage(props: PageProps<"/auswertun
   const onlineLabels = ONLINE_SOURCES.map((x) => SOURCE[x] ?? x).join(", ");
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader title="Auswertung" subtitle={`Termine nach Terminbeginn${therapistName ? ` · ${therapistName}` : ""}`} />
       <StatsTabs active="termine" statsQuery={q} year={yearOfPeriod(period)} />
       <StatsFilter action="/auswertung/termine" period={period} therapists={therapists} therapistId={therapistId} />

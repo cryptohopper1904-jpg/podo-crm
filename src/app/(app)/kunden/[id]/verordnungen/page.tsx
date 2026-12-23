@@ -108,7 +108,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
   const hints = typeof sp.hinweise === "string" ? sp.hinweise.split("\n").filter(Boolean).slice(0, 5) : [];
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href={`/kunden/${id}`} label={`Akte ${fullName(data.patient)}`} />

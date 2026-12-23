@@ -41,7 +41,7 @@ export default async function ProofPage(props: PageProps<"/kunden/[id]/verordnun
   const pdf = downloadAllowed(auth, "gkv_document");
   const seen = new Set<string>();
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href={`/kunden/${id}/verordnungen`} label={`Verordnungen ${fullName(data.p)}`} />

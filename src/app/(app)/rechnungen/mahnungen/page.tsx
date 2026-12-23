@@ -51,7 +51,7 @@ export default async function DunningPage() {
   const openCents = rows.reduce((s, r) => s + r.openCents, 0);
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader
         back={{ href: "/rechnungen", label: "Rechnungen" }}
         title="Mahnungen"

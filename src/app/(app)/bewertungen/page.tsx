@@ -38,7 +38,7 @@ export default async function ReviewsPage() {
   const aiEnabled = aiReplySettings(o?.settings).enabled;
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Bewertungen"
         subtitle={avg !== null ? `Ø ${avg.toFixed(1).replace(".", ",")} Sterne aus ${rated.length} Bewertungen` : "Google Unternehmensprofil"}

@@ -37,7 +37,7 @@ export default async function ClosingPage(props: PageProps<"/kasse/abschluss/[id
     </Fragment>
   );
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="max-w-4xl">
       <style>{PRINT_CSS}</style>
       <div className="no-print mb-4 flex flex-wrap items-center gap-3">
         <BackLink href="/kasse" label="Kasse" />

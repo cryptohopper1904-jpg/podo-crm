@@ -210,7 +210,7 @@ export default async function CalendarPage(props: PageProps<"/kalender">) {
 
   return (
     <NewAppointmentHost enabled={canWrite} fallbackDate={day}>
-      <div className="mx-auto max-w-6xl max-sm:pb-20">
+      <div className="max-w-7xl max-sm:pb-20">
         <CalendarHeader
           title={fullTitle}
           shortTitle={shortCalendarTitle(view, day)}
@@ -378,7 +378,7 @@ async function FullPage({
 
   return (
     <NewAppointmentHost enabled={canWrite} fallbackDate={day}>
-      <div className="mx-auto max-w-7xl max-sm:pb-20">
+      <div className="max-w-7xl max-sm:pb-20">
         <ViewportDefault narrow={narrow} explicitView={typeof sp.ansicht === "string"} />
         <CalendarHeader
           title={title}

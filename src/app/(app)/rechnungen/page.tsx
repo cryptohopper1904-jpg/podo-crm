@@ -23,7 +23,7 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
     { key: "all", label: "Alle" },
   ];
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Rechnungen"
         subtitle={`${totals.count} ${totals.count === 1 ? "Beleg" : "Belege"}`}

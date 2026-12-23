@@ -31,7 +31,7 @@ export default async function PhotosPage(props: PageProps<"/kunden/[id]/fotos">)
     groups.set(key, [...(groups.get(key) ?? []), m]);
   }
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <BackLink href={`/kunden/${id}`} label={`Akte ${fullName(data.p)}`} />
       <h1 className="mb-6 font-display text-3xl font-semibold wrap-break-word">Fotoverlauf</h1>
       {groups.size === 0 ? <Empty title="Noch keine Fotos" /> : null}

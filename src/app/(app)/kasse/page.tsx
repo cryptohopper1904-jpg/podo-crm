@@ -35,7 +35,7 @@ export default async function KassePage(props: PageProps<"/kasse">) {
   const other = by.payment_link ?? 0;
   const expectedWithoutOpening = calc.cashPaymentsCents + calc.movementsCents;
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Kasse"
         subtitle={

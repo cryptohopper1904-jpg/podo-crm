@@ -13,7 +13,7 @@ export default async function CareHomesPage() {
   const auth = await requireAuth("patients.read");
   const homes = await listCareHomes(auth);
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <PageHeader title="Pflegeheime" subtitle="Viele Bewohner:innen an einem Ort – Besuchstag, Listen-Doku, Sammelrechnung" />
       <div className="flex flex-wrap gap-6">
         <div className="min-w-0 flex-[2_1_480px]">

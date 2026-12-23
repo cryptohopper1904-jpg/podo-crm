@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import Link from "next/link";
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft, CircleAlert, Info, Search, TriangleAlert } from "lucide-react";
 import { Children, cloneElement, isValidElement, useId, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { DateInput } from "./date-input";
 import { FormError, FormSuccess } from "./form-error";
@@ -119,16 +119,69 @@ export function Badge({ tone = "neutral", children, className }: { tone?: Tone; 
 }
 
 /**
- * Kennzahl-Kachel. Der Wert passt sich der Kachelbreite an (Container Query: 15 % der Innenbreite, 18–30 px), damit
+ * Hinweis-Banner (ein Stil für alle Seiten): getönte Fläche ohne Rand, Symbol links, optional Titel und Aktion.
+ * `tone`: info = Erklärung, warn = bitte beachten, accent = Problem/Handlungsbedarf, primary = Erfolg/Bestätigung.
+ * `role`: „status“ für Hinweise, die während der Arbeit erscheinen, „alert“ für dringende – Standard ohne Rolle
+ * (dauerhafte Erklärtexte sollen Screenreader nicht bei jedem Seitenwechsel unterbrechen).
+ */
+export function Notice({
+  tone = "info",
+  title,
+  children,
+  action,
+  className,
+  role,
+  icon = true,
+  ...rest
+}: {
+  tone?: Exclude<Tone, "neutral">;
+  title?: ReactNode;
+  children?: ReactNode;
+  /** Knopf/Link rechts (bricht auf schmalen Breiten unter den Text) */
+  action?: ReactNode;
+  className?: string;
+  role?: "status" | "alert" | "note";
+  icon?: boolean;
+} & Pick<ComponentProps<"div">, "id" | "aria-labelledby" | "aria-label">) {
+  const Icon = tone === "accent" ? CircleAlert : tone === "warn" ? TriangleAlert : Info;
+  return (
+    <div role={role} data-notice={tone} className={cx("flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl p-4 text-sm leading-5", tones[tone], className)} {...rest}>
+      {icon ? <Icon size={18} aria-hidden className="mt-0.5 shrink-0" /> : null}
+      <div className="min-w-0 flex-[1_1_14rem]">
+        {title ? <p className="font-semibold">{title}</p> : null}
+        {children ? <div className={title ? "mt-1" : undefined}>{children}</div> : null}
+      </div>
+      {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * Kennzahl-Kachel. Der Wert passt sich der Kachelbreite an (Container Query: 15 % der Innenbreite, 24–30 px), damit
  * Beträge wie „54.962,60 €“ auch in schmalen Kacheln (4er-Reihe neben der Navigation auf dem iPad) nicht über den Rand
  * laufen; als letzte Rettung darf der Wert umbrechen statt überzulaufen.
+ * Farbe: `neutral` ist der Normalfall, `primary` die eine Leitkennzahl der Seite; `warn`/`accent` nur, wenn der Wert
+ * eine Handlung verlangt (z. B. offene Posten > 0) – sonst `neutral`. `href` macht die ganze Kachel zum Link.
  */
-export function Stat({ label, value, sub, tone = "primary" }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone }) {
-  return (
-    <div data-stat className={cx("@container min-w-0 rounded-[var(--radius-card)] p-5", tones[tone])}>
+export function Stat({ label, value, sub, tone = "primary", href }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone; href?: ComponentProps<typeof Link>["href"] }) {
+  const body = (
+    <>
       <p className="text-sm font-medium">{label}</p>
-      <p className="mt-2 font-display text-[clamp(1.125rem,15cqi,1.875rem)] leading-tight font-bold tabular-nums [overflow-wrap:anywhere]">{value}</p>
+      <p className={cx("mt-2 font-display text-[clamp(1.5rem,15cqi,1.875rem)] leading-tight font-bold tabular-nums [overflow-wrap:anywhere]", tone === "neutral" && "text-text")}>{value}</p>
       {sub ? <p className="mt-1 text-[13px]">{sub}</p> : null}
+    </>
+  );
+  const cls = cx("@container min-w-0 rounded-[var(--radius-card)] p-4 sm:p-5", tones[tone]);
+  if (href) {
+    return (
+      <Link data-stat href={href} className={cx(cls, "block transition-shadow hover:ring-2 hover:ring-border-strong")}>
+        {body}
+      </Link>
+    );
+  }
+  return (
+    <div data-stat className={cls}>
+      {body}
     </div>
   );
 }
@@ -359,10 +412,14 @@ export function Checkbox({ label, className, ...props }: ComponentProps<"input">
   );
 }
 
-/** Leerer Zustand; `action` zeigt den nächsten Schritt (z. B. „+ Termin“, „Alle anzeigen“). `titleId`: id der Überschrift (für aria-labelledby). */
-export function Empty({ title, children, action, titleId }: { title: string; children?: ReactNode; action?: ReactNode; titleId?: string }) {
+/**
+ * Leerer Zustand; `action` zeigt den nächsten Schritt (z. B. „+ Termin“, „Alle anzeigen“) – seitenweite leere Zustände
+ * haben immer einen. `variant="inline"`: für die Nutzung in einer Karte (kein eigener Rahmen, weniger Luft).
+ * `titleId`: id der Überschrift (für aria-labelledby).
+ */
+export function Empty({ title, children, action, titleId, variant = "page" }: { title: string; children?: ReactNode; action?: ReactNode; titleId?: string; variant?: "page" | "inline" }) {
   return (
-    <div className="rounded-[var(--radius-card)] border border-dashed border-border-strong p-8 text-center">
+    <div data-empty={variant} className={cx("text-center", variant === "inline" ? "py-6" : "rounded-[var(--radius-card)] border border-dashed border-border-strong p-8")}>
       <p id={titleId} className="font-semibold">{title}</p>
       {children ? <div className="mt-2 text-sm text-muted">{children}</div> : null}
       {action ? <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div> : null}
@@ -447,6 +504,51 @@ export function SegmentedControl({
     </nav>
   );
 }
+
+/**
+ * Reiter für die Unterseiten eines Bereichs (Auswertung, Produkte …) als Links mit Unterstrich. Abgrenzung:
+ * `SegmentedControl` filtert bzw. schaltet die Ansicht derselben Liste um, `Tabs` wechselt die Unterseite.
+ * Viele Reiter brechen nicht um, sondern scrollen seitlich (per Tastatur über die Links erreichbar).
+ */
+export function Tabs({
+  label,
+  items,
+  className,
+}: {
+  /** zugänglicher Name, z. B. „Auswertungen“ */
+  label: string;
+  items: { href: ComponentProps<typeof Link>["href"]; label: ReactNode; active?: boolean }[];
+  className?: string;
+}) {
+  return (
+    <nav aria-label={label} data-tabs className={cx("no-print -mx-1 flex max-w-[calc(100%+0.5rem)] gap-1 overflow-x-auto border-b border-border px-1", className)}>
+      {items.map((it, i) => (
+        <Link
+          key={i}
+          href={it.href}
+          aria-current={it.active ? "page" : undefined}
+          className={cx(
+            "-mb-px inline-flex h-11 shrink-0 items-center border-b-2 px-3 text-sm font-semibold whitespace-nowrap transition-colors",
+            it.active ? "border-primary text-text" : "border-transparent text-muted hover:border-border-strong hover:text-text",
+          )}
+        >
+          {it.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Überschrift eines Seitenabschnitts außerhalb von Karten (in Karten: CardTitle) */
+export function SectionTitle({ children, id, className }: { children: ReactNode; id?: string; className?: string }) {
+  return <h2 id={id} className={cx("mt-8 mb-3 scroll-mt-24 font-display text-xl font-semibold", className)}>{children}</h2>;
+}
+
+/**
+ * Inhaltsbreiten (zwei genügen): Listen und Übersichten nutzen die volle Breite; Formulare und Lese-Seiten `contentNarrow`
+ * – linksbündig, damit der Seitentitel beim Wechsel zwischen Seiten nicht springt.
+ */
+export const contentNarrow = "max-w-4xl";
 
 export { FormError, FormSuccess };
 

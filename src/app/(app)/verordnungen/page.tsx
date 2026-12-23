@@ -32,7 +32,7 @@ export default async function PrescriptionsOverviewPage(props: PageProps<"/veror
   rows.sort((a, b) => order[a.evaluation.light] - order[b.evaluation.light] || a.evaluation.startBy.localeCompare(b.evaluation.startBy));
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Verordnungen"
         subtitle="GKV-Heilmittelverordnungen Podologie"

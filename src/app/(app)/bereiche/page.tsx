@@ -13,7 +13,7 @@ export default async function AreasPage() {
   const auth = await requireAuth();
   const level = await currentViewLevel();
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Alle Bereiche"
         subtitle={

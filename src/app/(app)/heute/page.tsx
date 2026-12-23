@@ -7,7 +7,7 @@ import { teamColors } from "@/server/therapist-colors";
 import { feedOverlapIds } from "@/lib/appointment-overlap";
 import { OnboardingCard } from "@/components/onboarding-card";
 import { followUpsDue } from "@/server/follow-ups";
-import { Badge, Card, CardTitle, Empty, LinkButton, Stat, pageTitleBox, pageTitleCls } from "@/components/ui";
+import { Badge, Card, CardTitle, Empty, LinkButton, Notice, Stat, pageTitleBox, pageTitleCls } from "@/components/ui";
 import { withOrg } from "@/db";
 import { AI_APPROVAL_PAUSED_HINT, aiProcessingApproved, envAiApproved, isAiProvider } from "@/integrations/ai-approval";
 import { hasOwnApiKey } from "@/server/integrations";
@@ -19,7 +19,7 @@ import { berlinDateIso, berlinToUtc, money, timeDe, weekdayLong } from "@/lib/fo
 import { holidayOn, type StateCode } from "@/lib/holidays";
 import { collectiveReminderYear } from "@/lib/year-end";
 import { collectiveOverview } from "@/server/appointment-billing";
-import { listAppointments } from "@/server/appointments";
+import { billedAppointmentIds, listAppointments } from "@/server/appointments";
 import { appointmentMarks } from "@/server/appointment-marks";
 import { markKinds, type AppointmentMark } from "@/lib/appointment-marks";
 import { MarkLegend } from "@/components/appointment-marks";
@@ -75,6 +75,9 @@ export default async function TodayPage(props: PageProps<"/heute">) {
     return { open, paidToday, newMsgs, openTasks, countersign: countersign[0]?.n ?? 0, integ, recent };
   });
   const active = appts.filter((r) => r.a.status !== "cancelled");
+  // „Quittung“ in der Zeile erledigter, noch nicht abgerechneter Termine – dieselbe Regel wie im Kalender
+  const doneIds = auth.can("invoices.write") ? appts.filter((r) => r.a.status === "done" && r.patient).map((r) => r.a.id) : [];
+  const billed = doneIds.length ? await billedAppointmentIds(auth, doneIds) : new Set<string>();
   const overlaps = feedOverlapIds(appts);
   const feedErrors = auth.can("integrations.manage") ? await failingCalendarFeeds(org) : [];
   // Online-Buchung eingeschaltet, aber wegen fehlender Impressumsangaben gesperrt (nur wer es beheben darf)
@@ -112,10 +115,31 @@ export default async function TodayPage(props: PageProps<"/heute">) {
   const showTasks = show.tasks === "always" || hasTasks;
   const sideColumn = (show.inbox && stats.recent.length > 0) || (show.collective && !!reminderYear && openCollective.length > 0) || followUps.total > 0 || showTasks || show.integrations;
 
-  // Handy (< md): erst die heutigen Termine, dann Kennzahlen (2×2), Nebenkarten und zuletzt „Praxis einrichten“ –
-  // ab md die gewohnte Reihenfolge (order-Klassen wirken nur unter md; der Termin-Block nutzt dort `contents`).
+  // Schnittstellen: nur prominent, wenn eine Verbindung einen Fehler hat oder wirklich verbunden ist – lauter Dienste
+  // im Testmodus sind für den Alltag ohne Wert und liegen eingeklappt am Ende der Seite.
+  const integ = stats.integ.filter((i) => gkv || i.provider !== "gkv_billing");
+  const integErrors = integ.filter((i) => i.status === "error").length;
+  const integProminent = integErrors > 0 || integ.some((i) => i.status === "connected");
+  const integTiles = (
+    <div className="@container">
+      <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2">
+        {integ.map((i) => (
+          <div key={i.id} className="flex min-w-0 items-center gap-2 rounded-xl bg-bg px-3 py-2.5">
+            <span className={`size-2.5 shrink-0 rounded-full ${i.status === "connected" ? "bg-primary" : i.status === "error" ? "bg-danger" : i.status === "mock" ? "bg-warn" : "bg-border-strong"}`} aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{PROVIDER_LABEL[i.provider] ?? i.provider}</span>
+            <span className="shrink-0 text-xs whitespace-nowrap text-muted">{i.status === "connected" ? "verbunden" : i.status === "mock" ? "Testmodus" : i.status === "error" ? "Fehler" : "aus"}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+  const integManage = auth.can("integrations.manage") ? <Link href="/einstellungen/schnittstellen" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Verwalten</Link> : null;
+
+  // Handy (< md): Begrüßung, „Praxis einrichten“ (solange offen) und dringende Hinweise, dann die heutigen Termine,
+  // Kennzahlen (2×2), Vertrags-Hinweis (AVV) und Nebenkarten – ab md die gewohnte Reihenfolge (order-Klassen wirken nur
+  // unter md; der Termin-Block nutzt dort `contents`).
   return (
-    <div className="mx-auto flex max-w-7xl flex-col">
+    <div className="flex max-w-7xl flex-col">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <p className="text-sm text-muted">{weekdayLong(new Date())}{holiday ? ` · ${holiday}` : ""}</p>
@@ -125,19 +149,19 @@ export default async function TodayPage(props: PageProps<"/heute">) {
       </header>
 
       {isGkvArea(hiddenArea) && !feature(auth.organization, hiddenArea) ? <HiddenAreaNotice area={hiddenArea} settingsLink={auth.can("settings.manage")} /> : null}
-      <div className="max-md:order-5"><OnboardingCard auth={auth} /></div>
+      <OnboardingCard auth={auth} />
       {voiceQuota?.entitlement.enabled && (voiceQuota.usage.exceeded || voiceQuota.usage.warn) ? <div className="mb-6"><VoiceQuotaBanner usage={voiceQuota.usage} /></div> : null}
       {aiPaused ? (
-        <p role="alert" className="mb-6 rounded-xl border-2 border-accent bg-accent-soft px-4 py-3 text-sm font-semibold text-accent-soft-text">
+        <Notice tone="accent" role="alert" className="mb-6 font-semibold">
           {AI_APPROVAL_PAUSED_HINT}{" "}
           <Link href="/einstellungen/schnittstellen" className="touch-target whitespace-nowrap underline">Zu den Schnittstellen</Link>
-        </p>
+        </Notice>
       ) : null}
-      {avvPrevious !== undefined ? <div className="mb-6"><AvvBanner previous={avvPrevious} /></div> : null}
+      {avvPrevious !== undefined ? <div className="mb-6 max-md:order-3"><AvvBanner previous={avvPrevious} /></div> : null}
       {imprintMissing ? <div className="mb-6"><BookingImprintNotice missing={imprintMissing} /></div> : null}
 
       {lowStock.shown.length ? (
-        <p role="status" className="mb-6 rounded-xl bg-warn-soft px-4 py-3 text-sm text-warn-soft-text max-md:order-2">
+        <Notice tone="warn" role="status" className="mb-6 max-md:order-2">
           <span className="font-semibold">Bestand knapp: </span>
           {lowStock.shown.map((p, i) => (
             <span key={p.id}>
@@ -148,15 +172,21 @@ export default async function TodayPage(props: PageProps<"/heute">) {
           {lowStock.more ? <span> und {lowStock.more} weitere</span> : null}
           {" – "}
           <Link href="/produkte/nachbestellen" className="touch-target font-semibold whitespace-nowrap underline">nachbestellen</Link>
-        </p>
+        </Notice>
       ) : null}
 
       {show.stats ? (
         <section aria-label="Kennzahlen" className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4 max-md:order-3">
-          <Stat label="Termine heute" value={active.length} sub={homeVisits ? `davon ${homeVisits} Hausbesuch${homeVisits > 1 ? "e" : ""}` : "keine Hausbesuche"} tone="primary" />
-          <Stat label="Eingenommen heute" value={money(Number(stats.paidToday.sum))} sub="alle Zahlarten" tone="info" />
-          <Stat label="Offene Posten" value={stats.open.n} sub={money(Number(stats.open.sum))} tone="accent" />
-          <Stat label="Neue Nachrichten" value={stats.newMsgs.n} sub="mit KI-Antwortvorschlag" tone="warn" />
+          <Stat label="Termine heute" value={active.length} sub={homeVisits ? `davon ${homeVisits} Hausbesuch${homeVisits > 1 ? "e" : ""}` : "keine Hausbesuche"} tone="primary" href="/kalender" />
+          <Stat label="Heute kassiert" value={money(Number(stats.paidToday.sum))} sub="alle Zahlarten" tone="neutral" href={auth.can("cash.read") ? "/kasse" : auth.can("invoices.read") ? "/rechnungen?filter=paid" : undefined} />
+          <Stat
+            label="Unbezahlte Rechnungen"
+            value={stats.open.n}
+            sub={money(Number(stats.open.sum))}
+            tone={stats.open.n > 0 ? "accent" : "neutral"}
+            href={auth.can("invoices.read") ? "/rechnungen" : undefined}
+          />
+          <Stat label="Neue Nachrichten" value={stats.newMsgs.n} sub="mit KI-Antwortvorschlag" tone={stats.newMsgs.n > 0 ? "warn" : "neutral"} href={auth.can("messages.read") ? "/posteingang" : undefined} />
         </section>
       ) : null}
 
@@ -176,17 +206,34 @@ export default async function TodayPage(props: PageProps<"/heute">) {
             Heute{show.stats ? null : <span className="ml-2 text-sm font-normal text-muted">{active.length} Termin{active.length === 1 ? "" : "e"}{homeVisits ? ` · ${homeVisits} Hausbesuch${homeVisits > 1 ? "e" : ""}` : ""}</span>}
           </CardTitle>
           {overlaps.size ? (
-            <p className="mb-3 rounded-xl bg-accent-soft p-3 text-sm text-accent-soft-text">
+            <Notice tone="accent" className="mb-3">
               <strong>Überschneidung:</strong> {overlaps.size} Termine heute überschneiden sich mit Terminen aus dem Kalender-Abo (gleiche Behandler:in).
-            </p>
+            </Notice>
           ) : null}
           {feedErrors.length ? (
-            <p className="mb-3 rounded-xl bg-warn-soft p-3 text-sm text-warn-soft-text">
+            <Notice tone="warn" className="mb-3">
               Kalender-Abo {feedErrors.map((f) => `„${f.label}“`).join(", ")}: letzter Abruf fehlgeschlagen –{" "}
               <Link href="/einstellungen/kalender-abo" className="font-semibold underline">prüfen</Link>
-            </p>
+            </Notice>
           ) : null}
-          {appts.length === 0 ? <Empty title="Heute keine Termine" /> : appts.map((r) => <AppointmentRow key={r.a.id} row={r} canDoc={auth.can("medical.write")} canEdit={auth.can("appointments.write")} overlap={overlaps.has(r.a.id)} from="/heute" color={r.a.therapistId ? colors.get(r.a.therapistId) : undefined} therapistBadge mark={marks.get(r.a.id)} />)}
+          {appts.length === 0 ? (
+            <Empty variant="inline" title="Heute keine Termine" action={auth.can("appointments.write") ? <LinkButton variant="secondary" href="/kalender/neu">+ Termin</LinkButton> : undefined} />
+          ) : (
+            appts.map((r) => (
+              <AppointmentRow
+                key={r.a.id}
+                row={r}
+                canDoc={auth.can("medical.write")}
+                canEdit={auth.can("appointments.write")}
+                overlap={overlaps.has(r.a.id)}
+                from="/heute"
+                color={r.a.therapistId ? colors.get(r.a.therapistId) : undefined}
+                billable={r.a.source !== "import" && doneIds.includes(r.a.id) && !billed.has(r.a.id)}
+                therapistBadge
+                mark={marks.get(r.a.id)}
+              />
+            ))
+          )}
           {/* Legende N/R, sobald ein Termin ein Symbol trägt (kompakt, auch auf Touch) */}
           {appts.some((r) => markKinds(marks.get(r.a.id)).length) ? <p className="mt-3 border-t border-border pt-3 text-xs text-muted"><MarkLegend /></p> : null}
         </Card>
@@ -220,8 +267,16 @@ export default async function TodayPage(props: PageProps<"/heute">) {
                 {openCollective.slice(0, 5).map((r) => (
                   <li key={r.patientId} className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 truncate">{r.name}</span>
-                    <span className="text-muted tabular-nums">{r.items} Beh.{r.receiptCount ? ` · ${r.receiptCount} Quittung${r.receiptCount > 1 ? "en" : ""}` : ""}{r.depositCount ? ` · ${r.depositCount} Anzahlung${r.depositCount > 1 ? "en" : ""}` : ""}</span>
-                    <Link href={`/rechnungen/neu?sammel=${r.patientId}&jahr=${reminderYear}`} className="font-semibold text-primary">Erstellen</Link>
+                    <span className="text-muted tabular-nums">
+                      {[
+                        r.items ? `${r.items} Behandlung${r.items > 1 ? "en" : ""}` : null,
+                        r.receiptCount ? `${r.receiptCount} Quittung${r.receiptCount > 1 ? "en" : ""}` : null,
+                        r.depositCount ? `${r.depositCount} Anzahlung${r.depositCount > 1 ? "en" : ""}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                    <Link href={`/rechnungen/neu?sammel=${r.patientId}&jahr=${reminderYear}`} className="inline-flex min-h-11 items-center font-semibold text-primary">Sammelrechnung erstellen</Link>
                   </li>
                 ))}
               </ul>
@@ -256,19 +311,24 @@ export default async function TodayPage(props: PageProps<"/heute">) {
           </Card>
           ) : null}
 
-          {show.integrations ? (
-          <Card>
-            <CardTitle action={auth.can("integrations.manage") ? <Link href="/einstellungen/schnittstellen" className="text-sm font-semibold text-primary">Verwalten</Link> : null}>Schnittstellen</CardTitle>
-            <div className="grid grid-cols-2 gap-2">
-              {stats.integ.filter((i) => gkv || i.provider !== "gkv_billing").map((i) => (
-                <div key={i.id} className="flex items-center gap-2 rounded-xl bg-bg px-3 py-2.5">
-                  <span className={`size-2.5 rounded-full ${i.status === "connected" ? "bg-primary" : i.status === "error" ? "bg-danger" : i.status === "mock" ? "bg-[#e9b931]" : "bg-border-strong"}`} aria-hidden />
-                  <span className="flex-1 text-sm font-medium">{PROVIDER_LABEL[i.provider] ?? i.provider}</span>
-                  <span className="text-xs text-muted">{i.status === "connected" ? "verbunden" : i.status === "mock" ? "Testmodus" : i.status === "error" ? "Fehler" : "aus"}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
+          {show.integrations && integProminent ? (
+            <Card>
+              <CardTitle action={integManage}>Schnittstellen</CardTitle>
+              {integErrors ? <Notice tone="accent" className="mb-3">{integErrors === 1 ? "Eine Verbindung meldet einen Fehler." : `${integErrors} Verbindungen melden einen Fehler.`}</Notice> : null}
+              {integTiles}
+            </Card>
+          ) : null}
+          {show.integrations && !integProminent && integ.length ? (
+            <details className="min-w-0 rounded-[var(--radius-card)] border border-border bg-surface px-5">
+              <summary className="flex min-h-14 cursor-pointer flex-wrap items-center justify-between gap-x-3 font-semibold">
+                <span>Schnittstellen</span>
+                <span className="text-sm font-normal text-muted">noch nichts verbunden</span>
+              </summary>
+              <div className="pb-5">
+                {integTiles}
+                {integManage ? <div className="mt-2">{integManage}</div> : null}
+              </div>
+            </details>
           ) : null}
         </div>
         ) : null}

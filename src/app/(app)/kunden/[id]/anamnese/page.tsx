@@ -26,7 +26,7 @@ export default async function AnamnesisPage(props: PageProps<"/kunden/[id]/anamn
   const canEdit = auth.can("medical.write");
   const editing = canEdit && (sp.neu === "1" || data.versions.length === 0);
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href={`/kunden/${id}`} label={`Akte ${fullName(data.patient)}`} />

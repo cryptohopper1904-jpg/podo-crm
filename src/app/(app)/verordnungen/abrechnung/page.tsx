@@ -40,7 +40,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/verordnu
     };
   });
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <BackLink href="/verordnungen" label="Verordnungen" />
       <h1 className="mb-2 font-display text-3xl font-semibold tracking-tight wrap-break-word">GKV-Abrechnung</h1>
       <p className="mb-6 rounded-xl bg-info-soft p-4 text-sm text-info-soft-text">

@@ -20,7 +20,7 @@ export default async function TripLogPage(props: PageProps<"/touren/fahrtenbuch"
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "trips.log.view", meta: { month, count: trips.length } });
   const exportHref = (format: "csv" | "pdf") => `/api/fahrtenbuch/export?monat=${month}&format=${format}`;
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Fahrtenbuch"
         back={auth.can("appointments.read") ? { href: "/touren", label: "Touren" } : undefined}

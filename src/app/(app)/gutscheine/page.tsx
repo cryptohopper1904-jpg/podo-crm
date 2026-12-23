@@ -16,7 +16,7 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
   const { rows, totals } = await listVouchers(auth, { q, filter });
   const from = returnPath("/gutscheine", { q, filter: filter === "active" ? "" : filter }); // Rücksprung aus dem Gutschein
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Gutscheine"
         subtitle={`${totals.count} ausgestellt`}

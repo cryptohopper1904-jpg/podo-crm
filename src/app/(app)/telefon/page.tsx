@@ -67,7 +67,7 @@ export default async function TelefonPage() {
   const isOwner = auth.role === "owner";
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
+    <div className="flex max-w-7xl flex-col gap-4">
       <PageHeader
         title="Telefon"
         subtitle="KI-Telefonassistent – Anrufe, Terminwünsche und Rückrufbitten"

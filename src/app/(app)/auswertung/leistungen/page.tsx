@@ -37,7 +37,7 @@ export default async function StatsSalesPage(props: PageProps<"/auswertung/leist
   const bestMonthIdx = s.revenueMonths.reduce((best, v, i, arr) => (v > arr[best] ? i : best), 0);
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader title="Auswertung" subtitle="Leistungen, Produkte und Umsatz im Zeitraum" />
       <StatsTabs active="leistungen" statsQuery={periodQuery(period)} year={yearOfPeriod(period)} />
       <StatsFilter action="/auswertung/leistungen" period={period} />

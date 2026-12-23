@@ -163,7 +163,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
   if (p?.phoneMobile) linkChannels.push({ value: "sms", label: "SMS" }, { value: "whatsapp", label: "WhatsApp (nur mit Einwilligung)" });
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <style>{printCss(runningHead, isDraft, printViaPdf)}</style>
       {printViaPdf ? (
         <p className="print-blocked hidden">Dieser Beleg wird nur über das archivierte PDF gedruckt. {PDF_PENDING_NOTICE}</p>

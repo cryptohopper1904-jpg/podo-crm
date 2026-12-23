@@ -26,7 +26,7 @@ export default async function BeleglistePage(props: PageProps<"/auswertung/beleg
   const zzSum = b.receipts.filter((r) => r.kind === "copayment" && r.status !== "cancelled").reduce((s, r) => s + r.totalCents, 0);
   const csvHref = `/api/export/belegliste?${new URLSearchParams({ von: period.from, bis: period.until }).toString()}`;
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader title="Auswertung" subtitle="Belegliste: Zuzahlungsquittungen und Abrechnungsläufe" />
       <StatsTabs active="belegliste" statsQuery={periodQuery(period)} year={yearOfPeriod(period)} />
       <StatsFilter action="/auswertung/belegliste" period={period} />

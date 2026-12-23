@@ -161,7 +161,7 @@ export default async function InboxPage() {
   );
   const isPending = (r: Row) => onlineRequestMessageAppointmentId(r.m) !== null && !!r.m.threadKey && pendingKeys.has(r.m.threadKey);
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="max-w-4xl">
       <PageHeader title="Posteingang" subtitle={`${open.length} offen`} />
       {kimConn && canWrite ? (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-4">

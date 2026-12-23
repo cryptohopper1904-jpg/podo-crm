@@ -112,7 +112,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
   };
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-start gap-4">
         <div className={pageTitleBox}>
           <BackLink href={backHref("/kunden", von)} label="Patienten" />

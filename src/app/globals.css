@@ -45,6 +45,8 @@
   --info-soft-text: #1a3f66;
   --warn-soft: #fff4cf;
   --warn-soft-text: #5e4a00;
+  /* kräftige Warnfarbe für Statuspunkte/-streifen (Hausbesuch, Testmodus) – nie als Textfarbe auf --surface */
+  --warn: #b7791f;
   --danger: #c2412a;
   --ring: #0b7f73;
   /* 3D-Fuß (src/components/foot3d) */
@@ -106,6 +108,7 @@
   --info-soft-text: #d3e6fa;
   --warn-soft: #3a3417;
   --warn-soft-text: #f7ebb5;
+  --warn: #f2c94c;
   --danger: #ff8a73;
   --ring: #5ee0cd;
   --foot-skin: #d9b7a3;
@@ -166,6 +169,7 @@
   --color-info-soft-text: var(--info-soft-text);
   --color-warn-soft: var(--warn-soft);
   --color-warn-soft-text: var(--warn-soft-text);
+  --color-warn: var(--warn);
   --color-danger: var(--danger);
   --color-ring: var(--ring);
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;

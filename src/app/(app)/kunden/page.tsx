@@ -40,7 +40,7 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
     { key: "deceased", label: "Verstorben" },
   ];
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Patienten"
         subtitle={`${rows.length} ${rows.length === 1 ? "Eintrag" : "Einträge"}`}

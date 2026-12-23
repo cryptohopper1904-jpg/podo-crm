@@ -21,7 +21,7 @@ export default async function CareHomePage(props: PageProps<"/pflegeheime/[id]">
   const { home, residents, candidates } = data;
   const canWrite = auth.can("patients.write");
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href="/pflegeheime" label="Pflegeheime" />

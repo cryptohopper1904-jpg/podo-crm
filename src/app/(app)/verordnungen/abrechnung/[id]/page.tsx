@@ -33,7 +33,7 @@ export default async function BatchPage(props: PageProps<"/verordnungen/abrechnu
   // Storno ↔ Original-Auszahlung (reverses_payout_id): Bezugsdatum am Storno, Stornodatum am Original
   const paidOn = new Map(info.payouts.map((p) => [p.id, p.paidAt]));
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <BackLink href="/verordnungen/abrechnung" label="GKV-Abrechnung" />
       <h1 className="mb-2 font-display text-3xl font-semibold tracking-tight wrap-break-word">Abrechnungslauf vom {dateDe(b.createdAt)}</h1>
       <p className="mb-6 text-sm text-muted">

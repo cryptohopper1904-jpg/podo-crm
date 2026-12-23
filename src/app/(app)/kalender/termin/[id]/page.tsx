@@ -53,7 +53,7 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
   const hasActions = showDoc || assign || showDrive || showStatus || receiptFirst;
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="max-w-4xl">
       <header className="mb-6 flex flex-wrap items-end gap-3">
         <div className={pageTitleBox}>
           <BackLink {...termBack(backHref(`/kalender?datum=${date}`, von, TERM_PARENTS))} />

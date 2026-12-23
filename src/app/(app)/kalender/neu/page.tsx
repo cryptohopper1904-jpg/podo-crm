@@ -14,7 +14,7 @@ export default async function NewAppointmentPage(props: PageProps<"/kalender/neu
   const sp = await props.searchParams;
   const { patients: pts, services: svc, team, defaultTherapistId, canCreatePatients, gkv } = await newAppointmentData(auth);
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader title="Neuer Termin" />
       {canCreateBlocks(auth) ? (
         <NewEntrySwitch

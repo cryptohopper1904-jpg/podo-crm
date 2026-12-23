@@ -27,7 +27,7 @@ export default async function NewsPage(props: PageProps<"/news">) {
   const relevant = all.filter((n) => isRelevantNews(`${n.title} ${n.summary ?? ""}`, isPodiatrySourceName(n.source)));
   const rows = filterNewsForOrg(auth.organization, relevant).slice(0, 100); // GKV-/Heilmittel-Meldungen bei „nur Privat“ ausblenden
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="max-w-4xl">
       <PageHeader
         title="News für Podolog:innen"
         subtitle="Nur Meldungen mit Podologie-Bezug: Heilmittel & Abrechnung, Fußgesundheit, Techniken und Fortbildung"

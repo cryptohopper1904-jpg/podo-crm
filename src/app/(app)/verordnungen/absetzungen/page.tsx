@@ -36,7 +36,7 @@ export default async function DeductionsPage(props: PageProps<"/verordnungen/abs
   const year = berlinDateIso().slice(0, 4);
   const thisYear = all.filter((r) => r.deductedOn.startsWith(year));
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <BackLink href="/verordnungen/abrechnung" label="GKV-Abrechnung" />
       <h1 className="mb-2 font-display text-3xl font-semibold tracking-tight wrap-break-word">Absetzungen</h1>
       <p className="mb-6 rounded-xl bg-info-soft p-4 text-sm text-info-soft-text">

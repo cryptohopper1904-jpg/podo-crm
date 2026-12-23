@@ -24,7 +24,7 @@ export default async function CollectiveOverviewPage(props: PageProps<"/rechnung
   const receipts = rows.reduce((s, r) => s + r.receiptCents, 0);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <PageHeader
         back={{ href: "/rechnungen", label: "Rechnungen" }}
         title={`Sammelrechnungen ${year}`}

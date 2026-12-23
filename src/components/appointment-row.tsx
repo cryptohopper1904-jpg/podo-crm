@@ -9,6 +9,7 @@ import { markKinds, type AppointmentMark } from "@/lib/appointment-marks";
 import { AppointmentMarks } from "./appointment-marks";
 import { Badge } from "./ui";
 import { withReturn } from "@/lib/back-link";
+import { MoreMenu, moreMenuItemCls } from "./more-menu";
 
 export const SOURCE: Record<string, string> = { manual: "Praxis", doctolib: "Doctolib", online: "Online", phone: "Telefon", whatsapp: "WhatsApp", email: "E-Mail", voice_agent: "KI-Telefon", portal: "Patientenportal", extern: "Extern", import: "Übernommen" };
 export const STATUS: Record<string, { label: string; tone: "primary" | "info" | "warn" | "neutral" | "accent" }> = {
@@ -27,26 +28,34 @@ export type ApptRow = {
   feed?: { label: string; conflict: string | null } | null;
 };
 
-/** Feste Breite je Aktions-Slot – gleiche Buttons stehen so in allen Zeilen exakt untereinander. */
+/** Feste Breite je Knopf – gleiche Knöpfe sind in allen Zeilen gleich breit, die Hauptaktion steht immer zuerst. */
 const SLOT = "w-[5.5rem]";
-const btnBase = "inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl px-2 text-sm font-semibold";
+const btnBase = "inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-xl px-2 text-sm font-semibold";
 const outline = "border border-border hover:bg-surface-2";
 const slotBtn = `${SLOT} ${btnBase}`;
 const slotSecondary = `${slotBtn} ${outline}`;
-/**
- * Leerer Slot: hält den Platz frei, ist unsichtbar und nicht im Tab-Fokus. Nur in breiten Listen (@xl), wo die Knöpfe
- * spaltenbündig untereinander stehen – schmal brechen die Knöpfe um, Lücken wären dort nur leere Flächen.
- */
-const Gap = ({ wide = false }: { wide?: boolean }) => <span aria-hidden className={`${wide ? "w-[11.375rem]" : SLOT} hidden h-10 shrink-0 @xl:inline-block`} />;
+const primaryBtn = "bg-primary text-on-primary hover:bg-primary-hover";
 
 /**
- * Terminzeile (Kalender-Liste, Heute, Behandlung): ruhiges, spaltenbündiges Raster.
- * Spalten: Zeit · Farbstreifen · Patient/Infos · Badges (Quelle + Status, feste Breite) · Aktionen.
- * Aktionen stehen in festen Slots gleicher Breite und fester Reihenfolge
- * (Doku · Anamnese bzw. Quittung · Ändern/Details · Losfahren · Nicht da · Absagen); fehlende lassen ihren Slot leer.
- * „Nicht da“/„Absagen“ zeigen danach eine Meldung mit „Rückgängig“ (status-buttons.tsx).
+ * Farbe des Statusstreifens: Koralle nur für Problemfälle (nicht erschienen, Überschneidung), Petrol = erledigt,
+ * Warnfarbe = Hausbesuch (unterwegs), neutral = offen/bestätigt – ein normaler Tag sieht damit ruhig aus.
+ */
+export function statusBarCls(a: { status: string; homeVisit: boolean }, overlap: boolean): string {
+  if (a.status === "no_show" || (overlap && a.status !== "cancelled")) return "bg-accent";
+  if (a.status === "done") return "bg-primary";
+  if (a.homeVisit) return "bg-warn";
+  return "bg-border-strong";
+}
+
+/**
+ * Terminzeile (Kalender-Liste, Heute, Behandlung).
+ * Schmal (Handy): Statusstreifen · darunter gestapelt Zeit, Name/Infos, Badges, Aktionen. Ab @xl steht die Zeit in
+ * einer eigenen Spalte links, ab 62.5rem stehen auch die Aktionen in derselben Zeile.
+ * Aktionen: eine umbrechende Zeile, Hauptaktion zuerst (Doku bzw. Quittung), dann Anamnese · Ändern/Details · Losfahren;
+ * die seltenen „Nicht da“/„Absagen“ liegen im „⋯“-Menü (more-menu.tsx, tastaturbedienbar) und zeigen danach eine
+ * Meldung mit „Rückgängig“ (status-buttons.tsx).
  * Die Umbrüche hängen an der Breite der Liste (Container-Query), nicht des Fensters – so brechen alle Zeilen
- * einer Liste gleich um: schmal Aktionen in eigener Zeile (weiterhin bündig), breit alles in einer Zeile.
+ * einer Liste gleich um.
  */
 export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, color, billable = false, therapistBadge = false, mark }: {
   row: ApptRow;
@@ -86,17 +95,19 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
   const who = patient ? [patient.firstName, patient.lastName].filter(Boolean).join(" ") : (a.title ?? "");
   // Markierungen rechts neben dem Namen: N/R und Kürzel der Behandler:in (gleiche Komponente wie in Tag/Woche)
   const hasMarks = markKinds(mark).length > 0 || (therapistBadge && !!row.therapist);
+  const label = `${timeDe(a.startsAt)} ${who}`.trim();
   return (
     <div data-appt-row className={`@container border-t border-border py-3 first:border-t-0 ${cancelled ? "opacity-50" : ""}`}>
-      <div className="grid grid-cols-[5.75rem_4px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 @xl:grid-cols-[6.75rem_4px_minmax(0,1fr)_7.5rem] @min-[62.5rem]:grid-cols-[6.75rem_4px_minmax(10rem,1fr)_7.5rem_auto]">
-        <Link href={apptHref} className="col-start-1 row-start-1 whitespace-nowrap font-semibold tabular-nums hover:text-primary" title="Termin öffnen (verschieben, abrechnen)">
-          {timeDe(a.startsAt)}–{timeDe(a.endsAt)}
-        </Link>
+      <div className="grid grid-cols-[4px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 @xl:grid-cols-[6.75rem_4px_minmax(0,1fr)_7.5rem] @xl:gap-y-2 @min-[62.5rem]:grid-cols-[6.75rem_4px_minmax(10rem,1fr)_7.5rem_26rem]">
         <span
-          className={`col-start-2 row-span-2 row-start-1 w-1 self-stretch rounded @xl:row-span-2 @min-[62.5rem]:row-span-1 ${a.homeVisit ? "bg-[#e9b931]" : a.status === "done" ? "bg-primary" : "bg-accent"}`}
+          data-status-bar
+          className={`col-start-1 row-span-4 row-start-1 w-1 self-stretch rounded @xl:col-start-2 @xl:row-span-2 @min-[62.5rem]:row-span-1 ${statusBarCls(a, overlap)}`}
           aria-hidden
         />
-        <div className="col-start-3 row-start-1 min-w-0">
+        <Link href={apptHref} className="col-start-2 row-start-1 justify-self-start whitespace-nowrap text-sm font-semibold tabular-nums text-muted hover:text-primary @xl:col-start-1 @xl:text-base @xl:text-text" title="Termin öffnen (verschieben, abrechnen)">
+          {timeDe(a.startsAt)}–{timeDe(a.endsAt)}
+        </Link>
+        <div className="col-start-2 row-start-2 min-w-0 @xl:col-start-3 @xl:row-start-1">
           <p className={`font-semibold ${hasMarks ? "flex items-start justify-between gap-2" : ""}`}>
             <span className="min-w-0">
               {patient ? <Link href={`/kunden/${patient.id}`} className="hover:text-primary">{[patient.firstName, patient.lastName].filter(Boolean).join(" ")}</Link> : a.title}
@@ -126,41 +137,33 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
             </div>
           ) : null}
         </div>
-        <div className="col-start-3 row-start-2 flex flex-wrap items-start gap-1.5 @xl:col-start-4 @xl:row-start-1 @xl:flex-col">
+        <div className="col-start-2 row-start-3 flex flex-wrap items-start gap-1.5 @xl:col-start-4 @xl:row-start-1 @xl:flex-col">
           <Badge tone="neutral">{SOURCE[a.source] ?? a.source}</Badge>
           <Badge tone={st.tone}>{st.label}</Badge>
         </div>
-        <div className="col-span-full row-start-3 flex flex-wrap gap-1.5 @xl:col-start-3 @xl:col-end-[-1] @xl:row-start-2 @min-[62.5rem]:col-start-5 @min-[62.5rem]:col-end-6 @min-[62.5rem]:row-start-1">
+        <div data-appt-actions className="col-start-2 row-start-4 flex flex-wrap gap-1.5 pt-1 @xl:col-start-3 @xl:col-end-[-1] @xl:row-start-2 @xl:pt-0 @min-[62.5rem]:col-start-5 @min-[62.5rem]:col-end-6 @min-[62.5rem]:row-start-1">
           {assign ? (
-            <Link href={`/kalender/zuordnen/${a.id}`} className={`w-[11.375rem] ${btnBase} ${outline}`}>Patient:in zuordnen</Link>
+            <Link href={`/kalender/zuordnen/${a.id}`} className={`${btnBase} ${outline} px-3`}>Patient:in zuordnen</Link>
           ) : showDoc && patient ? (
             <>
-              <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${slotBtn} bg-primary text-on-primary hover:bg-primary-hover`}>Doku</Link>
+              <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${slotBtn} ${primaryBtn}`}>Doku</Link>
               <Link href={`/kunden/${patient.id}/anamnese/bogen?termin=${a.id}`} className={slotSecondary} title="Anamnesebogen am iPad – Datum und Name sind vorausgefüllt">Anamnese</Link>
             </>
           ) : showReceipt ? (
-            <Link href={`/rechnungen/neu?termin=${a.id}&art=quittung`} className={`w-[11.375rem] ${btnBase} bg-primary text-on-primary hover:bg-primary-hover`} title="Quittung für diese Behandlung ausstellen (Zahlung jetzt annehmen)">
+            <Link href={`/rechnungen/neu?termin=${a.id}&art=quittung`} className={`${slotBtn} ${primaryBtn}`} title="Quittung für diese Behandlung ausstellen (Zahlung jetzt annehmen)">
               Quittung
             </Link>
-          ) : (
-            <Gap wide />
-          )}
+          ) : null}
           <Link href={apptHref} className={slotSecondary}>
             {/* Nur die Beschriftung: erledigte Termine heißen hier „Details“ statt „Ändern“ (Praxis-Wunsch). Die Detailseite
                 bleibt bearbeitbar – Sperren regelt allein appointmentEditLock (Doctolib, Kalender-Abo, abgerechnet). */}
             {canEdit && a.status !== "done" && !appointmentEditLock(a, !!feed) ? "Ändern" : "Details"}
           </Link>
-          {/* Ohne Bearbeitungsrecht hat keine Zeile Losfahren/Nicht da/Absagen – dann entfallen die drei Slots ganz */}
-          {showDrive ? <Link href={`/touren/losfahren?termin=${a.id}`} className={slotSecondary}>Losfahren</Link> : canEdit ? <Gap /> : null}
+          {showDrive ? <Link href={`/touren/losfahren?termin=${a.id}`} className={slotSecondary}>Losfahren</Link> : null}
           {showStatus ? (
-            <StatusButtons id={a.id} label={`${timeDe(a.startsAt)} ${who}`.trim()} noShow cancel={showCancel} className={`${slotSecondary} cursor-pointer disabled:opacity-50`} />
-          ) : null}
-          {showStatus && !showCancel ? <Gap /> : null}
-          {!showStatus && canEdit ? (
-            <>
-              <Gap />
-              <Gap />
-            </>
+            <MoreMenu label={`Weitere Aktionen für ${label}`} className={`w-11 ${btnBase} ${outline} cursor-pointer`}>
+              <StatusButtons id={a.id} label={label} noShow cancel={showCancel} className={moreMenuItemCls} />
+            </MoreMenu>
           ) : null}
         </div>
       </div>
