@@ -24,7 +24,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/verordnu
   // den Arbeitsbereich (UX V-04). Ein ausdrücklicher Prüflauf-Link (?p302=…) zeigt sie ebenfalls.
   const s302 = await gkv302Status(auth.organization.id);
   const show302 = !!quelle || !!s302.tarifkennzeichen || s302.kotr.length > 0;
-  const rows: ReadyRow[] = ready.map(({ vo, p, evaluation: ev }) => {
+  const rows: ReadyRow[] = ready.map(({ vo, p, evaluation: ev, exemptionHint }) => {
     const missing = [!vo.icd10 && "ICD-10", !vo.doctorLanr && "LANR", !vo.doctorBsnr && "BSNR"].filter(Boolean);
     return {
       id: vo.id,
@@ -40,6 +40,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/verordnu
           vo.remedyCostCents === null ? "Kein Preis-Snapshot (erneut auf abrechnungsreif setzen)" : null,
           // GKV Paket C: ohne bestätigtes Kennzeichen kein Abrechnungslauf (Bestand vor Paket C)
           !vo.prescriptionKind ? "Verordnungsart nicht bestätigt (Akte → Abrechnungsangaben)" : null,
+          exemptionHint,
         ]
           .filter(Boolean)
           .join(" · ") || null,

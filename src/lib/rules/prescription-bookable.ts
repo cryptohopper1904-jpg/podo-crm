@@ -20,6 +20,8 @@ export type BackdatablePrescription = {
   rulesVersion: string | null;
   /** Tag der Erfassung in PodoHero (Berliner Datum) */
   importedOn: string | null;
+  /** erfasster Behandlungsbeginn vor PodoHero (./treatment-start.ts) */
+  startedOn?: string | null;
   /** Behandlungstage (Berliner Datum) */
   dates: string[];
 };
@@ -56,6 +58,7 @@ export function bookableOn(vo: BackdatablePrescription, date: string, today: str
     reopenedOn: vo.reopenedAt,
     rulesVersion: vo.rulesVersion,
     importedOn: vo.importedOn,
+    startedOn: vo.startedOn && vo.startedOn <= date ? vo.startedOn : null,
   });
   if (ev.expiry) return null;
   const deviation = frequencyDeviation({ group: vo.diagnosisGroup, frequency: vo.frequency, lastDate: dates.at(-1), date });

@@ -13,7 +13,7 @@ const inputCls = "h-11 rounded-lg border border-border bg-surface px-2 text-sm";
  * bei eigener Praxiskasse ein Vermerk mit Bon-Nr. Betrag leer = offene Zuzahlung laut Berechnung. Ohne Preis bzw.
  * Positionsnummer (`manual`) lässt sich nichts berechnen – dann ist der erhaltene Betrag Pflicht.
  */
-export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, manual, external }: { prescriptionId: string; patientId: string; openCents: number | null; manual: boolean; external: boolean }) {
+export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, manual, external, estimated = false, askStart }: { prescriptionId: string; patientId: string; openCents: number | null; manual: boolean; external: boolean; /** noch keine Behandlung: Betrag ist geschätzt */ estimated?: boolean; /** Tag der ersten Behandlung mit abfragen (abgerechnete Übernahme) */ askStart?: { min: string; max: string } }) {
   const [state, action, pending] = useActionState<CopaymentPaidState, FormData>(copaymentReceiptAction, undefined);
   const [method, setMethod] = useState("cash");
   const register = method === "cash" || method === "card";
@@ -22,12 +22,18 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
       <input type="hidden" name="prescriptionId" value={prescriptionId} />
       <input type="hidden" name="patientId" value={patientId} />
       <FormError message={state?.error} revealKey={state} />
+      {askStart ? (
+        <label className="flex flex-col gap-1 text-xs">
+          Erste Behandlung am (auch im bisherigen Programm) – vor dem 01.01.2027 sind es 10 € je Verordnung, sonst 15 €
+          <input type="date" name="startedOn" required min={askStart.min} max={askStart.max} className={`${inputCls} w-44`} />
+        </label>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <input
           name="amount"
           inputMode="decimal"
           required={manual}
-          placeholder={manual || openCents === null ? "Betrag €" : (openCents / 100).toFixed(2).replace(".", ",")}
+          placeholder={manual || askStart || openCents === null ? "Betrag €" : (openCents / 100).toFixed(2).replace(".", ",")}
           aria-label="erhaltener Betrag in Euro"
           maxLength={EURO_INPUT_MAX_LENGTH}
           className={`${inputCls} w-24`}
@@ -43,6 +49,8 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
         {manual ? "Ungewöhnlich hohen Betrag (insgesamt über 200 €) geprüft und bestätigt" : "Betrag über der offenen Zuzahlung ausdrücklich bestätigen (Überzahlung)"}
       </label>
       {manual ? <p className="text-xs font-medium text-warn-soft-text">Preis bzw. Positionsnummer fehlt – die Zuzahlung lässt sich nicht berechnen. Bitte den erhaltenen Betrag eingeben.</p> : null}
+      {askStart ? <p className="text-xs text-muted">Betrag leer lassen – PodoHero berechnet ihn nach dem Tag der ersten Behandlung.</p> : null}
+      {estimated && !manual ? <p className="text-xs font-medium text-warn-soft-text">Betrag geschätzt – noch keine Behandlung erfasst. Maßgeblich sind die Behandlungstage; eine Abweichung zeigt PodoHero nach der ersten Behandlung an.</p> : null}
       <p className="text-xs text-muted">
         {external && register
           ? "Erst in der Praxiskasse buchen (Zahlung auf Beleg), dann hier mit Bon-Nr. vermerken – die Quittung trägt den Praxiskassen-Vermerk."
@@ -53,6 +61,23 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
       {state?.ok ? <p role="status" className="text-xs font-medium text-primary">{state.ok}</p> : null}
       {state?.warning ? <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-xs font-medium text-warn-soft-text">{state.warning}</p> : null}
     </form>
+  );
+}
+
+/**
+ * Bezahlt für einen Beginn vor dem 01.01.2027, der Beginn ist aber unbekannt oder war falsch angegeben: Hinweis auf den
+ * möglichen Rest bzw. bei angegebenem Beginn nur der Weg zur Berichtigung. Das Quittungsformular öffnet erst der Knopf – offen ist nichts, solange der spätere Beginn nicht feststeht.
+ */
+export function CopaymentRestForm({ rest, startedOnText, ...form }: { rest: string; /** beim Quittieren angegebener Beginn */ startedOnText: string | null; prescriptionId: string; patientId: string; external: boolean; askStart: { min: string; max: string } }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex w-full flex-col items-start gap-1 text-xs">
+      <p className={startedOnText ? "text-muted" : "font-medium text-warn-soft-text"}>
+        {startedOnText ? `Erste Behandlung laut Quittung: ${startedOnText}` : `Quittiert mit 10 € Pauschale. Beginn erst ab 01.01.2027? Dann ${rest} offen.`}
+      </p>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2">{open ? "Abbrechen" : startedOnText ? "Datum falsch? Rest quittieren" : "Rest quittieren"}</button>
+      {open ? <CopaymentReceiptForm {...form} openCents={null} manual={false} /> : null}
+    </div>
   );
 }
 

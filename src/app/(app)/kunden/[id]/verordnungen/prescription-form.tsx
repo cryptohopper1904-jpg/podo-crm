@@ -25,6 +25,8 @@ export type PrescriptionInitial = {
   homeVisit: boolean;
   urgent: boolean;
   copaymentExempt: boolean;
+  /** erste Behandlung in einem anderen Programm (leer = noch nicht begonnen) */
+  startedOn: string;
   therapyReportRequested: boolean;
   positions: Position[];
   scanMediaId?: string | null;
@@ -304,6 +306,11 @@ export function PrescriptionForm({
           <Field label="Verordnete Einheiten" hint={hint("units", `Höchstmenge je VO für ${rule.code}: ${rule.maxUnitsPerPrescription}`)}>
             <Input type="number" name="units" min={1} max={99} value={units} onChange={(e) => setUnits(Number(e.target.value))} required />
           </Field>
+          <Field label="Schon begonnen? Erste Behandlung am (optional)" hint="Nur ausfüllen, wenn schon in einem anderen Programm oder einer anderen Praxis behandelt wurde – der erste Tag bestimmt die Zuzahlung je Verordnung.">
+            <input type="hidden" name="startedOnAsked" value="1" />
+            <input type="hidden" name="startedOnWas" value={initial.startedOn} />
+            <Input name="startedOn" type="date" defaultValue={initial.startedOn} />
+          </Field>
           <Field label="Frequenz" hint={hint("frequencyPerWeek")}>
             <Input name="frequencyPerWeek" list="vo-frequencies" value={frequency} onChange={(e) => setFrequency(e.target.value)} />
             <datalist id="vo-frequencies">{FREQUENCY_OPTIONS.map((fr) => <option key={fr} value={fr} />)}</datalist>
@@ -390,7 +397,7 @@ export function PrescriptionForm({
             </Button>
           </div>
           <p className="text-xs text-muted">
-            Preise aus der bundeseinheitlichen Vergütungsliste Podologie (Anlage 2, nach Behandlungsdatum). Zuzahlung: 10 % je Behandlungstag (ab 18, ohne gültige Befreiung) + 10 € je Verordnung (ab erstem Behandlungstag 01.01.2027: 15 €); endgültig beim Setzen auf „abrechnungsreif“.
+            Preise aus der bundeseinheitlichen Vergütungsliste Podologie (Anlage 2, nach Behandlungsdatum). Zuzahlung: 10 % je Behandlungstag (ab 18, ohne gültige Befreiung) + 10 € je Verordnung (ab erstem Behandlungstag 01.01.2027: 15 €); bis dahin geschätzt, endgültig beim Setzen auf „abrechnungsreif“.
           </p>
         </div>
       </Card>

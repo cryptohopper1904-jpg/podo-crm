@@ -72,27 +72,42 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     await payment("cash", 2000, `${yesterday} 10:00+01`);
     await payment("card", 7000, `${yesterday} 11:00+01`);
     await payment("cash", 4500, new Date(Date.now() - 1000).toISOString());
-    expect(await kasse.expectedCash(auth, yesterday)).toEqual({ businessDate: yesterday, openingCents: null, expectedWithoutOpeningCents: 2000 });
-    expect(await kasse.expectedCash(auth, today)).toEqual({ businessDate: today, openingCents: null, expectedWithoutOpeningCents: 6500 });
+    expect(await kasse.expectedCash(auth, yesterday)).toEqual({ businessDate: yesterday, openingCents: null, expectedWithoutOpeningCents: 2000, entries: 2 });
+    expect(await kasse.expectedCash(auth, today)).toEqual({ businessDate: today, openingCents: null, expectedWithoutOpeningCents: 6500, entries: 3 });
     await expect(kasse.expectedCash(auth, "2999-01-01")).rejects.toThrow(/Zukunft/);
     await expect(kasse.expectedCash(auth, "gestern")).rejects.toThrow();
     const err = await kasse.closeDay(auth, { businessDate: yesterday, denominations: den(1500), openingCents: 100 }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(kasse.KasseDifferenceError);
-    expect((err as InstanceType<typeof kasse.KasseDifferenceError>).expected).toEqual({ businessDate: yesterday, openingCents: null, expectedWithoutOpeningCents: 2000 });
+    expect((err as InstanceType<typeof kasse.KasseDifferenceError>).expected).toEqual({ businessDate: yesterday, openingCents: null, expectedWithoutOpeningCents: 2000, entries: 2 });
     expect((err as Error).message).toMatch(/21,00.*-6,00.*Begründung/);
     expect(await closings()).toHaveLength(0);
     // angezeigtes Soll weicht ab (Betrag oder Buchungstag) → abgelehnt, auch mit Begründung und auch ohne Differenz
     const base = { businessDate: yesterday, denominations: den(2000), openingCents: 0, differenceReason: "Test" };
-    for (const shown of [{ day: yesterday, cents: 1900 }, { day: today, cents: 2000 }]) {
+    for (const shown of [{ day: yesterday, cents: 1900, entries: 2 }, { day: today, cents: 2000, entries: 2 }]) {
       const e2 = await kasse.closeDay(auth, { ...base, shown }).catch((e: unknown) => e);
       expect(e2, JSON.stringify(shown)).toBeInstanceOf(kasse.KasseDifferenceError);
       expect((e2 as Error).message).toMatch(/Soll.*geändert.*20,00/);
       expect((e2 as InstanceType<typeof kasse.KasseDifferenceError>).expected.expectedWithoutOpeningCents).toBe(2000);
     }
     expect(await closings()).toHaveLength(0);
-    await kasse.closeDay(auth, { businessDate: yesterday, denominations: den(2000), openingCents: 0, shown: { day: yesterday, cents: 2000 } });
-    expect(await kasse.expectedCash(auth, today)).toEqual({ businessDate: today, openingCents: 2000, expectedWithoutOpeningCents: 4500 });
+    await kasse.closeDay(auth, { businessDate: yesterday, denominations: den(2000), openingCents: 0, shown: { day: yesterday, cents: 2000, entries: 2 } });
+    expect(await kasse.expectedCash(auth, today)).toEqual({ businessDate: today, openingCents: 2000, expectedWithoutOpeningCents: 4500, entries: 1 });
     await expect(kasse.expectedCash(auth, yesterday)).rejects.toThrow(/bereits abgeschlossen/);
+  });
+
+  it("neue Kartenzahlung zwischen Anzeige und Abschluss: Soll gleich, trotzdem abgelehnt – mit aktueller Anzahl klappt es", async () => {
+    const { auth, payment, closings } = await setup();
+    const today = berlinDateIso();
+    await payment("cash", 2000, new Date(Date.now() - 2000).toISOString());
+    const seen = await kasse.expectedCash(auth, today);
+    await payment("card", 7000, new Date(Date.now() - 1000).toISOString());
+    const close = (e: typeof seen) => kasse.closeDay(auth, { businessDate: today, denominations: den(2000), openingCents: 0, shown: { day: today, cents: e.expectedWithoutOpeningCents, entries: e.entries } });
+    const err = (await close(seen).catch((e: unknown) => e)) as InstanceType<typeof kasse.KasseDifferenceError>;
+    expect(err).toBeInstanceOf(kasse.KasseDifferenceError);
+    expect(err.message).toMatch(/2 statt 1.*neu bestätigen/);
+    expect(err.expected).toMatchObject({ expectedWithoutOpeningCents: 2000, entries: 2 });
+    expect(await closings()).toHaveLength(0);
+    expect(await close(err.expected)).toMatchObject({ paymentCount: 2, differenceCents: 0 });
   });
 
   it("DB erzwingt Nummernfolge, Hash-Kette und Unveränderbarkeit der Abschlüsse", async () => {

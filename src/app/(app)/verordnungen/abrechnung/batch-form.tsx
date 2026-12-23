@@ -4,6 +4,7 @@ import { keepValues } from "@/lib/forms";
 import { useActionState } from "react";
 import { Download } from "lucide-react";
 import { Button, Field, FormError, FormSuccess, Input, Select, Table } from "@/components/ui";
+import { PrivateDocumentsConfirm } from "@/components/private-documents-confirm";
 import { createBatchAction, type BatchState } from "./actions";
 
 export type ReadyRow = { id: string; patient: string; group: string; issuedAt: string; units: string; remedy: string; copayment: string; warning: string | null };
@@ -12,7 +13,7 @@ export function BatchForm({ rows }: { rows: ReadyRow[] }) {
   const [state, action, pending] = useActionState<BatchState, FormData>(createBatchAction, undefined);
   return (
     <form onSubmit={keepValues(action)} className="flex flex-col gap-4">
-      <FormError message={state?.error} />
+      {state?.confirm && state.error ? <PrivateDocumentsConfirm message={state.error} documents={state.confirm} /> : <FormError message={state?.error} />}
       {state?.ok ? (
         <div className="flex flex-wrap items-center gap-3">
           <FormSuccess message={state.ok} />
@@ -56,7 +57,7 @@ export function BatchForm({ rows }: { rows: ReadyRow[] }) {
         <Field label="Notiz (optional)"><Input name="note" maxLength={500} placeholder="z. B. Abrechnung Oktober" /></Field>
       </div>
       <div>
-        <Button type="submit" disabled={pending}>{pending ? "…" : "Abrechnungslauf erstellen und als abgerechnet markieren"}</Button>
+        <Button type="submit" className="h-auto! min-h-11 max-w-full whitespace-normal! py-2" disabled={pending}>{pending ? "…" : "Abrechnungslauf erstellen und als abgerechnet markieren"}</Button>
       </div>
     </form>
   );

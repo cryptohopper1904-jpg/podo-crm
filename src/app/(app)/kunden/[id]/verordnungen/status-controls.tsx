@@ -3,6 +3,7 @@
 import { keepValues } from "@/lib/forms";
 import { useActionState, useState } from "react";
 import { Button, FormError, Input } from "@/components/ui";
+import { PrivateDocumentsConfirm } from "@/components/private-documents-confirm";
 import type { PrescriptionStatus } from "@/lib/rules/prescription";
 import { prescriptionStatusAction, type PrescriptionFormState } from "./actions";
 
@@ -26,7 +27,7 @@ export function StatusControls({ id, patientId, status, unitsUsed, units, openCo
     <form onSubmit={keepValues(action)} className="flex flex-col gap-2">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="patientId" value={patientId} />
-      <FormError message={state?.error} />
+      {state?.confirm && state.error ? <PrivateDocumentsConfirm message={state.error} documents={state.confirm} /> : <FormError message={state?.error} />}
       {status === "billing_ready" && openCorrection ? (
         <p className="text-xs text-muted">Korrekturvermerk offen: geht mit dem nächsten Abrechnungslauf als Neuabrechnung. „Zurück zu „Korrektur nötig““ öffnet die Korrektur wieder – z. B. um sie ohne Neuabrechnung abzuschließen (nur, wenn die Verordnung unverändert ist).</p>
       ) : null}
@@ -49,7 +50,7 @@ export function StatusControls({ id, patientId, status, unitsUsed, units, openCo
             <Button key={to} type="submit" name="to" value={to} variant={variant} disabled={pending} className="h-10 text-sm">{label}</Button>
           ))}
           {canEnd ? <Button type="button" variant="secondary" className="h-10 text-sm" onClick={() => setEarly(true)}>Behandlung abgebrochen …</Button> : null}
-          {canReopen ? <Button type="button" variant="secondary" className="h-10 text-sm" onClick={() => setReopen(true)}>Irrtümlich abgelaufen – wieder aufnehmen …</Button> : null}
+          {canReopen ? <Button type="button" variant="secondary" className="h-auto! min-h-11 max-w-full whitespace-normal! py-2 text-sm" onClick={() => setReopen(true)}>Irrtümlich abgelaufen – wieder aufnehmen …</Button> : null}
         </div>
       )}
     </form>

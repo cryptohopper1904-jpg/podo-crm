@@ -16,10 +16,12 @@ import { overpaidText } from "@/server/copayments";
 import { COPAYMENT_METHODS, listPatientPrescriptions } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
+import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
-import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm } from "./copayment-form";
+import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm, CopaymentRestForm } from "./copayment-form";
 import { PrescriptionForm, type PrescriptionInitial } from "./prescription-form";
+import { TreatmentStartForm } from "./treatment-start-form";
 import { StatusControls } from "./status-controls";
 import { FollowUpRequestForm } from "./follow-up-form";
 import { followUpExpectedAction } from "./actions";
@@ -66,6 +68,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
         homeVisit: editing.homeVisit,
         urgent: editing.urgent,
         copaymentExempt: editing.copaymentExempt,
+        startedOn: editing.treatmentStart?.on ?? "",
         therapyReportRequested: editing.therapyReportRequested,
         positions: editing.positions,
         scanMediaId: editing.scanMediaId,
@@ -93,6 +96,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
         homeVisit: data.patient.homeVisit,
         urgent: false,
         copaymentExempt: false,
+        startedOn: "",
         therapyReportRequested: false,
         positions: [],
         icd10Second: "",
@@ -163,6 +167,8 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
           {data.prescriptions.map((vo) => {
             const ev = vo.evaluation;
             const current = hasAnlage3Fields(vo.rulesVersion);
+            // auch mit altem Preisstand: „abrechnungsreif“ verlangt den Beginn nach demselben Maßstab
+            const startUnclear = vo.copaymentDue.startUnclear || treatmentStartUnclear(vo, vo.dates, berlinDateIso());
             const collected = copaymentCollectedLabel(vo.copaymentCollectedCents, vo.copaymentLegacyCents);
             const group = DIAGNOSIS_GROUPS[vo.diagnosisGroup as DiagnosisGroup];
             return (
@@ -193,7 +199,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       <span className="font-semibold">
                         {vo.copaymentExempt && !current ? "befreit" : vo.copaymentDue.manual ? "nicht berechenbar (Preis fehlt)" : money(vo.copaymentDue.expectedCents)}
                       </span>
-                      {!vo.copaymentDue.manual && vo.copaymentDue.estimated && (vo.copaymentDue.expectedCents ?? 0) > 0 ? <span className="text-xs text-muted">(Schätzung)</span> : null}
+                      {!vo.copaymentDue.manual && vo.copaymentDue.estimated && (vo.copaymentDue.expectedCents ?? 0) > 0 ? <span className="text-xs text-muted">{vo.copaymentDue.beforeTreatment ? "(geschätzt – noch keine Behandlung)" : "(geschätzt)"}</span> : null}
                       {vo.copaymentExempt && current ? <Badge>„zuzahlungsfrei“ angekreuzt</Badge> : null}
                       {/* Jahreswechsel 2026/2027: Beginn noch offen → 10 € oder 15 € je Verordnung (erster Behandlungstag) */}
                       {vo.copaymentDue.flatChangeNote && vo.status !== "cancelled" ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.copaymentDue.flatChangeNote}</span> : null}
@@ -215,6 +221,8 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                         ) : <Badge tone="warn">offen</Badge>
                       ) : null}
                       {overpaidText(vo.copaymentDue) ? <span className="w-full text-xs font-medium text-warn-soft-text">{overpaidText(vo.copaymentDue)}</span> : null}
+                      {vo.exemptionHint ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.exemptionHint}</span> : null}
+                      {vo.treatmentStart?.on ? <span className="w-full text-xs text-muted">Erste Behandlung im bisherigen Programm: {dateDe(vo.treatmentStart.on)}</span> : null}
                       {legacy(vo) ? <span className="text-xs text-muted">Vermerk aus der Zeit vor der Zuzahlungsquittung – gilt als erhalten, wurde nie in der Kasse gebucht (Nacherfassung mit der Steuerberatung klären).</span> : null}
                       {legacy(vo) && copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents) ? <span className="text-xs font-medium text-warn-soft-text">{copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents)}</span> : null}
                       {vo.copaymentReceipts.length ? (
@@ -231,8 +239,11 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       ) : null}
                       {canCash && legacy(vo) ? <CopaymentLegacyReset id={vo.id} patientId={id} /> : null}
                       {/* offen laut Berechnung (Altvermerk angerechnet, Review R3-3) oder ohne Preis: Betrag frei eingeben (R3-2) */}
-                      {canCash && (current || !vo.copaymentExempt) && vo.status !== "cancelled" && copaymentFormVisible(vo.copaymentDue) ? (
-                        <CopaymentReceiptForm prescriptionId={vo.id} patientId={id} openCents={vo.copaymentDue.openCents} manual={vo.copaymentDue.manual} external={external} />
+                      {canCash && (current || !vo.copaymentExempt) && vo.status !== "cancelled" && copaymentFormVisible(vo.copaymentDue) && (!vo.copaymentDue.startUnclear || vo.copaymentDue.startAtReceipt || vo.copaymentDue.manual) ? (
+                        <CopaymentReceiptForm prescriptionId={vo.id} patientId={id} openCents={vo.copaymentDue.openCents} manual={vo.copaymentDue.manual} external={external} estimated={vo.copaymentDue.beforeTreatment} askStart={vo.copaymentDue.startAtReceipt && !vo.copaymentDue.manual ? { min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() } : undefined} />
+                      ) : null}
+                      {canCash && (current || !vo.copaymentExempt) && vo.copaymentDue.restIfLater ? (
+                        <CopaymentRestForm prescriptionId={vo.id} patientId={id} external={external} rest={money(vo.copaymentDue.restIfLater.cents)} startedOnText={vo.copaymentDue.restIfLater.startedOn ? dateDe(vo.copaymentDue.restIfLater.startedOn) : null} askStart={{ min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() }} />
                       ) : null}
                     </dd>
                   </div>
@@ -240,7 +251,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                 <div className="mt-3 flex flex-wrap gap-2 text-sm">
                   {vo.homeVisit ? <Badge tone="info">Hausbesuch</Badge> : null}
                   {vo.source === "ocr" ? <Badge tone="info">aus Foto ausgelesen, geprüft</Badge> : null}
-                  {vo.rulesVersion?.startsWith("import-") ? <Badge tone="neutral">aus anderer Praxissoftware übernommen</Badge> : null}
+                  {vo.imported ? <Badge tone="neutral">aus anderer Praxissoftware übernommen</Badge> : null}
                   {vo.therapyReportRequested ? <Badge tone="warn">Therapiebericht angefordert</Badge> : null}
                   {vo.signatures.missing ? (
                     <Badge tone={vo.signatureRequired ? "warn" : "neutral"}>Unterschrift fehlt ({vo.signatures.missing} von {vo.signatures.total})</Badge>
@@ -289,7 +300,22 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                     </div>
                   </div>
                 ) : null}
-                {vo.priceSnapshot ? <PriceSnapshotLine snap={vo.priceSnapshot as unknown as PriceSnapshot} /> : null}
+                {vo.treatmentStart && canWrite && treatmentStartEditable(vo) ? (
+                  <details className="mt-3 text-sm">
+                    <summary className="cursor-pointer font-semibold text-primary">Behandlungsbeginn ändern</summary>
+                    <div className="mt-2"><TreatmentStartForm id={vo.id} patientId={id} min={vo.issuedAt} max={vo.dates[0] ?? berlinDateIso()} unclear={false} defaultValue={vo.treatmentStart.on ?? ""} /></div>
+                  </details>
+                ) : null}
+                {askTreatmentStart(vo, { unclear: startUnclear, receipts: vo.copaymentReceipts.length }) ? (
+                  <div className={`mt-3 flex flex-col gap-2 rounded-lg px-3 py-2 text-sm ${startUnclear ? "bg-warn-soft text-warn-soft-text" : "bg-info-soft text-info-soft-text"}`}>
+                    <p className="font-medium">
+                      {startUnclear ? TREATMENT_START_UNCLEAR : "Übernommene Verordnung: Bitte angeben, wann die erste Behandlung war – der Tag entscheidet, ob 10 € oder (ab 01.01.2027) 15 € Zuzahlung je Verordnung anfallen."}
+                    </p>
+                    {vo.status === "correction_needed" ? <p>Nur nötig, wenn du neu abrechnest: Mit dieser Angabe ist die Verordnung geändert, „ohne Neuabrechnung abschließen“ geht danach nicht mehr.</p> : null}
+                    {canWrite ? <TreatmentStartForm id={vo.id} patientId={id} min={vo.issuedAt} max={vo.dates[0] ?? berlinDateIso()} unclear={startUnclear} defaultValue="" /> : null}
+                  </div>
+                ) : null}
+                {vo.priceSnapshot && !vo.copaymentDue.snapshotStale ? <PriceSnapshotLine snap={vo.priceSnapshot as unknown as PriceSnapshot} /> : null}
                 <GkvBillingSection vo={vo} patientId={id} canWrite={canWrite} canBilling={canCash && auth.can("medical.read")} today={berlinDateIso()} />
                 {ev.messages.length ? (
                   <ul className="mt-3 flex flex-col gap-1">

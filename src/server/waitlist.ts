@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db, withOrg, type Tx } from "@/db";
 import { appointmentServices, appointments, consents, messages, organizations, patientLinks, patients, reminderLog, services, waitlist } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { log } from "@/lib/log";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
 import { dateDe, timeDe } from "@/lib/format";
@@ -24,6 +25,7 @@ import { type OfferPreview,
   wishesOfRow,
   type WaitlistWishes,
 } from "@/lib/waitlist";
+import { deliveryUnclear } from "@/integrations/delivery";
 import { describeError } from "@/integrations/test-connection";
 import type { MessagingPort, MessagingProvider } from "@/integrations/types";
 import { isCalendarMember } from "./appointments";
@@ -233,16 +235,22 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
   /** Testmodus (Mock-Adapter): nur protokolliert, nicht wirklich versendet */
   const testOnly: string[] = [];
   const failed: string[] = [];
+  const unclear: string[] = [];
+  // Versandnachweis; ein Widerruf durch „Rückgängig“ steht davon unabhängig in revoked_at
+  const setLog = (linkId: string, status: "unclear" | "sent" | "failed", detail: string) =>
+    withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.dedupeKey, offerKey(linkId)))));
+  const problem = (step: string, linkId: string, e: unknown) => log.error("waitlist.step_failed", { organizationId: org, step, linkId, error: describeError(e) });
   for (const r of planned) {
     const url = `${base}/portal/angebot/${r.token}`;
     const text = offerText(o, r.firstName, slot.startsAt, url, r.expiresAt);
-    let status: "sent" | "failed" = "sent";
-    let detail: string;
+    let port: MessagingPort;
+    let externalId: string;
     try {
       const provider = PROVIDER[r.channel];
       if (!ports.has(provider)) ports.set(provider, await getPort(org, provider).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))));
-      const port = ports.get(provider)!;
-      if (port instanceof Error) throw port;
+      const p = ports.get(provider)!;
+      if (p instanceof Error) throw p;
+      port = p;
       // „Rückgängig“ kann nach dem Commit oben (während des Versands an andere) gelaufen sein → widerrufenen Link nicht
       // mehr verschicken. Ein Widerruf direkt nach dieser Prüfung lässt die Nachricht noch rausgehen; der Link ist dann
       // aber ungültig (Annahme prüft revoked_at unter der Buchungssperre, Seite zeigt „vergeben“).
@@ -256,8 +264,21 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
         );
         continue;
       }
-      const res = await port.send({ to: r.to, body: text.body, subject: r.channel === "email" ? text.subject : undefined });
-      detail = port.isMock ? "Testmodus – nicht wirklich versendet" : `versendet (${res.externalId})`.slice(0, 200);
+      // wie bei den Erinnerungen: ab der Übergabe „unclear“, bis das Ergebnis gespeichert ist
+      await setLog(r.linkId, "unclear", "an den Anbieter übergeben, Ergebnis nicht gespeichert");
+      externalId = (await port.send({ to: r.to, body: text.body, subject: r.channel === "email" ? text.subject : undefined })).externalId;
+    } catch (e) {
+      // womöglich zugestellt → Link bleibt gültig; sicher nicht zugestellt → Link sofort ungültig
+      const maybe = deliveryUnclear(e);
+      (maybe ? unclear : failed).push(r.label);
+      if (!maybe) await db.update(patientLinks).set({ revokedAt: new Date() }).where(and(eq(patientLinks.organizationId, org), eq(patientLinks.id, r.linkId)));
+      await setLog(r.linkId, maybe ? "unclear" : "failed", `${maybe ? "Ausgang unklar: " : ""}${describeError(e)}`.slice(0, 300)).catch((err: unknown) => problem("status", r.linkId, err));
+      continue;
+    }
+    // ab hier gilt: gesendet – ein Fehler beim Speichern macht den zugestellten Link nicht mehr ungültig
+    (port.isMock ? testOnly : sent).push(`${r.label} (${r.channel === "email" ? "E-Mail" : r.channel === "sms" ? "SMS" : "WhatsApp"})`);
+    await setLog(r.linkId, "sent", port.isMock ? "Testmodus – nicht wirklich versendet" : `versendet (${externalId})`.slice(0, 200)).catch((e: unknown) => problem("status", r.linkId, e));
+    try {
       // Im Verlauf ohne Link (nur der Hash ist gespeichert)
       await withOrg(org, (tx) =>
         tx.insert(messages).values({
@@ -269,23 +290,16 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
           subject: r.channel === "email" ? text.subject : null,
           body: text.body.replace(url, "[persönlicher Link]"),
           status: "answered",
-          externalId: res.externalId,
+          externalId,
           threadKey: r.to,
         }),
       );
-      (port.isMock ? testOnly : sent).push(`${r.label} (${r.channel === "email" ? "E-Mail" : r.channel === "sms" ? "SMS" : "WhatsApp"})`);
     } catch (e) {
-      status = "failed";
-      detail = describeError(e).slice(0, 300);
-      failed.push(r.label);
-      // fehlgeschlagener Versand → Link sofort ungültig
-      await db.update(patientLinks).set({ revokedAt: new Date() }).where(and(eq(patientLinks.organizationId, org), eq(patientLinks.id, r.linkId)));
+      problem("verlauf", r.linkId, e);
     }
-    // Versandnachweis; ein Widerruf durch „Rückgängig“ steht davon unabhängig in revoked_at
-    await withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.dedupeKey, offerKey(r.linkId)))));
   }
 
-  if (sent.length || testOnly.length || failed.length || manual.length) {
+  if (sent.length || testOnly.length || failed.length || unclear.length || manual.length) {
     const when = `${dateDe(slot.startsAt)} um ${timeDe(slot.startsAt)} Uhr`;
     await withOrg(org, (tx) =>
       tx.insert(messages).values({
@@ -295,10 +309,11 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
         direction: "inbound",
         subject: `Warteliste: freier Termin ${when}`,
         body: [
-          sent.length
+          sent.length || unclear.length
             ? `Der abgesagte Termin am ${when} wurde der Warteliste angeboten. Wer zuerst annimmt, bekommt ihn automatisch (Status „geplant“).`
             : `Der abgesagte Termin am ${when} ist wieder frei.`,
           sent.length ? `Angebot verschickt an: ${sent.join(", ")}.` : null,
+          unclear.length ? `Versand unklar, womöglich zugestellt (der Link gilt): ${unclear.join(", ")}.` : null,
           testOnly.length ? `Testmodus, nicht versendet: ${testOnly.join(", ")}.` : null,
           failed.length ? `Versand fehlgeschlagen: ${failed.join(", ")}.` : null,
           manual.length ? `${manual.length} passende Person(en) ohne Einwilligung für Nachrichten – Anruf-Vorschläge stehen als eigene Nachrichten bei der jeweiligen Akte.` : null,
@@ -329,7 +344,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
       ),
     );
   }
-  await audit({ organizationId: org, action: "waitlist.offer", entity: "appointment", entityId: slot.id, meta: { offered: sent.length + testOnly.length, failed: failed.length, manual: manual.length } });
+  await audit({ organizationId: org, action: "waitlist.offer", entity: "appointment", entityId: slot.id, meta: { offered: sent.length + testOnly.length, failed: failed.length, unclear: unclear.length, manual: manual.length } });
   return { offered: sent.length + testOnly.length, manual: manual.length };
 }
 

@@ -119,6 +119,9 @@ export function EverordnungImport({ canCreatePatient }: { canCreatePatient: bool
                 <Field label="Ausstellungsdatum">
                   <Input name="issuedAt" type="date" defaultValue={s.issuedAt ?? ""} />
                 </Field>
+                <Field label="Schon begonnen? Erste Behandlung am (optional)" hint="Nur, wenn schon in einem anderen Programm behandelt wurde.">
+                  <Input name="startedOn" type="date" />
+                </Field>
               </div>
               <p className="text-xs text-muted">Die Verordnung wird als „offen“ angelegt und kann bis zur ersten Behandlung in der Patientenakte geändert werden.</p>
               <div>

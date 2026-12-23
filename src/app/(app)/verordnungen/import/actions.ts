@@ -37,6 +37,7 @@ const choiceSchema = z.object({
   diagnosisGroup: z.string().max(5).optional(),
   units: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number().int().min(1).max(99).optional()),
   issuedAt: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
+  startedOn: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
 });
 
 export async function importEverordnungAction(_: ImportState, form: FormData): Promise<ImportState> {
@@ -49,6 +50,7 @@ export async function importEverordnungAction(_: ImportState, form: FormData): P
     diagnosisGroup: form.get("diagnosisGroup") ?? undefined,
     units: form.get("units"),
     issuedAt: form.get("issuedAt"),
+    startedOn: form.get("startedOn"),
   });
   if (!c.success) return { error: "Eingaben prüfen (Einheiten 1–99, Datum)." };
   const { patient } = c.data;
@@ -62,7 +64,7 @@ export async function importEverordnungAction(_: ImportState, form: FormData): P
           ? { patientId: patient }
           : null;
   if (!choice || (patient === "number" && !c.data.patientNumber)) return { error: "Bitte eine Person auswählen, eine Patientennummer angeben oder neu anlegen." };
-  const res = await importEverordnung(auth, text, { ...choice, diagnosisGroup: c.data.diagnosisGroup, units: c.data.units, issuedAt: c.data.issuedAt });
+  const res = await importEverordnung(auth, text, { ...choice, diagnosisGroup: c.data.diagnosisGroup, units: c.data.units, issuedAt: c.data.issuedAt, startedOn: c.data.startedOn });
   if ("error" in res) return { error: res.error };
   revalidatePath("/verordnungen");
   revalidatePath(`/kunden/${res.patientId}/verordnungen`);

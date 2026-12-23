@@ -144,7 +144,8 @@ function dialNumber(phone: string): string {
   const international = /^\s*\(?\s*(\+|00)/.test(phone);
   const digits = (international ? phone.replace(/\(\s*0\s*\)/, "") : phone).replace(/\D/g, "");
   if (international) return `+${(/^\s*\(?\s*\+/.test(phone) ? digits : digits.slice(2)).replace(/^490+/, "49")}`;
-  return digits.startsWith("0") ? `+49${digits.slice(1)}` : digits;
+  // alle führenden Nullen weg: „(0)0900 …“ ist dieselbe Sondernummer wie „0900 …“
+  return digits.startsWith("0") ? `+49${digits.replace(/^0+/, "")}` : digits;
 }
 
 /** tel:-Link aus einer frei eingegebenen Telefonnummer */

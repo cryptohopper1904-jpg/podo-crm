@@ -59,8 +59,8 @@ const openingValid = (v: string) => {
 };
 
 /** Soll ohne Anfangsbestand zu einem Buchungstag; `opening` = Anfangsbestand laut Server (null: aus Seite/Formular) */
-type Soll = { day: string; cents: number; opening: number | null };
-const toSoll = (e: ExpectedCash): Soll => ({ day: e.businessDate, cents: e.expectedWithoutOpeningCents, opening: e.openingCents });
+type Soll = { day: string; cents: number; opening: number | null; /** Zahlungen und Kassenbuch-Einträge in diesem Abschluss */ entries: number };
+const toSoll = (e: ExpectedCash): Soll => ({ day: e.businessDate, cents: e.expectedWithoutOpeningCents, opening: e.openingCents, entries: e.entries });
 
 /**
  * Tagesabschluss (Z-Bon) als geführter Ablauf in einem Formular: 1 Zählen (Zählprotokoll) → 2 Prüfen (Soll, gezählt,
@@ -80,6 +80,7 @@ export function CloseDayForm({
   today,
   minDate,
   expectedWithoutOpeningCents,
+  entries,
   openingCents,
   needsOpening,
 }: {
@@ -87,6 +88,8 @@ export function CloseDayForm({
   minDate: string | null;
   /** Soll-Bestand ohne Anfangsbestand (Bareinnahmen + Bewegungen) */
   expectedWithoutOpeningCents: number;
+  /** Anzahl der offenen Vorgänge (Zahlungen + Kassenbuch-Einträge) */
+  entries: number;
   openingCents: number;
   needsOpening: boolean;
 }) {
@@ -97,16 +100,16 @@ export function CloseDayForm({
   const [day, setDay] = useState(today);
   const [confirmed, setConfirmed] = useState(false);
   /** Soll vom Server; bis dahin gelten die Werte der Seite (Stand: Laden, Buchungstag heute) */
-  const [soll, setSoll] = useState<Soll>({ day: today, cents: expectedWithoutOpeningCents, opening: null });
+  const [soll, setSoll] = useState<Soll>({ day: today, cents: expectedWithoutOpeningCents, opening: null, entries });
   const [sollStatus, setSollStatus] = useState<{ loading: boolean; error?: string }>({ loading: false });
   const sollRequest = useRef(0);
   const formRef = useRef<HTMLFormElement>(null);
   const armed = useRef(false);
   // neue Kassenbewegung auf derselben Seite (revalidatePath) → Soll für heute mitziehen
-  const [seenProp, setSeenProp] = useState(expectedWithoutOpeningCents);
-  if (seenProp !== expectedWithoutOpeningCents) {
-    setSeenProp(expectedWithoutOpeningCents);
-    if (soll.day === today) setSoll({ ...soll, cents: expectedWithoutOpeningCents });
+  const [seenProp, setSeenProp] = useState(`${expectedWithoutOpeningCents}|${entries}`);
+  if (seenProp !== `${expectedWithoutOpeningCents}|${entries}`) {
+    setSeenProp(`${expectedWithoutOpeningCents}|${entries}`);
+    if (soll.day === today) setSoll({ ...soll, cents: expectedWithoutOpeningCents, entries });
   }
   // abgelehnt, weil der Server anders rechnet: aktuelles Soll zeigen und zurück zu „Prüfen“ (Begründung, neu bestätigen)
   const [seenState, setSeenState] = useState(state);
@@ -118,6 +121,13 @@ export function CloseDayForm({
       setConfirmed(false);
       setStep(1);
     }
+  }
+  // jede Änderung des Solls (Tag, Betrag, Anfangsbestand, Anzahl) hebt die Bestätigung auf – bestätigt war der alte Stand
+  const sollKey = `${soll.day}|${soll.cents}|${soll.opening}|${soll.entries}`;
+  const [seenSoll, setSeenSoll] = useState(sollKey);
+  if (seenSoll !== sollKey) {
+    setSeenSoll(sollKey);
+    setConfirmed(false);
   }
   const loadSoll = async (iso: string) => {
     const request = ++sollRequest.current;
@@ -141,6 +151,8 @@ export function CloseDayForm({
       return !el.checkValidity();
     });
   const go = (next: number) => {
+    // Soll wird gerade geladen: erst die Zahlen zeigen, dann bestätigen lassen (bei einem Ladefehler geht es weiter, der Server prüft)
+    if (next === 2 && sollStatus.loading) return;
     // vor jedem Weiterschalten alle Eingaben des sichtbaren Schritts prüfen (Stückzahlen, Anfangsbestand, Tag, Begründung)
     if (next > step) {
       const invalid = firstInvalid(step);
@@ -178,6 +190,7 @@ export function CloseDayForm({
       {/* das angezeigte Soll: weicht es beim Abschluss vom aktuellen ab, lehnt der Server ab */}
       <input type="hidden" name="shownDay" value={soll.day} />
       <input type="hidden" name="shownCents" value={expected} />
+      <input type="hidden" name="shownEntries" value={soll.entries} />
       <Card>
         <ol aria-label="Schritte des Tagesabschlusses" className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold">
           {CLOSE_STEPS.map((label, i) => (
@@ -248,7 +261,7 @@ export function CloseDayForm({
             </div>
           </dl>
           <p role="status" className="mt-2 min-h-5 text-sm text-muted">
-            {sollStatus.loading ? "Soll wird aktualisiert …" : (sollStatus.error ?? "")}
+            {sollStatus.loading ? "Soll wird aktualisiert …" : (sollStatus.error ?? `${soll.entries} ${soll.entries === 1 ? "Vorgang" : "Vorgänge"} (Zahlungen und Kassenbuch) in diesem Abschluss.`)}
           </p>
           <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Buchungstag" hint="Alle bis dahin nicht abgeschlossenen Zahlungen und Kassenbuch-Einträge gehören in diesen Abschluss.">
@@ -286,7 +299,7 @@ export function CloseDayForm({
 
         <div className="mt-5 flex flex-wrap gap-2">
           {step < 2 ? (
-            <Button key="weiter" type="button" onClick={() => go(step + 1)}>{step === 0 ? "Weiter: Prüfen" : "Weiter: Abschließen"}</Button>
+            <Button key="weiter" type="button" disabled={step === 1 && sollStatus.loading} onClick={() => go(step + 1)}>{step === 0 ? "Weiter: Prüfen" : "Weiter: Abschließen"}</Button>
           ) : (
             <Button
               key="abschluss"

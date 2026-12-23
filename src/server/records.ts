@@ -1,6 +1,7 @@
 import { checkBatchUsable } from "@/server/hygiene";
 import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, lt, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { withOrg, type Tx } from "@/db";
 import { appointments, organizations, patients, prescriptions, treatmentRecords, type FootPoint } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -26,6 +27,7 @@ import { statusForDay } from "@/lib/rules/prescription-bookable";
 import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinDateIso, berlinToUtc, dateDe, timeDe } from "@/lib/format";
 import { appointmentLinkable, backdatedInfo, earliestTreatmentDay, resolveTreatedAt } from "@/lib/treatment-date";
+import { startedElsewhereOn } from "@/lib/rules/treatment-start";
 import { invoicedAppointmentIdsInTx } from "./appointment-invoiced";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, type PendingSignatureFiles, type PreparedSignature } from "./signatures";
 
@@ -138,6 +140,29 @@ export async function lockPatientChain(tx: Tx, patientId: string) {
 }
 
 /**
+ * Letzter Eintrag der Kette = der, auf den noch kein anderer zeigt. Nicht der mit der jüngsten Erfassungszeit: Eine
+ * früher begonnene, aber später gespeicherte Transaktion trug bisher eine ältere Zeit als ihr Vorgänger – der nächste
+ * Eintrag hängte sich dann an den falschen und scheiterte dauerhaft am eindeutigen Index treatment_records_chain.
+ * Vorher lockPatientChain aufrufen.
+ */
+async function chainTip(tx: Tx, org: string, patientId: string): Promise<{ id: string; hash: string } | null> {
+  const next = alias(treatmentRecords, "next_record");
+  const [tip] = await tx
+    .select({ id: treatmentRecords.id, hash: treatmentRecords.hash })
+    .from(treatmentRecords)
+    .where(
+      and(
+        eq(treatmentRecords.organizationId, org),
+        eq(treatmentRecords.patientId, patientId),
+        notExists(tx.select({ one: sql`1` }).from(next).where(and(eq(next.organizationId, org), eq(next.patientId, patientId), eq(next.prevHash, treatmentRecords.hash)))),
+      ),
+    )
+    .orderBy(desc(treatmentRecords.createdAt))
+    .limit(1);
+  return tip ?? null;
+}
+
+/**
  * Prüft Patient, Termin und Verordnung. Gibt eine Fehlermeldung zurück oder null. Vorher lockPatientChain aufrufen.
  * Der Behandlungstag (Eingabe, sonst Tag des Termins, sonst heute) zählt für Nachträge auf abgelaufene Verordnungen.
  */
@@ -188,6 +213,7 @@ export async function prescriptionGate(
   // Stand am Behandlungstag: Beim Nachtragen einer früheren Behandlung zählen spätere, schon dokumentierte Behandlungen
   // nicht als „letzte Behandlung“ (Unterbrechung, Frequenz). Die Einheitenzahl prüft checkTreatmentRefs über alle Einträge.
   const dates = recs.map((r) => berlinDateIso(r.treatedAt)).filter((d) => d <= input.date).sort();
+  const startedOn = startedElsewhereOn(vo.importData);
   const ev = evaluatePrescription({
     issuedAt: vo.issuedAt,
     urgent: vo.urgent,
@@ -201,6 +227,7 @@ export async function prescriptionGate(
     reopenedOn: vo.reopenedAt,
     rulesVersion: vo.rulesVersion,
     importedOn: vo.createdAt ? berlinDateIso(vo.createdAt) : null,
+    startedOn: startedOn && startedOn <= input.date ? startedOn : null,
   });
   if (ev.expiry === "start_missed") return { error: `Frist überschritten: Die Behandlung hätte bis ${ev.startBy.split("-").reverse().join(".")} beginnen müssen – die Verordnung ist ungültig.` };
   if (ev.expiry === "interrupted") {
@@ -306,12 +333,7 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
     // Abweichung + Begründung gehen in die Hash-Kette ein (structured) – Dokumentation „auf der Verordnung“ (Anlage 3 Buchst. i a)
     if (gate.deviation) structured = { ...structured, frequencyDeviation: { ...gate.deviation, note: input.frequencyDeviationNote!.trim().slice(0, 500) } };
   }
-  const [prev] = await tx
-    .select({ hash: treatmentRecords.hash })
-    .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.patientId, input.patientId)))
-    .orderBy(desc(treatmentRecords.createdAt))
-    .limit(1);
+  const prev = await chainTip(tx, org, input.patientId);
   const values = {
     findings: input.findings,
     servicesText: input.servicesText,
@@ -345,6 +367,11 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
       ...values,
       prevHash: prev?.hash ?? null,
       hash,
+      // Zeitpunkt des Speicherns unter der Sperre (nicht now() = Beginn der Transaktion) und immer nach dem Vorgänger:
+      // nach created_at gelesen steht die Kette in ihrer echten Reihenfolge. created_at ist nicht Teil des Hashes.
+      createdAt: prev
+        ? sql`greatest(clock_timestamp(), (select r.created_at + interval '1 microsecond' from treatment_records r where r.organization_id = ${org} and r.id = ${prev.id}))`
+        : sql`clock_timestamp()`,
     })
     .returning({ id: treatmentRecords.id });
 

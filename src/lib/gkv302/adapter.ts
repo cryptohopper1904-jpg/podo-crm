@@ -81,6 +81,8 @@ export interface PreisSnapshot {
    * Zuzahlungsbetrag); Pflicht, sobald ein Snapshot vorliegt
    */
   flatFeeCents: number;
+  /** erste Behandlung vor PodoHero (anderes Programm), liegt vor der ersten Zeile – maßgeblich für die Pauschale */
+  firstTreatmentOn?: string;
   /** `false`, wenn für mindestens eine Zeile kein Preis gefunden wurde */
   complete: boolean;
   /** Hinweise aus #111 (z. B. Befreiung einer anderen Kasse, Geburtsdatum fehlt); werden als `hinweise` durchgereicht */
@@ -299,6 +301,13 @@ function effektiverStatus(vo: PodoHeroVerordnung, patient: PodoHeroPatient, sort
   });
 }
 
+/** Status am Beginn in einem anderen Programm, wenn er vor der ersten Zeile liegt und eindeutig ist */
+function statusAmBeginn(vo: PodoHeroVerordnung, patient: PodoHeroPatient, sortiert: Zeile[], e: ErgaenzendeVerordnungsdaten, beginn: string | undefined): { status: TerminStatus; grund?: Grund }[] {
+  if (!beginn || !sortiert.length || beginn >= sortiert[0].date) return [];
+  const x = terminStatus(beginn, vo, patient, e);
+  return x.status === "unklar" ? [] : [x];
+}
+
 /** B1: Kennzeichen allein aus Alter/Befreiung (ohne Snapshot-Beträge); `null`, wenn ein Termin unklar ist */
 function kennzeichenAusStatus(effektiv: { status: TerminStatus; grund?: Grund }[]): Zuzahlungskennzeichen | null {
   if (!effektiv.length || effektiv.some((x) => x.status === "unklar")) return null;
@@ -313,12 +322,16 @@ function kennzeichenAusStatus(effektiv: { status: TerminStatus; grund?: Grund }[
  * abgeleitet und gegen Alter/Befreiung, `minor`/`exempt` je Zeile und das Kreuz „gebührenfrei“ geprüft.
  * Positionen mit `copayCents: null` (ohne Zuzahlung laut Vergütungsliste) zählen für das Kennzeichen nicht.
  */
-function mitSnapshot(vo: PodoHeroVerordnung, patient: PodoHeroPatient, sortiert: Zeile[], flat: number, e: ErgaenzendeVerordnungsdaten, abweichungen: string[]): Zuzahlung {
+function mitSnapshot(vo: PodoHeroVerordnung, patient: PodoHeroPatient, sortiert: Zeile[], flat: number, e: ErgaenzendeVerordnungsdaten, abweichungen: string[], beginn?: string): Zuzahlung {
   const ist = (z: Zeile): "pflichtig" | "frei" => ((z.copayCents ?? 0) > 0 ? "pflichtig" : "frei");
   const effektiv = effektiverStatus(vo, patient, sortiert, e);
+  // Beginn in einem anderen Programm gehört zum Behandlungszeitraum: Wechselt der Status danach, gilt ZK 4/5 und die
+  // Pauschale richtet sich nach dem Stand am tatsächlichen Beginn
+  const vorher = statusAmBeginn(vo, patient, sortiert, e, beginn);
+  const vorherIst = vorher.map((x) => x.status as "pflichtig" | "frei");
   // Grund für ZK 0/1; ersatzweise aus den Kennzeichen des Snapshots (minor → Alter, exempt → Befreiung)
   const freiGrund: Grund | undefined =
-    effektiv.find((x) => x.status === "frei")?.grund ?? (sortiert.some((z) => z.minor === true) ? "alter" : sortiert.some((z) => z.exempt === true) ? "befreiung" : undefined);
+    [...vorher, ...effektiv].find((x) => x.status === "frei")?.grund ?? (sortiert.some((z) => z.minor === true) ? "alter" : sortiert.some((z) => z.exempt === true) ? "befreiung" : undefined);
   const relevant = sortiert.filter((z) => z.copayCents !== null);
   const pauschale = flat > 0;
 
@@ -331,14 +344,14 @@ function mitSnapshot(vo: PodoHeroVerordnung, patient: PodoHeroPatient, sortiert:
       abweichungen.push("Preis-Snapshot enthält nur Positionen ohne Zuzahlung und keine Pauschale, aber Alter (unter 18) bzw. Befreiungszeitraum ist nicht an jedem Termin belegt: Zuzahlungskennzeichen nicht ableitbar.");
       return { zk: "3" };
     } else {
-      zk = kennzeichenAusFolge(effektiv.map((x) => x.status as "pflichtig" | "frei"), freiGrund);
+      zk = kennzeichenAusFolge([...vorherIst, ...effektiv.map((x) => x.status as "pflichtig" | "frei")], freiGrund);
       if (zk === null) {
         abweichungen.push("Preis-Snapshot enthält nur Positionen ohne Zuzahlung und keine Pauschale, der Status nach Alter/Befreiung wechselt aber mehrfach im Behandlungszeitraum: Zuzahlungskennzeichen manuell festlegen.");
         return { zk: "3" };
       }
     }
   } else {
-    zk = kennzeichenAusFolge(relevant.map(ist), freiGrund);
+    zk = kennzeichenAusFolge([...vorherIst, ...relevant.map(ist)], freiGrund);
   }
   if (zk === null) {
     abweichungen.push("Zuzahlung je Termin im Preis-Snapshot ergibt kein eindeutiges Zuzahlungskennzeichen (mehrfacher Wechsel oder Befreiung/Alter nicht belegt).");
@@ -369,12 +382,14 @@ function mitSnapshot(vo: PodoHeroVerordnung, patient: PodoHeroPatient, sortiert:
   }
 
   // R2-6: Pauschale nach dem Status am ersten Behandlungstag (Vertrag Podologie § 8 Abs. 2 Satz 3; #111 flatFeeCents)
-  const ersterTag = effektiv[0];
+  // Beginn in einem anderen Programm (vor der ersten Zeile) geht vor
+  const erster = beginn && sortiert.length && beginn < sortiert[0].date ? beginn : sortiert[0]?.date;
+  const ersterTag = erster && erster !== sortiert[0].date ? terminStatus(erster, vo, patient, e) : effektiv[0];
   if (ersterTag && ersterTag.status !== "unklar" && pauschale !== (ersterTag.status === "pflichtig")) {
     abweichungen.push(
       pauschale
-        ? `Pauschale im Preis-Snapshot ${flat} Cent, am ersten Behandlungstag ${sortiert[0].date} besteht aber keine Zuzahlungspflicht (${ersterTag.grund === "alter" ? "unter 18" : "befreit"}).`
-        : `Pauschale fehlt im Preis-Snapshot, obwohl am ersten Behandlungstag ${sortiert[0].date} Zuzahlungspflicht besteht.`,
+        ? `Pauschale im Preis-Snapshot ${flat} Cent, am ersten Behandlungstag ${erster} besteht aber keine Zuzahlungspflicht (${ersterTag.grund === "alter" ? "unter 18" : "befreit"}).`
+        : `Pauschale fehlt im Preis-Snapshot, obwohl am ersten Behandlungstag ${erster} Zuzahlungspflicht besteht.`,
     );
   }
 
@@ -401,9 +416,9 @@ function ermittleZuzahlung(vo: PodoHeroVerordnung, patient: PodoHeroPatient, sor
       // „gebührenfrei“ (R2-5, auch S4 kreuzBestaetigt) und Pauschale am ersten Tag (R2-6) laufen wie ohne Vorgabe; ein
       // Kennzeichen, das dem aus Alter/Befreiung abgeleiteten widerspricht, ist eine Abweichung. „2“ ist bewusst
       // zulässig (Sonderfall ohne Ableitung). VKZ 03 bleibt unverändert (Kennzeichen nennt nur den Grund, 2a).
-      const abgeleitet = kennzeichenAusStatus(effektiverStatus(vo, patient, sortiert, e));
+      const abgeleitet = kennzeichenAusStatus([...statusAmBeginn(vo, patient, sortiert, e, snapshot?.firstTreatmentOn), ...effektiverStatus(vo, patient, sortiert, e)]);
       if (zk !== "2" && abgeleitet !== null && abgeleitet !== zk) abweichungen.push(`Vorgegebenes Zuzahlungskennzeichen ${zk} passt nicht zu Alter/Befreiung (abgeleitet ${abgeleitet}).`);
-      if (snapshot && flat !== null) mitSnapshot(vo, patient, sortiert, flat, e, abweichungen);
+      if (snapshot && flat !== null) mitSnapshot(vo, patient, sortiert, flat, e, abweichungen, snapshot.firstTreatmentOn);
       else if (!snapshot) {
         // ohne Snapshot: fehlende Grundlagen (Geburtsdatum, Zeitraum der Befreiung) wie bei der Ableitung melden; was
         // das vorgegebene Kennzeichen selbst festlegt (Wechsel 4/5, Snapshot für ZK 3), entfällt
@@ -421,7 +436,7 @@ function ermittleZuzahlung(vo: PodoHeroVerordnung, patient: PodoHeroPatient, sor
   if (!sortiert.length) return { zk: "3" };
   if (!snapshot) return ohneSnapshot(vo, patient, sortiert, e, fehlend);
   if (flat === null) return { zk: "3" };
-  return mitSnapshot(vo, patient, sortiert, flat, e, abweichungen);
+  return mitSnapshot(vo, patient, sortiert, flat, e, abweichungen, snapshot.firstTreatmentOn);
 }
 
 /** Quelle, die der spätere Server-Code implementiert (DB-Zugriff je Praxis, Rechte, Mandantentrennung) */
@@ -548,6 +563,7 @@ export function bildeAbrechnungsfall(
     verordnung,
     zuzahlungskennzeichen: z.zk,
     pauschaleZuzahlung: z.pauschale,
+    ...(snapshot?.firstTreatmentOn ? { behandlungsbeginn: snapshot.firstTreatmentOn } : {}),
     leistungen,
   };
   // Gegenrechnung: Snapshot-Beträge müssen der eigenen Berechnung (betraege.ts, TA1 EHE/BES) mit dem VKZ der

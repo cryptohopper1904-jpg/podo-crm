@@ -54,7 +54,7 @@ import { chainHash } from "@/lib/records";
 
 export class KasseError extends Error {}
 /** Soll-Bestand zu einem Buchungstag; `openingCents` null = erster Abschluss (Anfangsbestand kommt aus dem Formular) */
-export type ExpectedCash = { businessDate: string; openingCents: number | null; expectedWithoutOpeningCents: number };
+export type ExpectedCash = { businessDate: string; openingCents: number | null; expectedWithoutOpeningCents: number; /** Zahlungen (alle Zahlarten) und Kassenbuch-Einträge, die in den Abschluss gehören */ entries: number };
 /** Abschluss abgelehnt: Differenz ohne Begründung oder angezeigtes Soll veraltet – mit dem aktuellen Soll, damit das Formular es zeigen kann */
 export class KasseDifferenceError extends KasseError {
   constructor(message: string, readonly expected: ExpectedCash) {
@@ -94,7 +94,7 @@ export const closingInput = z.object({
   differenceReason: optText(300),
   note: optText(500),
   /** im Formular angezeigtes Soll samt Buchungstag; weicht es vom aktuellen ab, wird nicht abgeschlossen */
-  shown: z.object({ day: isoDate, cents: z.number().int() }).optional(),
+  shown: z.object({ day: isoDate, cents: z.number().int(), entries: z.number().int().min(0) }).optional(),
 });
 export type ClosingInput = z.infer<typeof closingInput>;
 
@@ -517,7 +517,7 @@ export async function expectedCash(auth: AuthContext, day: string): Promise<Expe
       payments: items.payments,
       movements: items.movements,
     });
-    return { businessDate, openingCents: prev ? prev.countedCashCents : null, expectedWithoutOpeningCents: calc.cashPaymentsCents + calc.movementsCents };
+    return { businessDate, openingCents: prev ? prev.countedCashCents : null, expectedWithoutOpeningCents: calc.cashPaymentsCents + calc.movementsCents, entries: items.payments.length + items.movements.length };
   });
 }
 
@@ -569,7 +569,7 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
         movements: items.movements,
         operator,
       });
-      const current: ExpectedCash = { businessDate: parsedInput.businessDate, openingCents: prev ? prev.countedCashCents : null, expectedWithoutOpeningCents: calc.cashPaymentsCents + calc.movementsCents };
+      const current: ExpectedCash = { businessDate: parsedInput.businessDate, openingCents: prev ? prev.countedCashCents : null, expectedWithoutOpeningCents: calc.cashPaymentsCents + calc.movementsCents, entries: items.payments.length + items.movements.length };
       const { shown } = parsedInput;
       // nie mit Zahlen abschließen, die niemand gesehen hat – auch nicht, wenn schon eine Begründung eingetragen ist
       if (shown && (shown.day !== parsedInput.businessDate || shown.cents !== calc.expectedCashCents)) {
@@ -577,6 +577,10 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
           `Das Soll hat sich geändert: zum ${dateDeIso(parsedInput.businessDate)} jetzt ${money(calc.expectedCashCents)}, Differenz ${money(calc.differenceCents)}. Bitte prüfen${calc.differenceCents !== 0 ? ", Begründung anpassen" : ""} und neu bestätigen.`,
           current,
         );
+      }
+      // gleiche Summe, aber andere Vorgänge (z. B. neue Kartenzahlung): ebenso neu prüfen lassen
+      if (shown && shown.entries !== current.entries) {
+        throw new KasseDifferenceError(`Seit der Anzeige haben sich die Vorgänge geändert: ${current.entries} statt ${shown.entries} gehören zum ${dateDeIso(parsedInput.businessDate)} in diesen Abschluss (z. B. eine neue Kartenzahlung). Bitte prüfen und neu bestätigen.`, current);
       }
       if (calc.differenceCents !== 0 && !parsedInput.differenceReason) {
         throw new KasseDifferenceError(

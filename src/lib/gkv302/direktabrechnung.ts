@@ -192,6 +192,7 @@ export function snapshotAus(roh: unknown): PreisSnapshot | null {
     lines: s.lines as PreisSnapshot["lines"],
     flatFeeCents: s.flatFeeCents as number,
     complete: s.complete === true,
+    ...(typeof s.firstTreatmentOn === "string" ? { firstTreatmentOn: s.firstTreatmentOn } : {}),
     notes: Array.isArray(s.notes) ? (s.notes as string[]) : undefined,
   };
 }

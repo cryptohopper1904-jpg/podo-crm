@@ -16,6 +16,7 @@ import { BRACE_ACTION_LABEL, MEDIA_PURPOSE_LABEL } from "@/lib/labels";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE, RECEIPT_COLLECTIVE_HINT } from "@/lib/invoice-labels";
 import { backdatedLabel } from "@/lib/treatment-date";
 import { billingFromSource } from "@/server/appointment-billing";
+import { staleReceiptsFor } from "@/server/stale-receipts";
 import { copaymentOverpaidHint } from "@/server/copayments";
 import { addAddendumAction } from "../actions";
 
@@ -41,7 +42,9 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
       ? await tx.select({ startsAt: appointments.startsAt }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, sp.ohneTermin), eq(appointments.patientId, id)))
       : [];
     const overpaid = sp.gespeichert && r.r.prescriptionId && feature(auth.organization, "copayment") ? await copaymentOverpaidHint(tx, org, r.r.prescriptionId) : null;
-    return { ...r, p, add, photos, unlinked, overpaid };
+    // gültiger Beleg zum Termin mit anderem Leistungsdatum als dem dokumentierten Behandlungstag
+    const stale = auth.can("invoices.read") ? await staleReceiptsFor(tx, org, recordId) : [];
+    return { ...r, p, add, photos, unlinked, overpaid, stale };
   });
   if (!data) notFound();
   await audit({ organizationId: org, userId: auth.user.id, action: "record.read", entity: "treatment_record", entityId: recordId });
@@ -80,6 +83,11 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
       </p>
       {sp.gespeichert ? <div className="mt-4"><FormSuccess message="Gespeichert. Der Eintrag ist jetzt unveränderbar, Ergänzungen gehen als Nachtrag." /></div> : null}
       {data.unlinked ? <p role="status" className="mt-3 rounded-xl bg-warn-soft p-3 text-sm font-medium text-warn-soft-text">Die Doku wurde nicht mit dem Termin vom {dateDe(data.unlinked.startsAt)} verknüpft – der Status des Termins bleibt unverändert.</p> : null}
+      {data.stale.map((s) => (
+        <p key={s.id} role="status" className="mt-3 rounded-xl bg-warn-soft p-3 text-sm font-medium text-warn-soft-text">
+          {INVOICE_KIND_LABEL[s.kind] ?? "Beleg"} <Link href={`/rechnungen/${s.id}`} className="underline">{s.number}</Link> zu diesem Termin nennt als Leistungsdatum {dateDe(s.serviceDate)}{s.serviceDateTo ? ` bis ${dateDe(s.serviceDateTo)}` : ""}, behandelt wurde laut Doku am {dateDe(r.treatedAt)}. Bitte prüfen – stimmt die Doku, den Beleg stornieren und neu ausstellen.
+        </p>
+      ))}
       {data.overpaid ? <p role="status" className="mt-3 rounded-xl bg-warn-soft p-3 text-sm font-medium text-warn-soft-text">Zuzahlung: {data.overpaid} <Link href={`/kunden/${id}/verordnungen`} className="underline">Zu den Verordnungen</Link></p> : null}
       {followUp ? (
         <Card className="mt-6 border-primary/40" aria-labelledby="folgetermin">

@@ -157,6 +157,38 @@ function futureWeekday(minDays: number) {
     expect((await wl.loadOffer(newPortalToken())).state).toBe("invalid");
   });
 
+  it("Versand gelungen, Speichern danach gescheitert oder Ausgang unklar → Link bleibt gültig, Angebot gilt nicht als fehlgeschlagen", async () => {
+    const { DeliveryUnclearError } = await import("@/integrations/errors");
+    const cases = [
+      // NUL-Zeichen in der Kennung: Verlauf und Versandnachweis lassen sich nicht speichern
+      { key: "speichern", send: async () => ({ externalId: "x\u0000" }), valid: "valid", status: "unclear", summary: "Angebot verschickt an", offered: 1 },
+      { key: "unklar", send: async () => Promise.reject(new DeliveryUnclearError("Zeitüberschreitung")), valid: "valid", status: "unclear", summary: "Versand unklar", offered: 0 },
+      { key: "abgelehnt", send: async () => Promise.reject(new Error("Adresse abgelehnt")), valid: "invalid", status: "failed", summary: "Versand fehlgeschlagen", offered: 0 },
+    ];
+    for (const c of cases) {
+      const org = await f.org();
+      const owner = await f.patient(org, { firstName: "Absagend" });
+      const p = await f.patient(org, { firstName: "Anna", email: `${c.key}@example.org`, preferredChannel: "email" });
+      await f.consent(org, p, "email_reminders");
+      await waitFor(org, p, null, 5);
+      const id = await appt(org, owner, berlinToUtc(futureWeekday(3), "10:00"), 40, "cancelled");
+      let body = "";
+      const failing = { ...port, isMock: false, send: async (m: { body: string }) => ((body = m.body), c.send()) } as unknown as MessagingPort;
+      const res = await wl.offerFreedSlot(org, id, { ...deps, getPort: async () => failing });
+      expect(res.offered, c.key).toBe(c.offered);
+      const token = body.match(/\/portal\/angebot\/([A-Za-z0-9_-]+)/)![1];
+      const state = (await wl.loadOffer(token)).state;
+      if (c.valid === "valid") expect(state, c.key).toBe("valid");
+      else expect(state, c.key).not.toBe("valid");
+      const rows = await f.asOrg(org, async (q) => ({
+        log: (await q.query("select status from reminder_log where organization_id=$1", [org])).rows,
+        inbox: (await q.query("select body from messages where organization_id=$1 and direction='inbound'", [org])).rows,
+      }));
+      expect(rows.log, c.key).toEqual([{ status: c.status }]);
+      expect(rows.inbox[0].body, c.key).toContain(c.summary);
+    }
+  });
+
   it("Posteingang: echter Versand → „Angebot verschickt an“; nur Anruf-Vorschläge → kein „angeboten“", async () => {
     const org = await f.org();
     const pk = await service(org, "PK");
