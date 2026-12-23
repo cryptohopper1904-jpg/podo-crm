@@ -151,6 +151,6 @@ describe("Telefonnummer der Online-Anfrage (Mobil oder Festnetz)", () => {
   });
   it("lehnt Text, zu kurze und zu lange Nummern ab", async () => {
     const { isPlausiblePhone } = await import("./online-request");
-    for (const bad of ["", "12345", "ruf mich an", "030 1234567 abends", "1234567890123456", "++49 30 1234567"]) expect(isPlausiblePhone(bad), bad).toBe(false);
+    for (const bad of ["", "12345", "ruf mich an", "030 1234567 abends", "1234567890123456", "030 1234567\n0900 1234567", "030\t1234567", "030\r\n1234567", "030\u00a01234567", "++49 30 1234567"]) expect(isPlausiblePhone(bad), bad).toBe(false);
   });
 });

@@ -230,6 +230,8 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
   const getPort = deps.getPort ?? ((orgId: string, p: MessagingProvider) => (p === "email_imap" ? mailMessagingPort(orgId, { purpose: "reminder" }) : adapterFor(orgId, p)));
   const ports = new Map<MessagingProvider, MessagingPort | Error>();
   const sent: string[] = [];
+  /** Testmodus (Mock-Adapter): nur protokolliert, nicht wirklich versendet */
+  const testOnly: string[] = [];
   const failed: string[] = [];
   for (const r of planned) {
     const url = `${base}/portal/angebot/${r.token}`;
@@ -271,7 +273,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
           threadKey: r.to,
         }),
       );
-      sent.push(`${r.label} (${r.channel === "email" ? "E-Mail" : r.channel === "sms" ? "SMS" : "WhatsApp"})`);
+      (port.isMock ? testOnly : sent).push(`${r.label} (${r.channel === "email" ? "E-Mail" : r.channel === "sms" ? "SMS" : "WhatsApp"})`);
     } catch (e) {
       status = "failed";
       detail = describeError(e).slice(0, 300);
@@ -283,7 +285,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
     await withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.dedupeKey, offerKey(r.linkId)))));
   }
 
-  if (sent.length || failed.length || manual.length) {
+  if (sent.length || testOnly.length || failed.length || manual.length) {
     const when = `${dateDe(slot.startsAt)} um ${timeDe(slot.startsAt)} Uhr`;
     await withOrg(org, (tx) =>
       tx.insert(messages).values({
@@ -293,8 +295,11 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
         direction: "inbound",
         subject: `Warteliste: freier Termin ${when}`,
         body: [
-          `Der abgesagte Termin am ${when} wurde der Warteliste angeboten. Wer zuerst annimmt, bekommt ihn automatisch (Status „geplant“).`,
+          sent.length
+            ? `Der abgesagte Termin am ${when} wurde der Warteliste angeboten. Wer zuerst annimmt, bekommt ihn automatisch (Status „geplant“).`
+            : `Der abgesagte Termin am ${when} ist wieder frei.`,
           sent.length ? `Angebot verschickt an: ${sent.join(", ")}.` : null,
+          testOnly.length ? `Testmodus, nicht versendet: ${testOnly.join(", ")}.` : null,
           failed.length ? `Versand fehlgeschlagen: ${failed.join(", ")}.` : null,
           manual.length ? `${manual.length} passende Person(en) ohne Einwilligung für Nachrichten – Anruf-Vorschläge stehen als eigene Nachrichten bei der jeweiligen Akte.` : null,
         ]
@@ -324,8 +329,8 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
       ),
     );
   }
-  await audit({ organizationId: org, action: "waitlist.offer", entity: "appointment", entityId: slot.id, meta: { offered: sent.length, failed: failed.length, manual: manual.length } });
-  return { offered: sent.length, manual: manual.length };
+  await audit({ organizationId: org, action: "waitlist.offer", entity: "appointment", entityId: slot.id, meta: { offered: sent.length + testOnly.length, failed: failed.length, manual: manual.length } });
+  return { offered: sent.length + testOnly.length, manual: manual.length };
 }
 
 /**

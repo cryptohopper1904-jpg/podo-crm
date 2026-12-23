@@ -25,7 +25,7 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "2026-12-23-e",
+    id: "2026-12-23-f",
     date: "2026-12-23",
     title: "Aufgeräumt: ruhigere Startseite, geführter Tagesabschluss, besser lesbar",
     items: [

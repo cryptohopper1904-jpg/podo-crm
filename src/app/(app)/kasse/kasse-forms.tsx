@@ -6,7 +6,8 @@ import { keepValues } from "@/lib/forms";
 import { parseMoney } from "@/lib/format";
 import { Button, Card, Checkbox, Field, FormError, FormSuccess, Input, Select, Textarea } from "@/components/ui";
 import { DENOMINATIONS, denominationLabel, isNote, MOVEMENT_KINDS, MOVEMENT_LABEL } from "@/lib/kasse/labels";
-import { addMovementAction, closeDayAction, setExternalRegisterAction } from "./actions";
+import type { ExpectedCash } from "@/server/kasse";
+import { addMovementAction, closeDayAction, expectedCashAction, setExternalRegisterAction } from "./actions";
 
 const eur = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 const fmt = (c: number) => eur.format(c / 100);
@@ -57,6 +58,10 @@ const openingValid = (v: string) => {
   return c !== null && c >= 0 && c <= 10_000_000;
 };
 
+/** Soll ohne Anfangsbestand zu einem Buchungstag; `opening` = Anfangsbestand laut Server (null: aus Seite/Formular) */
+type Soll = { day: string; cents: number; opening: number | null };
+const toSoll = (e: ExpectedCash): Soll => ({ day: e.businessDate, cents: e.expectedWithoutOpeningCents, opening: e.openingCents });
+
 /**
  * Tagesabschluss (Z-Bon) als geführter Ablauf in einem Formular: 1 Zählen (Zählprotokoll) → 2 Prüfen (Soll, gezählt,
  * Differenz – erst jetzt, nicht schon vor dem Zählen) → 3 Abschließen (Bestätigung). Alle Felder bleiben im Formular
@@ -64,6 +69,10 @@ const openingValid = (v: string) => {
  * Weiter geht es nur, wenn alle Eingaben des sichtbaren Schritts gültig sind. Das Formular ist `noValidate`: der Browser
  * könnte ein ungültiges Feld in einem ausgeblendeten Schritt nicht zeigen und bräche das Absenden stumm ab – stattdessen
  * springt submit() zum betroffenen Schritt und meldet das Feld dort.
+ * Der Abschluss ist unumkehrbar: abgeschickt wird nur über den Knopf „Tagesabschluss erstellen“ in Schritt 3. Er ist
+ * bewusst kein submit-Knopf (sonst löst Enter in einem Feld ihn aus) und hat einen eigenen `key` (sonst verwendet React
+ * den „Weiter“-Knopf weiter). Wer Schritt 3 verlässt, bestätigt neu – die Zahlen können sich geändert haben.
+ * Das Soll kommt je Buchungstag vom Server (dieselbe Auswahl wie im Abschluss) und wird in Schritt 2 neu geholt.
  * Das Zählprotokoll je Schein/Münze bleibt Pflichtweg: der Abschluss speichert die Stückzahlen, eine bloße Summe
  * ließe sich darin nicht wahrheitsgemäß ablegen.
  */
@@ -85,12 +94,45 @@ export function CloseDayForm({
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [opening, setOpening] = useState("");
   const [step, setStep] = useState(0);
+  const [day, setDay] = useState(today);
+  const [confirmed, setConfirmed] = useState(false);
+  /** Soll vom Server; bis dahin gelten die Werte der Seite (Stand: Laden, Buchungstag heute) */
+  const [soll, setSoll] = useState<Soll>({ day: today, cents: expectedWithoutOpeningCents, opening: null });
+  const [sollStatus, setSollStatus] = useState<{ loading: boolean; error?: string }>({ loading: false });
+  const sollRequest = useRef(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const armed = useRef(false);
+  // neue Kassenbewegung auf derselben Seite (revalidatePath) → Soll für heute mitziehen
+  const [seenProp, setSeenProp] = useState(expectedWithoutOpeningCents);
+  if (seenProp !== expectedWithoutOpeningCents) {
+    setSeenProp(expectedWithoutOpeningCents);
+    if (soll.day === today) setSoll({ ...soll, cents: expectedWithoutOpeningCents });
+  }
+  // abgelehnt, weil der Server anders rechnet: aktuelles Soll zeigen und zurück zu „Prüfen“ (Begründung, neu bestätigen)
+  const [seenState, setSeenState] = useState(state);
+  if (seenState !== state) {
+    setSeenState(state);
+    if (state?.expected) {
+      setSoll(toSoll(state.expected));
+      setSollStatus({ loading: false });
+      setConfirmed(false);
+      setStep(1);
+    }
+  }
+  const loadSoll = async (iso: string) => {
+    const request = ++sollRequest.current;
+    setSollStatus({ loading: true });
+    const res = await expectedCashAction(iso).catch(() => ({ error: "Das Soll konnte nicht geladen werden – bitte die Verbindung prüfen." }));
+    if (request !== sollRequest.current) return; // inzwischen anderer Tag gewählt
+    if ("expected" in res) setSoll(toSoll(res.expected));
+    setSollStatus({ loading: false, error: "error" in res ? res.error : undefined });
+  };
   const panels = useRef<(HTMLDivElement | null)[]>([]);
   const headRef = useRef<HTMLHeadingElement>(null);
   const counted = useMemo(() => DENOMINATIONS.reduce((s, d) => s + d * pieces(counts[d]), 0), [counts]);
   const anyCounted = DENOMINATIONS.some((d) => (counts[d] ?? "") !== "");
-  const openingValue = needsOpening ? (parseMoney(opening) ?? 0) : openingCents;
-  const expected = openingValue + expectedWithoutOpeningCents;
+  const openingValue = soll.opening ?? (needsOpening ? (parseMoney(opening) ?? 0) : openingCents);
+  const expected = openingValue + soll.cents;
   const diff = counted - expected;
   /** erstes ungültiges Feld eines Schritts (auch wenn der Schritt gerade ausgeblendet ist) */
   const firstInvalid = (i: number) =>
@@ -107,10 +149,19 @@ export function CloseDayForm({
         return;
       }
     }
+    if (next !== 2) setConfirmed(false);
+    if (next === 1 && day) void loadSoll(day);
     setStep(next);
     requestAnimationFrame(() => headRef.current?.focus());
   };
   const submit = (e: FormEvent<HTMLFormElement>) => {
+    // nur der Klick auf „Tagesabschluss erstellen“ schließt ab – jedes andere Absenden (z. B. Enter) bleibt wirkungslos
+    const viaButton = armed.current && step === 2;
+    armed.current = false;
+    if (!viaButton || pending) {
+      e.preventDefault();
+      return;
+    }
     for (let i = 0; i < CLOSE_STEPS.length; i++) {
       const invalid = firstInvalid(i);
       if (!invalid) continue;
@@ -122,7 +173,7 @@ export function CloseDayForm({
     keepValues(action)(e);
   };
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
       <FormError message={state?.error} revealKey={state} />
       <Card>
         <ol aria-label="Schritte des Tagesabschlusses" className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold">
@@ -185,7 +236,7 @@ export function CloseDayForm({
 
         <div hidden={step !== 1} ref={(el) => void (panels.current[1] = el)}>
           {!anyCounted ? <p className="mb-3 text-sm text-muted">Du hast nichts eingetragen – der gezählte Bestand ist damit 0,00 €.</p> : null}
-          <dl className="grid grid-cols-1 gap-3 text-[15px] sm:grid-cols-3">
+          <dl aria-busy={sollStatus.loading} className="grid grid-cols-1 gap-3 text-[15px] sm:grid-cols-3">
             <div className="rounded-xl bg-surface-2 p-3"><dt className="text-sm text-muted">Soll laut PodoHero</dt><dd className="font-display text-2xl font-semibold tabular-nums">{fmt(expected)}</dd></div>
             <div className="rounded-xl bg-surface-2 p-3"><dt className="text-sm text-muted">Gezählt (Ist)</dt><dd className="font-display text-2xl font-semibold tabular-nums">{fmt(counted)}</dd></div>
             <div className={`rounded-xl p-3 ${diff === 0 ? "bg-primary-soft text-primary-soft-text" : "bg-accent-soft text-accent-soft-text"}`}>
@@ -193,20 +244,27 @@ export function CloseDayForm({
               <dd className="font-display text-2xl font-semibold tabular-nums">{diff > 0 ? "+" : ""}{fmt(diff)}{diff === 0 ? <span className="ml-2 text-sm font-medium">stimmt</span> : null}</dd>
             </div>
           </dl>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <p role="status" className="mt-2 min-h-5 text-sm text-muted">
+            {sollStatus.loading ? "Soll wird aktualisiert …" : (sollStatus.error ?? "")}
+          </p>
+          <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Buchungstag" hint="Alle bis dahin nicht abgeschlossenen Zahlungen und Kassenbuch-Einträge gehören in diesen Abschluss.">
-              <Input type="date" name="businessDate" defaultValue={today} max={today} min={minDate ?? undefined} required />
+              <Input type="date" name="businessDate" value={day} max={today} min={minDate ?? undefined} required
+                onChange={(e) => {
+                  setDay(e.target.value);
+                  // beim Tippen entstehen unvollständige Jahre (0002-…) – erst vollständige, erlaubte Tage abfragen
+                  if (e.target.value >= "2000" && e.target.validity.valid) void loadSoll(e.target.value);
+                }}
+              />
             </Field>
             {needsOpening ? null : (
               <Field label="Anfangsbestand" hint="gezählter Bestand des letzten Abschlusses">
-                <Input value={fmt(openingCents)} readOnly aria-readonly />
+                <Input value={fmt(openingValue)} readOnly aria-readonly />
               </Field>
             )}
-            {diff !== 0 ? (
-              <Field label="Begründung der Differenz (Pflicht)" className="sm:col-span-2" hint="steht unveränderbar im Z-Bon">
-                <Input name="differenceReason" maxLength={300} required placeholder="z. B. Wechselgeld falsch herausgegeben" />
-              </Field>
-            ) : null}
+            <Field label={`Begründung der Differenz (${diff !== 0 ? "Pflicht" : "nur bei einer Differenz nötig"})`} className="sm:col-span-2" hint="steht unveränderbar im Z-Bon">
+              <Input name="differenceReason" maxLength={300} required={diff !== 0} placeholder="z. B. Wechselgeld falsch herausgegeben" />
+            </Field>
           </div>
         </div>
 
@@ -219,17 +277,28 @@ export function CloseDayForm({
             <Textarea name="note" maxLength={500} />
           </Field>
           <div className="mt-4">
-            <Checkbox name="confirm" label="Bestand gezählt. Mir ist klar: Der Abschluss ist endgültig, Zahlungen dieses Tages sind danach gesperrt." required />
+            <Checkbox name="confirm" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} label="Bestand gezählt. Mir ist klar: Der Abschluss ist endgültig, Zahlungen dieses Tages sind danach gesperrt." required />
           </div>
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
           {step < 2 ? (
-            <Button type="button" onClick={() => go(step + 1)}>{step === 0 ? "Weiter: Prüfen" : "Weiter: Abschließen"}</Button>
+            <Button key="weiter" type="button" onClick={() => go(step + 1)}>{step === 0 ? "Weiter: Prüfen" : "Weiter: Abschließen"}</Button>
           ) : (
-            <Button type="submit" disabled={pending}>{pending ? "Abschluss läuft …" : "Tagesabschluss erstellen (Z-Bon)"}</Button>
+            <Button
+              key="abschluss"
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                armed.current = true;
+                formRef.current?.requestSubmit();
+                armed.current = false;
+              }}
+            >
+              {pending ? "Abschluss läuft …" : "Tagesabschluss erstellen (Z-Bon)"}
+            </Button>
           )}
-          {step > 0 ? <Button type="button" variant="secondary" onClick={() => go(step - 1)}>Zurück</Button> : null}
+          {step > 0 ? <Button key="zurueck" type="button" variant="secondary" onClick={() => go(step - 1)}>Zurück</Button> : null}
         </div>
       </Card>
     </form>

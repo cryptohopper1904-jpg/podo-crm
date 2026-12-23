@@ -5,9 +5,10 @@ import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/auth/session";
 import { parseMoney } from "@/lib/format";
 import { DENOMINATIONS } from "@/lib/kasse/labels";
-import { addCashMovement, closeDay, closingInput, EXTERNAL_REGISTER_SUPPORT_DENIED, externalRegisterReason, KasseError, movementInput, retryClosingRegistration, setExternalRegister } from "@/server/kasse";
+import { addCashMovement, closeDay, closingInput, type ExpectedCash, expectedCash, EXTERNAL_REGISTER_SUPPORT_DENIED, externalRegisterReason, KasseDifferenceError, KasseError, movementInput, retryClosingRegistration, setExternalRegister } from "@/server/kasse";
 
-export type KasseState = { error?: string; ok?: string } | undefined;
+/** `expected`: aktuelles Soll, wenn der Abschluss wegen einer Differenz ohne Begründung abgelehnt wurde */
+export type KasseState = { error?: string; ok?: string; expected?: ExpectedCash } | undefined;
 
 function errorMessage(e: unknown): string {
   if (e instanceof KasseError) return e.message;
@@ -52,10 +53,23 @@ export async function closeDayAction(_: KasseState, form: FormData): Promise<Kas
   try {
     id = (await closeDay(auth, parsed.data)).id;
   } catch (e) {
+    if (e instanceof KasseDifferenceError) return { error: e.message, expected: e.expected };
     return { error: errorMessage(e) };
   }
   revalidatePath("/kasse");
   redirect(`/kasse/abschluss/${id}`);
+}
+
+/** Soll-Bestand zum gewählten Buchungstag (nur Lesen, für Schritt 2 des Tagesabschlusses) */
+export async function expectedCashAction(businessDate: string): Promise<{ expected: ExpectedCash } | { error: string }> {
+  const auth = await requireAuth("cash.write");
+  try {
+    return { expected: await expectedCash(auth, String(businessDate)) };
+  } catch (e) {
+    if (e instanceof KasseError) return { error: e.message };
+    console.error(e);
+    return { error: "Das Soll konnte nicht geladen werden." };
+  }
 }
 
 /** TSE-Meldung eines Abschlusses wiederholen (Zustand „ausstehend“). */

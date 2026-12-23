@@ -29,14 +29,16 @@ export type WaitlistWishes = { serviceIds: string[]; weekdays: number[]; daypart
 /** Vorschau nach dem Absagen: wie viele Personen ein Angebot bekommen bzw. nur angerufen werden können */
 export type OfferPreview = { offers: number; calls: number };
 
-/** Zusatz zur Meldung „Termin … abgesagt.“ – was mit der Warteliste passiert (du-Form, ohne Namen) */
+/** Zusatz zur Meldung „Termin … abgesagt.“ – was mit der Warteliste passiert (du-Form, ohne Namen).
+ *  Kein „geht raus“: ob wirklich versendet wurde (Testmodus, Fehler), steht erst danach im Posteingang. */
 export function offerPreviewText({ offers, calls }: OfferPreview): string {
   const n = offers + calls;
   if (!n) return "Niemand auf der Warteliste passt.";
   const who = n === 1 ? "1 Person auf der Warteliste passt" : `${n} Personen auf der Warteliste passen`;
-  if (!calls) return `${who} – ${offers === 1 ? "das Angebot geht" : "die Angebote gehen"} gleich raus.`;
+  const prepared = offers === 1 ? "Angebot wird vorbereitet" : "Angebote werden vorbereitet";
+  if (!calls) return `${who}. ${prepared} – Ergebnis im Posteingang.`;
   if (!offers) return `${who} – bitte anrufen, der Hinweis kommt gleich in den Posteingang.`;
-  return `${who} – ${offers} ${offers === 1 ? "bekommt" : "bekommen"} gleich ein Angebot, ${calls} bitte anrufen (Hinweis im Posteingang).`;
+  return `${who}. ${offers} ${prepared}, ${calls} bitte anrufen – Ergebnis im Posteingang.`;
 }
 
 const uniq = <T,>(a: T[]) => [...new Set(a)];

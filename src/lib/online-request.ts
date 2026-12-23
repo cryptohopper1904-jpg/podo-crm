@@ -87,10 +87,11 @@ export const PHONE_MSG = "Bitte eine Telefonnummer angeben (Mobil oder Festnetz)
 
 /**
  * Telefonnummer einer Online-Anfrage: Mobil ODER Festnetz (viele ältere Patient:innen haben nur Festnetz). Erlaubt sind
- * Ziffern, Leerzeichen und + / - ( ) . – mindestens 6, höchstens 15 Ziffern (E.164). Kein Format-Zwang darüber hinaus.
+ * Ziffern, Leerzeichen und + / - ( ) . – mindestens 6, höchstens 15 Ziffern (E.164). Kein Format-Zwang darüber hinaus,
+ * aber keine Tabs/Zeilenumbrüche (die Nummer steht in einer eigenen Zeile der Nachricht).
  */
 export function isPlausiblePhone(v: string): boolean {
   const t = v.trim();
   const digits = t.replace(/\D/g, "").length;
-  return /^\+?[\d\s/().-]+$/.test(t) && digits >= 6 && digits <= 15;
+  return /^\+?[\d /().-]+$/.test(t) && digits >= 6 && digits <= 15;
 }

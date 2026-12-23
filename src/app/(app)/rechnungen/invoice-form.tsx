@@ -392,7 +392,10 @@ export function InvoiceForm({
     // „ändern“ meldet zuerst "" – erst eine wirklich andere Person bringt ihren Rechnungsempfänger mit; wird dieselbe wieder
     // gewählt, bleibt der von Hand gesetzte stehen
     if (!id || id === lastPatientId.current) return;
+    const first = !lastPatientId.current;
     lastPatientId.current = id;
+    // vor der ersten Personenwahl gesetzter Empfänger (von Hand oder vorbelegt) bleibt
+    if (first && billingContactId) return;
     const p = patients.find((x) => x.id === id);
     if (p) setBillingContactId(p.billingContactId ?? (kind === "collective" ? (p.careHomeId ?? "") : ""));
   }

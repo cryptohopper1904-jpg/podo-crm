@@ -117,6 +117,9 @@ function futureWeekday(minDays: number) {
     const inbox = (await f.asOrg(org, (c) => c.query("select subject, body, status, direction, patient_id from messages where organization_id=$1 order by received_at", [org]))).rows;
     const summary = inbox.find((m) => m.subject.startsWith("Warteliste: freier Termin"));
     expect(summary?.body).not.toContain("Carla");
+    // Testmodus: nichts wurde wirklich verschickt – das steht auch so da
+    expect(summary?.body).toContain("Testmodus, nicht versendet: ");
+    expect(summary?.body).not.toMatch(/verschickt|wurde der Warteliste angeboten/);
     expect(summary?.body).toContain("1 passende Person(en) ohne Einwilligung");
     // Anruf-Vorschlag an der Akte – ohne Telefonnummer als Kopie
     const call = inbox.find((m) => m.subject.startsWith("Warteliste: bitte anrufen"));
@@ -151,6 +154,28 @@ function futureWeekday(minDays: number) {
     const open = (await f.asOrg(org, (c) => c.query("select count(*)::int n from waitlist where patient_id=$1 and resolved_at is null", [booked[0].patient_id]))).rows[0].n;
     expect(open).toBe(0);
     expect((await wl.loadOffer(newPortalToken())).state).toBe("invalid");
+  });
+
+  it("Posteingang: echter Versand → „Angebot verschickt an“; nur Anruf-Vorschläge → kein „angeboten“", async () => {
+    const org = await f.org();
+    const pk = await service(org, "PK");
+    const a = await f.patient(org, { firstName: "Anna", email: "anna@example.org", preferredChannel: "email" });
+    await f.consent(org, a, "email_reminders");
+    await waitFor(org, a, null, 5);
+    const first = await appt(org, null, berlinToUtc(futureWeekday(3), "10:00"), 40, "cancelled", pk);
+    await wl.offerFreedSlot(org, first, { ...deps, getPort: async () => ({ ...port, isMock: false }) as MessagingPort });
+    const summaries = async () =>
+      (await f.asOrg(org, (c) => c.query("select body from messages where organization_id=$1 and subject like 'Warteliste: freier Termin%' order by received_at", [org]))).rows.map((r) => r.body as string);
+    expect((await summaries())[0]).toMatch(/wurde der Warteliste angeboten[\s\S]*Angebot verschickt an: Anna/);
+    expect((await summaries())[0]).not.toContain("Testmodus");
+
+    const org2 = await f.org();
+    const only = await f.patient(org2, { firstName: "Carla", phoneMobile: "0151 2222222" });
+    await waitFor(org2, only, null, 5);
+    await wl.offerFreedSlot(org2, await appt(org2, null, berlinToUtc(futureWeekday(3), "10:00"), 40, "cancelled", await service(org2, "PK")), deps);
+    const body = (await f.asOrg(org2, (c) => c.query("select body from messages where organization_id=$1 and subject like 'Warteliste: freier Termin%'", [org2]))).rows[0].body as string;
+    expect(body).toContain("1 passende Person(en) ohne Einwilligung");
+    expect(body).not.toContain("angeboten");
   });
 
   it("Annahme übernimmt die Behandler:in nur, wenn sie weiterhin einen eigenen Kalender hat", async () => {

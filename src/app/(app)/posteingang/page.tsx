@@ -11,8 +11,8 @@ import { isMockMode } from "@/integrations/registry";
 import { mapSequential } from "@/lib/seq";
 import type { PatientSuggestion } from "@/lib/kim-hints";
 import { kimPatientSuggestions, loadKimConnection } from "@/server/kim";
-import { telHref } from "@/lib/website";
-import { onlineRequestMessageAppointmentId } from "@/lib/online-request";
+import { isSpecialOrForeignNumber, SPECIAL_NUMBER_HINT, telHref } from "@/lib/website";
+import { ONLINE_REQUEST_SUBJECT, onlineRequestMessageAppointmentId } from "@/lib/online-request";
 import { avvAcceptedAtLeast, RETENTION_MIN_AVV } from "@/lib/legal";
 import { aiReplyChannel, aiReplySettings } from "@/lib/ai-replies";
 import { CHANNEL_LABEL } from "@/lib/reminders";
@@ -40,7 +40,9 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
   const open = m.status === "new" || m.status === "suggested";
   // Telefon (KI-Telefon, Online-Anfrage nur mit Festnetz): es gibt keinen Versandweg – zurückrufen statt „Antwort senden“
   const phone = m.channel === "phone";
-  const tel = phone ? telHref(m.fromAddress) : null;
+  // Nummern aus der Online-Buchung gibt eine unbekannte Person ein: teure Sondernummern/Ausland nie als Direktlink
+  const special = phone && m.subject === ONLINE_REQUEST_SUBJECT && !!m.fromAddress && isSpecialOrForeignNumber(m.fromAddress);
+  const tel = phone && !special ? telHref(m.fromAddress) : null;
   const matchForm = (
     <ActionForm action={matchPatientAction} variant="secondary" submit="Zuordnen" className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="id" value={m.id} />
@@ -101,7 +103,7 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
               before={tel ? <LinkButton href={tel}><Phone size={18} aria-hidden /> Anrufen</LinkButton> : undefined}
             >
               <input type="hidden" name="id" value={m.id} />
-              {tel ? null : <p className="text-sm text-muted">Keine Rufnummer übermittelt.</p>}
+              {tel ? null : <p className="text-sm text-muted">{special ? `${m.fromAddress} – ${SPECIAL_NUMBER_HINT}` : "Keine Rufnummer übermittelt."}</p>}
             </ActionForm>
           ) : (
           <>

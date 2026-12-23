@@ -18,6 +18,27 @@ const FILTERS = [
   { key: "abgelaufen", label: "Frist überschritten" },
 ] as const;
 
+/** Die Schritte einer Verordnung mit dem Ort, an dem sie passieren */
+function StepList({ className = "" }: { className?: string }) {
+  return (
+    <ol className={`grid grid-cols-1 gap-x-2 gap-y-3 sm:grid-cols-2 lg:grid-cols-5 ${className}`}>
+      {PRESCRIPTION_STEPS.map((st, i) => (
+        <li key={st.key} className="flex min-w-0 gap-2.5">
+          <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary-soft-text tabular-nums">{i + 1}</span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1 font-semibold">
+              <span className="sr-only">Schritt {i + 1}: </span>
+              {st.label}
+              {i < PRESCRIPTION_STEPS.length - 1 ? <ChevronRight size={16} aria-hidden className="ml-auto hidden shrink-0 text-border-strong lg:block" /> : null}
+            </span>
+            <span className="block text-[13px] leading-5 text-muted">{st.where}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export default async function PrescriptionsOverviewPage(props: PageProps<"/verordnungen">) {
   const auth = await requireAuth("patients.read");
   const sp = await props.searchParams;
@@ -46,23 +67,14 @@ export default async function PrescriptionsOverviewPage(props: PageProps<"/veror
         }
       />
       {/* Der ganze Weg auf einen Blick: wo welcher Schritt passiert (UX V-02) */}
-      <section aria-labelledby="vo-weg" className="mb-6 rounded-[var(--radius-card)] border border-border bg-surface p-4 sm:p-5">
+      {/* am Handy eingeklappt, damit die Liste oben bleibt; ab 768 px offen */}
+      <details className="mb-6 rounded-[var(--radius-card)] border border-border bg-surface px-4 md:hidden">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-muted">So läuft eine Verordnung</summary>
+        <StepList className="pb-4" />
+      </details>
+      <section aria-labelledby="vo-weg" className="mb-6 rounded-[var(--radius-card)] border border-border bg-surface p-5 max-md:hidden">
         <h2 id="vo-weg" className="mb-3 text-sm font-semibold text-muted">So läuft eine Verordnung</h2>
-        <ol className="grid grid-cols-1 gap-x-2 gap-y-3 sm:grid-cols-2 lg:grid-cols-5">
-          {PRESCRIPTION_STEPS.map((st, i) => (
-            <li key={st.key} className="flex min-w-0 gap-2.5">
-              <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary-soft-text tabular-nums">{i + 1}</span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1 font-semibold">
-                  <span className="sr-only">Schritt {i + 1}: </span>
-                  {st.label}
-                  {i < PRESCRIPTION_STEPS.length - 1 ? <ChevronRight size={16} aria-hidden className="ml-auto hidden shrink-0 text-border-strong lg:block" /> : null}
-                </span>
-                <span className="block text-[13px] leading-5 text-muted">{st.where}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
+        <StepList />
       </section>
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
         <Stat label="Behandlung muss bald beginnen" value={critical.length} sub="Frist verpasst oder in höchstens 5 Tagen" tone={critical.length ? "accent" : "neutral"} href="/verordnungen?filter=frist" />
