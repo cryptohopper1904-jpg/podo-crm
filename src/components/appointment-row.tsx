@@ -29,8 +29,8 @@ export type ApptRow = {
 };
 
 /** Feste Breite je Knopf – gleiche Knöpfe sind in allen Zeilen gleich breit, die Hauptaktion steht immer zuerst. */
-const SLOT = "w-[5.5rem]";
-const btnBase = "inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-xl px-2 text-sm font-semibold";
+const SLOT = "min-w-[5.5rem]";
+const btnBase = "inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-xl px-3 text-sm font-semibold";
 const outline = "border border-border hover:bg-surface-2";
 const slotBtn = `${SLOT} ${btnBase}`;
 const slotSecondary = `${slotBtn} ${outline}`;
@@ -51,7 +51,7 @@ export function statusBarCls(a: { status: string; homeVisit: boolean }, overlap:
  * Terminzeile (Kalender-Liste, Heute, Behandlung).
  * Schmal (Handy): Statusstreifen · darunter gestapelt Zeit, Name/Infos, Badges, Aktionen. Ab @xl steht die Zeit in
  * einer eigenen Spalte links, ab 62.5rem stehen auch die Aktionen in derselben Zeile.
- * Aktionen: eine umbrechende Zeile, Hauptaktion zuerst (Doku bzw. Quittung), dann Anamnese · Ändern/Details · Losfahren;
+ * Aktionen: eine umbrechende Zeile, Hauptaktion zuerst (Dokumentieren bzw. Quittung), dann Anamnese · Ändern/Details · Losfahren;
  * die seltenen „Nicht da“/„Absagen“ liegen im „⋯“-Menü (more-menu.tsx, tastaturbedienbar) und zeigen danach eine
  * Meldung mit „Rückgängig“ (status-buttons.tsx).
  * Die Umbrüche hängen an der Breite der Liste (Container-Query), nicht des Fensters – so brechen alle Zeilen
@@ -98,7 +98,7 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
   const label = `${timeDe(a.startsAt)} ${who}`.trim();
   return (
     <div data-appt-row className={`@container border-t border-border py-3 first:border-t-0 ${cancelled ? "opacity-50" : ""}`}>
-      <div className="grid grid-cols-[4px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 @xl:grid-cols-[6.75rem_4px_minmax(0,1fr)_7.5rem] @xl:gap-y-2 @min-[62.5rem]:grid-cols-[6.75rem_4px_minmax(10rem,1fr)_7.5rem_26rem]">
+      <div className="grid grid-cols-[4px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 @xl:grid-cols-[6.75rem_4px_minmax(0,1fr)_7.5rem] @xl:gap-y-2 @min-[62.5rem]:grid-cols-[6.75rem_4px_minmax(10rem,1fr)_7.5rem_28.5rem]">
         <span
           data-status-bar
           className={`col-start-1 row-span-4 row-start-1 w-1 self-stretch rounded @xl:col-start-2 @xl:row-span-2 @min-[62.5rem]:row-span-1 ${statusBarCls(a, overlap)}`}
@@ -143,10 +143,10 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
         </div>
         <div data-appt-actions className="col-start-2 row-start-4 flex flex-wrap gap-1.5 pt-1 @xl:col-start-3 @xl:col-end-[-1] @xl:row-start-2 @xl:pt-0 @min-[62.5rem]:col-start-5 @min-[62.5rem]:col-end-6 @min-[62.5rem]:row-start-1">
           {assign ? (
-            <Link href={`/kalender/zuordnen/${a.id}`} className={`${btnBase} ${outline} px-3`}>Patient:in zuordnen</Link>
+            <Link href={`/kalender/zuordnen/${a.id}`} className={`${btnBase} ${outline}`}>Patient:in zuordnen</Link>
           ) : showDoc && patient ? (
             <>
-              <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${slotBtn} ${primaryBtn}`}>Doku</Link>
+              <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${slotBtn} ${primaryBtn}`}>Dokumentieren</Link>
               <Link href={`/kunden/${patient.id}/anamnese/bogen?termin=${a.id}`} className={slotSecondary} title="Anamnesebogen am iPad – Datum und Name sind vorausgefüllt">Anamnese</Link>
             </>
           ) : showReceipt ? (

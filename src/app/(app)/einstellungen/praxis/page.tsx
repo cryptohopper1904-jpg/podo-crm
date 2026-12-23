@@ -24,6 +24,7 @@ import { ImprintWarning } from "./imprint-warning";
 import { OnlineRequestRetentionNote } from "@/components/online-request-retention-note";
 import { LogoUpload } from "./logo-upload";
 import { Gkv302Card } from "./gkv302-card";
+import { HashDetails } from "@/components/hash-details";
 import { AiRepliesForm } from "./ai-replies-form";
 import { aiReplySettings } from "@/lib/ai-replies";
 import { avvAcceptedAtLeast, RETENTION_MIN_AVV } from "@/lib/legal";
@@ -46,56 +47,7 @@ export default async function PracticeSettings() {
     <div className="flex flex-col gap-6">
     <ImprintWarning org={o} settings={o.settings} />
     <Card>
-      <h2 className="mb-2 font-display text-lg font-semibold">Abrechnung</h2>
-      <ActionForm action={saveBillingModeAction}>
-        <div>
-          <Checkbox name="privateOnly" defaultChecked={isPrivateOnly(o)} label={PRIVATE_ONLY_LABEL} aria-describedby="private-only-note" />
-          <p id="private-only-note" className="ml-8 text-sm text-muted">{privateOnlyNote()}</p>
-        </div>
-      </ActionForm>
-    </Card>
-    {isPrivateOnly(o) ? null : (
-      <Card id="kassenzulassung" className="scroll-mt-24">
-        <h2 className="mb-1 font-display text-lg font-semibold">Kassenzulassung (GKV)</h2>
-        <p className="mb-4 text-sm text-muted">
-          Für die Abrechnung mit den Krankenkassen: Institutionskennzeichen (IK) der Praxis, Leistungserbringergruppe laut Vergütungsliste und Stand der Zulassung.
-          Quellen und Stand: docs/GKV.md.
-        </p>
-        {o.ik && ikProblem(o.ik) ? <p className="mb-3 rounded-xl bg-warn-soft px-4 py-3 text-sm font-medium text-warn-soft-text">{ikProblem(o.ik, "Gespeichertes IK")}</p> : null}
-        <ActionForm action={saveGkvMasterDataAction}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Field label="IK der Praxis" hint="9 Ziffern, Prüfziffer wird geprüft"><Input name="ik" defaultValue={o.ik ?? ""} inputMode="numeric" maxLength={11} autoComplete="off" /></Field>
-            <Field label="Leistungserbringergruppe">
-              <Select name="legsCode" defaultValue={o.legsCode ?? ""}>
-                <option value="">– bitte wählen –</option>
-                {Object.entries(LEGS_PODOLOGIE).map(([k, v]) => <option key={k} value={k}>{k} · {v.label}</option>)}
-              </Select>
-            </Field>
-            <Field label="Zulassung seit"><Input type="date" name="gkvAdmissionDate" defaultValue={o.gkvAdmissionDate ?? ""} /></Field>
-            <Field label="Vertragsstand" hint="z. B. Vertrag § 125 Podologie i. d. F. 16.06.2025"><Input name="gkvContractNote" defaultValue={o.gkvContractNote ?? ""} maxLength={300} /></Field>
-          </div>
-        </ActionForm>
-      </Card>
-    )}
-    {isPrivateOnly(o) ? null : <Gkv302Card org={o.id} readOnly={auth.readOnly} support={!!auth.support} />}
-    <Card>
-      <h2 className="mb-2 font-display text-lg font-semibold">Online-Buchung</h2>
-      <p className="text-sm text-muted">Eigene Buchungsseite für Selbstzahler-Leistungen (Alternative/Ergänzung zu Doctolib). Link auf der Website, bei Google und in WhatsApp teilen:</p>
-      <a href={`/buchen/${o.slug}`} target="_blank" rel="noreferrer" className="mt-2 inline-block break-all font-semibold text-primary">{(process.env.PUBLIC_URL ?? "")}/buchen/{o.slug}</a>
-      <OnlineRequestRetentionNote active={avvAcceptedAtLeast(o.settings, RETENTION_MIN_AVV)} className="mt-3" />
-    </Card>
-    <Card id="ki-antworten" className="scroll-mt-24">
-      <h2 className="mb-1 font-display text-lg font-semibold">KI-Antwortvorschläge (Posteingang)</h2>
-      <p className="mb-4 text-sm text-muted">
-        Standard: aus. Eingeschaltet erzeugt ein KI-Dienst auf Knopfdruck Antwortentwürfe für E-Mail, SMS und WhatsApp im Posteingang sowie für
-        Antworten auf Google-Bewertungen. KIM-Nachrichten (Arztbriefe) gehen nie an den KI-Dienst. Der Sprachbericht hat eine eigene Freigabe unter
-        Schnittstellen. Den Dienst selbst richtest du unter{" "}
-        <Link className="font-semibold text-primary underline" href="/einstellungen/schnittstellen">Einstellungen → Schnittstellen</Link> ein.
-      </p>
-      {/* Einschalten nur Inhaber:in (Recht M-88-7), Ausschalten jede Person mit settings.manage */}
-      <AiRepliesForm initial={aiReplySettings(o.settings)} disabled={!!auth.support} canEnable={auth.role === "owner" && !auth.support} />
-    </Card>
-    <Card>
+      <h2 className="mb-4 font-display text-lg font-semibold">Name, Anschrift und Kontakt</h2>
       <ActionForm action={savePracticeAction} stickyActions>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Praxisname"><Input name="name" defaultValue={o.name} required /></Field>
@@ -187,6 +139,59 @@ export default async function PracticeSettings() {
       </p>
       <DunningForm settings={readDunningSettings(o.settings as Record<string, unknown>)} />
     </Card>
+    <Card>
+      <h2 className="mb-2 font-display text-lg font-semibold">Online-Buchung</h2>
+      <p className="text-sm text-muted">Eigene Buchungsseite für Selbstzahler-Leistungen (Alternative/Ergänzung zu Doctolib). Link auf der Website, bei Google und in WhatsApp teilen:</p>
+      <a href={`/buchen/${o.slug}`} target="_blank" rel="noreferrer" className="mt-2 inline-block break-all font-semibold text-primary">{(process.env.PUBLIC_URL ?? "")}/buchen/{o.slug}</a>
+      <OnlineRequestRetentionNote active={avvAcceptedAtLeast(o.settings, RETENTION_MIN_AVV)} className="mt-3" />
+    </Card>
+    <Card id="ki-antworten" className="scroll-mt-24">
+      <h2 className="mb-1 font-display text-lg font-semibold">KI-Antwortvorschläge (Posteingang)</h2>
+      <p className="mb-4 text-sm text-muted">
+        Standard: aus. Eingeschaltet erzeugt ein KI-Dienst auf Knopfdruck Antwortentwürfe für E-Mail, SMS und WhatsApp im Posteingang sowie für
+        Antworten auf Google-Bewertungen. KIM-Nachrichten (Arztbriefe) gehen nie an den KI-Dienst. Der Sprachbericht hat eine eigene Freigabe unter
+        Schnittstellen. Den Dienst selbst richtest du unter{" "}
+        <Link className="font-semibold text-primary underline" href="/einstellungen/schnittstellen">Einstellungen → Schnittstellen</Link> ein.
+      </p>
+      {/* Einschalten nur Inhaber:in (Recht M-88-7), Ausschalten jede Person mit settings.manage */}
+      <AiRepliesForm initial={aiReplySettings(o.settings)} disabled={!!auth.support} canEnable={auth.role === "owner" && !auth.support} />
+    </Card>
+    <Card>
+      <h2 className="mb-2 font-display text-lg font-semibold">Abrechnung</h2>
+      <ActionForm action={saveBillingModeAction}>
+        <div>
+          <Checkbox name="privateOnly" defaultChecked={isPrivateOnly(o)} label={PRIVATE_ONLY_LABEL} aria-describedby="private-only-note" />
+          <p id="private-only-note" className="ml-8 text-sm text-muted">{privateOnlyNote()}</p>
+        </div>
+      </ActionForm>
+    </Card>
+    {/* Kassen-Themen stehen unten und eingeklappt: Name, Anschrift und Kontakt braucht jede Praxis zuerst (UX E-08).
+        Sprungmarken (#kassenzulassung, #direktabrechnung) klappen den Abschnitt auf (hash-details.tsx). */}
+    {isPrivateOnly(o) ? null : (
+      <HashDetails title="Kassenzulassung und Direktabrechnung (GKV)" hint="IK, Leistungserbringergruppe, Tarifkennzeichen, Kostenträgerdateien">
+      <Card id="kassenzulassung" className="scroll-mt-24">
+        <h2 className="mb-1 font-display text-lg font-semibold">Kassenzulassung (GKV)</h2>
+        <p className="mb-4 text-sm text-muted">
+          Für die Abrechnung mit den Krankenkassen: Institutionskennzeichen (IK) der Praxis, Leistungserbringergruppe laut Vergütungsliste und Stand der Zulassung.
+        </p>
+        {o.ik && ikProblem(o.ik) ? <p className="mb-3 rounded-xl bg-warn-soft px-4 py-3 text-sm font-medium text-warn-soft-text">{ikProblem(o.ik, "Gespeichertes IK")}</p> : null}
+        <ActionForm action={saveGkvMasterDataAction}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="IK der Praxis" hint="9 Ziffern, Prüfziffer wird geprüft"><Input name="ik" defaultValue={o.ik ?? ""} inputMode="numeric" maxLength={11} autoComplete="off" /></Field>
+            <Field label="Leistungserbringergruppe">
+              <Select name="legsCode" defaultValue={o.legsCode ?? ""}>
+                <option value="">– bitte wählen –</option>
+                {Object.entries(LEGS_PODOLOGIE).map(([k, v]) => <option key={k} value={k}>{k} · {v.label}</option>)}
+              </Select>
+            </Field>
+            <Field label="Zulassung seit"><Input type="date" name="gkvAdmissionDate" defaultValue={o.gkvAdmissionDate ?? ""} /></Field>
+            <Field label="Vertragsstand" hint="z. B. Vertrag § 125 Podologie i. d. F. 16.06.2025"><Input name="gkvContractNote" defaultValue={o.gkvContractNote ?? ""} maxLength={300} /></Field>
+          </div>
+        </ActionForm>
+      </Card>
+      <Gkv302Card org={o.id} readOnly={auth.readOnly} support={!!auth.support} />
+      </HashDetails>
+    )}
     </div>
   );
 }

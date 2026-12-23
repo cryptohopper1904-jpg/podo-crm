@@ -8,10 +8,14 @@ import { appointmentServices, appointments, messages, organizations } from "@/db
 import { audit } from "@/lib/audit";
 import { berlinToUtc } from "@/lib/format";
 import { requestMeta } from "@/lib/auth/session";
-import { ONLINE_REQUEST_SUBJECT, onlineRequestKey, singleLine } from "@/lib/online-request";
+import { isMobileNumber } from "@/integrations/doctolib/csv";
+import { isPlausiblePhone, ONLINE_REQUEST_SUBJECT, onlineRequestKey, PHONE_MSG, singleLine } from "@/lib/online-request";
 import { checkPublicSlot, publicBookingAvailable, clashes, lockBooking, overDayLimit } from "@/server/portal-booking";
 
-export type BookingState = { error?: string; ok?: string } | undefined;
+/** `fieldErrors`: Meldung je Feldname (Anzeige am Feld mit aria-invalid) – zusätzlich zur Sammelmeldung `error` */
+export type BookingState = { error?: string; ok?: string; fieldErrors?: Record<string, string> } | undefined;
+
+const phoneInput = z.string().trim().max(40, PHONE_MSG).refine(isPlausiblePhone, PHONE_MSG);
 
 // einfache Drosselung pro IP (Speicher des Prozesses; für mehrere Instanzen: Redis)
 const hits = new Map<string, number[]>();
@@ -32,10 +36,10 @@ const schema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Bitte einen Tag wählen."),
   time: z.string().regex(/^\d{2}:\d{2}$/, "Bitte eine Uhrzeit wählen."),
   // eine Zeile (der Name steht in einer eigenen Zeile der Posteingangs-Nachricht und in messages.meta)
-  firstName: z.string().transform(singleLine).pipe(z.string().min(1, "Vorname fehlt").max(80)),
-  lastName: z.string().transform(singleLine).pipe(z.string().min(1, "Nachname fehlt").max(80)),
-  phone: z.string().trim().min(6, "Telefonnummer fehlt").max(40),
-  email: z.string().trim().email("E-Mail ungültig").max(200).optional().or(z.literal("")),
+  firstName: z.string().transform(singleLine).pipe(z.string().min(1, "Bitte Ihren Vornamen angeben.").max(80)),
+  lastName: z.string().transform(singleLine).pipe(z.string().min(1, "Bitte Ihren Nachnamen angeben.").max(80)),
+  phone: phoneInput,
+  email: z.string().trim().email("Bitte die E-Mail-Adresse prüfen (oder das Feld leer lassen).").max(200).optional().or(z.literal("")),
   note: z.string().trim().max(500).optional(),
   noShow: z.literal("on", { message: "Bitte die Ausfallregelung bestätigen." }),
   website: z.string().max(0).optional(), // Honeypot
@@ -43,7 +47,15 @@ const schema = z.object({
 
 export async function bookAction(_: BookingState, form: FormData): Promise<BookingState> {
   const parsed = schema.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const i of parsed.error.issues) {
+      const k = typeof i.path[0] === "string" ? i.path[0] : null;
+      if (k && !(k in fieldErrors)) fieldErrors[k] = i.message;
+    }
+    const n = Object.keys(fieldErrors).length;
+    return { error: n > 1 ? `Bitte ${n} Angaben prüfen: ${Object.values(fieldErrors).join(" ")}` : parsed.error.issues[0]?.message, fieldErrors };
+  }
   const d = parsed.data;
   const { ip } = await requestMeta();
   if (limited(ip ?? "unbekannt")) return { error: "Zu viele Anfragen. Bitte später erneut versuchen oder anrufen." };
@@ -78,7 +90,9 @@ export async function bookAction(_: BookingState, form: FormData): Promise<Booki
     await tx.insert(messages).values({
       organizationId: org.id,
       patientId: null,
-      channel: d.email ? "email" : "sms",
+      // Kanal der Antwort: E-Mail, sonst SMS nur bei Mobilnummern – eine Festnetznummer bekommt nie eine SMS
+      // (Kanal „Telefon“: im Posteingang ohne Versand, die Praxis ruft an)
+      channel: d.email ? "email" : isMobileNumber(d.phone) ? "sms" : "phone",
       direction: "inbound",
       fromAddress: d.email || d.phone,
       subject: ONLINE_REQUEST_SUBJECT,
@@ -99,5 +113,8 @@ export async function bookAction(_: BookingState, form: FormData): Promise<Booki
   });
   if ("error" in result) return { error: result.error };
   await audit({ organizationId: org.id, action: "booking.online", entity: "appointment", entityId: result.appointmentId });
-  return { ok: "Vielen Dank! Ihre Terminanfrage ist eingegangen. Der Termin ist erst verbindlich, wenn die Praxis ihn bestätigt. Die Praxis meldet sich dazu bei Ihnen." };
+  const wunsch = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d.date}T12:00:00Z`));
+  return {
+    ok: `Vielen Dank! Ihre Terminanfrage ist eingegangen: ${svc.name} am ${wunsch} um ${d.time} Uhr. Das ist noch keine feste Buchung: Die Praxis prüft Ihren Wunschtermin und meldet sich so bald wie möglich, in der Regel am nächsten Werktag, unter ${d.phone}${d.email ? " oder per E-Mail" : ""}. Bitte kommen Sie erst, wenn die Praxis den Termin bestätigt hat.`,
+  };
 }

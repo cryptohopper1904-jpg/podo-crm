@@ -11,7 +11,7 @@ import { isRelevantNews } from "@/lib/news-relevance";
 import { isPodiatrySourceName, NEWS_CATEGORIES } from "@/lib/news-sources";
 import { refreshNewsAction } from "./actions";
 
-export const metadata = { title: "News für Podolog:innen" };
+export const metadata = { title: "Fachnews für Podolog:innen" };
 
 export default async function NewsPage(props: PageProps<"/news">) {
   const auth = await requireAuth();
@@ -29,7 +29,7 @@ export default async function NewsPage(props: PageProps<"/news">) {
   return (
     <div className="max-w-4xl">
       <PageHeader
-        title="News für Podolog:innen"
+        title="Fachnews für Podolog:innen"
         subtitle="Nur Meldungen mit Podologie-Bezug: Heilmittel & Abrechnung, Fußgesundheit, Techniken und Fortbildung"
         actions={<ActionForm action={refreshNewsAction} submit="Jetzt aktualisieren" className="flex items-center gap-2">{null}</ActionForm>}
       />

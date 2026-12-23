@@ -264,6 +264,7 @@ test("Terminseite: Rechnung/Quittung für erbrachte Behandlungen, nur Anzahlung 
   await expect(page.getByRole("link", { name: "Quittung erstellen" })).toBeVisible();
   // Einstieg „Anzahlung ohne Termin“: Rechnungsliste und Patientenakte (mit Person)
   await page.goto("/rechnungen");
+  await page.getByRole("button", { name: "Weitere Aktionen" }).click();
   await expect(page.getByRole("link", { name: "Anzahlung ohne Termin" })).toHaveAttribute("href", "/rechnungen/anzahlung");
   await page.goto(patientUrl);
   await expect(page.getByRole("link", { name: "Anzahlung (Vorauszahlung)" })).toHaveAttribute("href", `/rechnungen/anzahlung?patient=${pid}`);
@@ -276,19 +277,22 @@ test("öffentliche Online-Buchung", async ({ browser }) => {
   pub.on("console", (m) => m.type() === "error" && consoleErrors.push(`${pub.url()}: ${m.text()}`));
   pub.on("pageerror", (e) => consoleErrors.push(`${pub.url()}: ${e.message}`));
   await pub.goto(`/buchen/${await demoSlug()}`);
-  await expect(pub.getByRole("heading", { name: "Termin buchen" })).toBeVisible();
+  await expect(pub.getByRole("heading", { name: "Termin anfragen" })).toBeVisible();
   const card = (t: string) => pub.locator("section").filter({ has: pub.getByRole("heading", { name: t }) });
   await card("1. Leistung").getByRole("button").first().click();
   await card("2. Tag und Uhrzeit").locator("button:not([disabled])").first().click();
-  await card("2. Tag und Uhrzeit").getByRole("button", { name: /^\d{2}:\d{2}$/ }).first().click();
+  await card("2. Tag und Uhrzeit").getByRole("button", { name: /^\d{2}:\d{2}/ }).first().click();
   await pub.getByLabel("Vorname", { exact: true }).fill("Olga");
   await pub.getByLabel("Nachname", { exact: true }).fill(`Online-${run}`);
-  await pub.getByLabel("Mobilnummer", { exact: true }).fill("0151 7654321");
+  // Festnetz ist ausdrücklich erlaubt (ältere Zielgruppe)
+  await pub.getByLabel("Telefonnummer (Mobil oder Festnetz)", { exact: true }).fill("030 7654321");
   // Datenschutzhinweise der Praxis sind verlinkt (kein Pflicht-Häkchen mehr)
   await expect(pub.getByRole("link", { name: "Datenschutzhinweisen der Praxis" })).toHaveAttribute("href", /\/(p|buchen)\/[a-z0-9-]+\/datenschutz$/);
   await pub.getByLabel(/Nicht rechtzeitig/).check();
   await pub.getByRole("button", { name: /Termin anfragen/ }).click();
-  await expect(pub.getByText(/Ihre Terminanfrage ist eingegangen/)).toBeVisible();
+  // Bestätigung nennt Leistung, Wunschtag und -zeit und hat den Fokus (das Formular ist weg)
+  await expect(pub.getByText(/Ihre Terminanfrage ist eingegangen: .+ am .+ um \d{2}:\d{2} Uhr\./)).toBeVisible();
+  await expect(pub.getByRole("status").filter({ hasText: "Ihre Terminanfrage ist eingegangen" })).toBeFocused();
   // Impressum und Datenschutz der Praxis (Demo ohne Website → Ersatzseiten der Online-Buchung)
   for (const [link, heading] of [["Impressum", "Impressum"], ["Datenschutz", "Datenschutz"]] as const) {
     await pub.goto(`/buchen/${await demoSlug()}`);
@@ -301,7 +305,7 @@ test("öffentliche Online-Buchung", async ({ browser }) => {
   const retention = /werden 6 Monate nach Eingang automatisch gelöscht/;
   await page.goto("/heute");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  if (await page.getByText(/Auftragsverarbeitungsvertrag \(AVV\) aktualisiert/).isVisible()) {
+  if (await page.getByText(/Neue Fassung des Vertrags zur Datenverarbeitung \(AVV\)/).isVisible()) {
     await page.goto("/einstellungen/praxis");
     const acceptAvv = page.getByRole("button", { name: /^AVV [\d.]+ akzeptieren$/ });
     await expect(page.getByText(/Die automatische Löschung von Online-Anfragen ohne Termin nach 6 Monaten startet, sobald/)).toBeVisible();

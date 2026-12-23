@@ -18,7 +18,7 @@ export default async function NeuigkeitenPage() {
   const entries = visibleEntries(CHANGELOG, v.viewer);
   return (
     <div className="max-w-4xl">
-      <PageHeader title="Neuigkeiten" subtitle="Was sich in PodoHero getan hat" />
+      <PageHeader title="Neuigkeiten" subtitle="Was sich in PodoHero geändert hat (Fachmeldungen aus der Podologie stehen unter „Fachnews“)" />
       {entries.length ? (
         <div className="flex flex-col gap-4">
           {entries.slice(0, OPEN_ENTRIES).map((e) => (

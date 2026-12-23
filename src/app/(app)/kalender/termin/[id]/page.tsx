@@ -81,7 +81,7 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
           {showDoc && patient ? (
             <>
               <LinkButton href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`}>
-                <NotebookPen size={18} aria-hidden /> Doku
+                <NotebookPen size={18} aria-hidden /> Dokumentieren
               </LinkButton>
               <LinkButton variant="secondary" href={`/kunden/${patient.id}/anamnese/bogen?termin=${a.id}`} title="Anamnesebogen am iPad – Datum und Name sind vorausgefüllt">
                 <ClipboardList size={18} aria-hidden /> Anamnese
