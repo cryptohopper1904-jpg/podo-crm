@@ -25,6 +25,7 @@ import {
 } from "@/lib/portal-booking";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { isCalendarMember } from "./appointments";
+import { PORTAL_LOCKED_MSG, portalLockedAppointmentIds } from "./portal-locks";
 import { bookableStaff } from "./staff";
 import { blocksFor } from "@/lib/calendar-blocks";
 import { loadBlockOccurrences } from "./calendar-blocks";
@@ -45,7 +46,7 @@ type OrgRow = {
   city: string | null;
   state: string;
   settings: Record<string, unknown>;
-  billing: { plan: string; subscriptionStatus: string; trialEndsAt: Date | null; currentPeriodEnd: Date | null; seats: number };
+  billing: { plan: string; subscriptionStatus: string; trialEndsAt: Date | null; currentPeriodEnd: Date | null; pastDueSince: Date | null; seats: number };
   /** Kündigung/Löschung beantragt (Daten & Kündigung) → keine Buchungen mehr von außen */
   deletionRequestedAt: Date | null;
 };
@@ -63,7 +64,7 @@ async function loadOrg(org: string): Promise<OrgRow | null> {
     city: o.city,
     state: o.state,
     settings: (o.settings ?? {}) as Record<string, unknown>,
-    billing: { plan: o.plan, subscriptionStatus: o.subscriptionStatus, trialEndsAt: o.trialEndsAt, currentPeriodEnd: o.currentPeriodEnd, seats: o.seats },
+    billing: { plan: o.plan, subscriptionStatus: o.subscriptionStatus, trialEndsAt: o.trialEndsAt, currentPeriodEnd: o.currentPeriodEnd, pastDueSince: o.pastDueSince, seats: o.seats },
     deletionRequestedAt: o.deletionRequestedAt,
   };
 }
@@ -213,10 +214,11 @@ export async function portalBookingOptions(link: PortalLink, opts: { rescheduleI
     if (!z.uuid().safeParse(opts.rescheduleId).success) return { practice, blocked: "Termin nicht gefunden.", services: [], days: [], reschedule: null };
     const r = await withOrg(o.id, async (tx) => {
       const [a] = await tx
-        .select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status })
+        .select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, source: appointments.source })
         .from(appointments)
         .where(and(eq(appointments.organizationId, o.id), eq(appointments.id, opts.rescheduleId!), eq(appointments.patientId, link.patientId)));
       if (!a || (a.status !== "planned" && a.status !== "confirmed")) return null;
+      if ((await portalLockedAppointmentIds(tx, o.id, [a])).size) return "locked" as const;
       const svc = await tx
         .select({ name: services.name })
         .from(appointmentServices)
@@ -225,6 +227,7 @@ export async function portalBookingOptions(link: PortalLink, opts: { rescheduleI
       return { id: a.id, startsAt: a.startsAt, durationMin: Math.round((a.endsAt.getTime() - a.startsAt.getTime()) / 60_000), services: svc.map((s) => s.name) };
     });
     if (!r) return { practice, blocked: "Termin nicht gefunden oder bereits abgesagt.", services: [], days: [], reschedule: null };
+    if (r === "locked") return { practice, blocked: `${PORTAL_LOCKED_MSG.replace(/\.$/, "")}${o.phone ? `: ${o.phone}` : ""}.`, services: [], days: [], reschedule: null };
     if (!canCancelOnline(r.startsAt, now))
       return { practice, blocked: `Verschieben ist nur bis 24 Stunden vor dem Termin möglich. Bitte rufen Sie uns an${o.phone ? `: ${o.phone}` : ""}.`, services: [], days: [], reschedule: null };
     reschedule = r;
@@ -393,6 +396,7 @@ export async function reschedulePortalAppointment(link: PortalLink, input: { app
       .where(and(eq(appointments.organizationId, org), eq(appointments.id, input.appointmentId), eq(appointments.patientId, link.patientId)))
       .for("update");
     if (!a || (a.status !== "planned" && a.status !== "confirmed")) return { ok: false, error: "Termin nicht gefunden oder bereits abgesagt." };
+    if ((await portalLockedAppointmentIds(tx, org, [a])).size) return { ok: false, error: PORTAL_LOCKED_MSG, phone: o.phone };
     const check = rescheduleCheck(a.startsAt, start, { now, leadHours: cfg.leadHours });
     if (!check.ok) {
       if (check.reason === "too_late") return { ok: false, error: "Verschieben ist nur bis 24 Stunden vor dem Termin möglich. Bitte rufen Sie uns an.", phone: o.phone };

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNull, lt, max, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, max, sql } from "drizzle-orm";
 import { db, withOrg, type Tx } from "@/db";
 import { appointments, braceEpisodes, consents, messages, organizations, patients, reminderLog, treatmentRecords } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -10,6 +10,7 @@ import {
   parseReminderSettings,
   planReminders,
   R24_WINDOW,
+  r24LegacyKey,
   type PlannedReminder,
   type ReminderCandidates,
   type ReminderChannel,
@@ -17,6 +18,7 @@ import {
   type ReminderSettings,
   noRemindersFlag,
 } from "@/lib/reminders";
+import { entitlements } from "@/lib/plans";
 import { describeError } from "@/integrations/test-connection";
 import type { MessagingPort, MessagingProvider } from "@/integrations/types";
 import { adapterFor, logSync } from "./integrations";
@@ -103,6 +105,22 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
       c.visitIntervalWeeks.set(r.patientId, r.interval);
       ids.add(r.patientId);
     }
+    // Auch dokumentierte Behandlungen ohne Kalendertermin sind ein Besuch (Doku ohne Terminbezug ist möglich) – sonst
+    // käme die Rückholung kurz nach einer Behandlung. Es zählt das spätere Datum; nur das Datum, keine Inhalte (L-8).
+    const treated = await tx
+      .select({ patientId: treatmentRecords.patientId, last: max(treatmentRecords.treatedAt), interval: patients.visitIntervalWeeks })
+      .from(treatmentRecords)
+      .innerJoin(patients, eq(patients.id, treatmentRecords.patientId))
+      .where(and(eq(treatmentRecords.organizationId, org), eq(patients.organizationId, org), isNull(patients.archivedAt), notDeceased(), inArray(treatmentRecords.patientId, consenting)))
+      .groupBy(treatmentRecords.patientId, patients.visitIntervalWeeks);
+    for (const r of treated) {
+      if (!r.last) continue;
+      const last = new Date(r.last);
+      const prev = c.lastVisit.get(r.patientId);
+      if (!prev || last > prev) c.lastVisit.set(r.patientId, last);
+      c.visitIntervalWeeks.set(r.patientId, r.interval);
+      ids.add(r.patientId);
+    }
   }
 
   if (settings.braceCheck) {
@@ -159,18 +177,60 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
   return c;
 }
 
-export type ReminderRunSummary = { organizationId: string; planned: number; sent: number; failed: number; duplicates: number; skipped: number; mock: boolean };
+export type ReminderRunSummary = {
+  organizationId: string;
+  planned: number;
+  sent: number;
+  failed: number;
+  duplicates: number;
+  skipped: number;
+  mock: boolean;
+  /** "org": Praxis im Nur-Lesen-Modus oder Löschung beantragt → nichts geplant, nichts versendet */
+  blocked?: "org";
+};
 
-/** Reserviert eine Erinnerung (Dedupe über reminder_log). false = schon vorhanden → nicht senden. */
-export async function claimReminder(org: string, r: PlannedReminder): Promise<string | null> {
-  const rows = await withOrg(org, (tx) =>
-    tx
+/** Höchstzahl der Versandversuche je Erinnerung (erster Versuch + Wiederholungen nach Fehlern) */
+export const REMINDER_MAX_ATTEMPTS = 3;
+/** Wartezeit nach einem Fehlversuch – der nächste Lauf (alle 15 Minuten) versucht es erneut, ein paralleler nicht */
+export const REMINDER_RETRY_MINUTES = 10;
+/** „in Versand“ ohne Ergebnis (Absturz zwischen Reservierung und Versand): danach gilt der Versuch als gescheitert */
+export const REMINDER_STALE_PENDING_MINUTES = 30;
+
+/**
+ * Reserviert eine Erinnerung (Dedupe über reminder_log). null = schon vorhanden → nicht senden.
+ *
+ * Ein Fehlversuch belegt den Schlüssel nicht endgültig (Logik-Review L-3): Eine fehlgeschlagene Zeile – oder eine, die
+ * seit REMINDER_STALE_PENDING_MINUTES „in Versand“ hängt – wird nach der Wartezeit erneut beansprucht, höchstens
+ * REMINDER_MAX_ATTEMPTS Versuche. „Gesendet“ bleibt gesendet. Nach Terminbeginn gibt es keinen Versuch mehr: Geplant
+ * wird die 24-h-Erinnerung nur im Fenster R24_WINDOW vor dem Termin (planReminders).
+ */
+export async function claimReminder(org: string, r: PlannedReminder): Promise<{ id: string; attempts: number } | null> {
+  return withOrg(org, async (tx) => {
+    if (r.kind === "reminder_24h" && r.appointmentId) {
+      // Übergang: Bis zur Umstellung hieß der Schlüssel r24:<Termin> (ohne Tag). Eine damit in den letzten Stunden
+      // versendete Erinnerung gilt weiter – sonst bekämen beim Rollout alle Termine im Fenster eine zweite. Ältere
+      // Zeilen (Termin inzwischen verschoben) sperren nicht. Kann einige Tage nach dem Rollout entfallen.
+      const since = new Date(Date.now() - (R24_WINDOW.toHours - R24_WINDOW.fromHours + 1) * 3600_000);
+      const [legacy] = await tx
+        .select({ id: reminderLog.id })
+        .from(reminderLog)
+        .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.dedupeKey, r24LegacyKey(r.appointmentId)), inArray(reminderLog.status, ["sent", "pending"]), gt(reminderLog.at, since)))
+        .limit(1);
+      if (legacy) return null;
+    }
+    const rows = await tx
       .insert(reminderLog)
       .values({ organizationId: org, patientId: r.patientId, appointmentId: r.appointmentId, kind: r.kind, channel: r.channel, status: "pending", dedupeKey: r.dedupeKey })
-      .onConflictDoNothing({ target: [reminderLog.organizationId, reminderLog.dedupeKey] })
-      .returning({ id: reminderLog.id }),
-  );
-  return rows[0]?.id ?? null;
+      .onConflictDoUpdate({
+        target: [reminderLog.organizationId, reminderLog.dedupeKey],
+        set: { status: "pending", detail: null, channel: r.channel, attempts: sql`${reminderLog.attempts} + 1`, at: sql`now()` },
+        setWhere: sql`${reminderLog.attempts} < ${REMINDER_MAX_ATTEMPTS} and (
+          (${reminderLog.status} = 'failed' and ${reminderLog.at} < now() - make_interval(mins => ${REMINDER_RETRY_MINUTES}))
+          or (${reminderLog.status} = 'pending' and ${reminderLog.at} < now() - make_interval(mins => ${REMINDER_STALE_PENDING_MINUTES})))`,
+      })
+      .returning({ id: reminderLog.id, attempts: reminderLog.attempts });
+    return rows[0] ?? null;
+  });
 }
 
 type SendDeps = { getPort?: (org: string, provider: MessagingProvider) => Promise<MessagingPort> };
@@ -182,8 +242,8 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
   const out = { sent: 0, failed: 0, duplicates: 0, mock: false };
   const ports = new Map<MessagingProvider, MessagingPort | Error>();
   for (const r of list) {
-    const logId = await claimReminder(org, r);
-    if (!logId) {
+    const claim = await claimReminder(org, r);
+    if (!claim) {
       out.duplicates++;
       continue;
     }
@@ -215,9 +275,10 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
     } catch (e) {
       status = "failed";
       detail = describeError(e).slice(0, 300);
+      if (claim.attempts > 1) detail = `${detail} (Versuch ${claim.attempts} von ${REMINDER_MAX_ATTEMPTS})`;
       out.failed++;
     }
-    await withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, logId))));
+    await withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, claim.id))));
   }
   return out;
 }
@@ -227,6 +288,13 @@ export async function runRemindersForOrg(org: { id: string; name: string; phone:
   const settings = parseReminderSettings((org.settings as Record<string, unknown> | null)?.reminders);
   const empty = { organizationId: org.id, planned: 0, sent: 0, failed: 0, duplicates: 0, skipped: 0, mock: false };
   if (!settings.r24 && !settings.recall && !settings.braceCheck) return empty;
+  // Löschung beantragt oder Nur-Lesen-Modus (Abo/Testphase abgelaufen): im Namen der Praxis niemanden mehr anschreiben –
+  // weder Terminerinnerung noch Rückholung oder Spangen-Kontrolle (wie die Warteliste, src/server/waitlist.ts; L-2)
+  const [state] = await db
+    .select({ deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, pastDueSince: organizations.pastDueSince, seats: organizations.seats })
+    .from(organizations)
+    .where(eq(organizations.id, org.id));
+  if (!state || state.deletionRequestedAt || entitlements(state, now).readOnly) return { ...empty, blocked: "org" };
   const candidates = await withOrg(org.id, (tx) => loadReminderCandidates(tx, org.id, settings, { name: org.name, phone: org.phone }, now));
   const plan = planReminders(candidates);
   if (!plan.planned.length) return { ...empty, skipped: plan.skipped.length };

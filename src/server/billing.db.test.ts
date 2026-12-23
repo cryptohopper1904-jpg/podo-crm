@@ -82,6 +82,44 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await billing.processBillingEvent({ id: `evt_${sfx()}`, type: "invoice.payment_failed", created, data: { object: { customer: "cus_unbekannt" } } }, { prices })).toBe("unassigned");
   });
 
+  it("Zahlungsverzug: Beginn wird beim ersten past_due gespeichert, nicht mit der neuen Periode verschoben (L-6)", async () => {
+    const org = await f.org();
+    const cus = `cus_${sfx()}`;
+    const t0 = Math.floor(Date.now() / 1000) - 40 * 86400;
+    const since = async () => (await f.pool.query("select past_due_since, current_period_end, subscription_status from organizations where id = $1", [org])).rows[0];
+    const send = (type: string, created: number, object: Record<string, unknown>) => billing.processBillingEvent({ id: `evt_${sfx()}`, type, created, data: { object } }, { prices });
+    await send("checkout.session.completed", t0, { client_reference_id: org, customer: cus, subscription: "sub_v", metadata: { plan: "starter", seats: "1" } });
+    const item = { items: { data: [{ price: { id: "price_s" }, quantity: 1 }] } };
+    // Verlängerung: Stripe setzt die neue Periode schon vor dem Zahlungsversuch (Status noch „active“)
+    const renewal = t0 + 30 * 86400;
+    const newEnd = renewal + 30 * 86400;
+    await send("customer.subscription.updated", renewal, { id: "sub_v", customer: cus, status: "active", current_period_end: newEnd, ...item });
+    expect((await since()).past_due_since).toBeNull();
+    // Zahlung scheitert eine Stunde später
+    const failed = renewal + 3600;
+    await send("invoice.payment_failed", failed, { customer: cus });
+    let o = await since();
+    expect(o.subscription_status).toBe("past_due");
+    expect(Math.floor(o.past_due_since.getTime() / 1000)).toBe(failed);
+    expect(Math.floor(o.current_period_end.getTime() / 1000)).toBe(newEnd);
+    // weitere past_due-Events (Wiederholungsversuche) verschieben den Beginn nicht
+    await send("customer.subscription.updated", failed + 3 * 86400, { id: "sub_v", customer: cus, status: "past_due", current_period_end: newEnd, ...item });
+    await send("invoice.payment_failed", failed + 5 * 86400, { customer: cus });
+    expect(Math.floor((await since()).past_due_since.getTime() / 1000)).toBe(failed);
+    // Zugriff: 14 Tage ab Verzugsbeginn – nicht ab dem (neuen) Periodenende
+    const { accessMode } = await import("@/lib/plans");
+    const row = await since();
+    const billingState = { plan: "starter", subscriptionStatus: row.subscription_status, trialEndsAt: null, currentPeriodEnd: row.current_period_end, pastDueSince: row.past_due_since, seats: 1 };
+    expect(accessMode(billingState, new Date((failed + 13 * 86400) * 1000)).mode).toBe("full");
+    expect(accessMode(billingState, new Date((failed + 15 * 86400) * 1000))).toEqual({ mode: "readonly", reason: "payment_overdue" });
+    // bezahlt → Verzug beendet; ein späterer Verzug beginnt neu
+    await send("customer.subscription.updated", failed + 6 * 86400, { id: "sub_v", customer: cus, status: "active", current_period_end: newEnd, ...item });
+    expect((await since()).past_due_since).toBeNull();
+    await send("invoice.payment_failed", failed + 40 * 86400, { customer: cus });
+    o = await since();
+    expect(Math.floor(o.past_due_since.getTime() / 1000)).toBe(failed + 40 * 86400);
+  });
+
   it("belegte Plätze: nur aktive Mitglieder ohne Empfang und Steuerberatung (Azubis zählen)", async () => {
     const org = await f.org();
     await f.pool.query("update organizations set plan = 'praxis' where id = $1", [org]);

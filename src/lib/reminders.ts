@@ -109,6 +109,15 @@ export function recallText(practice: Practice, firstName: string | null) {
   };
 }
 
+/**
+ * Dedupe-Schlüssel der 24-h-Erinnerung: je Termin UND Tag des Termins (Berliner Datum). Wird der Termin auf einen
+ * anderen Tag verschoben, bekommt die Person am Vortag des neuen Termins eine neue Erinnerung mit der neuen Zeit;
+ * ändert sich nur die Uhrzeit am selben Tag, bleibt es bei der einen Erinnerung (Logik-Review L-4).
+ */
+export const r24Key = (appointmentId: string, startsAt: Date) => `r24:${appointmentId}:${berlinDateIso(startsAt)}`;
+/** Schlüssel bis zur Umstellung (ohne Tag) – nur noch zum Erkennen kurz zuvor versendeter Erinnerungen (claimReminder) */
+export const r24LegacyKey = (appointmentId: string) => `r24:${appointmentId}`;
+
 const monthKey = (d: Date) => berlinDateIso(d).slice(0, 7);
 
 export type ReminderCandidates = {
@@ -164,7 +173,7 @@ export function planReminders(c: ReminderCandidates): PlanResult {
       if (a.status !== "planned" && a.status !== "confirmed") continue;
       const h = (a.startsAt.getTime() - now) / 3600_000;
       if (h < R24_WINDOW.fromHours || h > R24_WINDOW.toHours) continue;
-      push({ kind: "reminder_24h", dedupeKey: `r24:${a.id}`, patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt) });
+      push({ kind: "reminder_24h", dedupeKey: r24Key(a.id, a.startsAt), patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt) });
     }
   }
 

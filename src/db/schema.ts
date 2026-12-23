@@ -184,6 +184,12 @@ export const organizations = pgTable("organizations", {
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
   currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+  /**
+   * Beginn des Zahlungsverzugs (erstes „past_due“ laut Stripe-Webhook, src/server/billing.ts). Die 14 Tage Kulanz
+   * rechnen ab hier – nicht ab current_period_end: Stripe setzt das Periodenende bei der Verlängerung schon vor dem
+   * Zahlungsversuch auf die neue Periode (src/lib/plans.ts accessMode, Migration 0073). Leer, solange kein Verzug besteht.
+   */
+  pastDueSince: timestamp("past_due_since", { withTimezone: true }),
   /** Onboarding-Fortschritt, z. B. { practice: true, services: true, team: false, import: false, integrations: false } */
   onboarding: jsonb("onboarding").$type<Record<string, boolean>>().notNull().default({}),
   /** Löschung beantragt (Kündigung): nach Frist + Aufbewahrungsprüfung endgültig */
@@ -982,7 +988,10 @@ export const reminderLog = pgTable(
     status: text("status").notNull(),
     detail: text("detail"),
     dedupeKey: text("dedupe_key").notNull(),
+    /** Zeitpunkt des letzten Versuchs */
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** Anzahl der Versandversuche: ein Fehlversuch wird begrenzt wiederholt (src/server/reminders.ts claimReminder, Migration 0073) */
+    attempts: integer("attempts").notNull().default(1),
     /**
      * Wartelisten-Angebote: Zeitpunkt, zu dem das Angebot durch „Rückgängig“ (Absage zurückgenommen) widerrufen wurde.
      * Eigenes Feld statt status = 'revoked', damit der Versandnachweis (status/detail, z. B. „sent“) erhalten bleibt.

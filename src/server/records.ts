@@ -23,6 +23,7 @@ import {
   type PrescriptionStatus,
 } from "@/lib/rules/prescription";
 import { berlinDateIso } from "@/lib/format";
+import { appointmentLinkable, resolveTreatedAt } from "@/lib/treatment-date";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, type PendingSignatureFiles, type PreparedSignature } from "./signatures";
 
 /**
@@ -34,8 +35,18 @@ export type RecordCtx = { org: string; userId: string; role: Role };
 
 export type NewTreatment = {
   patientId: string;
+  /**
+   * Termin, zu dem die Doku gehört. Verknüpft (und auf „erledigt“ gesetzt) wird er nur, wenn er zur Person gehört,
+   * weder abgesagt noch „nicht erschienen“ ist, nicht an einem künftigen Tag liegt und am Behandlungstag stattfand –
+   * sonst entsteht die Doku ohne Terminbezug (Logik-Review L-9).
+   */
   appointmentId?: string | null;
   prescriptionId?: string | null;
+  /**
+   * Behandlungstag (Berliner Datum JJJJ-MM-TT). Standard: Tag des verknüpften Termins, sonst heute. Nie in der Zukunft,
+   * rückwirkend höchstens BACKDATE_MAX_DAYS Tage (src/lib/treatment-date.ts). Die Erfassungszeit steht in created_at.
+   */
+  treatedOn?: string | null;
   findings: string | null;
   servicesText: string | null;
   material?: string | null;
@@ -108,7 +119,12 @@ export async function prescriptionGate(
     .select({ treatedAt: treatmentRecords.treatedAt })
     .from(treatmentRecords)
     .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, input.prescriptionId)));
-  const dates = recs.map((r) => berlinDateIso(r.treatedAt)).sort();
+  if (input.date < vo.issuedAt) {
+    return { error: `Das Behandlungsdatum liegt vor dem Ausstellungsdatum der Verordnung (${vo.issuedAt.split("-").reverse().join(".")}).` };
+  }
+  // Stand am Behandlungstag: Beim Nachtragen einer früheren Behandlung zählen spätere, schon dokumentierte Behandlungen
+  // nicht als „letzte Behandlung“ (Unterbrechung, Frequenz). Die Einheitenzahl prüft checkTreatmentRefs über alle Einträge.
+  const dates = recs.map((r) => berlinDateIso(r.treatedAt)).filter((d) => d <= input.date).sort();
   const ev = evaluatePrescription({
     issuedAt: vo.issuedAt,
     urgent: vo.urgent,
@@ -171,10 +187,27 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
     }
   }
 
-  const treatedAt = new Date();
+  // Termin nur verknüpfen, wenn er dafür taugt (L-9); gehört er nicht zur Person, hat checkTreatmentRefs schon abgewiesen
+  const now = new Date();
+  let appointment: { id: string; startsAt: Date } | null = null;
+  if (input.appointmentId) {
+    const [a] = await tx
+      .select({ id: appointments.id, status: appointments.status, startsAt: appointments.startsAt })
+      .from(appointments)
+      .where(and(eq(appointments.organizationId, org), eq(appointments.id, input.appointmentId), eq(appointments.patientId, input.patientId)))
+      .for("update");
+    if (a && appointmentLinkable(a, now)) appointment = a;
+  }
+  // Behandlungstag: Eingabe, sonst Tag des Termins, sonst heute (L-1) – nicht der Zeitpunkt des Speicherns
+  const resolved = resolveTreatedAt({ treatedOn: input.treatedOn, appointmentStartsAt: appointment?.startsAt, now });
+  if ("error" in resolved) throw new RecordInputError(resolved.error);
+  const treatedAt = resolved.treatedAt;
+  // fand die Behandlung an einem anderen Tag statt als der Termin, gehört sie nicht zu ihm
+  if (appointment && berlinDateIso(appointment.startsAt) !== resolved.date) appointment = null;
+  const appointmentId = appointment?.id ?? null;
   let structured = input.structured ?? {};
   if (input.prescriptionId) {
-    const gate = await prescriptionGate(tx, org, { prescriptionId: input.prescriptionId, date: berlinDateIso(treatedAt), frequencyDeviationNote: input.frequencyDeviationNote });
+    const gate = await prescriptionGate(tx, org, { prescriptionId: input.prescriptionId, date: resolved.date, frequencyDeviationNote: input.frequencyDeviationNote });
     if ("error" in gate) throw new RecordInputError(gate.error, gate.deviationText ?? null);
     // Abweichung + Begründung gehen in die Hash-Kette ein (structured) – Dokumentation „auf der Verordnung“ (Anlage 3 Buchst. i a)
     if (gate.deviation) structured = { ...structured, frequencyDeviation: { ...gate.deviation, note: input.frequencyDeviationNote!.trim().slice(0, 500) } };
@@ -194,7 +227,7 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
     recommendation: input.recommendation ?? null,
     footPoints: input.footPoints ?? [],
     structured,
-    appointmentId: input.appointmentId ?? null,
+    appointmentId,
     missingPhotoReason: input.missingPhotoReason ?? null,
     aiAssisted: input.aiAssisted ?? false,
     countersignRequired: role === "trainee",
@@ -221,11 +254,11 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
     })
     .returning({ id: treatmentRecords.id });
 
-  if (input.appointmentId) {
+  if (appointmentId) {
     await tx
       .update(appointments)
       .set({ status: "done", updatedAt: new Date() })
-      .where(and(eq(appointments.organizationId, org), eq(appointments.id, input.appointmentId), eq(appointments.patientId, input.patientId)));
+      .where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId), eq(appointments.patientId, input.patientId)));
   }
   if (input.prescriptionId) {
     const [vo] = await tx

@@ -16,6 +16,7 @@ import {
   type CancelReason,
 } from "@/lib/subscription-cancel";
 import { sendOrgMail } from "./org-mail";
+import { pastDueSinceSet } from "./past-due";
 
 /**
  * Kündigung des Stripe-Abos zum Periodenende und deren Rücknahme (Zustand: src/lib/subscription-cancel.ts).
@@ -49,6 +50,7 @@ async function loadOrg(organizationId: string) {
       stripeSubscriptionId: organizations.stripeSubscriptionId,
       stripeCustomerId: organizations.stripeCustomerId,
       currentPeriodEnd: organizations.currentPeriodEnd,
+      pastDueSince: organizations.pastDueSince,
       deletionRequestedAt: organizations.deletionRequestedAt,
       settings: organizations.settings,
     })
@@ -90,7 +92,7 @@ async function writeCancelState(
     .update(organizations)
     .set({
       ...(s.periodEnd ? { currentPeriodEnd: s.periodEnd } : {}),
-      ...(status ? { subscriptionStatus: status } : {}),
+      ...(status ? { subscriptionStatus: status, ...pastDueSinceSet(status) } : {}),
       settings: sql`((coalesce(${organizations.settings}, '{}'::jsonb) - 'billingCancelError')${reasonSql}${marksSql}) || jsonb_build_object('billingCancelAtPeriodEnd', ${s.cancelAtPeriodEnd}::boolean, 'billingLastEventAt', greatest(coalesce((${organizations.settings}->>'billingLastEventAt')::bigint, 0), ${nowSec()}::bigint))`,
     })
     .where(eq(organizations.id, organizationId));

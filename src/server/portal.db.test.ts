@@ -111,4 +111,46 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     }));
     expect(rows).toEqual({ status: "cancelled", foreign: "planned", inbox: 1 });
   });
+
+  it("Absage im Portal beachtet die Sperren der Praxis: Doctolib/Kalender-Abo, abgerechnet, Anzahlung (L-7)", async () => {
+    const org = await f.org();
+    const p = await f.patient(org);
+    const mk = (source: string) =>
+      f.asOrg(org, async (c) => (await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, source) values ($1,$2,$3,$4,$5) returning id", [org, p, new Date(Date.now() + 72 * 3600_000), new Date(Date.now() + 73 * 3600_000), source])).rows[0].id as string);
+    const doctolib = await mk("doctolib");
+    const extern = await mk("extern");
+    // Kalender-Abo: Termin mit Quelle „manuell“, aber über calendar_feed_events verknüpft
+    const feedLinked = await mk("manual");
+    await f.asOrg(org, async (c) => {
+      const feed = (await c.query("insert into calendar_feeds (organization_id, label, url_enc, url_hint) values ($1,'Test','x','x') returning id", [org])).rows[0].id;
+      await c.query("insert into calendar_feed_events (organization_id, feed_id, event_key, appointment_id, hash, applied_hash) values ($1,$2,'uid-1',$3,'h','h')", [org, feed, feedLinked]);
+    });
+    const withDeposit = await mk("manual");
+    const billed = await mk("manual");
+    const line = async (appointmentId: string, kind: string) =>
+      f.asOrg(org, async (c) => {
+        const inv = (await c.query("insert into invoices (organization_id, patient_id, status, kind) values ($1,$2,'draft',$3) returning id", [org, p, kind])).rows[0].id;
+        await c.query("insert into invoice_lines (organization_id, invoice_id, appointment_id, description, unit_price_cents, total_cents, vat_rate, position) values ($1,$2,$3,'Position',2000,2000,0,1)", [org, inv, appointmentId]);
+        await c.query("update invoices set status='issued', number=$2, issued_at=current_date, due_at=current_date, total_cents=2000, net_cents=2000 where id=$1", [inv, `T${Math.random().toString(36).slice(2, 8)}`]);
+      });
+    await line(withDeposit, "deposit");
+    await line(billed, "invoice");
+    const free = await mk("manual");
+    const l = (await core.resolvePortalLink(await link(org, p)))!;
+
+    // Portalseite: gesperrte Termine ohne Knöpfe „Absagen/Verschieben“
+    const view = (await core.loadPortalView(l))!;
+    const flags = new Map(view.appointments.map((a) => [a.id, a.cancellable]));
+    for (const id of [doctolib, extern, feedLinked, withDeposit, billed]) expect(flags.get(id)).toBe(false);
+    expect(flags.get(free)).toBe(true);
+    expect(view.appointments.every((a) => !("source" in a))).toBe(true);
+
+    for (const id of [doctolib, extern, feedLinked, withDeposit, billed]) {
+      const r = await core.cancelPortalAppointment(l, id);
+      expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/kann online nicht .* Bitte rufen Sie die Praxis an/), phone: "030 1234567" });
+    }
+    const status = (await f.asOrg(org, (c) => c.query("select status from appointments where organization_id = $1 and id <> $2", [org, free]))).rows.map((r) => r.status);
+    expect(status).toEqual(["planned", "planned", "planned", "planned", "planned"]);
+    expect((await core.cancelPortalAppointment(l, free)).ok).toBe(true);
+  });
 });

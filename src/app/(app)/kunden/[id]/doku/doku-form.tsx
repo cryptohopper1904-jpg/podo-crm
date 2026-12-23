@@ -36,6 +36,7 @@ export function DokuForm({
   prescriptions = [],
   defaultPrescriptionId,
   patientName = "",
+  treatedOn,
 }: {
   patientId: string;
   appointmentId?: string;
@@ -47,8 +48,11 @@ export function DokuForm({
   defaultPrescriptionId?: string | null;
   /** Vorbelegung „Name der unterschreibenden Person“ (Leistungsnachweis) */
   patientName?: string;
+  /** Behandlungsdatum: Vorbelegung (Tag des Termins, sonst heute) und erlaubter Bereich (JJJJ-MM-TT) */
+  treatedOn?: { value: string; min: string; max: string };
 }) {
   const [state, action, pending] = useActionState<DokuFormState, FormData>(saveTreatmentAction, undefined);
+  const [treatedOnValue, setTreatedOnValue] = useState(treatedOn?.value ?? "");
   const [points, setPoints] = useState<FootPoint[]>([]);
   const [uploads, setUploads] = useState<Uploaded[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -138,6 +142,18 @@ export function DokuForm({
       <input type="hidden" name="braceAction" value={braceAction} />
       {activeBrace ? <input type="hidden" name="braceEpisodeId" value={activeBrace.id} /> : null}
       <FormError message={state?.error} revealKey={state} />
+
+      {treatedOn ? (
+        <Card>
+          <Field
+            label="Behandlungsdatum"
+            hint={treatedOnValue && treatedOnValue !== treatedOn.max ? "Du trägst eine frühere Behandlung nach – Fristen, Preise und Abrechnung richten sich nach diesem Tag." : "Tag der Behandlung. Nachtragen kannst du bis zu 14 Tage rückwirkend."}
+            className="max-w-xs"
+          >
+            <Input type="date" name="treatedOn" required min={treatedOn.min} max={treatedOn.max} value={treatedOnValue} onChange={(e) => setTreatedOnValue(e.target.value)} />
+          </Field>
+        </Card>
+      ) : null}
 
       {prescriptions.length ? (
         <Card>

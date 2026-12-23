@@ -75,6 +75,7 @@ export async function cancelDeletionAction(_: DataState, _form: FormData): Promi
       subscriptionStatus: organizations.subscriptionStatus,
       trialEndsAt: organizations.trialEndsAt,
       currentPeriodEnd: organizations.currentPeriodEnd,
+      pastDueSince: organizations.pastDueSince,
       seats: organizations.seats,
       stripeSubscriptionId: organizations.stripeSubscriptionId,
     })

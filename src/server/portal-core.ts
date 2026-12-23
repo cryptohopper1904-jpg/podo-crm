@@ -23,6 +23,7 @@ import {
 } from "@/lib/portal";
 import { PORTAL_COOKIE, verifyPortalSession } from "@/lib/portal-session";
 import { createRateLimiter } from "@/lib/rate-limit";
+import { PORTAL_LOCKED_MSG, portalLockedAppointmentIds } from "./portal-locks";
 import { invoicePdfForOrg } from "./invoice-delivery";
 import { isDeceased } from "@/lib/patient-deceased";
 
@@ -131,11 +132,13 @@ export async function loadPortalView(link: PortalLink & { id: string }) {
     const [p] = await tx.select({ firstName: patients.firstName, archivedAt: patients.archivedAt, extra: patients.extra }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, link.patientId)));
     if (!p || p.archivedAt || isDeceased(p.extra)) return null;
     const appts = await tx
-      .select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status })
+      .select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, source: appointments.source })
       .from(appointments)
       .where(and(eq(appointments.organizationId, org), eq(appointments.patientId, link.patientId), gte(appointments.startsAt, new Date()), inArray(appointments.status, ["planned", "confirmed"])))
       .orderBy(asc(appointments.startsAt))
       .limit(20);
+    // gesperrte Termine (Doctolib/Kalender-Abo, abgerechnet, Anzahlung) ohne „Absagen/Verschieben“ – „nur telefonisch“
+    const locked = await portalLockedAppointmentIds(tx, org, appts);
     const svc = appts.length
       ? await tx
           .select({ appointmentId: appointmentServices.appointmentId, name: services.name })
@@ -169,7 +172,8 @@ export async function loadPortalView(link: PortalLink & { id: string }) {
       : [];
     return {
       firstName: p.firstName,
-      appointments: appts.map((a) => ({ ...a, services: svc.filter((s) => s.appointmentId === a.id).map((s) => s.name), cancellable: canCancelOnline(a.startsAt) })),
+      // die Quelle (Doctolib, Kalender-Abo …) geht nicht an die Portalseite
+      appointments: appts.map(({ id, startsAt, endsAt, status }) => ({ id, startsAt, endsAt, status, services: svc.filter((s) => s.appointmentId === id).map((s) => s.name), cancellable: canCancelOnline(startsAt) && !locked.has(id) })),
       invoices: open.map(({ cancelsInvoiceId, ...i }) => ({
         ...i,
         label: invoiceDocLabel(i.kind, cancelled.find((c) => c.id === cancelsInvoiceId)?.kind),
@@ -227,6 +231,7 @@ export async function cancelPortalAppointment(link: PortalLink, appointmentId: s
       .for("update");
     if (!a || (a.status !== "planned" && a.status !== "confirmed")) return { ok: false as const, error: "Termin nicht gefunden oder bereits abgesagt." };
     if (!canCancelOnline(a.startsAt)) return { ok: false as const, error: "Eine Online-Absage ist nur bis 24 Stunden vor dem Termin möglich. Bitte rufen Sie uns an.", phone: o?.phone ?? null };
+    if ((await portalLockedAppointmentIds(tx, org, [a])).size) return { ok: false as const, error: PORTAL_LOCKED_MSG, phone: o?.phone ?? null };
     await tx.update(appointments).set({ status: "cancelled", updatedAt: new Date() }).where(and(eq(appointments.organizationId, org), eq(appointments.id, a.id)));
     await tx.insert(messages).values({
       organizationId: org,

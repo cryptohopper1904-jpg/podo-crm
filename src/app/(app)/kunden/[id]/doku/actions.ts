@@ -25,6 +25,8 @@ const schema = z.object({
   patientId: z.string().uuid(),
   appointmentId: z.string().uuid().optional(),
   prescriptionId: z.string().uuid().optional(),
+  /** Behandlungstag (JJJJ-MM-TT); Grenzen prüft insertTreatmentRecord (src/lib/treatment-date.ts) */
+  treatedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Bitte ein gültiges Behandlungsdatum angeben.").optional(),
   frequencyDeviationNote: z.string().trim().max(500).optional().transform((v) => v || null),
   findings: text,
   servicesText: text,
@@ -99,11 +101,11 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
         if (!d.braceSide || !d.braceToe || !d.braceType) return { error: "Bitte Seite, Zehe und Spangentyp angeben." } as const;
         const [ep] = await tx
           .insert(braceEpisodes)
-          .values({ organizationId: org, patientId: d.patientId, side: d.braceSide, toe: d.braceToe, stage: d.braceStage, braceType: d.braceType, startedAt: berlinDateIso() })
+          .values({ organizationId: org, patientId: d.patientId, side: d.braceSide, toe: d.braceToe, stage: d.braceStage, braceType: d.braceType, startedAt: d.treatedOn ?? berlinDateIso() })
           .returning({ id: braceEpisodes.id });
         braceEpisodeId = ep.id;
       } else if (braceEpisodeId && d.braceAction === "remove") {
-        await tx.update(braceEpisodes).set({ status: "completed", endedAt: berlinDateIso() }).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.id, braceEpisodeId), eq(braceEpisodes.patientId, d.patientId)));
+        await tx.update(braceEpisodes).set({ status: "completed", endedAt: d.treatedOn ?? berlinDateIso() }).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.id, braceEpisodeId), eq(braceEpisodes.patientId, d.patientId)));
       } else if (braceEpisodeId && d.braceChange) {
         await tx.update(braceEpisodes).set({ braceType: d.braceChange }).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.id, braceEpisodeId), eq(braceEpisodes.patientId, d.patientId)));
       }
@@ -112,6 +114,7 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
         patientId: d.patientId,
         appointmentId: d.appointmentId ?? null,
         prescriptionId: d.prescriptionId ?? null,
+        treatedOn: d.treatedOn ?? null,
         frequencyDeviationNote: d.frequencyDeviationNote,
         findings: d.findings,
         servicesText: d.servicesText,

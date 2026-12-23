@@ -620,3 +620,31 @@ Typen, Beispiele) steht vollständig in **docs/GKV-ABRECHNUNGSZENTRUM.md**. Code
 53. **Monat des Stornos**: Ein Storno mindert den Zahlungseingang im Monat des Stornos (nicht rückwirkend im Monat der
     stornierten Auszahlung). Ist das für die Auswertung/EÜR so gewünscht, oder soll ein Storno im Monat der ursprünglichen
     Auszahlung wirken (dann ändern sich abgeschlossene Monate)? (Steuerberatung)
+
+## Behandlungstag und Nachdokumentation (PR „Logik-Review“)
+
+Der Behandlungstag (`treatment_records.treated_at`) ist eine **Eingabe**, nicht der Zeitpunkt des Speicherns
+(`src/lib/treatment-date.ts`, `insertTreatmentRecord`). Vorbelegt ist der Tag des verknüpften Termins, sonst heute. Die
+Erfassungszeit steht getrennt in `created_at` (auch Reihenfolge der Hash-Kette).
+
+- Vom Behandlungstag hängen ab: Beginnfrist und Unterbrechung, Frequenz, Preisstand (Snapshot), Zuzahlung je Tag,
+  Leistungsnachweis und Leistungsdatum der Rechnung. Alle lesen `treated_at` – es gibt keine zweite Datumsquelle.
+- Grenzen: nie in der Zukunft; rückwirkend höchstens **14 Tage** (`BACKDATE_MAX_DAYS`); bei Behandlung auf Verordnung
+  nicht vor deren Ausstellungsdatum. Darüber hinaus gibt es eine klare Fehlermeldung, kein stilles „heute“.
+- Wird eine frühere Behandlung nachgetragen, obwohl schon eine spätere dokumentiert ist, gelten Frist und Frequenz nach
+  dem Stand am Behandlungstag (spätere Einträge zählen dafür nicht als „letzte Behandlung“).
+- Der Behandlungstag lässt sich **nachträglich nicht ändern**: Behandlungseinträge sind append-only (Trigger, Migration
+  0005), die Unterschrift hängt am Eintrag (Paket B), ein abgeschlossener Abrechnungslauf ist eingefroren (Paket C).
+  Ein falsch erfasstes Datum wird per Nachtrag vermerkt; nach der Abrechnung bleibt nur der Korrekturweg aus Paket C.
+- Ein Termin wird nur mit der Doku verknüpft (und „erledigt“), wenn er zur Person gehört, weder abgesagt noch „nicht
+  erschienen“ ist, nicht an einem künftigen Tag liegt und am Behandlungstag stattfand.
+
+### Offene Fachfragen
+
+54. **Annahme „14 Tage“ für Nachträge**: § 630f BGB verlangt die Dokumentation „in unmittelbarem zeitlichen
+    Zusammenhang“; der Vertrag nach § 125 SGB V nennt keine Frist für die Erfassung in der Software. 14 Tage sind eine
+    Produktentscheidung (Urlaub/Krankheit überbrückbar, kein Nachtragen über Abrechnungsmonate hinweg). Ob die Frist
+    für Hausbesuchs-/Heimtouren reicht oder länger sein muss, bitte mit Verband/Abrechnungszentrum klären.
+55. **Nachgetragene frühere Behandlung und Frequenz**: Wird zwischen zwei dokumentierten Behandlungen eine frühere
+    nachgetragen, prüft PodoHero deren Abstand zur vorherigen – nicht rückwirkend den Abstand der späteren zur
+    nachgetragenen. Eine dadurch entstehende Frequenzabweichung der späteren Behandlung bleibt ohne Begründung.

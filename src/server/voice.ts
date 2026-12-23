@@ -57,14 +57,15 @@ async function loadOrg(org: string): Promise<OrgRow | null> {
       subscriptionStatus: organizations.subscriptionStatus,
       trialEndsAt: organizations.trialEndsAt,
       currentPeriodEnd: organizations.currentPeriodEnd,
+      pastDueSince: organizations.pastDueSince,
       seats: organizations.seats,
       deletionRequestedAt: organizations.deletionRequestedAt,
     })
     .from(organizations)
     .where(eq(organizations.id, org));
   if (!o) return null;
-  const { plan, subscriptionStatus, trialEndsAt, currentPeriodEnd, seats, ...rest } = o;
-  return { ...rest, billing: { plan, subscriptionStatus, trialEndsAt, currentPeriodEnd, seats } };
+  const { plan, subscriptionStatus, trialEndsAt, currentPeriodEnd, pastDueSince, seats, ...rest } = o;
+  return { ...rest, billing: { plan, subscriptionStatus, trialEndsAt, currentPeriodEnd, pastDueSince, seats } };
 }
 
 // ───────────────────────── Minuten & Freischaltung ─────────────────────────

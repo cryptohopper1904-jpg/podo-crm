@@ -5,7 +5,8 @@ import { appointments, braceEpisodes, integrationConnections, patients, services
 import { RiskBadges } from "@/components/risk-badges";
 import { requireAuth } from "@/lib/auth/session";
 import { feature } from "@/lib/features";
-import { fullName } from "@/lib/format";
+import { berlinDateIso, fullName } from "@/lib/format";
+import { appointmentLinkable, earliestTreatmentDay } from "@/lib/treatment-date";
 import { bookablePrescriptions } from "@/server/prescriptions";
 import { DokuForm } from "../doku-form";
 import { BackLink, pageTitleCls } from "@/components/ui";
@@ -26,11 +27,16 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
     const [voice] = await tx.select().from(integrationConnections).where(and(eq(integrationConnections.organizationId, org), eq(integrationConnections.provider, "transcription")));
     const vos = feature(auth.organization, "verordnungen") ? await bookablePrescriptions(tx, org, id, { medical: true }) : [];
     const [appt] = appointmentId && /^[0-9a-f-]{36}$/.test(appointmentId)
-      ? await tx.select({ prescriptionId: appointments.prescriptionId }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId), eq(appointments.patientId, id)))
+      ? await tx.select({ prescriptionId: appointments.prescriptionId, status: appointments.status, startsAt: appointments.startsAt }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId), eq(appointments.patientId, id)))
       : [];
-    return { p, svc, brace, voiceEnabled: !!voice && voice.status !== "disconnected", vos, defaultVo: appt?.prescriptionId ?? null };
+    return { p, svc, brace, voiceEnabled: !!voice && voice.status !== "disconnected", vos, defaultVo: appt?.prescriptionId ?? null, appt: appt ?? null };
   });
   if (!data) notFound();
+  // Behandlungsdatum: Tag des Termins, wenn er sich verknüpfen lässt und noch nachgetragen werden darf – sonst heute
+  const today = berlinDateIso();
+  const earliest = earliestTreatmentDay();
+  const apptDay = data.appt && appointmentLinkable(data.appt) ? berlinDateIso(data.appt.startsAt) : null;
+  const defaultTreatedOn = apptDay && apptDay >= earliest ? apptDay : today;
   return (
     <div className="mx-auto max-w-4xl">
       <header className="mb-6">
@@ -46,6 +52,7 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
         voiceEnabled={data.voiceEnabled}
         prescriptions={data.vos}
         defaultPrescriptionId={data.defaultVo}
+        treatedOn={{ value: defaultTreatedOn, min: earliest, max: today }}
         patientName={[data.p.firstName, data.p.lastName].filter(Boolean).join(" ")}
       />
     </div>
