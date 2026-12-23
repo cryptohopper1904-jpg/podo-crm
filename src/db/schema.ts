@@ -2306,7 +2306,7 @@ export const salesLeadEvents = pgTable(
     leadId: uuid("lead_id")
       .notNull()
       .references(() => salesLeads.id, { onDelete: "cascade" }),
-    /** note | status | reply | campaign | consent | letter */
+    /** note | status | reply | campaign | consent | letter | inquiry (Anfrage über das Kontaktformular, CHECK in 0072) */
     kind: text("kind").notNull(),
     text: text("text"),
     meta: jsonb("meta").$type<Record<string, unknown>>(),
