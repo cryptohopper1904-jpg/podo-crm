@@ -3,7 +3,10 @@
  * - Basisfragen immer
  * - Diabetes-Block (Typ, HbA1c optional, Insulin) NUR wenn Diabetes angekreuzt
  * - Sensibilitätsbefunde (Monofilament/Stimmgabel) NUR wenn getestet
- * - IWGDF-Risikoklasse (0–3) NUR bei Diabetes
+ * - IWGDF-Risikoklasse (0–3) NUR bei Diabetes – reines Eingabefeld (Einstufung durch die Fachkraft)
+ * Abgrenzung Medizinprodukt (MDR Anhang VIII Regel 11, MDCG 2019-11): Dieses Modul speichert und zeigt Angaben,
+ * es berechnet oder bewertet nichts patientenbezogen – kein Klassen-Vorschlag, kein Kontrollabstand je Patient:in,
+ * kein aus Messwerten abgeleitetes Merkmal. Siehe docs/compliance/MDR-ABGRENZUNG.md.
  * Felder, die nicht zur Indikation passen, werden beim Speichern verworfen (nicht nur ausgeblendet).
  * Gespeichert wird je Erfassung eine neue Zeile in `anamneses` (append-only = Versionen).
  */
@@ -11,8 +14,6 @@ import { z } from "zod";
 import type { RiskFlags } from "@/db/schema";
 
 export const ANAMNESIS_VERSION = "2026-11";
-/** Rydel-Seiffer-Stimmgabel (128 Hz, Skala 0–8): Werte ≤ diesem Grenzwert gelten als vermindert */
-export const TUNING_FORK_ABNORMAL_MAX = 4;
 
 export type AnamnesisSource = "practice" | "online";
 export type SensResult = "normal" | "reduced" | "absent";
@@ -140,39 +141,39 @@ export function parseAnamnesis(input: Record<string, unknown>, source: Anamnesis
   return { ok: true, data };
 }
 
-/** Schutzsensibilität vermindert (LOPS) laut Angabe oder Testbefund */
-export function hasLops(d: Pick<AnamnesisData, "neuropathy" | "sensTested" | "monofilamentLeft" | "monofilamentRight" | "tuningForkLeft" | "tuningForkRight">): boolean {
-  if (d.neuropathy) return true;
-  if (!d.sensTested) return false;
-  const mono = [d.monofilamentLeft, d.monofilamentRight].some((m) => m === "reduced" || m === "absent");
-  const forkLow = [d.tuningForkLeft, d.tuningForkRight].some((f) => f !== undefined && f <= TUNING_FORK_ABNORMAL_MAX);
-  return mono || forkLow;
-}
+/** Bezeichnung der von der Fachkraft eingetragenen Klasse – bewusst ohne Kontrollabstand (keine Empfehlung je Patient:in). */
+export const IWGDF_LABEL: Record<number, string> = {
+  0: "0 – sehr geringes Risiko",
+  1: "1 – geringes Risiko",
+  2: "2 – mittleres Risiko",
+  3: "3 – hohes Risiko",
+};
 
 /**
- * Vorschlag IWGDF-Risikoklasse (IWGDF 2023 / NVL Typ-2-Diabetes Fußkomplikationen):
- * 0 = kein LOPS, keine pAVK · 1 = LOPS oder pAVK · 2 = LOPS + pAVK, oder LOPS/pAVK + Fußdeformität
- * 3 = LOPS oder pAVK + Ulkus/Amputation in der Vorgeschichte oder terminale Niereninsuffizienz (Dialyse).
- * Nur Hilfestellung – die Einstufung trifft die Fachkraft (keine automatisierte medizinische Bewertung, MDR).
+ * Statische Nachschlagetabelle: Kriterien und Kontrollabstände, wie die Leitlinie sie allgemein nennt.
+ * Reiner Text – wird NICHT mit den Angaben einer Patient:in verknüpft oder ausgewertet.
  */
-export function suggestIwgdfRisk(d: { lops: boolean; pad: boolean; deformity: boolean; ulcerHistory: boolean; amputation: boolean; dialysis: boolean }): 0 | 1 | 2 | 3 {
-  const base = d.lops || d.pad;
-  if (base && (d.ulcerHistory || d.amputation || d.dialysis)) return 3;
-  if ((d.lops && d.pad) || (d.lops && d.deformity) || (d.pad && d.deformity)) return 2;
-  if (base) return 1;
-  return 0;
-}
-
-export const IWGDF_LABEL: Record<number, string> = {
-  0: "0 – sehr geringes Risiko (Kontrolle 1× jährlich)",
-  1: "1 – geringes Risiko (alle 6–12 Monate)",
-  2: "2 – mittleres Risiko (alle 3–6 Monate)",
-  3: "3 – hohes Risiko (alle 1–3 Monate)",
-};
+export const IWGDF_REFERENCE = {
+  title: "IWGDF-Risikoklassen laut Leitlinie (zum Nachschlagen)",
+  disclaimer: "Die Software bewertet nicht; die Einstufung nimmst du vor.",
+  source: "IWGDF-Leitlinie 2023 (International Working Group on the Diabetic Foot) / NVL Typ-2-Diabetes, Fußkomplikationen",
+  asOf: "Leitlinienfassung 2023",
+  legend: "LOPS = verminderte Schutzsensibilität · pAVK = periphere arterielle Verschlusskrankheit",
+  rows: [
+    { klasse: "0", risiko: "sehr gering", kriterien: "kein LOPS und keine pAVK", kontrolle: "1× jährlich" },
+    { klasse: "1", risiko: "gering", kriterien: "LOPS oder pAVK", kontrolle: "alle 6–12 Monate" },
+    { klasse: "2", risiko: "mittel", kriterien: "LOPS und pAVK, oder LOPS und Fußdeformität, oder pAVK und Fußdeformität", kontrolle: "alle 3–6 Monate" },
+    { klasse: "3", risiko: "hoch", kriterien: "LOPS oder pAVK und zusätzlich eines von: Ulkus in der Vorgeschichte, Amputation, terminale Niereninsuffizienz (Dialyse)", kontrolle: "alle 1–3 Monate" },
+  ],
+} as const;
 
 const DIABETES_TYPE_LABEL: Record<string, string> = { "1": "Typ 1", "2": "Typ 2", other: "andere Form", unknown: "Typ unbekannt" };
 
-/** Risiko-Flags am Patienten aus der Anamnese ableiten (andere Angaben bleiben erhalten). */
+/**
+ * Risiko-Flags am Patienten aus der Anamnese übernehmen (andere Angaben bleiben erhalten).
+ * Reine 1:1-Übernahme angekreuzter Angaben: „Neuropathie“ nur, wenn das Merkmal selbst angekreuzt ist –
+ * Monofilament-/Stimmgabelwerte setzen es NICHT (keine Ableitung aus Messwerten, MDR).
+ */
 export function riskFlagsFromAnamnesis(d: AnamnesisData, existing: RiskFlags = {}): RiskFlags {
   const allergies = [d.allergyLatex ? "Latex" : null, d.allergyDisinfectant ? "Desinfektionsmittel" : null, d.allergies ?? null].filter(Boolean).join(", ");
   return {
@@ -181,7 +182,7 @@ export function riskFlagsFromAnamnesis(d: AnamnesisData, existing: RiskFlags = {
     diabetesType: d.diabetes ? DIABETES_TYPE_LABEL[d.diabetesType ?? "unknown"] : undefined,
     anticoagulation: d.anticoagulation,
     pavk: d.pavk,
-    neuropathy: hasLops(d),
+    neuropathy: d.neuropathy,
     mrsa: d.mrsa,
     allergies: allergies || undefined,
   };

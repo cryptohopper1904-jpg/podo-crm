@@ -207,7 +207,9 @@ export async function submitOnlineAnamnesis(token: string, data: AnamnesisData, 
     await tx.insert(consents).values(consentRows);
     // Sicherheitsrelevante Risiken (Diabetes, Blutverdünner …) sofort sichtbar machen – nur ergänzend,
     // Online-Angaben entfernen nie bestehende Merkmale (Bestätigung durch die Praxis-Version)
-    await tx.update(patients).set({ riskFlags: mergeRiskFlagsAdditive(p.riskFlags, riskFlagsFromAnamnesis(data)), updatedAt: new Date() }).where(and(eq(patients.organizationId, org), eq(patients.id, link.patientId)));
+    // Ausnahme „Neuropathie“: Der Online-Bogen fragt nur nach Beschwerden (Taubheit, Kribbeln). Daraus setzt die Software
+    // kein Merkmal – das kreuzt die Fachkraft in der Praxis-Version an (ein vorhandenes Merkmal bleibt erhalten).
+    await tx.update(patients).set({ riskFlags: mergeRiskFlagsAdditive(p.riskFlags, { ...riskFlagsFromAnamnesis(data), neuropathy: false }), updatedAt: new Date() }).where(and(eq(patients.organizationId, org), eq(patients.id, link.patientId)));
     await tx.insert(messages).values({
       organizationId: org,
       patientId: link.patientId,
