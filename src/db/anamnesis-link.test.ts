@@ -109,6 +109,23 @@ const url = process.env.TEST_DATABASE_URL;
     expect(p.risk_flags.diabetes).toBe(true);
   });
 
+  it("Online-Angabe zu Beschwerden setzt kein Merkmal „Neuropathie“; ein vorhandenes Merkmal bleibt erhalten", async () => {
+    const r = parseAnamnesis({ diabetes: "on", neuropathy: "on" }, "online");
+    if (!r.ok) throw new Error("parse");
+    // offenen Link aus dem Test davor zurückziehen (je Patient:in ist nur ein aktiver Link erlaubt)
+    await asOrg("update patient_links set revoked_at = now() where patient_id = $1 and used_at is null and revoked_at is null", [patientId]);
+    expect(await submit(await newLink(), r.data, [])).toEqual({ ok: true });
+    const read = async () => (await asOrg<{ risk_flags: { diabetes?: boolean; neuropathy?: boolean } }>("select risk_flags from patients where id = $1", [patientId]))[0].risk_flags;
+    expect(await read()).toMatchObject({ diabetes: true, neuropathy: false });
+    // Angabe selbst bleibt in der (ungeprüften) Online-Version der Anamnese stehen
+    const [a] = await asOrg<{ data: { neuropathy?: boolean } }>("select data from anamneses where patient_id = $1 order by created_at desc limit 1", [patientId]);
+    expect(a.data.neuropathy).toBe(true);
+    // früher gesetztes Merkmal (auch automatisch gesetzt) wird nicht gelöscht
+    await asOrg("update patients set risk_flags = risk_flags || '{\"neuropathy\": true}'::jsonb where id = $1", [patientId]);
+    expect(await submit(await newLink(), data, [])).toEqual({ ok: true });
+    expect((await read()).neuropathy).toBe(true);
+  });
+
   it("archivierte Akte: Link wird abgewiesen und nicht verbraucht", async () => {
     const archived = (await asOrg<{ id: string }>("insert into patients (organization_id, number, last_name, archived_at) values ($1, 99, 'Archiv', now()) returning id", [orgId]))[0].id;
     const { token, tokenHash } = generateLinkToken();

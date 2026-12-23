@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { SheetHeader } from "@/components/sheet-header";
 import { RiskBadges } from "@/components/risk-badges";
 import { requireAuth } from "@/lib/auth/session";
-import { initialFromRiskFlags } from "@/lib/anamnesis";
+import { initialFromRiskFlags, prefillFromLatest } from "@/lib/anamnesis";
 import { dateDe, fullName, timeDe } from "@/lib/format";
 import { anamnesisSheet } from "@/server/anamnesis";
 import { AnamnesisForm } from "../anamnesis-form";
@@ -54,7 +54,7 @@ export default async function AnamnesisSheetPage(props: PageProps<"/kunden/[id]/
       ) : (
         <p className="mb-4 rounded-xl bg-info-soft px-4 py-3 text-info-soft-text">Erstanamnese – bitte gemeinsam mit dem Patienten ausfüllen.</p>
       )}
-      <AnamnesisForm patientId={id} initial={latest?.data ?? initialFromRiskFlags(p.riskFlags)} touch />
+      <AnamnesisForm patientId={id} initial={prefillFromLatest(latest, p.riskFlags) ?? initialFromRiskFlags(p.riskFlags)} touch />
     </div>
   );
 }
