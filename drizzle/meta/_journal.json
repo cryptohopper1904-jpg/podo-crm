@@ -500,6 +500,13 @@
       "breakpoints": true
     },
     {
+      "idx": 71,
+      "version": "7",
+      "when": 1795075119152,
+      "tag": "0071_praxis_alltag",
+      "breakpoints": true
+    },
+    {
       "idx": 72,
       "version": "7",
       "when": 1795075179152,
