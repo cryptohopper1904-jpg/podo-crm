@@ -34,6 +34,12 @@ const png = () => testPngDataUrl();
   let kasse: typeof import("./kasse");
   let dbm: typeof import("@/db");
   let today: string;
+  /**
+   * Pauschale je Verordnung der Schätzung: Die Verordnungen hier haben (noch) keine Behandlung, die Schätzung nimmt
+   * „Beginn heute“ an – 10 €, ab 01.01.2027 15 € (copayment-flat.ts). Die Uhr ist echt (TSE, Kasse), deshalb abgeleitet
+   * statt fester Betrag; die Stichtagsfälle mit festen Daten stehen in copayment-flat.test.ts.
+   */
+  let flat: number;
 
   beforeAll(async () => {
     process.env.DATABASE_URL = TEST_DB;
@@ -46,6 +52,7 @@ const png = () => testPngDataUrl();
     kasse = await import("./kasse");
     dbm = await import("@/db");
     today = (await import("@/lib/format")).berlinDateIso();
+    flat = (await import("@/lib/rules/copayment-flat")).copaymentFlatCents(today);
   });
   afterAll(async () => {
     await fx.end();
@@ -221,9 +228,9 @@ const png = () => testPngDataUrl();
     expect(i).toMatchObject({ kind: "copayment", status: "paid", prescription_id: id, vat_cents: 0 });
     const { priceFor } = await import("@/lib/rules/podologie-verguetung");
     const pr = priceFor("78020", today)!;
-    expect(i.total_cents).toBe(2 * pr.copayCents! + 1000);
+    expect(i.total_cents).toBe(2 * pr.copayCents! + flat);
     const lines = await w.q<{ description: string; total_cents: number; vat_rate: number }>("select description, total_cents, vat_rate from invoice_lines where invoice_id = $1 order by position", [inv.id]);
-    expect(lines.map((l) => l.total_cents)).toEqual([2 * pr.copayCents!, 1000]);
+    expect(lines.map((l) => l.total_cents)).toEqual([2 * pr.copayCents!, flat]);
     expect(lines[0].description).toMatch(/Pos\. 78020/);
     expect(lines.every((l) => l.vat_rate === 0)).toBe(true);
     const [pay] = await w.q<{ id: string; method: string; register: string }>("select id, method, register from payments where invoice_id = $1", [inv.id]);
@@ -267,7 +274,7 @@ const png = () => testPngDataUrl();
     const w = await world();
     const id = await w.vo(1);
     // Altvermerk über die volle Zuzahlung (Teilbetrag: Rest quittierbar, siehe R3-3)
-    const legacyCents = (await import("@/lib/rules/podologie-verguetung")).priceFor("78020", today)!.copayCents! + 1000;
+    const legacyCents = (await import("@/lib/rules/podologie-verguetung")).priceFor("78020", today)!.copayCents! + flat;
     await w.q("update prescriptions set copayment_paid_at = now(), copayment_paid_cents = $2, copayment_paid_method = 'cash' where id = $1", [id, legacyCents]);
     expect(await copay.createCopaymentReceipt(w.auth, { prescriptionId: id, patientId: w.patient, amountCents: null, method: "cash" })).toEqual({ error: expect.stringMatching(/Altvermerk/) });
     // Altvermerk ist keine Kassenbuchung
@@ -343,7 +350,7 @@ const png = () => testPngDataUrl();
     const w = await world();
     const id = await w.vo(1);
     // Altvermerk über die volle Zuzahlung (Teilbetrag: Rest quittierbar, siehe R3-3)
-    const legacyCents = (await import("@/lib/rules/podologie-verguetung")).priceFor("78020", today)!.copayCents! + 1000;
+    const legacyCents = (await import("@/lib/rules/podologie-verguetung")).priceFor("78020", today)!.copayCents! + flat;
     await w.q("update prescriptions set copayment_paid_at = now(), copayment_paid_cents = $2, copayment_paid_method = 'cash' where id = $1", [id, legacyCents]);
     expect(await copay.createCopaymentReceipt(w.auth, { prescriptionId: id, patientId: w.patient, amountCents: null, method: "cash" })).toEqual({ error: expect.stringMatching(/Altvermerk/) });
     const list = await presc.listPatientPrescriptions(w.auth, w.patient);
@@ -381,7 +388,7 @@ const png = () => testPngDataUrl();
     const w = await world();
     const id = await w.vo(1);
     const { priceFor } = await import("@/lib/rules/podologie-verguetung");
-    const due = priceFor("78020", today)!.copayCents! + 1000;
+    const due = priceFor("78020", today)!.copayCents! + flat;
     expect(await copay.createCopaymentReceipt(w.auth, { prescriptionId: id, patientId: w.patient, amountCents: due + 100, method: "cash" })).toEqual({ error: expect.stringMatching(/über der offenen Zuzahlung/) });
     const res = (await copay.createCopaymentReceipt(w.auth, { prescriptionId: id, patientId: w.patient, amountCents: due + 100, method: "cash", confirmOverpay: true })) as { id: string };
     // Storno ohne gebuchte Erstattung (Erstattung scheitert) → keine neue Quittung
@@ -393,7 +400,7 @@ const png = () => testPngDataUrl();
   // ───────────── Review-Runde 3 ─────────────
 
   const eur = (c: number) => `${(c / 100).toFixed(2).replace(".", ",")} €`;
-  const due78020 = async () => (await import("@/lib/rules/podologie-verguetung")).priceFor("78020", today)!.copayCents! + 1000;
+  const due78020 = async () => (await import("@/lib/rules/podologie-verguetung")).priceFor("78020", today)!.copayCents! + flat;
 
   it("R3-1: Audit scheitert nach dem Commit → Unterschrift-Datei bleibt (DB-Zeile ist append-only)", async () => {
     const { existsSync } = await import("node:fs");
@@ -584,5 +591,70 @@ const png = () => testPngDataUrl();
     expect(mail.subject).toMatch(/^Storno Zuzahlungsquittung /);
     expect(mail.body).toContain("Ihre Storno Zuzahlungsquittung");
     expect(mail.body).not.toContain("Stornorechnung");
+  });
+
+  // ───────────── Zuzahlung je Verordnung ab 01.01.2027: 15 € (BGBl. 2026 I Nr. 228) ─────────────
+
+  it("Zuzahlung 2027: Quittung und Hinweis mit dem Betrag DIESER Verordnung (erster Behandlungstag, feste Daten); Storno wie das Original", async () => {
+    const w = await world();
+    const { priceFor } = await import("@/lib/rules/podologie-verguetung");
+    const { copaymentLegalNote, COPAYMENT_LEGAL_NOTE } = await import("@/lib/rules/copayment");
+    const { taxNotes } = await import("@/lib/invoice-view");
+    const invoices = await import("./invoices");
+    const day = (id: string, d: string) =>
+      w.q("insert into treatment_records (organization_id, patient_id, author_id, treated_at, prescription_id, hash, prev_hash) values ($1,$2,$3,$4,$5,$6,$7)", [w.org, w.patient, w.user, berlinToUtc(d, "10:00"), id, `h-${Math.random()}`, `p-${Math.random()}`]);
+    const receipt = async (id: string) => {
+      const res = (await copay.createCopaymentReceipt(w.auth, { prescriptionId: id, patientId: w.patient, amountCents: null, method: "cash" })) as { id: string; amountCents: number };
+      expect(res).toHaveProperty("number");
+      const lines = await w.q<{ description: string; total_cents: number }>("select description, total_cents from invoice_lines where invoice_id = $1 order by position", [res.id]);
+      const bundle = await dbm.withOrg(w.org, (tx) => invoices.loadInvoiceBundle(tx, w.org, res.id));
+      return { res, lines, bundle: bundle! };
+    };
+    const notes = (b: { invoice: { kind: string }; copaymentNote: string | null; cancels?: { kind?: string | null } | null }) =>
+      taxNotes({ smallBusiness: false }, b.invoice, [], { cancelsKind: b.cancels?.kind ?? null, smallBusinessNote: "", copaymentNote: b.copaymentNote });
+
+    // erster Behandlungstag 30.12.2026 → 10 € je Verordnung
+    const dez = await w.vo(1);
+    await day(dez, "2026-12-30");
+    const a = await receipt(dez);
+    const pctDez = priceFor("78020", "2026-12-30")!.copayCents!;
+    expect(a.lines.map((l) => l.total_cents)).toEqual([pctDez, 1000]);
+    expect(a.res.amountCents).toBe(pctDez + 1000);
+    expect(a.bundle.copaymentNote).toBe(copaymentLegalNote(1000));
+    expect(notes(a.bundle)).toEqual([COPAYMENT_LEGAL_NOTE]);
+
+    // erster Behandlungstag 04.01.2027 → 15 € je Verordnung (Ausstellungsdatum der Verordnung egal)
+    const jan = await w.vo(1);
+    await day(jan, "2027-01-04");
+    const b = await receipt(jan);
+    const pctJan = priceFor("78020", "2027-01-04")!.copayCents!;
+    expect(b.lines.map((l) => l.total_cents)).toEqual([pctJan, 1500]);
+    expect(b.lines[1].description).toBe("Zuzahlung je Verordnung (Verordnungsblattgebühr)");
+    expect(b.res.amountCents).toBe(pctJan + 1500);
+    expect(b.bundle.copaymentNote).toBe(copaymentLegalNote(1500));
+    expect(notes(b.bundle)[0]).toContain("zzgl. 15 € je Verordnung");
+    // Akte: nichts mehr offen
+    const list = await presc.listPatientPrescriptions(w.auth, w.patient);
+    expect(list!.prescriptions.find((x) => x.id === jan)!.copaymentDue).toMatchObject({ manual: false, expectedCents: pctJan + 1500, openCents: 0, flatChangeNote: null });
+    expect(list!.prescriptions.find((x) => x.id === dez)!.copaymentDue).toMatchObject({ expectedCents: pctDez + 1000, openCents: 0, flatChangeNote: null });
+
+    // Storno der 15-€-Quittung: Hinweis im Wortlaut des Originals
+    const ref = (await copay.refundCopaymentReceipt(w.auth, { invoiceId: b.res.id, patientId: w.patient, method: "cash", reason: "Test Storno Zuzahlung 2027" })) as { creditNoteId: string };
+    const cn = await dbm.withOrg(w.org, (tx) => invoices.loadInvoiceBundle(tx, w.org, ref.creditNoteId));
+    expect(cn!.copaymentNote).toBe(copaymentLegalNote(1500));
+    expect(notes(cn!)).toEqual([copaymentLegalNote(1500)]);
+  });
+
+  it("Zuzahlung 2027: Hinweis zur Schätzung nur, solange der Beginn offen ist und der Jahreswechsel in der Frist liegt", async () => {
+    const w = await world();
+    const { copaymentFlatChangeNote } = await import("@/lib/rules/copayment-flat");
+    const open = await w.vo(1);
+    const begun = await w.vo(1);
+    await w.treat(begun);
+    const list = await presc.listPatientPrescriptions(w.auth, w.patient);
+    // Verordnung vom (heute − 3), Beginn bis (heute + 25): Hinweis genau dann, wenn heute < 01.01.2027 ≤ Fristende
+    expect(list!.prescriptions.find((x) => x.id === open)!.copaymentDue.flatChangeNote).toBe(copaymentFlatChangeNote(today, addDaysIso(today, 25)));
+    // Behandlung begonnen → der erste Behandlungstag steht fest, kein Hinweis
+    expect(list!.prescriptions.find((x) => x.id === begun)!.copaymentDue.flatChangeNote).toBeNull();
   });
 });

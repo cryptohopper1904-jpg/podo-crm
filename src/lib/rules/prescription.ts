@@ -10,7 +10,9 @@
  *  [Anlage 3]  Anlage 3 „notwendige Angaben auf der Heilmittelverordnung“ i. d. F. vom 16.06.2025 (Lesefassung) –
  *              https://www.gkv-spitzenverband.de/media/dokumente/krankenversicherung_1/ambulante_leistungen/heilmittel/vertraege_125abs1/podologie/20250617_Podologie_Anlage_3_Lesefassung.pdf
  *  [Anlage 2]  Vergütung i. d. F. vom 01.07.2025 – src/lib/rules/podologie-verguetung.ts
- *  [SGB V]     §§ 32 Abs. 2, 61 Satz 3, 62 SGB V – https://www.gesetze-im-internet.de/sgb_5/
+ *  [SGB V]     §§ 32 Abs. 2, 61 Satz 3, 62 SGB V – https://www.gesetze-im-internet.de/sgb_5/; § 61 ab 01.01.2027
+ *              i. d. F. des GKV-Beitragssatzstabilisierungsgesetzes vom 24.07.2026 (BGBl. 2026 I Nr. 228, Art. 1 Nr. 23,
+ *              Art. 8 Abs. 2) – https://www.recht.bund.de/bgbl/1/2026/228/VO.html (gelesen am 23.12.2026)
  *  [ICD-10-GM] BfArM ICD-10-GM 2026, Block E10–E14 – https://klassifikationen.bfarm.de/icd-10-gm/kode-suche/htmlgm2026/block-e10-e14.htm
  *
  * Unsicheres meldet die Prüfung als Warnung („bitte prüfen“), nie als Fehler. Jede Verordnung speichert die
@@ -20,10 +22,15 @@
  * Alles hier sind reine Funktionen (keine DB, keine Uhr – das Datum wird übergeben) → testbar.
  */
 
+import { copaymentFlatCents } from "./copayment-flat";
 import { isValidIk, isValidKvnr, isValidLanr, normalizeId } from "./gkv-ids";
 import { HOME_VISIT_HPNR, positionFits, positionInfo, priceFor, toZlHpnr } from "./podologie-verguetung";
 
-export const RULES_VERSION = "podo-2026-11-anlage3-2025-06";
+/**
+ * „podo-2026-12-…-zz2027“: Zuzahlung je Verordnung stichtagsabhängig (10 €, ab erstem Behandlungstag 01.01.2027 15 €,
+ * ./copayment-flat.ts). Format „podo-JJJJ-MM…“ bleibt (rulesVersionAtLeast).
+ */
+export const RULES_VERSION = "podo-2026-12-anlage3-2025-06-zz2027";
 
 /**
  * Ab welchem Regelwerk eine Verordnung die Felder der Anlage 3 (Personalienfeld, Stempel, Leitsymptomatik …) hat und
@@ -60,8 +67,9 @@ export const START_WARN_DAYS = 5;
 export const FREQUENCY_TOLERANCE_WORKDAYS = 2;
 /** Verordnung verliert ihre Gültigkeit bei einer Unterbrechung von 12 Kalenderwochen nach der letzten Behandlung – [Vertrag] § 7 Abs. 7 */
 export const INTERRUPTION_WEEKS = 12;
-/** Zuzahlung: 10 % der Kosten + 10 € je Verordnung – [SGB V] § 61 Satz 3 i. V. m. § 32 Abs. 2 */
-export const COPAYMENT_FLAT_CENTS = 1000;
+// Zuzahlung: 10 % der Kosten + Pauschale je Verordnung – [SGB V] § 61 Satz 3 i. V. m. § 32 Abs. 2. Die Pauschale ist
+// stichtagsabhängig (10 €, ab erstem Behandlungstag 01.01.2027 15 €): `copaymentFlatCents(ersterBehandlungstag)`.
+export { COPAYMENT_FLAT_CHANGE_DATE, copaymentFlatCents } from "./copayment-flat";
 /** Therapiebericht (Anlage 2 § 2 Abs. 2 Buchst. d: „Therapiebericht UI 2“) – Einheit mit dem Berichtsdatum (Paket B) */
 export const THERAPY_REPORT_HPNR = "78530";
 export const COPAYMENT_PERCENT = 10;
@@ -386,12 +394,15 @@ export function remedyCostCents(positions: PricedPosition[]): { cents: number; c
   return { cents, complete };
 }
 
-/** Zuzahlung (Schätzung ohne Behandlungsdaten): 10 € je Verordnung + 10 % der Heilmittelkosten (kaufmännisch gerundet). */
-export function copaymentCents(costCents: number, opts: { exempt?: boolean; ageYears?: number | null } = {}): number {
+/**
+ * Zuzahlung (Schätzung ohne Behandlungsdaten): Pauschale je Verordnung nach dem (angenommenen) ersten Behandlungstag
+ * `firstTreatmentIso` (10 €, ab 01.01.2027 15 €) + 10 % der Heilmittelkosten (kaufmännisch gerundet).
+ */
+export function copaymentCents(costCents: number, firstTreatmentIso: string, opts: { exempt?: boolean; ageYears?: number | null } = {}): number {
   if (opts.exempt) return 0;
   if (opts.ageYears !== null && opts.ageYears !== undefined && opts.ageYears < COPAYMENT_FREE_UNDER_AGE) return 0;
   if (costCents <= 0) return 0;
-  return Math.min(costCents, COPAYMENT_FLAT_CENTS + Math.round((costCents * COPAYMENT_PERCENT) / 100));
+  return Math.min(costCents, copaymentFlatCents(firstTreatmentIso) + Math.round((costCents * COPAYMENT_PERCENT) / 100));
 }
 
 /** „Zuzahlung erhalten“: Hinweis, wenn der erhaltene Betrag über der berechneten Zuzahlung liegt (nicht blockierend). */
@@ -486,8 +497,10 @@ export type PriceSnapshot = {
  *  - 10 %-Anteil je Behandlungstag, wenn die Person an DIESEM Tag 18 ist und keine gültige Befreiung vorliegt
  *    ([Vertrag] § 8 Abs. 2 Satz 2: „Zeitpunkt der Leistungserbringung“). Betrag je Position laut Spalte
  *    „davon Zuzahlung (nachrichtlich)“ der Anlage 2; dort ohne Angabe (78220, 78530) → 0.
- *  - 10 € Verordnungsblattgebühr nach dem ERSTEN Behandlungstag ([Vertrag] § 8 Abs. 2 Satz 3) – nur, wenn für diesen
- *    Tag ein Preis hinterlegt ist (sonst ist der Snapshot unvollständig und die VO nicht abrechnungsreif, PR #111 S2).
+ *  - Verordnungsblattgebühr nach dem ERSTEN Behandlungstag ([Vertrag] § 8 Abs. 2 Satz 3): dieser Tag entscheidet, ob
+ *    sie anfällt (Alter, Befreiung) UND wie hoch sie ist – 10 €, bei erstem Behandlungstag ab 01.01.2027 15 € ([SGB V]
+ *    § 61 Satz 3 i. d. F. BGBl. 2026 I Nr. 228; Ausstellungs- und Erfassungsdatum spielen keine Rolle). Nur, wenn für
+ *    diesen Tag ein Preis hinterlegt ist (sonst ist der Snapshot unvollständig und die VO nicht abrechnungsreif, PR #111 S2).
  *  - höchstens die Kosten der erbrachten Heilmittel ([Vertrag] § 8 Abs. 1).
  *  - Positionen mit Tageshöchstmenge (78610: „dürfen zweimal je Tag abgegeben werden“, [Anlage 2] § 2 Abs. 2 Buchst. c)
  *    werden auf die Behandlungstage verteilt: je Tag so viele wie nötig, damit die verordneten Einheiten auf die
@@ -611,9 +624,10 @@ export function priceSnapshot(input: {
   const firstAge = first ? ageOn(input.birthDate, first) : null;
   // Gebühr höchstens bis zu den Kosten abzüglich 10-%-Anteil (nie negativ) → Zuzahlung = Anteil + Gebühr ≤ Kosten
   const flatDue = first && firstDayPriced && !(firstAge !== null && firstAge < COPAYMENT_FREE_UNDER_AGE) && !exemptOn(input.exemptions, first) && remedy > 0;
-  const flat = flatDue ? Math.max(0, Math.min(COPAYMENT_FLAT_CENTS, remedy - percent)) : 0;
+  const flatNominal = copaymentFlatCents(first);
+  const flat = flatDue ? Math.max(0, Math.min(flatNominal, remedy - percent)) : 0;
   const eur = (c: number) => (c / 100).toFixed(2).replace(".", ",");
-  if (flatDue && flat < COPAYMENT_FLAT_CENTS) notes.push(`Pauschale auf ${eur(flat)} € gedeckelt (Kosten ${eur(remedy)} € − 10 % ${eur(percent)} €).`);
+  if (flatDue && flat < flatNominal) notes.push(`Pauschale auf ${eur(flat)} € gedeckelt (Kosten ${eur(remedy)} € − 10 % ${eur(percent)} €).`);
   const copay = Math.min(remedy, percent + flat);
   return { rulesVersion: RULES_VERSION, computedOn: input.computedOn, remedyCents: remedy, copaymentPercentCents: percent, flatFeeCents: flat, copaymentCents: copay, complete, lines, notes: [...new Set(notes)] };
 }

@@ -9,7 +9,7 @@
 import type { Abrechnungsfall, Einzelleistung, Leitsymptomatik, Verordnung, Versicherter } from "./typen";
 import type { Verarbeitungskennzeichen, Verordnungsart, Zuzahlungskennzeichen } from "./schluessel";
 import { fallBetraege } from "./betraege";
-import { ZUZAHLUNG_PAUSCHALE_CENT, datumGueltig } from "./nutzdatei";
+import { datumGueltig } from "./nutzdatei";
 
 /** Verordnung, wie PodoHero sie heute speichert (Auszug) */
 export interface PodoHeroVerordnung {
@@ -76,8 +76,9 @@ export interface PreisSnapshotZeile {
 export interface PreisSnapshot {
   lines: PreisSnapshotZeile[];
   /**
-   * Pauschale je Verordnung in Cent: 0 bis 1000, höchstens Heilmittelkosten − prozentuale Zuzahlung (#111 deckelt
-   * `min(1000, remedy − percent)`, wie TA1 BES pauschaler Zuzahlungsbetrag); Pflicht, sobald ein Snapshot vorliegt
+   * Pauschale je Verordnung in Cent: 0 bis 1000 bzw. – erster Behandlungstag ab 01.01.2027 – bis 1500, höchstens
+   * Heilmittelkosten − prozentuale Zuzahlung (#111 deckelt `min(Pauschale, remedy − percent)`, wie TA1 BES pauschaler
+   * Zuzahlungsbetrag); Pflicht, sobald ein Snapshot vorliegt
    */
   flatFeeCents: number;
   /** `false`, wenn für mindestens eine Zeile kein Preis gefunden wurde */
@@ -142,8 +143,9 @@ export interface ErgaenzendeVerordnungsdaten {
   /** Zuzahlungsprozentsatz für die Gegenrechnung (Standard 10, § 61 Satz 3 SGB V) */
   zuzahlungProzent?: number;
   /**
-   * Pauschale je Verordnung für die Gegenrechnung, wie `Nutzdatendatei.zuzahlungPauschaleCent` (Standard 1000); die
-   * Gegenrechnung deckelt sie auf Brutto − prozentuale Zuzahlung (`fallBetraege`)
+   * Pauschale je Verordnung für die Gegenrechnung, wie `Nutzdatendatei.zuzahlungPauschaleCent`. Ohne Angabe
+   * (Regelfall) die gesetzliche Pauschale nach dem ersten Behandlungstag des Falls (10 €, ab 01.01.2027 15 € –
+   * `pauschaleFuerFall`); die Gegenrechnung deckelt sie auf Brutto − prozentuale Zuzahlung (`fallBetraege`)
    */
   zuzahlungPauschaleCent?: number;
   /**
@@ -551,7 +553,7 @@ export function bildeAbrechnungsfall(
   // Gegenrechnung: Snapshot-Beträge müssen der eigenen Berechnung (betraege.ts, TA1 EHE/BES) mit dem VKZ der
   // Gesamtrechnung entsprechen. Entfällt bei fehlenden Preisen und bei schon gefundenen Abweichungen.
   if (snapshot && z.gegenrechnung && sortiert.length && !abweichungen.length && sortiert.every((x) => x.priceCents !== null && x.priceCents !== undefined)) {
-    const b = fallBetraege(fall, ergaenzung.zuzahlungProzent ?? 10, ergaenzung.zuzahlungPauschaleCent ?? ZUZAHLUNG_PAUSCHALE_CENT, z.gegenrechnung);
+    const b = fallBetraege(fall, ergaenzung.zuzahlungProzent ?? 10, ergaenzung.zuzahlungPauschaleCent, z.gegenrechnung);
     sortiert.forEach((zeile, i) => {
       const soll = b.positionen[i].zuzahlungCent;
       const ist = zeile.copayCents ?? 0;
