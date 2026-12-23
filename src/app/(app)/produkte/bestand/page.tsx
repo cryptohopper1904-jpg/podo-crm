@@ -39,7 +39,7 @@ export default async function StockPage() {
                 <td className="text-sm">{p.supplierName ?? "–"}</td>
                 <td>
                   {isBelowMinimum(p) ? <Badge tone="warn">nachbestellen</Badge> : null}{" "}
-                  <Link href={`/produkte/${p.id}`} className="text-sm font-semibold text-primary">Details</Link>
+                  <Link href={`/produkte/${p.id}`} className="touch-target text-sm font-semibold text-primary">Details</Link>
                 </td>
               </tr>
             ))}

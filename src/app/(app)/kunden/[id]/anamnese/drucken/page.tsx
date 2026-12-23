@@ -39,9 +39,9 @@ export default async function AnamnesisPrintPage(props: PageProps<"/kunden/[id]/
         <PrintButton />
         {latest ? (
           blank ? (
-            <Link href={`/kunden/${id}/anamnese/drucken`} className="text-sm font-semibold text-primary">Aktuelle Anamnese drucken</Link>
+            <Link href={`/kunden/${id}/anamnese/drucken`} className="touch-target text-sm font-semibold text-primary">Aktuelle Anamnese drucken</Link>
           ) : (
-            <Link href={`/kunden/${id}/anamnese/drucken?leer=1`} className="text-sm font-semibold text-primary">Leeren Bogen drucken</Link>
+            <Link href={`/kunden/${id}/anamnese/drucken?leer=1`} className="touch-target text-sm font-semibold text-primary">Leeren Bogen drucken</Link>
           )
         ) : null}
       </div>

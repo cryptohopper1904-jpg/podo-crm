@@ -20,6 +20,8 @@ import { assignFeedAppointmentPatient } from "@/server/calendar-feeds";
 import { seriesStarts } from "@/lib/appointment-series";
 import { CREATE_REQUEST_ID, findDuplicates, insertPatient, parseBirthDate, patientCreatedByRequest, patientInput, toPatientValues } from "@/server/patients";
 import { changeAppointmentStatus, offerAfterCancel, UNDO_GRACE_MS, type StatusResult } from "@/server/calendar-status";
+import type { OfferPreview } from "@/lib/waitlist";
+import { previewFreedSlot } from "@/server/waitlist";
 import { durationFromServices } from "@/lib/appointment-duration";
 import { feature } from "@/lib/features";
 
@@ -172,7 +174,7 @@ export type { AppointmentStatus, StatusResult } from "@/server/calendar-status";
  * Regeln (erlaubte Übergänge, Abrechnung, Doctolib/Kalender-Abo, Zeit inzwischen vergeben) in changeAppointmentStatus.
  * Gibt den vorherigen Status zurück, damit die Oberfläche die Änderung rückgängig machen kann.
  */
-export async function changeAppointmentStatusAction(input: { id: string; status: string; expected?: string }): Promise<StatusResult> {
+export async function changeAppointmentStatusAction(input: { id: string; status: string; expected?: string }): Promise<StatusResult & { waitlist?: OfferPreview | null }> {
   const auth = await requireAuth("appointments.write");
   const org = auth.organization.id;
   const res = await changeAppointmentStatus(auth, input);
@@ -190,7 +192,13 @@ export async function changeAppointmentStatusAction(input: { id: string; status:
   revalidatePath("/kalender");
   revalidatePath("/heute");
   revalidatePath(`/kalender/termin/${input.id}`);
-  return res;
+  if (input.status !== "cancelled") return res;
+  // Meldung: passt jemand von der Warteliste? Nur Anzahlen; ein Fehler hier darf die Absage nie scheitern lassen
+  const waitlist = await previewFreedSlot(auth, input.id).catch(() => {
+    console.error("[warteliste] Vorschau nach Absage fehlgeschlagen");
+    return null;
+  });
+  return { ...res, waitlist };
 }
 
 export type AssignState = { error?: string; ok?: string } | undefined;

@@ -137,17 +137,17 @@ export default async function PlatformPage({ searchParams }: PageProps<"/plattfo
                     <form action={setPlanAction} className="flex items-center gap-2">
                       <input type="hidden" name="organizationId" value={p.id} />
                       <label className="sr-only" htmlFor={`plan-${p.id}`}>Tarif</label>
-                      <select id={`plan-${p.id}`} name="plan" defaultValue={p.plan} className="h-9 rounded-lg border border-border bg-surface px-2 text-sm">
+                      <select id={`plan-${p.id}`} name="plan" defaultValue={p.plan} className="h-9 rounded-lg border border-border-input bg-surface px-2 text-sm">
                         {PLAN_IDS.map((id) => <option key={id} value={id}>{PLANS[id].label}</option>)}
                       </select>
                       <label className="sr-only" htmlFor={`seats-${p.id}`}>Plätze</label>
-                      <input id={`seats-${p.id}`} name="seats" type="number" min={1} max={999} defaultValue={p.seats} className="h-9 w-16 rounded-lg border border-border bg-surface px-2 text-sm" />
+                      <input id={`seats-${p.id}`} name="seats" type="number" min={1} max={999} defaultValue={p.seats} className="h-9 w-16 rounded-lg border border-border-input bg-surface px-2 text-sm" />
                       <button className="text-sm font-semibold text-primary">setzen</button>
                     </form>
                     <form action={extendTrialAction} className="flex items-center gap-2">
                       <input type="hidden" name="organizationId" value={p.id} />
                       <label className="sr-only" htmlFor={`days-${p.id}`}>Tage</label>
-                      <input id={`days-${p.id}`} name="days" type="number" min={1} max={90} defaultValue={14} className="h-9 w-16 rounded-lg border border-border bg-surface px-2 text-sm" />
+                      <input id={`days-${p.id}`} name="days" type="number" min={1} max={90} defaultValue={14} className="h-9 w-16 rounded-lg border border-border-input bg-surface px-2 text-sm" />
                       <button className="text-sm font-semibold text-primary">Test verlängern</button>
                     </form>
                     {isPlanId(p.plan) && VOICE_ADDON_PLANS.includes(p.plan) ? (

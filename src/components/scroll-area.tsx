@@ -31,7 +31,7 @@ export function ScrollArea({ children, label, className }: { children: ReactNode
       el.removeEventListener("scroll", update);
     };
   }, []);
-  const shade = "pointer-events-none absolute inset-y-0 w-6 transition-opacity duration-150 from-[color-mix(in_srgb,var(--text)_16%,transparent)] to-transparent";
+  const shade = "podo-scroll-shade pointer-events-none absolute inset-y-0 w-6 transition-opacity duration-150 from-[color-mix(in_srgb,var(--text)_16%,transparent)] to-transparent";
   return (
     <div className={clsx("relative max-w-full min-w-0 overflow-hidden", className)}>
       <div

@@ -1,7 +1,7 @@
 "use client";
 
 import { MoreHorizontal } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 /** Eintrag im „Weitere“-Menü (Link oder Knopf): volle Breite, 44 px hoch */
 export const moreMenuItemCls =
@@ -10,7 +10,10 @@ export const moreMenuItemCls =
 /**
  * „⋯“-Menü für seltene Aktionen (Terminzeile: Nicht da, Absagen; Seitenköpfe: Weitere). Bedienung per Maus, Touch und
  * Tastatur: Enter/Leertaste öffnet, Pfeiltasten wechseln den Eintrag, Pos1/Ende springen, Escape schließt und setzt den
- * Fokus zurück auf den Knopf; ein Klick außerhalb oder auf einen Eintrag schließt.
+ * Fokus zurück auf den Knopf – ebenso die Wahl eines Eintrags; ein Klick außerhalb oder das Verlassen per Tab schließt.
+ * Die Einträge bleiben eingehängt (nur ausgeblendet): ein Knopf mit laufender Anfrage (useTransition in status-buttons.tsx)
+ * behält so seine Sperre, auch wenn das Menü inzwischen zu war und wieder geöffnet wird.
+ * Verschwindet das Menü samt fokussiertem Knopf (Termin abgesagt → kein „⋯“ mehr), geht der Fokus auf die erste Aktion daneben.
  * Die Einträge (Links, Knöpfe) kommen als Kinder und sollten `moreMenuItemCls` tragen.
  */
 export function MoreMenu({
@@ -43,6 +46,18 @@ export function MoreMenu({
     return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
 
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    const row = el?.parentElement;
+    return () => {
+      // läuft vor dem Entfernen aus dem DOM – hier ist der Fokus noch bekannt
+      if (!el?.contains(document.activeElement)) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body && row?.isConnected) row.querySelector<HTMLElement>(":is(a, button):not(:disabled)")?.focus();
+      });
+    };
+  }, []);
+
   const items = () => Array.from(wrap.current?.querySelectorAll<HTMLElement>("[data-more-menu] :is(a, button):not(:disabled)") ?? []);
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -67,8 +82,19 @@ export function MoreMenu({
     list[next]?.focus();
   };
 
+  /** per Tab (oder Umschalt+Tab) aus dem Menü heraus → schließen; ohne neues Fokusziel (Klick ins Leere) übernimmt pointerdown */
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+  };
+
+  const onChoose = (e: MouseEvent<HTMLDivElement>) => {
+    if (!(e.target as Element).closest("a, button")) return;
+    setOpen(false);
+    btn.current?.focus();
+  };
+
   return (
-    <div ref={wrap} className="relative inline-flex shrink-0" onKeyDown={onKey}>
+    <div ref={wrap} className="relative inline-flex shrink-0" onKeyDown={onKey} onBlur={onBlur}>
       <button
         ref={btn}
         type="button"
@@ -76,25 +102,24 @@ export function MoreMenu({
         title={text ? undefined : "Weitere Aktionen"}
         aria-haspopup="true"
         aria-expanded={open}
-        aria-controls={open ? id : undefined}
+        aria-controls={id}
         onClick={() => setOpen((o) => !o)}
         className={className}
       >
         {text ? <span>{text}</span> : null}
         <MoreHorizontal size={18} aria-hidden />
       </button>
-      {open ? (
-        <div
-          id={id}
-          data-more-menu
-          role="group"
-          aria-label={label}
-          onClick={() => setOpen(false)}
-          className={`absolute top-full z-30 mt-1 flex min-w-44 flex-col rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_-8px_color-mix(in_srgb,var(--text)_35%,transparent)] ${align === "right" ? "right-0" : "left-0"}`}
-        >
-          {children}
-        </div>
-      ) : null}
+      <div
+        id={id}
+        data-more-menu
+        role="group"
+        aria-label={label}
+        hidden={!open}
+        onClick={onChoose}
+        className={`absolute top-full z-30 mt-1 flex min-w-44 flex-col rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_-8px_color-mix(in_srgb,var(--text)_35%,transparent)] ${align === "right" ? "right-0" : "left-0"}`}
+      >
+        {children}
+      </div>
     </div>
   );
 }

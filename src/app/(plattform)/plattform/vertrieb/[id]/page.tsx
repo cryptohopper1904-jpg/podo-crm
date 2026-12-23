@@ -165,7 +165,7 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
           <form action={setStatusAction} className="mt-3 flex items-center gap-2">
             <input type="hidden" name="id" value={lead.id} />
             <label className="sr-only" htmlFor="status">Status</label>
-            <select id="status" name="status" defaultValue={lead.status} className="h-10 flex-1 rounded-xl border border-border bg-surface px-3 text-sm">
+            <select id="status" name="status" defaultValue={lead.status} className="h-10 flex-1 rounded-xl border border-border-input bg-surface px-3 text-sm">
               {LEAD_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
             </select>
             <Button type="submit" variant="secondary" className="h-10">Setzen</Button>
@@ -199,7 +199,7 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
           <form action={setLeadCampaignAction} className="mt-2 flex items-center gap-2">
             <input type="hidden" name="id" value={lead.id} />
             <label className="sr-only" htmlFor="campaignId">Kampagne</label>
-            <select id="campaignId" name="campaignId" defaultValue={lead.campaignId ?? ""} className="h-10 flex-1 rounded-xl border border-border bg-surface px-3 text-sm">
+            <select id="campaignId" name="campaignId" defaultValue={lead.campaignId ?? ""} className="h-10 flex-1 rounded-xl border border-border-input bg-surface px-3 text-sm">
               <option value="">keine</option>
               {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? "" : " (beendet)"}</option>)}
             </select>
@@ -228,7 +228,7 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
           <ActionForm action={art14NoticeAction} submit="Versand vermerken" className="mt-3 flex flex-col gap-2">
             <input type="hidden" name="id" value={lead.id} />
             <label className="text-sm font-medium" htmlFor="art14Date">Erstbrief versendet am</label>
-            <input id="art14Date" name="date" type="date" required max={today} defaultValue={lead.art14NoticeAt ?? today} className="h-10 rounded-xl border border-border bg-surface px-3 text-sm" />
+            <input id="art14Date" name="date" type="date" required max={today} defaultValue={lead.art14NoticeAt ?? today} className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm" />
           </ActionForm>
           <div className="mt-4">
             <Art14Editor template={art14} filename="datenschutzhinweis-art14.txt" />
@@ -276,12 +276,12 @@ function ConsentBlock({ lead, channel, today }: { lead: Lead; channel: ConsentCh
               <input type="hidden" name="id" value={lead.id} />
               <input type="hidden" name="channel" value={channel} />
               <label className="text-sm font-medium" htmlFor={`${p}-kind`}>Erteilungsweg *</label>
-              <select id={`${p}-kind`} name="kind" required defaultValue="" className="h-10 rounded-xl border border-border bg-surface px-3 text-sm">
+              <select id={`${p}-kind`} name="kind" required defaultValue="" className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm">
                 <option value="" disabled>bitte wählen</option>
                 {CONSENT_KINDS.map((k) => <option key={k} value={k}>{CONSENT_KIND_LABEL[k]}</option>)}
               </select>
               <label className="text-sm font-medium" htmlFor={`${p}-date`}>Erteilt am *</label>
-              <input id={`${p}-date`} name="date" type="date" required max={today} defaultValue={today} className="h-10 rounded-xl border border-border bg-surface px-3 text-sm" />
+              <input id={`${p}-date`} name="date" type="date" required max={today} defaultValue={today} className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm" />
               <label className="text-sm font-medium" htmlFor={`${p}-note`}>Wortlaut bzw. Nachweis *</label>
               <Textarea
                 id={`${p}-note`}

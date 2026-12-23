@@ -19,6 +19,7 @@ export function ActionForm({
   stickyActions = false,
   variant = "primary",
   id,
+  before,
   extra,
   hideSubmit = false,
 }: {
@@ -31,6 +32,8 @@ export function ActionForm({
   variant?: ComponentProps<typeof Button>["variant"];
   /** id des Formulars – ein Knopf an anderer Stelle kann es mit `form={id}` absenden */
   id?: string;
+  /** Hauptaktion vor dem Absenden in derselben Zeile (z. B. „Anrufen“ vor „Erledigt“) */
+  before?: ReactNode;
   /** weitere Knöpfe in derselben Zeile neben dem Absenden (z. B. ein Knopf eines anderen Formulars) */
   extra?: ReactNode;
   /** ohne eigenen Knopf (wird über `form={id}` von außen abgeschickt); Meldungen erscheinen trotzdem hier */
@@ -44,6 +47,7 @@ export function ActionForm({
       {children}
       {hideSubmit ? null : (
         <FormActions sticky={stickyActions} error={pending ? null : state?.error}>
+          {before}
           <Button type="submit" variant={variant} disabled={pending}>{pending ? "Wird gespeichert …" : submit}</Button>
           {extra}
         </FormActions>

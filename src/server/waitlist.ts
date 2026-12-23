@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, gte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, withOrg } from "@/db";
+import { db, withOrg, type Tx } from "@/db";
 import { appointmentServices, appointments, consents, messages, organizations, patientLinks, patients, reminderLog, services, waitlist } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
@@ -13,7 +13,7 @@ import { chooseChannel, grantedConsents, noRemindersFlag, type ReminderChannel }
 import { isDeceased } from "@/lib/patient-deceased";
 import { entitlements } from "@/lib/plans";
 import { notDeceased } from "./patient-deceased";
-import {
+import { type OfferPreview,
   describeWishes,
   matchWaitlist,
   OFFER_KIND,
@@ -77,6 +77,82 @@ export type OfferDeps = {
 export const OFFER_LIMIT_PER_SLOT = 2;
 export const OFFER_LIMIT_WINDOW_MS = 24 * 3600_000;
 
+/** Praxis, wenn sie Angebote verschicken darf – null bei beantragter Löschung oder im Nur-Lesen-Modus (Abo/Testphase abgelaufen) */
+async function offeringOrg(org: string, now: Date) {
+  const [o] = await db
+    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, seats: organizations.seats })
+    .from(organizations)
+    .where(eq(organizations.id, org));
+  return !o || o.deletionRequestedAt || entitlements(o, now).readOnly ? null : o;
+}
+
+type Slot = { id: string; patientId: string | null; startsAt: Date; endsAt: Date };
+
+/**
+ * Wer bekäme ein Angebot für den frei gewordenen Termin? Nur lesend – benutzt vom Versand (offerFreedSlot, dort unter
+ * Sperre) und von der Vorschau nach dem Absagen (previewFreedSlot), damit Meldung und Versand dieselbe Auswahl treffen.
+ */
+async function selectForSlot(tx: Tx, org: string, a: Slot, now: Date) {
+  const expiresAt = offerExpiry(a.startsAt, now);
+  if (!expiresAt) return { skipped: "too_soon" as const };
+  // Zeit inzwischen anderweitig belegt?
+  const overlap = await tx
+    .select({ id: appointments.id, status: appointments.status })
+    .from(appointments)
+    .where(and(eq(appointments.organizationId, org), lt(appointments.startsAt, a.endsAt), gt(appointments.endsAt, a.startsAt)));
+  if (overlap.some((r) => r.id !== a.id && r.status !== "cancelled")) return { skipped: "taken" as const };
+  const serviceIds = (
+    await tx.select({ id: appointmentServices.serviceId }).from(appointmentServices).where(and(eq(appointmentServices.organizationId, org), eq(appointmentServices.appointmentId, a.id)))
+  ).map((s) => s.id);
+  const svcList = await tx.select({ id: services.id, name: services.name, code: services.code }).from(services).where(eq(services.organizationId, org));
+  const entries = await tx
+    .select({ id: waitlist.id, patientId: waitlist.patientId, createdAt: waitlist.createdAt, ...wlCols })
+    .from(waitlist)
+    .innerJoin(patients, eq(patients.id, waitlist.patientId))
+    .where(and(eq(waitlist.organizationId, org), isNull(waitlist.resolvedAt), isNull(patients.archivedAt), notDeceased()));
+  if (!entries.length) return { skipped: "no_entries" as const };
+  // schon für diesen Termin angeboten oder anderes Angebot noch offen → nicht erneut
+  // (außer das Angebot wurde durch „Rückgängig“ widerrufen – dann bei einer erneuten Absage wieder berücksichtigen,
+  // aber höchstens OFFER_LIMIT_PER_SLOT Angebote je Person und Termin in 24 h, widerrufene mitgezählt)
+  const already = await tx
+    .select({ patientId: reminderLog.patientId })
+    .from(reminderLog)
+    .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.kind, OFFER_KIND), eq(reminderLog.appointmentId, a.id), isNull(reminderLog.revokedAt)));
+  const limited = await tx
+    .select({ patientId: reminderLog.patientId })
+    .from(reminderLog)
+    .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.kind, OFFER_KIND), eq(reminderLog.appointmentId, a.id), gt(reminderLog.at, new Date(now.getTime() - OFFER_LIMIT_WINDOW_MS))))
+    .groupBy(reminderLog.patientId)
+    .having(sql`count(*) >= ${OFFER_LIMIT_PER_SLOT}`);
+  const activeOffers = await tx
+    .select({ patientId: patientLinks.patientId })
+    .from(patientLinks)
+    .where(and(eq(patientLinks.organizationId, org), eq(patientLinks.purpose, OFFER_PURPOSE), isNull(patientLinks.revokedAt), isNull(patientLinks.usedAt), gt(patientLinks.expiresAt, now)));
+  const exclude = [a.patientId, ...already.map((x) => x.patientId), ...limited.map((x) => x.patientId), ...activeOffers.map((x) => x.patientId)].filter((x): x is string => !!x);
+  const candidates = entries.map((e) => ({ id: e.id, patientId: e.patientId, createdAt: e.createdAt, wishes: wishesOfRow(e, svcList) }));
+  const picked = matchWaitlist(candidates, { startsAt: a.startsAt, endsAt: a.endsAt, serviceIds }, { excludePatientIds: exclude });
+  if (!picked.length) return { skipped: "no_match" as const };
+  const ids = picked.map((p) => p.patientId);
+  const ps = await tx
+    .select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, email: patients.email, phoneMobile: patients.phoneMobile, phoneLandline: patients.phoneLandline, preferredChannel: patients.preferredChannel, extra: patients.extra })
+    .from(patients)
+    .where(and(eq(patients.organizationId, org), inArray(patients.id, ids)));
+  const cons = await tx
+    .select({ patientId: consents.patientId, type: consents.type, granted: consents.granted, recordedAt: consents.recordedAt })
+    .from(consents)
+    .where(and(eq(consents.organizationId, org), inArray(consents.patientId, ids), inArray(consents.type, [...REMINDER_CONSENTS])))
+    .orderBy(desc(consents.recordedAt));
+  /** Versandweg mit Einwilligung, sonst null (→ Anruf-Vorschlag) */
+  const channelOf = (p: (typeof ps)[number]) => {
+    const extra = (p.extra ?? {}) as Record<string, unknown>;
+    return chooseChannel(
+      { id: p.id, firstName: p.firstName, email: p.email, phoneMobile: p.phoneMobile, preferredChannel: p.preferredChannel, noReminders: noRemindersFlag(extra), deceased: isDeceased(extra) },
+      grantedConsents(cons.filter((r) => r.patientId === p.id)),
+    );
+  };
+  return { expiresAt, picked, ps, svcList, channelOf };
+}
+
 /** Ergebnis ohne Links/Tokens (die stehen nur in der versendeten Nachricht). */
 export type OfferSummary = { offered: number; manual: number; skipped?: string };
 
@@ -89,12 +165,8 @@ export type OfferSummary = { offered: number; manual: number; skipped?: string }
 export async function offerFreedSlot(org: string, appointmentId: string, deps: OfferDeps = {}): Promise<OfferSummary> {
   const now = deps.now ?? new Date();
   if (!z.uuid().safeParse(appointmentId).success) return { offered: 0, manual: 0, skipped: "invalid" };
-  const [o] = await db
-    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, seats: organizations.seats })
-    .from(organizations)
-    .where(eq(organizations.id, org));
-  // Löschung beantragt oder Nur-Lesen-Modus (Abo/Testphase abgelaufen): niemandem mehr Termine anbieten
-  if (!o || o.deletionRequestedAt || entitlements(o, now).readOnly) return { offered: 0, manual: 0, skipped: "org" };
+  const o = await offeringOrg(org, now);
+  if (!o) return { offered: 0, manual: 0, skipped: "org" };
   const base = offerBaseUrl(deps.baseUrl ?? process.env.PUBLIC_URL);
   if (!base) return { offered: 0, manual: 0, skipped: "no_https_url" };
 
@@ -119,65 +191,15 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
         .limit(1);
       if (wave) return { skipped: "already_offered" as const };
     }
-    const expiresAt = offerExpiry(a.startsAt, now);
-    if (!expiresAt) return { skipped: "too_soon" as const };
-    // Zeit inzwischen anderweitig belegt?
-    const overlap = await tx
-      .select({ id: appointments.id, status: appointments.status })
-      .from(appointments)
-      .where(and(eq(appointments.organizationId, org), lt(appointments.startsAt, a.endsAt), gt(appointments.endsAt, a.startsAt)));
-    if (overlap.some((r) => r.id !== a.id && r.status !== "cancelled")) return { skipped: "taken" as const };
-    const serviceIds = (
-      await tx.select({ id: appointmentServices.serviceId }).from(appointmentServices).where(and(eq(appointmentServices.organizationId, org), eq(appointmentServices.appointmentId, a.id)))
-    ).map((s) => s.id);
-    const svcList = await tx.select({ id: services.id, name: services.name, code: services.code }).from(services).where(eq(services.organizationId, org));
-    const entries = await tx
-      .select({ id: waitlist.id, patientId: waitlist.patientId, createdAt: waitlist.createdAt, ...wlCols })
-      .from(waitlist)
-      .innerJoin(patients, eq(patients.id, waitlist.patientId))
-      .where(and(eq(waitlist.organizationId, org), isNull(waitlist.resolvedAt), isNull(patients.archivedAt), notDeceased()));
-    if (!entries.length) return { skipped: "no_entries" as const };
-    // schon für diesen Termin angeboten oder anderes Angebot noch offen → nicht erneut
-    // (außer das Angebot wurde durch „Rückgängig“ widerrufen – dann bei einer erneuten Absage wieder berücksichtigen,
-    // aber höchstens OFFER_LIMIT_PER_SLOT Angebote je Person und Termin in 24 h, widerrufene mitgezählt)
-    const already = await tx
-      .select({ patientId: reminderLog.patientId })
-      .from(reminderLog)
-      .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.kind, OFFER_KIND), eq(reminderLog.appointmentId, a.id), isNull(reminderLog.revokedAt)));
-    const limited = await tx
-      .select({ patientId: reminderLog.patientId })
-      .from(reminderLog)
-      .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.kind, OFFER_KIND), eq(reminderLog.appointmentId, a.id), gt(reminderLog.at, new Date(now.getTime() - OFFER_LIMIT_WINDOW_MS))))
-      .groupBy(reminderLog.patientId)
-      .having(sql`count(*) >= ${OFFER_LIMIT_PER_SLOT}`);
-    const activeOffers = await tx
-      .select({ patientId: patientLinks.patientId })
-      .from(patientLinks)
-      .where(and(eq(patientLinks.organizationId, org), eq(patientLinks.purpose, OFFER_PURPOSE), isNull(patientLinks.revokedAt), isNull(patientLinks.usedAt), gt(patientLinks.expiresAt, now)));
-    const exclude = [a.patientId, ...already.map((x) => x.patientId), ...limited.map((x) => x.patientId), ...activeOffers.map((x) => x.patientId)].filter((x): x is string => !!x);
-    const candidates = entries.map((e) => ({ id: e.id, patientId: e.patientId, createdAt: e.createdAt, wishes: wishesOfRow(e, svcList) }));
-    const picked = matchWaitlist(candidates, { startsAt: a.startsAt, endsAt: a.endsAt, serviceIds }, { excludePatientIds: exclude });
-    if (!picked.length) return { skipped: "no_match" as const };
-    const ids = picked.map((p) => p.patientId);
-    const ps = await tx
-      .select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, email: patients.email, phoneMobile: patients.phoneMobile, phoneLandline: patients.phoneLandline, preferredChannel: patients.preferredChannel, extra: patients.extra })
-      .from(patients)
-      .where(and(eq(patients.organizationId, org), inArray(patients.id, ids)));
-    const cons = await tx
-      .select({ patientId: consents.patientId, type: consents.type, granted: consents.granted, recordedAt: consents.recordedAt })
-      .from(consents)
-      .where(and(eq(consents.organizationId, org), inArray(consents.patientId, ids), inArray(consents.type, [...REMINDER_CONSENTS])))
-      .orderBy(desc(consents.recordedAt));
+    const sel = await selectForSlot(tx, org, a, now);
+    if ("skipped" in sel) return { skipped: sel.skipped };
+    const { expiresAt, picked, ps, svcList, channelOf } = sel;
     const planned: Planned[] = [];
     const manual: { patientId: string; name: string; wishes: string }[] = [];
     for (const c of picked) {
       const p = ps.find((x) => x.id === c.patientId);
       if (!p) continue;
-      const extra = (p.extra ?? {}) as Record<string, unknown>;
-      const ch = chooseChannel(
-        { id: p.id, firstName: p.firstName, email: p.email, phoneMobile: p.phoneMobile, preferredChannel: p.preferredChannel, noReminders: noRemindersFlag(extra), deceased: isDeceased(extra) },
-        grantedConsents(cons.filter((r) => r.patientId === p.id)),
-      );
+      const ch = channelOf(p);
       const label = shortName(p.firstName, p.lastName);
       if (!ch) {
         manual.push({ patientId: p.id, name: `${p.firstName ?? ""} ${p.lastName}`.trim(), wishes: describeWishes(c.wishes, svcList) });
@@ -304,6 +326,29 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
   }
   await audit({ organizationId: org, action: "waitlist.offer", entity: "appointment", entityId: slot.id, meta: { offered: sent.length, failed: failed.length, manual: manual.length } });
   return { offered: sent.length, manual: manual.length };
+}
+
+/**
+ * Was passiert mit der Warteliste, wenn dieser (gerade abgesagte) Termin frei bleibt? Liest nur, verschickt nichts.
+ * null = keine Aussage (Termin nicht abgesagt, Warteliste leer, zu kurzfristig, Zeit schon belegt, Versand nicht möglich).
+ */
+export async function previewFreedSlot(auth: AuthContext, appointmentId: string, { now = new Date(), baseUrl = process.env.PUBLIC_URL }: { now?: Date; baseUrl?: string } = {}): Promise<OfferPreview | null> {
+  assertCan(auth, "appointments.write");
+  const org = auth.organization.id;
+  if (!z.uuid().safeParse(appointmentId).success) return null;
+  // dieselben Bedingungen wie offerFreedSlot – was nicht verschickt wird, wird auch nicht angekündigt
+  if (!offerBaseUrl(baseUrl) || !(await offeringOrg(org, now))) return null;
+  return withOrg(org, async (tx) => {
+    const [a] = await tx
+      .select({ id: appointments.id, patientId: appointments.patientId, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status })
+      .from(appointments)
+      .where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId)));
+    if (!a || a.status !== "cancelled") return null;
+    const sel = await selectForSlot(tx, org, a, now);
+    if ("skipped" in sel) return sel.skipped === "no_match" ? { offers: 0, calls: 0 } : null;
+    const offers = sel.ps.filter((p) => sel.channelOf(p)).length;
+    return { offers, calls: sel.ps.length - offers };
+  });
 }
 
 /** Für Aufrufer nach einer Absage: Fehler im Angebot dürfen die Absage nie scheitern lassen. */
@@ -522,18 +567,49 @@ export async function resolveWaitlistEntry(auth: AuthContext, id: string) {
   if (row) await audit({ organizationId: org, userId: auth.user.id, action: "waitlist.resolve", entity: "patient", entityId: row.patientId });
 }
 
-/** Offene Angebote (für die Praxis), neueste zuerst. */
-export async function openOffers(auth: AuthContext, limit = 30) {
+/**
+ * Warteliste der ganzen Praxis (/kalender/warteliste), älteste Einträge zuerst – mit Telefonnummer zum Anrufen, wenn die
+ * Person Patientendaten sehen darf. Archivierte und verstorbene Personen fehlen (sie bekommen auch keine Angebote).
+ */
+export async function waitlistOverview(auth: AuthContext) {
+  assertCan(auth, "appointments.write");
+  const org = auth.organization.id;
+  const withPhone = auth.can("patients.read");
+  return withOrg(org, async (tx) => {
+    const svc = await tx.select({ id: services.id, name: services.name, code: services.code }).from(services).where(eq(services.organizationId, org));
+    const rows = await tx
+      .select({ id: waitlist.id, patientId: waitlist.patientId, createdAt: waitlist.createdAt, firstName: patients.firstName, lastName: patients.lastName, phoneMobile: patients.phoneMobile, phoneLandline: patients.phoneLandline, ...wlCols })
+      .from(waitlist)
+      .innerJoin(patients, eq(patients.id, waitlist.patientId))
+      .where(and(eq(waitlist.organizationId, org), isNull(waitlist.resolvedAt), isNull(patients.archivedAt), notDeceased()))
+      .orderBy(asc(waitlist.createdAt));
+    return rows.map((r) => {
+      const w = wishesOfRow(r, svc);
+      return {
+        id: r.id,
+        patientId: r.patientId,
+        createdAt: r.createdAt,
+        name: [r.firstName, r.lastName].filter(Boolean).join(" "),
+        wishes: describeWishes(w, svc),
+        note: r.wishes?.trim() && !r.wishes.trim().startsWith("{") ? r.wishes : w.note,
+        phone: withPhone ? r.phoneMobile?.trim() || r.phoneLandline?.trim() || null : null,
+      };
+    });
+  });
+}
+
+/** Laufende Angebote (verschickt, noch nicht angenommen, widerrufen oder abgelaufen), frühester Termin zuerst. */
+export async function openOffers(auth: AuthContext, now = new Date()) {
   assertCan(auth, "appointments.write");
   const org = auth.organization.id;
   return withOrg(org, (tx) =>
     tx
-      .select({ at: reminderLog.at, status: reminderLog.status, channel: reminderLog.channel, startsAt: appointments.startsAt, firstName: patients.firstName, lastName: patients.lastName })
-      .from(reminderLog)
-      .innerJoin(appointments, eq(appointments.id, reminderLog.appointmentId))
-      .leftJoin(patients, eq(patients.id, reminderLog.patientId))
-      .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.kind, OFFER_KIND), gte(appointments.startsAt, new Date())))
-      .orderBy(desc(reminderLog.at))
-      .limit(limit),
+      .select({ id: patientLinks.id, patientId: patientLinks.patientId, expiresAt: patientLinks.expiresAt, appointmentId: appointments.id, startsAt: appointments.startsAt, channel: reminderLog.channel, status: reminderLog.status, sentAt: reminderLog.at, firstName: patients.firstName, lastName: patients.lastName })
+      .from(patientLinks)
+      .innerJoin(appointments, and(eq(appointments.organizationId, org), eq(appointments.id, patientLinks.appointmentId), eq(appointments.status, "cancelled")))
+      .innerJoin(patients, and(eq(patients.organizationId, org), eq(patients.id, patientLinks.patientId)))
+      .leftJoin(reminderLog, and(eq(reminderLog.organizationId, org), sql`${reminderLog.dedupeKey} = ${offerKey("")} || ${patientLinks.id}::text`))
+      .where(and(eq(patientLinks.organizationId, org), eq(patientLinks.purpose, OFFER_PURPOSE), isNull(patientLinks.usedAt), isNull(patientLinks.revokedAt), gt(patientLinks.expiresAt, now)))
+      .orderBy(asc(appointments.startsAt), asc(patients.lastName)),
   );
 }

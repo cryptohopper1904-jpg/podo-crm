@@ -1,7 +1,9 @@
 "use client";
 
-import { useActionState, useMemo, useRef, useState } from "react";
+import { useActionState, useMemo, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { keepValues } from "@/lib/forms";
+import { parseMoney } from "@/lib/format";
 import { Button, Card, Checkbox, Field, FormError, FormSuccess, Input, Select, Textarea } from "@/components/ui";
 import { DENOMINATIONS, denominationLabel, isNote, MOVEMENT_KINDS, MOVEMENT_LABEL } from "@/lib/kasse/labels";
 import { addMovementAction, closeDayAction, setExternalRegisterAction } from "./actions";
@@ -14,7 +16,7 @@ export function MovementForm() {
   const [state, action, pending] = useActionState(addMovementAction, undefined);
   return (
     <form onSubmit={keepValues(action)} className="@container flex flex-col gap-4">
-      <FormError message={state?.error} />
+      <FormError message={state?.error} revealKey={state} />
       <FormSuccess message={state?.ok} />
       {/* Breite nach Karte (steht auf dem iPad halb breit neben dem Kassenbestand), nicht nach Bildschirm */}
       <div className="grid items-start gap-4 @sm:grid-cols-2 @2xl:grid-cols-3">
@@ -41,10 +43,27 @@ export function MovementForm() {
 
 const CLOSE_STEPS = ["Zählen", "Prüfen", "Abschließen"] as const;
 
+/** Stückzahl aus dem Zählfeld wie der Server (ganze Zahl ≥ 0); alles andere zählt erst nach der Korrektur mit */
+const pieces = (v: string | undefined) => {
+  const n = Number(v || 0);
+  return Number.isInteger(n) && n > 0 ? n : 0;
+};
+
+const OPENING_MSG = "Bitte einen Betrag ab 0 € eingeben, z. B. 100,00 – oder das Feld leer lassen.";
+/** Anfangsbestand gültig? (leer = 0 €, sonst Betrag von 0 bis 100.000 € – Grenzen wie closingInput auf dem Server) */
+const openingValid = (v: string) => {
+  if (!v.trim()) return true;
+  const c = parseMoney(v);
+  return c !== null && c >= 0 && c <= 10_000_000;
+};
+
 /**
  * Tagesabschluss (Z-Bon) als geführter Ablauf in einem Formular: 1 Zählen (Zählprotokoll) → 2 Prüfen (Soll, gezählt,
  * Differenz – erst jetzt, nicht schon vor dem Zählen) → 3 Abschließen (Bestätigung). Alle Felder bleiben im Formular
  * (ausgeblendete Schritte per `hidden`), abgeschickt wird wie bisher; die Kassenlogik (closeDayAction) ist unverändert.
+ * Weiter geht es nur, wenn alle Eingaben des sichtbaren Schritts gültig sind. Das Formular ist `noValidate`: der Browser
+ * könnte ein ungültiges Feld in einem ausgeblendeten Schritt nicht zeigen und bräche das Absenden stumm ab – stattdessen
+ * springt submit() zum betroffenen Schritt und meldet das Feld dort.
  * Das Zählprotokoll je Schein/Münze bleibt Pflichtweg: der Abschluss speichert die Stückzahlen, eine bloße Summe
  * ließe sich darin nicht wahrheitsgemäß ablegen.
  */
@@ -66,17 +85,23 @@ export function CloseDayForm({
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [opening, setOpening] = useState("");
   const [step, setStep] = useState(0);
-  const checkRef = useRef<HTMLDivElement>(null);
+  const panels = useRef<(HTMLDivElement | null)[]>([]);
   const headRef = useRef<HTMLHeadingElement>(null);
-  const counted = useMemo(() => DENOMINATIONS.reduce((s, d) => s + d * (Number.parseInt(counts[d] ?? "", 10) || 0), 0), [counts]);
+  const counted = useMemo(() => DENOMINATIONS.reduce((s, d) => s + d * pieces(counts[d]), 0), [counts]);
   const anyCounted = DENOMINATIONS.some((d) => (counts[d] ?? "") !== "");
-  const openingValue = needsOpening ? Math.round((Number(opening.replace(/\./g, "").replace(",", ".")) || 0) * 100) : openingCents;
+  const openingValue = needsOpening ? (parseMoney(opening) ?? 0) : openingCents;
   const expected = openingValue + expectedWithoutOpeningCents;
   const diff = counted - expected;
+  /** erstes ungültiges Feld eines Schritts (auch wenn der Schritt gerade ausgeblendet ist) */
+  const firstInvalid = (i: number) =>
+    Array.from(panels.current[i]?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? []).find((el) => {
+      if (el.name === "opening") el.setCustomValidity(openingValid(el.value) ? "" : OPENING_MSG);
+      return !el.checkValidity();
+    });
   const go = (next: number) => {
-    // Schritt 2 → 3: Pflichtangaben des Prüf-Schritts (Buchungstag, Begründung) prüfen, solange sie sichtbar sind
-    if (next > step && step === 1) {
-      const invalid = Array.from(checkRef.current?.querySelectorAll<HTMLInputElement>("input") ?? []).find((el) => !el.checkValidity());
+    // vor jedem Weiterschalten alle Eingaben des sichtbaren Schritts prüfen (Stückzahlen, Anfangsbestand, Tag, Begründung)
+    if (next > step) {
+      const invalid = firstInvalid(step);
       if (invalid) {
         invalid.reportValidity();
         return;
@@ -85,9 +110,20 @@ export function CloseDayForm({
     setStep(next);
     requestAnimationFrame(() => headRef.current?.focus());
   };
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    for (let i = 0; i < CLOSE_STEPS.length; i++) {
+      const invalid = firstInvalid(i);
+      if (!invalid) continue;
+      e.preventDefault();
+      flushSync(() => setStep(i));
+      invalid.reportValidity();
+      return;
+    }
+    keepValues(action)(e);
+  };
   return (
-    <form onSubmit={keepValues(action)} className="flex flex-col gap-4">
-      <FormError message={state?.error} />
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <FormError message={state?.error} revealKey={state} />
       <Card>
         <ol aria-label="Schritte des Tagesabschlusses" className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold">
           {CLOSE_STEPS.map((label, i) => (
@@ -107,18 +143,21 @@ export function CloseDayForm({
           {step === 0 ? "1 · Bargeld zählen" : step === 1 ? "2 · Prüfen" : "3 · Abschließen"}
         </h3>
 
-        <div hidden={step !== 0}>
+        <div hidden={step !== 0} ref={(el) => void (panels.current[0] = el)}>
           <p className="mb-4 text-sm text-muted">Trag je Schein und Münze die Stückzahl ein – leere Felder zählen als 0.</p>
           {needsOpening ? (
             <div className="mb-4 max-w-sm">
               <Field label="Anfangsbestand (€)" hint="Nur beim ersten Abschluss: Wechselgeld, das zu Beginn in der Kasse lag. Danach wird der gezählte Bestand übernommen.">
-                <Input name="opening" inputMode="decimal" placeholder="100,00" value={opening} onChange={(e) => setOpening(e.target.value)} />
+                <Input name="opening" inputMode="decimal" placeholder="100,00" value={opening} onChange={(e) => {
+                    e.target.setCustomValidity("");
+                    setOpening(e.target.value);
+                  }} />
               </Field>
             </div>
           ) : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {DENOMINATIONS.map((d) => {
-              const n = Number.parseInt(counts[d] ?? "", 10) || 0;
+              const n = pieces(counts[d]);
               return (
                 <Field key={d} label={`${isNote(d) ? "Schein" : "Münze"} ${denominationLabel(d)}`}>
                   <Input
@@ -144,7 +183,7 @@ export function CloseDayForm({
           </p>
         </div>
 
-        <div hidden={step !== 1} ref={checkRef}>
+        <div hidden={step !== 1} ref={(el) => void (panels.current[1] = el)}>
           {!anyCounted ? <p className="mb-3 text-sm text-muted">Du hast nichts eingetragen – der gezählte Bestand ist damit 0,00 €.</p> : null}
           <dl className="grid grid-cols-1 gap-3 text-[15px] sm:grid-cols-3">
             <div className="rounded-xl bg-surface-2 p-3"><dt className="text-sm text-muted">Soll laut PodoHero</dt><dd className="font-display text-2xl font-semibold tabular-nums">{fmt(expected)}</dd></div>
@@ -171,7 +210,7 @@ export function CloseDayForm({
           </div>
         </div>
 
-        <div hidden={step !== 2}>
+        <div hidden={step !== 2} ref={(el) => void (panels.current[2] = el)}>
           <p className="mb-4 text-[15px]">
             Gezählt <strong className="tabular-nums">{fmt(counted)}</strong> · Soll <strong className="tabular-nums">{fmt(expected)}</strong> · Differenz{" "}
             <strong className="tabular-nums">{diff > 0 ? "+" : ""}{fmt(diff)}</strong>
@@ -180,7 +219,7 @@ export function CloseDayForm({
             <Textarea name="note" maxLength={500} />
           </Field>
           <div className="mt-4">
-            <Checkbox name="confirm" label="Bestand gezählt. Mir ist klar: Der Abschluss ist endgültig, Zahlungen dieses Tages sind danach gesperrt." required={step === 2} />
+            <Checkbox name="confirm" label="Bestand gezählt. Mir ist klar: Der Abschluss ist endgültig, Zahlungen dieses Tages sind danach gesperrt." required />
           </div>
         </div>
 
@@ -217,7 +256,7 @@ export function ExternalRegisterForm({ active }: { active: boolean }) {
       }}
       className="mt-3 flex flex-col gap-3"
     >
-      <FormError message={state?.error} />
+      <FormError message={state?.error} revealKey={state} />
       <FormSuccess message={state?.ok} />
       <input type="hidden" name="on" value={active ? "0" : "1"} />
       <Field

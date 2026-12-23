@@ -232,6 +232,7 @@ export default async function CalendarPage(props: PageProps<"/kalender">) {
               ? (place) => <RasterSelect slot={calendarSlotOf(session?.user.prefs)} editable back={`/kalender?ansicht=${view}&datum=${day}${optKeep}`} wide={place === "menu"} switchToFull />
               : null
           }
+          waitlistHref={auth.can("appointments.write") ? "/kalender/warteliste" : null}
           blockHref={canCreateBlocks(auth) ? `/kalender/sperrzeit/neu?datum=${day}` : null}
           newHref={canWrite ? `/kalender/neu?datum=${day}` : null}
         />
@@ -394,6 +395,7 @@ async function FullPage({
           modeSwitch={(place) => <ModeSwitch mode="full" day={day} ansicht={view} persist={persist} optKeep={optKeep} wide={place === "menu"} />}
           panel={(place) => panel(view, place)}
           raster={view === "monat" ? null : (place) => <RasterSelect slot={slot} editable={canSetCalendarSlot(auth)} back={calHref({})} wide={place === "menu"} />}
+          waitlistHref={auth.can("appointments.write") ? "/kalender/warteliste" : null}
           blockHref={canCreateBlocks(auth) ? `/kalender/sperrzeit/neu?datum=${day}` : null}
           newHref={canWrite ? `/kalender/neu?datum=${day}` : null}
         />

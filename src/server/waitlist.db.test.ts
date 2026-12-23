@@ -352,6 +352,52 @@ function futureWeekday(minDays: number) {
     }
   });
 
+  it("A-01/A-02: Vorschau nach der Absage trifft dieselbe Auswahl wie der Versand; Übersicht zeigt Wartende und laufende Angebote", async () => {
+    const org = await f.org();
+    const other = await f.org();
+    const authOf = (o: string, can: (p: string) => boolean = () => true) => ({ organization: { id: o }, user: { id: "x", name: "Test" }, support: null, can }) as never;
+    const auth = authOf(org);
+    const url = { baseUrl: deps.baseUrl };
+    const mail = await f.patient(org, { firstName: "Mia", lastName: "Mail", email: "mia@example.org", preferredChannel: "email" });
+    const call = await f.patient(org, { firstName: "Tom", lastName: "Telefon", phoneMobile: "0151 3333333" });
+    const gone = await f.patient(org, { firstName: "Arno", lastName: "Archiv", email: "arno@example.org", preferredChannel: "email" });
+    await f.consent(org, mail, "email_reminders");
+    await f.consent(org, gone, "email_reminders");
+    await f.asOrg(org, (c) => c.query("update patients set archived_at = now() where id = $1", [gone]));
+    const id = await appt(org, null, berlinToUtc(futureWeekday(4), "10:00"), 40);
+    // leere Warteliste bzw. nicht abgesagt → keine Aussage
+    expect(await wl.previewFreedSlot(auth, id, url)).toBeNull();
+    await waitFor(org, mail, { dayparts: ["morning"] }, 9);
+    await waitFor(org, call, null, 4);
+    await waitFor(org, gone, null, 20);
+    expect(await wl.previewFreedSlot(auth, id, url)).toBeNull();
+    await f.asOrg(org, (c) => c.query("update appointments set status='cancelled' where id=$1", [id]));
+    sent.length = 0;
+    expect(await wl.previewFreedSlot(auth, id, url)).toEqual({ offers: 1, calls: 1 });
+    // ohne HTTPS-Adresse wird nichts verschickt → nichts ankündigen; fremde Praxis sieht den Termin nicht
+    expect(await wl.previewFreedSlot(auth, id, { baseUrl: "http://praxis.test" })).toBeNull();
+    expect(await wl.previewFreedSlot(authOf(other), id, url)).toBeNull();
+    await expect(wl.previewFreedSlot(authOf(org, () => false), id, url)).rejects.toThrow();
+    // nur gelesen: nichts verschickt, keine Links, keine Protokolleinträge
+    expect(sent).toHaveLength(0);
+    expect((await f.pool.query("select 1 from patient_links where organization_id = $1", [org])).rowCount).toBe(0);
+    expect((await f.asOrg(org, (c) => c.query("select 1 from reminder_log where organization_id = $1", [org]))).rowCount).toBe(0);
+
+    expect((await wl.waitlistOverview(auth)).map((e) => [e.name, e.phone])).toEqual([["Mia Mail", null], ["Tom Telefon", "0151 3333333"]]);
+    expect((await wl.waitlistOverview(authOf(org, (p) => p === "appointments.write"))).every((e) => e.phone === null)).toBe(true);
+    expect(await wl.waitlistOverview(authOf(other))).toEqual([]);
+    expect(await wl.openOffers(auth)).toEqual([]);
+
+    expect(await wl.offerFreedSlot(org, id, deps)).toMatchObject({ offered: 1, manual: 1 });
+    expect(await wl.openOffers(auth)).toMatchObject([{ patientId: mail, appointmentId: id, channel: "email", status: "sent" }]);
+    expect(await wl.openOffers(authOf(other))).toEqual([]);
+    // schon angeboten → niemand Neues passt
+    expect(await wl.previewFreedSlot(auth, id, url)).toEqual({ offers: 0, calls: 0 });
+    // Praxis vergibt die Zeit selbst wieder → kein laufendes Angebot mehr
+    await f.asOrg(org, (c) => c.query("update appointments set status='planned' where id=$1", [id]));
+    expect(await wl.openOffers(auth)).toEqual([]);
+  });
+
   it("AppSec N2: keine neuen Wartelisten-Angebote im Nur-Lesen-Modus oder nach Löschantrag", async () => {
     for (const block of ["update organizations set plan = 'trial', subscription_status = 'trialing', trial_ends_at = now() - interval '1 day' where id = $1", "update organizations set deletion_requested_at = now() where id = $1"]) {
       const org = await f.org();

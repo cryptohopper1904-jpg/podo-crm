@@ -54,7 +54,7 @@ export function StatsFilter({
       {therapists && therapists.length > 1 ? (
         <label className="flex min-w-44 flex-col gap-1.5">
           <span className="text-sm font-medium">Behandler:in</span>
-          <select name="behandler" defaultValue={therapistId ?? ""} className="h-11 rounded-xl border border-border bg-surface px-3.5 pr-8 text-[15px] text-text">
+          <select name="behandler" defaultValue={therapistId ?? ""} className="h-11 rounded-xl border border-border-input bg-surface px-3.5 pr-8 text-[15px] text-text">
             <option value="">Alle</option>
             {therapists.map((t) => (
               <option key={t.id} value={t.id}>

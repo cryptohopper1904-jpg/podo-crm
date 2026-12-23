@@ -21,7 +21,7 @@ function RoleForm({ id, role, idPrefix = "" }: { id: string; role: (typeof ROLES
     <form action={updateMemberAction} className="flex flex-wrap gap-2">
       <input type="hidden" name="id" value={id} />
       <label className="sr-only" htmlFor={`${idPrefix}role-${id}`}>Rolle</label>
-      <select id={`${idPrefix}role-${id}`} name="role" defaultValue={role} className="h-11 min-w-0 rounded-xl border border-border bg-surface px-3 text-[15px]">
+      <select id={`${idPrefix}role-${id}`} name="role" defaultValue={role} className="h-11 min-w-0 rounded-xl border border-border-input bg-surface px-3 text-[15px]">
         {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
       </select>
       <button className="h-11 rounded-xl px-3 text-sm font-semibold text-primary hover:bg-surface-2">ändern</button>

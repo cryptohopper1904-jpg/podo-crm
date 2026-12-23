@@ -67,12 +67,12 @@ export default async function MaterialsPage(props: PageProps<"/hygiene/material"
                   <td>
                     {m.supplier ?? "–"}
                     {url ? (
-                      <a href={url} target="_blank" rel="noopener noreferrer" className="ml-2 inline-flex items-center gap-1 text-sm font-semibold text-primary">
+                      <a href={url} target="_blank" rel="noopener noreferrer" className="touch-target ml-2 inline-flex items-center gap-1 text-sm font-semibold text-primary">
                         bestellen <ExternalLink size={14} aria-hidden />
                       </a>
                     ) : null}
                   </td>
-                  <td>{edit ? <Link href={{ pathname: "/hygiene/material", query: { edit: m.id } }} className="text-sm font-semibold text-primary">bearbeiten</Link> : null}</td>
+                  <td>{edit ? <Link href={{ pathname: "/hygiene/material", query: { edit: m.id } }} className="touch-target text-sm font-semibold text-primary">bearbeiten</Link> : null}</td>
                 </tr>
               );
             })}

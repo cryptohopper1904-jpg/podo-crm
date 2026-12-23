@@ -92,7 +92,7 @@ const printCss = (runningHead: string, draft: boolean, blocked: boolean) => `
   main { padding: 0 !important; }
   .invoice-sheet { border: 0 !important; border-radius: 0 !important; padding: 0 !important; max-width: none !important; width: auto !important; }
   .invoice-sheet, .invoice-sheet * { color: #000 !important; background: transparent !important; border-color: #bbb !important; }
-  .invoice-sheet .print-table-wrap { overflow: visible !important; }
+  .invoice-sheet .print-table-wrap, .invoice-sheet .print-table-wrap .podo-scroll { overflow: visible !important; }
   .invoice-sheet table { min-width: 0 !important; }
   .invoice-sheet thead { display: table-header-group; }
   .invoice-sheet tr, .invoice-sheet .print-keep { break-inside: avoid; page-break-inside: avoid; }
@@ -176,18 +176,18 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
           <Badge tone={INVOICE_STATUS_TONE[inv.status]}>{INVOICE_STATUS_LABEL[inv.status]}</Badge>
           <Badge tone="info">{INVOICE_KIND_LABEL[inv.kind]}</Badge>
           {data.cancelledBy ? (
-            <Link href={`/rechnungen/${data.cancelledBy.id}`} className="text-sm font-semibold text-primary underline">
+            <Link href={`/rechnungen/${data.cancelledBy.id}`} className="touch-target text-sm font-semibold text-primary underline">
               storniert durch {data.cancelledBy.number}
             </Link>
           ) : null}
           {data.cancels ? (
-            <Link href={`/rechnungen/${data.cancels.id}`} className="text-sm font-semibold text-primary underline">
+            <Link href={`/rechnungen/${data.cancels.id}`} className="touch-target text-sm font-semibold text-primary underline">
               Storno zu {data.cancels.number}
             </Link>
           ) : null}
           {inv.kind === "deposit" ? (
             data.creditedTo && data.creditedTo.status !== "cancelled" ? (
-              <Link href={`/rechnungen/${data.creditedTo.id}`} className="text-sm font-semibold text-primary underline">
+              <Link href={`/rechnungen/${data.creditedTo.id}`} className="touch-target text-sm font-semibold text-primary underline">
                 angerechnet auf {data.creditedTo.number}
               </Link>
             ) : inv.status === "paid" ? (
@@ -195,7 +195,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
             ) : null
           ) : null}
           {inv.kind === "receipt" && data.creditedTo && data.creditedTo.status !== "cancelled" ? (
-            <Link href={`/rechnungen/${data.creditedTo.id}`} className="text-sm font-semibold text-primary underline">
+            <Link href={`/rechnungen/${data.creditedTo.id}`} className="touch-target text-sm font-semibold text-primary underline">
               angerechnet auf Sammelrechnung {data.creditedTo.number}
             </Link>
           ) : null}
@@ -423,7 +423,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
                   <td className="text-right tabular-nums">{qty(l.quantity)}</td>
                   <td className="text-right tabular-nums">{qty(l.factor)}</td>
                   <td className="text-right tabular-nums">{money(l.unitPriceCents)}</td>
-                  <td className="text-right tabular-nums">{l.vatRate} %</td>
+                  <td className="whitespace-nowrap text-right tabular-nums">{l.vatRate} %</td>
                   <td className="text-right tabular-nums">{money(l.totalCents)}</td>
                 </tr>
               ))}

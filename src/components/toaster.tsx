@@ -18,8 +18,8 @@ import { createRoot } from "react-dom/client";
  * Bottom-Navigation, Home-Leiste (Safe-Area) und einer klebenden Formular-Aktionsleiste.
  */
 export type ToastTone = "success" | "error" | "info";
-export type ToastOptions = { tone?: ToastTone; action?: { label: string; onClick: () => void }; duration?: number };
-export type ToastItem = { id: number; message: string; tone: ToastTone; action?: ToastOptions["action"]; duration: number };
+export type ToastOptions = { tone?: ToastTone; action?: { label: string; onClick: () => void }; /** Verweis im Text, z. B. „Ansehen“ */ link?: { label: string; href: string }; duration?: number };
+export type ToastItem = { id: number; message: string; tone: ToastTone; action?: ToastOptions["action"]; link?: ToastOptions["link"]; duration: number };
 
 let items: ToastItem[] = [];
 let nextId = 1;
@@ -32,11 +32,22 @@ const subscribe = (l: () => void) => {
 const snapshot = () => items;
 const empty: ToastItem[] = [];
 
-/** höchstens so viele Meldungen gleichzeitig (älteste fällt weg) */
+/**
+ * Höchstens so viele Meldungen gleichzeitig. Weichen muss die älteste Erfolgs-/Info-Meldung – ein Fehler bleibt, bis er
+ * geschlossen wird oder MAX_TOASTS neuere Fehler da sind. Stehen schon MAX_TOASTS Fehler, kommt die neue Erfolgsmeldung
+ * (mit „Rückgängig“) als eine zusätzliche dazu.
+ */
 export const MAX_TOASTS = 3;
 
 export function addToast(list: ToastItem[], item: ToastItem): ToastItem[] {
-  return [...list, item].slice(-MAX_TOASTS);
+  const next = [...list, item];
+  while (next.length > MAX_TOASTS) {
+    const old = next.findIndex((t) => t !== item && t.tone !== "error");
+    if (old >= 0) next.splice(old, 1);
+    else if (item.tone === "error") next.shift();
+    else break;
+  }
+  return next;
 }
 
 /**
@@ -62,7 +73,7 @@ export function toast(message: string, opts: ToastOptions = {}): number {
   const tone = opts.tone ?? "success";
   // Fehler laufen nicht ab (duration 0 = nur der Schließen-Knopf) – wer langsam liest oder vergrößert, verpasst sie sonst
   // (WCAG 2.2.1); alle anderen Meldungen bleiben mindestens 8 s (Hover/Fokus pausiert zusätzlich).
-  const item: ToastItem = { id, message, tone, action: opts.action, duration: tone === "error" ? 0 : Math.max(8000, opts.duration ?? 8000) };
+  const item: ToastItem = { id, message, tone, action: opts.action, link: opts.link, duration: tone === "error" ? 0 : Math.max(8000, opts.duration ?? 8000) };
   // Frisch angelegte Live-Region: Meldung einen Moment später einfügen, sonst lesen Screenreader sie nicht vor
   const fresh = ensureMounted();
   const push = () => {
@@ -123,7 +134,16 @@ function ToastCard({ t }: { t: ToastItem }) {
       className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border border-border bg-surface py-1 pr-1 pl-4 text-[15px] text-text shadow-lg motion-safe:animate-rise"
     >
       <Icon size={18} aria-hidden className={clsx("shrink-0", t.tone === "error" ? "text-danger" : t.tone === "info" ? "text-muted" : "text-primary")} />
-      <p className="min-w-0 flex-1 py-2.5">{t.message}</p>
+      <p className="min-w-0 flex-1 py-2.5">
+        {t.message}
+        {t.link ? (
+          <>
+            {" "}
+            {/* einfacher Link: die Fläche ist eine eigene React-Wurzel ohne den Router der App */}
+            <a href={t.link.href} className="touch-target font-semibold text-primary underline">{t.link.label}</a>
+          </>
+        ) : null}
+      </p>
       {t.action ? (
         <button
           type="button"

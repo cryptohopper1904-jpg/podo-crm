@@ -151,23 +151,27 @@ export function Notice({
         {title ? <p className="font-semibold">{title}</p> : null}
         {children ? <div className={title ? "mt-1" : undefined}>{children}</div> : null}
       </div>
-      {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
+      {action ? <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
     </div>
   );
 }
 
+/** Schriftgröße einer Kennzahl nach Kachelbreite und Zeichenzahl (Ziffern in Space Grotesk ≈ 0,6 em breit) */
+const statFontSize = (chars: number) => `clamp(0.875rem, ${Math.min(15, 165 / Math.max(chars, 1)).toFixed(2)}cqi, 1.875rem)`;
+
 /**
- * Kennzahl-Kachel. Der Wert passt sich der Kachelbreite an (Container Query: 15 % der Innenbreite, 24–30 px), damit
- * Beträge wie „54.962,60 €“ auch in schmalen Kacheln (4er-Reihe neben der Navigation auf dem iPad) nicht über den Rand
- * laufen; als letzte Rettung darf der Wert umbrechen statt überzulaufen.
+ * Kennzahl-Kachel. Der Wert passt sich der Kachelbreite an (Container Query: höchstens 15 % der Innenbreite, 14–30 px;
+ * ab 12 Zeichen entsprechend kleiner), damit Beträge wie „12.345,60 €“ auch in schmalen Kacheln (zwei nebeneinander auf dem
+ * Handy) in einer Zeile bleiben und nicht über den Rand laufen.
  * Farbe: `neutral` ist der Normalfall, `primary` die eine Leitkennzahl der Seite; `warn`/`accent` nur, wenn der Wert
  * eine Handlung verlangt (z. B. offene Posten > 0) – sonst `neutral`. `href` macht die ganze Kachel zum Link.
  */
 export function Stat({ label, value, sub, tone = "primary", href }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone; href?: ComponentProps<typeof Link>["href"] }) {
+  const chars = typeof value === "string" ? value.length : 0;
   const body = (
     <>
       <p className="text-sm font-medium">{label}</p>
-      <p className={cx("mt-2 font-display text-[clamp(1.5rem,15cqi,1.875rem)] leading-tight font-bold tabular-nums [overflow-wrap:anywhere]", tone === "neutral" && "text-text")}>{value}</p>
+      <p data-stat-value style={{ fontSize: statFontSize(chars) }} className={cx("mt-2 font-display leading-tight font-bold whitespace-nowrap tabular-nums", tone === "neutral" && "text-text")}>{value}</p>
       {sub ? <p className="mt-1 text-[13px]">{sub}</p> : null}
     </>
   );

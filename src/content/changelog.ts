@@ -29,10 +29,11 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-23",
     title: "Aufgeräumt: ruhigere Startseite, geführter Tagesabschluss, besser lesbar",
     items: [
-      { tag: "verbessert", text: "Heute: Die Kennzahlen führen per Tipp direkt zu Kalender, Kasse, Rechnungen und Posteingang. Bei erledigten Terminen steht „Quittung“ gleich in der Zeile. Der Vertrags-Hinweis (AVV) ist nur noch eine Zeile, die Schnittstellen-Karte meldet sich nur noch bei Fehlern oder echten Verbindungen.", href: "/heute" },
+      { tag: "verbessert", text: "Heute: Die Kennzahlen führen per Tipp direkt zu Kalender, Kasse, Rechnungen und Posteingang. Bei erledigten Terminen steht „Quittung“ gleich in der Zeile – auch unter „Behandlung“. Der Vertrags-Hinweis (AVV) ist kürzer, die Schnittstellen-Karte meldet sich nur noch bei Fehlern oder echten Verbindungen.", href: "/heute" },
       { tag: "verbessert", text: "Terminliste: Normale Termine sind neutral, erledigte grün, Hausbesuche gelb – Rot gibt es nur noch bei Problemen. „Nicht da“ und „Absagen“ liegen im Menü „⋯“, auf dem Handy steht die Uhrzeit über dem Namen." },
       { tag: "verbessert", text: "Kasse: Den Tagesabschluss startest du oben mit einem Knopf und gehst ihn in drei Schritten durch – Zählen, Prüfen, Abschließen. Die Differenz siehst du erst nach dem Zählen. Auf dem Handy sind die Zahlungen als Liste lesbar.", href: "/kasse" },
       { tag: "neu", text: "Verordnungen: „Verordnung erfassen“ direkt in der Übersicht (mit Patientensuche). Jede Verordnung zeigt, wo sie steht: erfasst, in Behandlung (z. B. 2 von 6), abgeschlossen, abrechnungsreif, abgerechnet.", href: "/verordnungen" },
+      { tag: "neu", text: "Warteliste auf einen Blick: Im Kalender siehst du jetzt, wer wartet, seit wann und welche Angebote gerade laufen – mit „Anrufen“ und „Erledigt“. Nach einer Absage sagt dir die Meldung gleich, ob jemand passt.", href: "/kalender/warteliste" },
       { tag: "verbessert", text: "Neuer Termin: Leistungen stehen mit vollem Namen da statt als Kürzel. Neue Rechnung: ein Suchfeld für die Patient:in, und jede Belegart sagt kurz, wofür sie ist." },
       { tag: "verbessert", text: "Online-Buchung für deine Patient:innen: größere Schrift, „Termin anfragen“ statt „buchen“, Festnetznummern sind erlaubt, und die Bestätigung nennt Wunschtag und Uhrzeit." },
       { tag: "neu", text: "Neue Praxen starten mit der Ansicht „Einfach“ und richten im Assistenten auch gleich die Öffnungszeiten ein. Deine bisherige Ansicht bleibt unverändert.", href: "/einstellungen/ansicht" },

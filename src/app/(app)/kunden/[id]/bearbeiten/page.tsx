@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui";
+import { contentNarrow, PageHeader } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { isPrivateOnly } from "@/lib/features";
 import { fullName } from "@/lib/format";
@@ -17,7 +17,7 @@ export default async function EditPatientPage(props: PageProps<"/kunden/[id]/bea
   if (!data) notFound();
   const status = auth.role === "owner" && !auth.support ? await deletionStatus(auth, id) : null;
   return (
-    <div className="max-w-7xl">
+    <div className={contentNarrow}>
       <PageHeader title={fullName(data.patient)} subtitle={`Patient #${data.patient.number} bearbeiten`} back={{ href: `/kunden/${id}`, label: `Akte ${fullName(data.patient)}` }} />
       <PatientForm patient={data.patient} privateOnly={isPrivateOnly(auth.organization)} />
       {status ? <DeletePatientCard id={id} number={data.patient.number} status={status} /> : null}

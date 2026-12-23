@@ -90,7 +90,7 @@ export function SignatureField({ patientName, compact = false, onChange }: { pat
               onPointerCancel={up}
               onPointerLeave={up}
               aria-label="Unterschriftsfeld – mit Finger oder Stift unterschreiben"
-              className={cx("w-full touch-none rounded-xl border-2 border-dashed border-border bg-white", compact ? "h-28" : "h-40")}
+              className={cx("w-full touch-none rounded-xl border-2 border-dashed border-border-input bg-white", compact ? "h-28" : "h-40")}
             />
             {!data ? <span className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-xs text-[#525252]">Hier unterschreiben</span> : null}
           </div>

@@ -141,7 +141,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
         <section className="mb-8">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-display text-xl font-semibold">{editing ? "Verordnung bearbeiten" : "Neue Verordnung"}</h2>
-            <Link href={`/kunden/${id}/verordnungen`} className="text-sm font-semibold text-primary">Abbrechen</Link>
+            <Link href={`/kunden/${id}/verordnungen`} className="touch-target text-sm font-semibold text-primary">Abbrechen</Link>
           </div>
           <PrescriptionForm
             patientId={id}

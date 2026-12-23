@@ -13,8 +13,8 @@ export function FollowUpRequestForm({ prescriptionId, patientId }: { prescriptio
       <input type="hidden" name="prescriptionId" value={prescriptionId} />
       <input type="hidden" name="patientId" value={patientId} />
       <FormError message={state?.error} revealKey={state} />
-      <input name="note" maxLength={300} placeholder="Notiz (optional, z. B. per Fax)" aria-label="Notiz zur Anforderung" className="h-9 min-w-48 flex-1 rounded-lg border border-border bg-surface px-2 text-sm" />
-      <button type="submit" disabled={pending} className="text-sm font-semibold text-primary">{pending ? "…" : "als angefordert vermerken"}</button>
+      <input name="note" maxLength={300} placeholder="Notiz (optional, z. B. per Fax)" aria-label="Notiz zur Anforderung" className="h-11 min-w-48 flex-1 rounded-xl border border-border-input bg-surface px-3 text-sm" />
+      <button type="submit" disabled={pending} className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">{pending ? "…" : "als angefordert vermerken"}</button>
     </form>
   );
 }

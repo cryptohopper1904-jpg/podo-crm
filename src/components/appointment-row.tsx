@@ -54,6 +54,8 @@ export function statusBarCls(a: { status: string; homeVisit: boolean }, overlap:
  * Aktionen: eine umbrechende Zeile, Hauptaktion zuerst (Dokumentieren bzw. Quittung), dann Anamnese · Ändern/Details · Losfahren;
  * die seltenen „Nicht da“/„Absagen“ liegen im „⋯“-Menü (more-menu.tsx, tastaturbedienbar) und zeigen danach eine
  * Meldung mit „Rückgängig“ (status-buttons.tsx).
+ * Offenes Menü: die Zeile wird angehoben (z-10) – `@container` bildet je Zeile einen eigenen Stapelkontext, sonst läge das
+ * Menü unter der folgenden Zeile.
  * Die Umbrüche hängen an der Breite der Liste (Container-Query), nicht des Fensters – so brechen alle Zeilen
  * einer Liste gleich um.
  */
@@ -97,7 +99,7 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
   const hasMarks = markKinds(mark).length > 0 || (therapistBadge && !!row.therapist);
   const label = `${timeDe(a.startsAt)} ${who}`.trim();
   return (
-    <div data-appt-row data-cancelled={cancelled || undefined} className="@container border-t border-border py-3 first:border-t-0">
+    <div data-appt-row data-cancelled={cancelled || undefined} className="@container border-t border-border py-3 first:border-t-0 has-[[data-more-menu]:not([hidden])]:relative has-[[data-more-menu]:not([hidden])]:z-10">
       <div className="grid grid-cols-[4px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 @xl:grid-cols-[6.75rem_4px_minmax(0,1fr)_7.5rem] @xl:gap-y-2 @min-[62.5rem]:grid-cols-[6.75rem_4px_minmax(10rem,1fr)_7.5rem_28.5rem]">
         <span
           data-status-bar

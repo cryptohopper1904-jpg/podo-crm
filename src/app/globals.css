@@ -407,6 +407,14 @@ input::-webkit-calendar-picker-indicator:hover {
   .no-print {
     display: none !important;
   }
+  /* Scrollbereiche (ScrollArea: äußere Hülle und innerer Container) drucken den ganzen Inhalt statt des sichtbaren Ausschnitts */
+  .podo-scroll,
+  :has(> .podo-scroll) {
+    overflow: visible !important;
+  }
+  .podo-scroll-shade {
+    display: none !important;
+  }
   body {
     background: #fff;
     color: #000;

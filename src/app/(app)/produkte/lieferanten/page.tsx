@@ -47,7 +47,7 @@ export default async function SuppliersPage(props: PageProps<"/produkte/lieferan
                   <td>
                     {manage ? (
                       <div className="flex items-center gap-3">
-                        <Link href={{ pathname: "/produkte/lieferanten", query: { edit: s.id } }} className="text-sm font-semibold text-primary">bearbeiten</Link>
+                        <Link href={{ pathname: "/produkte/lieferanten", query: { edit: s.id } }} className="touch-target text-sm font-semibold text-primary">bearbeiten</Link>
                         <form action={setSupplierActiveAction}>
                           <input type="hidden" name="id" value={s.id} />
                           <input type="hidden" name="active" value={s.active ? "0" : "1"} />

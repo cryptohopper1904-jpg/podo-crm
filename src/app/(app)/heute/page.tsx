@@ -38,6 +38,9 @@ import { CHANNEL_LABEL } from "@/lib/reminders";
 
 export const metadata = { title: "Heute" };
 
+/** Link in Kartenkopf und Listen: 44 px hoch */
+const cardLink = "inline-flex min-h-11 items-center text-sm font-semibold text-primary";
+
 const PROVIDER_LABEL: Record<string, string> = {
   lexoffice: "lexoffice", sumup: "SumUp", doctolib: "Doctolib", google_business: "Google", email_imap: "E-Mail", whatsapp: "WhatsApp",
   sms: "SMS", voice_agent: "KI-Telefon", transcription: "Transkription", llm: "KI-Assistent", calendar_ics: "Kalender-Abo", gkv_billing: "GKV-Abrechnung", kim: "KIM",
@@ -177,7 +180,7 @@ export default async function TodayPage(props: PageProps<"/heute">) {
 
       {show.stats ? (
         <section aria-label="Kennzahlen" className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4 max-md:order-3">
-          <Stat label="Termine heute" value={active.length} sub={homeVisits ? `davon ${homeVisits} Hausbesuch${homeVisits > 1 ? "e" : ""}` : "keine Hausbesuche"} tone="primary" href="/kalender" />
+          <Stat label="Termine heute" value={active.length} sub={homeVisits ? `davon ${homeVisits} Hausbesuch${homeVisits > 1 ? "e" : ""}` : "keine Hausbesuche"} tone="primary" href={auth.can("appointments.read") ? "/kalender" : undefined} />
           <Stat label="Heute kassiert" value={money(Number(stats.paidToday.sum))} sub="alle Zahlarten" tone="neutral" href={auth.can("cash.read") ? "/kasse" : auth.can("invoices.read") ? "/rechnungen?filter=paid" : undefined} />
           <Stat
             label="Unbezahlte Rechnungen"
@@ -202,7 +205,7 @@ export default async function TodayPage(props: PageProps<"/heute">) {
 
       <div className="flex flex-wrap items-start gap-6 max-md:contents">
         <Card className="min-w-0 flex-[3_1_480px] max-md:order-2 max-md:mb-6 max-md:flex-none">
-          <CardTitle action={<Link href="/kalender" className="text-sm font-semibold text-primary">Kalender</Link>}>
+          <CardTitle action={auth.can("appointments.read") ? <Link href="/kalender" className={cardLink}>Kalender</Link> : undefined}>
             Heute{show.stats ? null : <span className="ml-2 text-sm font-normal text-muted">{active.length} Termin{active.length === 1 ? "" : "e"}{homeVisits ? ` · ${homeVisits} Hausbesuch${homeVisits > 1 ? "e" : ""}` : ""}</span>}
           </CardTitle>
           {overlaps.size ? (
@@ -213,7 +216,7 @@ export default async function TodayPage(props: PageProps<"/heute">) {
           {feedErrors.length ? (
             <Notice tone="warn" className="mb-3">
               Kalender-Abo {feedErrors.map((f) => `„${f.label}“`).join(", ")}: letzter Abruf fehlgeschlagen –{" "}
-              <Link href="/einstellungen/kalender-abo" className="font-semibold underline">prüfen</Link>
+              <Link href="/einstellungen/kalender-abo" className="touch-target font-semibold underline">prüfen</Link>
             </Notice>
           ) : null}
           {appts.length === 0 ? (
@@ -242,7 +245,7 @@ export default async function TodayPage(props: PageProps<"/heute">) {
         <div className="flex min-w-0 flex-[2_1_320px] flex-col gap-6 max-md:order-4 max-md:mb-6 max-md:flex-none">
           {show.inbox && stats.recent.length ? (
             <Card>
-              <CardTitle action={<Link href="/posteingang" className="text-sm font-semibold text-primary">Alle</Link>}>Posteingang</CardTitle>
+              <CardTitle action={<Link href="/posteingang" className={cardLink}>Alle</Link>}>Posteingang</CardTitle>
               <ul className="flex flex-col gap-3">
                 {stats.recent.map((m) => (
                   <li key={m.id} className="rounded-xl bg-bg p-3">
@@ -257,7 +260,7 @@ export default async function TodayPage(props: PageProps<"/heute">) {
 
           {show.collective && reminderYear && openCollective.length ? (
             <Card className="border-accent/40">
-              <CardTitle action={<Link href={`/rechnungen/sammelrechnungen?jahr=${reminderYear}`} className="text-sm font-semibold text-primary">Alle</Link>}>
+              <CardTitle action={<Link href={`/rechnungen/sammelrechnungen?jahr=${reminderYear}`} className={cardLink}>Alle</Link>}>
                 Sammelrechnungen {reminderYear}
               </CardTitle>
               <p className="mb-3 text-sm text-muted">
@@ -291,7 +294,7 @@ export default async function TodayPage(props: PageProps<"/heute">) {
                   <li key={f.prescriptionId} className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 truncate">{f.name}</span>
                     <span className="text-xs text-muted">{f.hint.replace(" – Folgeverordnung anfordern", "")}</span>
-                    <Link href={`/kunden/${f.patientId}/verordnungen`} className="font-semibold text-primary">Öffnen</Link>
+                    <Link href={`/kunden/${f.patientId}/verordnungen`} className={cardLink}>Öffnen</Link>
                   </li>
                 ))}
               </ul>

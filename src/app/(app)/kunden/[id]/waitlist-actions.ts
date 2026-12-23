@@ -16,11 +16,13 @@ export async function addWaitlistAction(form: FormData) {
     dayparts: form.getAll("daypart").map(String).filter((d): d is Daypart => (DAYPARTS as readonly string[]).includes(d)),
     note: String(form.get("note") ?? "").slice(0, 500),
   });
+  revalidatePath("/kalender/warteliste");
   revalidatePath(`/kunden/${patientId}`);
 }
 
 export async function resolveWaitlistAction(form: FormData) {
   const auth = await requireAuth("appointments.write");
   await resolveWaitlistEntry(auth, String(form.get("id") ?? ""));
+  revalidatePath("/kalender/warteliste");
   revalidatePath(`/kunden/${String(form.get("patientId") ?? "")}`);
 }

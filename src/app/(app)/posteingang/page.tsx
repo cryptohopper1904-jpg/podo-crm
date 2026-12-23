@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { Phone } from "lucide-react";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, LinkButton, Notice, PageHeader, Textarea } from "@/components/ui";
 import { db, withOrg } from "@/db";
 import { appointments, messages, organizations, patients } from "@/db/schema";
 import { requireAuth } from "@/lib/auth/session";
@@ -10,6 +11,7 @@ import { isMockMode } from "@/integrations/registry";
 import { mapSequential } from "@/lib/seq";
 import type { PatientSuggestion } from "@/lib/kim-hints";
 import { kimPatientSuggestions, loadKimConnection } from "@/server/kim";
+import { telHref } from "@/lib/website";
 import { onlineRequestMessageAppointmentId } from "@/lib/online-request";
 import { avvAcceptedAtLeast, RETENTION_MIN_AVV } from "@/lib/legal";
 import { aiReplyChannel, aiReplySettings } from "@/lib/ai-replies";
@@ -36,6 +38,9 @@ type CardProps = {
 function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendingRequest = false, retentionActive = false }: CardProps) {
   const { m, patient } = row;
   const open = m.status === "new" || m.status === "suggested";
+  // Telefon (KI-Telefon, Online-Anfrage nur mit Festnetz): es gibt keinen Versandweg – zurückrufen statt „Antwort senden“
+  const phone = m.channel === "phone";
+  const tel = phone ? telHref(m.fromAddress) : null;
   const matchForm = (
     <ActionForm action={matchPatientAction} variant="secondary" submit="Zuordnen" className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="id" value={m.id} />
@@ -88,6 +93,18 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
             </ActionForm>
           ) : null}
           {/* eine Hauptaktion je Nachricht; „Ohne Antwort erledigt“ steht als leiser Knopf in derselben Zeile (eigenes Formular) */}
+          {phone ? (
+            <ActionForm
+              action={markDoneAction}
+              submit="Erledigt"
+              variant={tel ? "secondary" : "primary"}
+              before={tel ? <LinkButton href={tel}><Phone size={18} aria-hidden /> Anrufen</LinkButton> : undefined}
+            >
+              <input type="hidden" name="id" value={m.id} />
+              {tel ? null : <p className="text-sm text-muted">Keine Rufnummer übermittelt.</p>}
+            </ActionForm>
+          ) : (
+          <>
           <ActionForm action={sendReplyAction} submit="Antwort senden" extra={<Button type="submit" variant="ghost" form={`erledigt-${m.id}`}>Ohne Antwort erledigt</Button>}>
             <input type="hidden" name="id" value={m.id} />
             <Field
@@ -106,6 +123,8 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
           <ActionForm action={markDoneAction} id={`erledigt-${m.id}`} hideSubmit className="-mt-3 flex flex-col gap-2 pt-0 has-[[role]]:mt-0">
             <input type="hidden" name="id" value={m.id} />
           </ActionForm>
+          </>
+          )}
         </div>
       ) : null}
     </Card>

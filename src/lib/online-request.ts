@@ -9,6 +9,9 @@ export const ONLINE_REQUEST_SUBJECT = "Neue Online-Buchung (unbestätigt)";
 /** Kennzeichen echter /buchen-Anfragen: appointments.external_id und messages.thread_key = „online-request:<Termin-ID>“ */
 export const ONLINE_REQUEST_PREFIX = "online-request:";
 
+/** Speicherdauer nicht zugeordneter Online-Anfragen in Monaten (AVV § 3 Nr. 4; Löschlauf: src/server/online-request-retention.ts) */
+export const ONLINE_REQUEST_RETENTION_MONTHS = 6;
+
 export const onlineRequestKey = (appointmentId: string) => `${ONLINE_REQUEST_PREFIX}${appointmentId}`;
 
 /** Termin-ID aus dem Kennzeichen „online-request:<uuid>“, sonst null */

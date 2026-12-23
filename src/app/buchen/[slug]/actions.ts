@@ -115,6 +115,6 @@ export async function bookAction(_: BookingState, form: FormData): Promise<Booki
   await audit({ organizationId: org.id, action: "booking.online", entity: "appointment", entityId: result.appointmentId });
   const wunsch = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d.date}T12:00:00Z`));
   return {
-    ok: `Vielen Dank! Ihre Terminanfrage ist eingegangen: ${svc.name} am ${wunsch} um ${d.time} Uhr. Das ist noch keine feste Buchung: Die Praxis prüft Ihren Wunschtermin und meldet sich so bald wie möglich, in der Regel am nächsten Werktag, unter ${d.phone}${d.email ? " oder per E-Mail" : ""}. Bitte kommen Sie erst, wenn die Praxis den Termin bestätigt hat.`,
+    ok: `Vielen Dank! Ihre Terminanfrage ist eingegangen: ${svc.name} am ${wunsch} um ${d.time} Uhr. Das ist noch keine feste Buchung: Die Praxis prüft Ihren Wunschtermin und meldet sich so bald wie möglich unter ${d.phone}${d.email ? " oder per E-Mail" : ""}. Bitte kommen Sie erst, wenn die Praxis den Termin bestätigt hat.`,
   };
 }

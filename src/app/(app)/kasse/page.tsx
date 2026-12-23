@@ -247,7 +247,7 @@ export default async function KassePage(props: PageProps<"/kasse">) {
                 <td className="text-right tabular-nums">{z.differenceCents ? <Badge tone="accent">{money(z.differenceCents)}</Badge> : money(0)}</td>
                 <td>{z.tse.mode === "fiskaly" ? <Badge tone="primary">TSE</Badge> : <Badge tone="warn">ohne TSE</Badge>}</td>
                 <td>
-                  <a href={`/api/kasse/z-bon/${z.id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline" target="_blank" rel="noopener">
+                  <a href={`/api/kasse/z-bon/${z.id}`} className="touch-target inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline" target="_blank" rel="noopener">
                     <FileText size={16} aria-hidden /> PDF
                   </a>
                 </td>

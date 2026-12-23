@@ -384,9 +384,15 @@ export function InvoiceForm({
     if (k === "receipt" && payments.length === 0 && totals.totalCents > 0) setPayments([newPaymentRow(totals.totalCents)]);
   }
 
+  /** zuletzt gewählte Person (überdauert „ändern“ ohne neue Auswahl) */
+  const lastPatientId = useRef(initialPatient?.id ?? "");
   function choosePatient(id: string) {
     setPatientId(id);
     applyDeposits(kind, id, depositSel);
+    // „ändern“ meldet zuerst "" – erst eine wirklich andere Person bringt ihren Rechnungsempfänger mit; wird dieselbe wieder
+    // gewählt, bleibt der von Hand gesetzte stehen
+    if (!id || id === lastPatientId.current) return;
+    lastPatientId.current = id;
     const p = patients.find((x) => x.id === id);
     if (p) setBillingContactId(p.billingContactId ?? (kind === "collective" ? (p.careHomeId ?? "") : ""));
   }
@@ -472,7 +478,7 @@ export function InvoiceForm({
           <Link href={`/rechnungen/${state.link.id}`} className="underline">{state.link.label}</Link>
         </p>
       ) : (
-        <FormError message={state?.error} />
+        <FormError message={state?.error} revealKey={state} />
       )}
 
       <Card>
@@ -502,13 +508,14 @@ export function InvoiceForm({
             defaultId={patientId}
             name="patientId"
             onChange={choosePatient}
+            error={!pending && !patientId && state?.field === "patientId" ? state.error : null}
             hint={kind === "collective" ? "für die Jahres-Sammelrechnung – oder nur einen Rechnungsempfänger angeben" : "Pflichtangabe"}
           />
           <Field
             label={kind === "collective" ? "Rechnungsempfänger" : "Abweichender Rechnungsempfänger"}
             hint={kind === "collective" ? "z. B. Pflegeheim – Patient oder Rechnungsempfänger angeben" : "z. B. Pflegeheim, Betreuer:in, Angehörige"}
           >
-            <Select name="billingContactId" value={billingContactId} onChange={(e) => setBillingContactId(e.target.value)} required={kind === "collective" && !patientId}>
+            <Select name="billingContactId" value={billingContactId} onChange={(e) => setBillingContactId(e.target.value)} aria-required={kind === "collective" && !patientId}>
               <option value="">– keiner –</option>
               {billingContacts.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>

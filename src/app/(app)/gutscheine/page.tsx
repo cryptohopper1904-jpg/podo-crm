@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { Badge, Empty, LinkButton, PageHeader, Stat, Table } from "@/components/ui";
+import { Badge, Empty, LinkButton, PageHeader, SearchInput, Stat, Table } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { dateDe, money } from "@/lib/format";
 import { listVouchers } from "@/server/vouchers";
@@ -28,14 +28,9 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
       </div>
       <form className="mb-4 flex flex-wrap items-center gap-2">
         <input type="hidden" name="filter" value={filter} />
-        <label className="sr-only" htmlFor="search">Code suchen</label>
-        <input
-          id="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Code, z. B. G2026-0001"
-          className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-surface px-3.5 text-[15px] placeholder:text-muted focus:border-primary focus:outline-none sm:max-w-sm"
-        />
+        <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
+          <SearchInput name="q" defaultValue={q} label="Code suchen" placeholder="Code, z. B. G2026-0001" />
+        </div>
         {[
           { key: "active", label: "Mit Guthaben" },
           { key: "all", label: "Alle" },

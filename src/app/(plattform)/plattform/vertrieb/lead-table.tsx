@@ -125,7 +125,7 @@ export function LeadTable({ leads, campaigns = [] }: { leads: LeadRow[]; campaig
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <button type="button" className="text-sm font-semibold text-primary" onClick={() => setSelected(new Set(allIds))} disabled={!!preview}>Alle {allIds.length} auswählen</button>
           <label className="sr-only" htmlFor="bulk">Sammelaktion</label>
-          <select id="bulk" value={bulk} onChange={(e) => setBulk(e.target.value)} className="h-10 rounded-xl border border-border bg-surface px-3 text-sm" disabled={!!preview}>
+          <select id="bulk" value={bulk} onChange={(e) => setBulk(e.target.value)} className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm" disabled={!!preview}>
             <option value="">Sammelaktion …</option>
             <optgroup label="Status setzen">
               {BULK_STATUSES.map((st) => <option key={st} value={`status:${st}`}>{STATUS_LABEL[st]}</option>)}

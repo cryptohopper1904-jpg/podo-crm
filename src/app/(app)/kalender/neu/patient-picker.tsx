@@ -116,7 +116,7 @@ export function PatientPicker({
               aria-autocomplete="list"
               aria-activedescendant={show && rowCount ? (hits[active] ? `${listId}-${hits[active].id}` : createRow && active === hits.length ? createId : undefined) : undefined}
               aria-invalid={error ? true : undefined}
-              aria-describedby={`${id}-hinweis`}
+              aria-describedby={error ? `${id}-fehler ${id}-hinweis` : `${id}-hinweis`}
               placeholder="Name oder Nummer"
               value={query}
               onChange={(e) => {
@@ -227,7 +227,7 @@ export function PatientPicker({
         <span role="status" className="sr-only">
           {show ? (hits.length ? `${hits.length} Vorschl${hits.length === 1 ? "ag" : "äge"}${createRow ? ", danach „Neu anlegen“" : ""}` : `Keine Patient:in gefunden.${canCreate ? " Neu anlegen möglich." : ""}`) : ""}
         </span>
-        {error ? <span className="text-[13px] leading-5 font-medium text-danger">{error}</span> : null}
+        {error ? <span id={`${id}-fehler`} className="text-[13px] leading-5 font-medium text-danger">{error}</span> : null}
         <span id={`${id}-hinweis`} className={hintCls}>
           {hint}
         </span>
