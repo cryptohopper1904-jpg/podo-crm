@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluatePrescription, priceSnapshot, RULES_VERSION } from "./prescription";
 import { bookableOn, type BackdatablePrescription } from "./prescription-bookable";
-import { startedElsewhereOn, treatmentStart, treatmentStartProblem, treatmentStartUnclear, withTreatmentStart } from "./treatment-start";
+import { askTreatmentStart, startedElsewhereOn, treatmentStart, treatmentStartProblem, treatmentStartUnclear, withTreatmentStart } from "./treatment-start";
 import { bildeAbrechnungsfall } from "@/lib/gkv302/adapter";
 import { snapshotAus } from "@/lib/gkv302/direktabrechnung";
 
@@ -89,5 +89,14 @@ describe("Behandlungsbeginn vor PodoHero", () => {
     expect(ab.fall).toMatchObject({ zuzahlungskennzeichen: "4", pauschaleZuzahlung: true });
     // 18. Geburtstag dazwischen
     expect(fall([], "2009-01-01").abweichungen).toEqual([]);
+  });
+
+  it("„Korrektur nötig“: nach dem Beginn nur fragen, wenn der Betrag davon abhängt", () => {
+    const vo = (issuedAt: string, status = "correction_needed") => ({ rulesVersion: "import-tinana", issuedAt, status, importData: null });
+    const ask = (v: ReturnType<typeof vo>, dates: string[]) => askTreatmentStart(v, { unclear: treatmentStartUnclear(v, dates, "2027-02-01"), receipts: 0 });
+    expect(ask(vo("2027-01-05"), ["2027-01-10"])).toBe(false);
+    expect(ask(vo("2026-12-10"), ["2026-12-15"])).toBe(false);
+    expect(ask(vo("2026-12-10"), ["2027-01-10"])).toBe(true);
+    expect(ask(vo("2027-01-05", "active"), ["2027-01-10"])).toBe(true);
   });
 });

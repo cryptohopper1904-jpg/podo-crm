@@ -499,7 +499,7 @@ export async function savePrescription(
       if (!m) return { error: "Das Foto der Verordnung gehört nicht zu diesem Patienten." };
     }
     const [oldRow] = d.id
-      ? await tx.select({ importData: prescriptions.importData, rulesVersion: prescriptions.rulesVersion, externalRef: prescriptions.externalRef }).from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id), eq(prescriptions.patientId, d.patientId))).for("update")
+      ? await tx.select({ status: prescriptions.status, importData: prescriptions.importData, rulesVersion: prescriptions.rulesVersion, externalRef: prescriptions.externalRef }).from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id), eq(prescriptions.patientId, d.patientId))).for("update")
       : [];
     // Zuzahlung (Schätzung): Preise aus der bundeseinheitlichen Vergütungsliste (Anlage 2) zum heutigen Datum,
     // Altpositionen ohne Listenpreis aus dem Leistungskatalog (Feld „GKV-Position“). Endgültig: Preis-Snapshot bei
@@ -542,8 +542,11 @@ export async function savePrescription(
     const ik = await practiceIk(tx, org);
     const importBase = ocr ?? opts.origin?.importData ?? oldRow?.importData ?? null;
     // Herkunft merken, bevor unten das aktuelle Regelwerk eingetragen wird – sonst entfiele die Frage nach dem Beginn
-    const mergedImportData = withTreatmentStart(withImportOrigin(importBase, oldRow), newStart);
     const start = (keptStart?.on ?? null) !== startedOn ? { from: keptStart, to: newStart } : undefined;
+    // „Korrektur nötig“: ohne neue Angabe exakt unverändert lassen – das Regelwerk (und damit die Herkunft) bleibt dort
+    // stehen, und jede Änderung an import_data sperrt den Abschluss ohne Neuabrechnung (gkv-billing.ts, Trigger 0066)
+    const untouched = oldRow?.status === "correction_needed" && !ocr && !start;
+    const mergedImportData = untouched ? oldRow.importData : withTreatmentStart(oldRow?.status === "correction_needed" ? importBase : withImportOrigin(importBase, oldRow), newStart);
     const values = {
       issuedAt: d.issuedAt,
       doctorName: d.doctorName ?? null,

@@ -501,4 +501,34 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const other = await w.vo({ importData: { treatmentStart: { on: berlinDay(-5) } }, rules: "import-tinana", status: "expired" });
     expect((await w.due(other)).copaymentDue.expectedCents).toBeGreaterThan(0);
   });
+
+  // ───────────── Nachprüfung ─────────────
+
+  const accepted = async (w: Awaited<ReturnType<typeof world>>, vo: string) => {
+    const gb = await import("./gkv-billing");
+    const ded = await gb.createDeduction(w.auth, gb.deductionInput.parse({ prescriptionId: vo, patientId: w.patient, amountCents: 500, reason: "Absetzung der Kasse", deductedOn: berlinDay(0) }));
+    if ("error" in ded) throw new Error(ded.error);
+    const c = await gb.markCorrectionNeeded(w.auth, { prescriptionId: vo, patientId: w.patient, reason: "Absetzung prüfen", deductionId: ded.id });
+    if ("error" in c) throw new Error(c.error);
+    return { accept: () => gb.updateDeduction(w.auth, gb.deductionUpdateInput.parse({ id: ded.id, status: "accepted", note: "Absetzung akzeptiert" })), close: () => gb.resolveCorrectionWithoutRebill(w.auth, { prescriptionId: vo, patientId: w.patient, note: "Absetzung akzeptiert" }) };
+  };
+
+  it("Korrektur: übernommene Verordnung unverändert gespeichert, Absetzung akzeptiert → Abschluss ohne Neuabrechnung", async () => {
+    for (const importData of [undefined, { quelle: "alt" }, {}]) {
+      const w = await world();
+      const s = await presc.savePrescription(w.auth, form(w, { issuedAt: berlinDay(-10) }));
+      if ("error" in s) throw new Error(s.error);
+      await treatedAt(w, s.id, berlinDay(-3));
+      await w.q("update prescriptions set rules_version = 'import-tinana', external_ref = 'tinana:7', import_data = $2, prescription_kind = '03', prescription_kind_confirmed_at = now(), status = 'completed', units = 2, interruption_note = 'abgebrochen' where id = $1", [s.id, importData ? JSON.stringify(importData) : null]);
+      expect(await w.ready(s.id)).toEqual({ ok: true });
+      expect(await presc.createBillingBatch(w.auth, [s.id], { partner: "manual" })).toMatchObject({ count: 1 });
+      const ded = await accepted(w, s.id);
+      expect(await ded.accept()).toEqual({ ok: true });
+      expect(await presc.savePrescription(w.auth, form(w, { id: s.id, issuedAt: berlinDay(-10) }))).not.toHaveProperty("error");
+      expect((await w.meta("prescription.update", s.id)).changedFields, JSON.stringify(importData)).toEqual([]);
+      expect((await w.due(s.id)).imported).toBe(true);
+      expect(await ded.close(), JSON.stringify(importData)).toEqual({ ok: true });
+      expect((await w.due(s.id)).status).toBe("billed");
+    }
+  });
 });

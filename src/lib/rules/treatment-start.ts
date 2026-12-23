@@ -53,9 +53,12 @@ export const treatmentStartEditable = (vo: { status: string }) => START_EDITABLE
 /** Beginn nur bei übernommenen Verordnungen bzw. wenn beim Erfassen schon einer angegeben wurde */
 export const treatmentStartAllowed = (vo: ImportedFields) => isImportedPrescription(vo) || treatmentStart(vo.importData) !== null;
 
-/** An der Verordnung nach dem Beginn fragen? Bei beendeten nur, wenn es für die Zuzahlung noch zählt. */
+/**
+ * An der Verordnung nach dem Beginn fragen? Bei beendeten nur, wenn es für die Zuzahlung noch zählt. Bei „Korrektur nötig“
+ * nur, wenn der Betrag davon abhängt: Jede Angabe ändert die Verordnung, danach geht es nur noch mit Neuabrechnung weiter.
+ */
 export const askTreatmentStart = (vo: ImportedFields & { status: string }, o: { unclear: boolean; receipts: number }) =>
-  isImportedPrescription(vo) && !treatmentStart(vo.importData) && treatmentStartEditable(vo) && (o.unclear || ["open", "active", "completed", "correction_needed"].includes(vo.status) || (vo.status === "expired" && o.receipts > 0));
+  isImportedPrescription(vo) && !treatmentStart(vo.importData) && treatmentStartEditable(vo) && (o.unclear || ["open", "active", "completed"].includes(vo.status) || (vo.status === "expired" && o.receipts > 0));
 
 /**
  * Übernommene Verordnung, bei der die Höhe der Pauschale am unbekannten Behandlungsbeginn hängt: ausgestellt vor dem

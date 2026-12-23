@@ -16,7 +16,7 @@ import { overpaidText } from "@/server/copayments";
 import { COPAYMENT_METHODS, listPatientPrescriptions } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
-import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable } from "@/lib/rules/treatment-start";
+import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
 import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm } from "./copayment-form";
@@ -167,6 +167,8 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
           {data.prescriptions.map((vo) => {
             const ev = vo.evaluation;
             const current = hasAnlage3Fields(vo.rulesVersion);
+            // auch mit altem Preisstand: „abrechnungsreif“ verlangt den Beginn nach demselben Maßstab
+            const startUnclear = vo.copaymentDue.startUnclear || treatmentStartUnclear(vo, vo.dates, berlinDateIso());
             const collected = copaymentCollectedLabel(vo.copaymentCollectedCents, vo.copaymentLegacyCents);
             const group = DIAGNOSIS_GROUPS[vo.diagnosisGroup as DiagnosisGroup];
             return (
@@ -301,12 +303,13 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                     <div className="mt-2"><TreatmentStartForm id={vo.id} patientId={id} min={vo.issuedAt} max={vo.dates[0] ?? berlinDateIso()} unclear={false} defaultValue={vo.treatmentStart.on ?? ""} /></div>
                   </details>
                 ) : null}
-                {askTreatmentStart(vo, { unclear: vo.copaymentDue.startUnclear, receipts: vo.copaymentReceipts.length }) ? (
-                  <div className={`mt-3 flex flex-col gap-2 rounded-lg px-3 py-2 text-sm ${vo.copaymentDue.startUnclear ? "bg-warn-soft text-warn-soft-text" : "bg-info-soft text-info-soft-text"}`}>
+                {askTreatmentStart(vo, { unclear: startUnclear, receipts: vo.copaymentReceipts.length }) ? (
+                  <div className={`mt-3 flex flex-col gap-2 rounded-lg px-3 py-2 text-sm ${startUnclear ? "bg-warn-soft text-warn-soft-text" : "bg-info-soft text-info-soft-text"}`}>
                     <p className="font-medium">
-                      {vo.copaymentDue.startUnclear ? TREATMENT_START_UNCLEAR : "Übernommene Verordnung: Bitte angeben, wann die erste Behandlung war – der Tag entscheidet, ob 10 € oder (ab 01.01.2027) 15 € Zuzahlung je Verordnung anfallen."}
+                      {startUnclear ? TREATMENT_START_UNCLEAR : "Übernommene Verordnung: Bitte angeben, wann die erste Behandlung war – der Tag entscheidet, ob 10 € oder (ab 01.01.2027) 15 € Zuzahlung je Verordnung anfallen."}
                     </p>
-                    {canWrite ? <TreatmentStartForm id={vo.id} patientId={id} min={vo.issuedAt} max={vo.dates[0] ?? berlinDateIso()} unclear={vo.copaymentDue.startUnclear} defaultValue="" /> : null}
+                    {vo.status === "correction_needed" ? <p>Nur nötig, wenn du neu abrechnest: Mit dieser Angabe ist die Verordnung geändert, „ohne Neuabrechnung abschließen“ geht danach nicht mehr.</p> : null}
+                    {canWrite ? <TreatmentStartForm id={vo.id} patientId={id} min={vo.issuedAt} max={vo.dates[0] ?? berlinDateIso()} unclear={startUnclear} defaultValue="" /> : null}
                   </div>
                 ) : null}
                 {vo.priceSnapshot && !vo.copaymentDue.snapshotStale ? <PriceSnapshotLine snap={vo.priceSnapshot as unknown as PriceSnapshot} /> : null}
