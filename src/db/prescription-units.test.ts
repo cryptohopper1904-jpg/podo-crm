@@ -28,8 +28,8 @@ const url = process.env.TEST_DATABASE_URL;
       await c.query("select set_config('app.org_id', $1, true)", [orgId]);
       patientId = (await c.query("insert into patients (organization_id, number, last_name) values ($1, 1, 'Beispiel') returning id", [orgId])).rows[0].id;
       otherPatientId = (await c.query("insert into patients (organization_id, number, last_name) values ($1, 2, 'Andere') returning id", [orgId])).rows[0].id;
-      // Ausstellungsdatum relativ zu heute: mit festem Datum lief die 28-Tage-Frist ab und der Test schlug fehl (Zeitbombe)
-      voId = (await c.query("insert into prescriptions (organization_id, patient_id, issued_at, diagnosis_group, units) values ($1, $2, current_date - 3, 'DF', 2) returning id", [orgId, patientId])).rows[0].id;
+      // Ausstellungsdatum relativ zu heute: ein festes Datum läuft nach 28 Tagen aus der Frist für den Behandlungsbeginn
+      voId = (await c.query("insert into prescriptions (organization_id, patient_id, issued_at, diagnosis_group, units) values ($1, $2, current_date - 1, 'DF', 2) returning id", [orgId, patientId])).rows[0].id;
       await c.query("commit");
     } finally {
       c.release();
