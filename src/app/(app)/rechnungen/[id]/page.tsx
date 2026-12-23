@@ -132,7 +132,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
   const docOpen = doc.totalCents - doc.paidCents;
   const docOpenRow = openSumRow(doc);
   // Steuer-/Rechtshinweise wie im PDF (Zuzahlungsquittung und ihr Storno: § 32/§ 61 SGB V, Review R2-7)
-  const taxNoteLines = taxNotes(o, inv, lines, { cancelsKind: data.cancels?.kind ?? null, smallBusinessNote: data.smallBusinessNote });
+  const taxNoteLines = taxNotes(o, inv, lines, { cancelsKind: data.cancels?.kind ?? null, smallBusinessNote: data.smallBusinessNote, copaymentNote: data.copaymentNote });
   const publicNotes = publicNoteText(inv.notes);
   const internalNotes = internalNoteLines(inv.notes);
   const recipient = invoiceRecipient(p, b);

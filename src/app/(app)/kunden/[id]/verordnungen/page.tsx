@@ -194,6 +194,8 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       </span>
                       {!vo.copaymentDue.manual && vo.copaymentDue.estimated && (vo.copaymentDue.expectedCents ?? 0) > 0 ? <span className="text-xs text-muted">(Schätzung)</span> : null}
                       {vo.copaymentExempt && current ? <Badge>„zuzahlungsfrei“ angekreuzt</Badge> : null}
+                      {/* Jahreswechsel 2026/2027: Beginn noch offen → 10 € oder 15 € je Verordnung (erster Behandlungstag) */}
+                      {vo.copaymentDue.flatChangeNote && vo.status !== "cancelled" ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.copaymentDue.flatChangeNote}</span> : null}
                       {legacy(vo) ? (
                         <Badge tone="neutral">
                           Altvermerk: erhalten {dateDe(vo.copaymentPaidAt!)}

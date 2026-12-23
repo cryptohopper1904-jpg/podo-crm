@@ -55,6 +55,12 @@ export type InvoiceSnapshot = {
   billingContact: SnapshotBillingContact | null;
   /** Wortlaut des Kleinunternehmer-Hinweises beim Ausstellen (fehlt bei Belegen ohne Momentaufnahme → alter Wortlaut) */
   smallBusinessNote?: string;
+  /**
+   * Nur Zuzahlungsquittung und ihr Storno: Wortlaut des Zuzahlungshinweises beim Ausstellen (mit der Pauschale dieser
+   * Verordnung, 10 € bzw. 15 € ab erstem Behandlungstag 01.01.2027). Fehlt bei früher ausgestellten Belegen → bisheriger
+   * Wortlaut (10 €), damit sich alte Belege nicht ändern.
+   */
+  copaymentNote?: string;
 };
 
 type OrgInput = Omit<SnapshotOrganization, "website" | "qualification" | "whatsapp" | "bic" | "bankName" | "accountHolder"> & {
@@ -120,6 +126,9 @@ export function buildInvoiceSnapshot(input: {
 /** Kleinunternehmer-Hinweis des Belegs: Wortlaut beim Ausstellen; Belege ohne Momentaufnahme behalten den alten. */
 export const smallBusinessNoteFor = (snap: InvoiceSnapshot | null) => snap?.smallBusinessNote ?? NOTE_SMALL_BUSINESS_LEGACY;
 
+/** Zuzahlungshinweis des Belegs im Wortlaut beim Ausstellen; null = früherer Beleg → bisheriger Wortlaut (10 €). */
+export const copaymentNoteFor = (snap: InvoiceSnapshot | null) => snap?.copaymentNote ?? null;
+
 /** Liest die gespeicherte Momentaufnahme (null = Altbeleg oder unbekanntes Format → aktuelle Stammdaten). */
 export function readInvoiceSnapshot(raw: unknown): InvoiceSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
@@ -132,6 +141,7 @@ export function readInvoiceSnapshot(raw: unknown): InvoiceSnapshot | null {
     patient: r.patient ?? null,
     billingContact: r.billingContact ?? null,
     ...(typeof r.smallBusinessNote === "string" ? { smallBusinessNote: r.smallBusinessNote } : {}),
+    ...(typeof r.copaymentNote === "string" ? { copaymentNote: r.copaymentNote } : {}),
   };
 }
 

@@ -26,8 +26,8 @@ import {
 import * as S from "./segmente";
 import type { Abrechnungsfall, Gesamtrechnung, IsoDatum, Nutzdatendatei, Praxis, TaVersion } from "./typen";
 
-/** Pauschaler Zuzahlungsbetrag laut TA1 5.5.3.3 BES: „10,00 Euro, jedoch höchstens …“ */
-export const ZUZAHLUNG_PAUSCHALE_CENT = 1000;
+// Pauschaler Zuzahlungsbetrag (TA1 5.5.3.3 BES): seit 01.01.2027 stichtagsabhängig je Fall (10 € / 15 € nach dem ersten
+// Behandlungstag) – siehe `pauschaleFuerFall` in ./betraege.ts; die frühere Dateikonstante (1000 Cent) entfällt.
 
 /**
  * Gültigkeit der Nachrichtenversionen SLGA/SLLA, geprüft gegen das Erstelldatum im UNB:
@@ -144,7 +144,8 @@ interface FallKontext {
   vkz: string;
   praxis: Praxis;
   zuzahlungProzent: number;
-  pauschaleCent: number;
+  /** `undefined` = gesetzliche Pauschale je Fall (`pauschaleFuerFall`) */
+  pauschaleCent: number | undefined;
 }
 
 function pruefeFall(fall: Abrechnungsfall, k: FallKontext, pfad: string, fehler: Gkv302Fehler[]) {
@@ -281,7 +282,7 @@ export function pruefeNutzdatendatei(d: Nutzdatendatei): Gkv302Fehler[] {
   const alleKt = d.leistungserbringer?.flatMap((le) => le.kostentraeger ?? []) ?? [];
   const mitSammel = alleKt.filter((kt) => kt.sammelrechnung).length;
   if (mitSammel > 0 && mitSammel < alleKt.length) fehler.push({ art: "kombination", pfad: "leistungserbringer", meldung: "Das Mischen von Einzel- und Sammelrechnungen in einer Datei ist nicht zulässig (TA1 Kap. 5.3.2/5.3.3): entweder alle Kostenträger mit Sammelrechnung oder keiner." });
-  const pauschaleCent = d.zuzahlungPauschaleCent ?? ZUZAHLUNG_PAUSCHALE_CENT;
+  const pauschaleCent = d.zuzahlungPauschaleCent;
   d.leistungserbringer?.forEach((le, i) => {
     const lp = `leistungserbringer[${i}]`;
     // Rechnungsnummern je Leistungserbringer eindeutig (Sammel:Einzel bzw. Rechnungsnummer:0), auch über Kostenträger
@@ -458,7 +459,8 @@ export function erzeugeNutzdatendatei(d: Nutzdatendatei): NutzdateiErgebnis {
   if (vorab.length) throw new Gkv302ValidierungsFehler(vorab);
 
   const w = new Schreiber(d.taVersion);
-  const pauschale = d.zuzahlungPauschaleCent ?? ZUZAHLUNG_PAUSCHALE_CENT;
+  // ohne Angabe: gesetzliche Pauschale je Fall nach dem ersten Behandlungstag (10 € / ab 01.01.2027 15 €)
+  const pauschale = d.zuzahlungPauschaleCent;
   const logisch = logischerDateiname(d.absender.ik, d.absender.art, d.abrechnungsmonat);
   const dar = String(d.datenaustauschreferenz).padStart(5, "0");
   w.seg(S.UNB, [

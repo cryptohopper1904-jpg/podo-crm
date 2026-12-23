@@ -8,6 +8,7 @@
  * gerundeten Positionen geringfügig (höchstens ½ Cent je Position) von der gerundeten Summe abweichen; die Lesart
  * ist im Erprobungsverfahren mit der Datenannahmestelle zu bestätigen (Anhang 2 Kap. 6).
  */
+import { copaymentFlatCents } from "../rules/copayment-flat";
 import type { Abrechnungsfall, Einzelleistung } from "./typen";
 
 /** a / b kaufmännisch gerundet, a ≥ 0, b > 0, ganzzahlig */
@@ -103,14 +104,29 @@ function pauschaleFaellt(fall: Abrechnungsfall, vkz: string): boolean {
 }
 
 /**
- * Beträge eines Falls. `vkz` ist das Verarbeitungskennzeichen der Gesamtrechnung (Standard „01“); bei „03“ wird die
- * Zuzahlung unabhängig vom Zuzahlungskennzeichen gefordert (siehe `positionZuzahlungspflichtig`).
+ * Pauschale je Verordnung (ungedeckelt) für einen Fall: 10 € bzw. ab erstem Behandlungstag 01.01.2027 15 € (§ 61
+ * Satz 3 SGB V i. d. F. BGBl. 2026 I Nr. 228; Vertrag Podologie § 8 Abs. 2 Satz 3 – Quellen in
+ * ../rules/copayment-flat.ts). Erster Behandlungstag = frühestes Datum der Leistungserbringung des Falls. Eine Datei
+ * kann beide Beträge enthalten (Verordnung im Dezember 2026 begonnen neben einer im Januar 2027 begonnenen), deshalb
+ * je Fall und nicht je Datei.
  */
-export function fallBetraege(fall: Abrechnungsfall, zuzahlungProzent: number, pauschaleCent: number, vkz: string = "01"): FallBetraege {
+export function pauschaleFuerFall(fall: Pick<Abrechnungsfall, "leistungen">): number {
+  const tage = (fall.leistungen ?? []).map((l) => l.datum).filter((d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d));
+  return copaymentFlatCents(tage.length ? tage.reduce((a, d) => (d < a ? d : a)) : null);
+}
+
+/**
+ * Beträge eines Falls. `vkz` ist das Verarbeitungskennzeichen der Gesamtrechnung (Standard „01“); bei „03“ wird die
+ * Zuzahlung unabhängig vom Zuzahlungskennzeichen gefordert (siehe `positionZuzahlungspflichtig`). `pauschaleCent`:
+ * `undefined` = gesetzliche Pauschale nach dem ersten Behandlungstag des Falls (`pauschaleFuerFall`, Regelfall); eine
+ * Zahl übersteuert das für alle Fälle (nur für Sonderfälle/Tests).
+ */
+export function fallBetraege(fall: Abrechnungsfall, zuzahlungProzent: number, pauschaleCent: number | undefined, vkz: string = "01"): FallBetraege {
+  const pauschale = pauschaleCent ?? pauschaleFuerFall(fall);
   const positionen = fall.leistungen.map((l) => positionsBetraege(l, positionZuzahlungspflichtig(fall, l, vkz), zuzahlungProzent));
   const bruttoCent = positionen.reduce((s, p) => s + p.bruttoCent, 0);
   const prozentualeZuzahlungCent = positionen.reduce((s, p) => s + p.zuzahlungCent, 0);
-  const pauschaleZuzahlungCent = pauschaleFaellt(fall, vkz) ? Math.max(0, Math.min(pauschaleCent, bruttoCent - prozentualeZuzahlungCent)) : 0;
+  const pauschaleZuzahlungCent = pauschaleFaellt(fall, vkz) ? Math.max(0, Math.min(pauschale, bruttoCent - prozentualeZuzahlungCent)) : 0;
   return {
     positionen,
     bruttoCent,

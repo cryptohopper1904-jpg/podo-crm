@@ -25,19 +25,38 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "2026-12-23-ui",
+    id: "2026-12-23-e",
     date: "2026-12-23",
     title: "Aufgeräumt: ruhigere Startseite, geführter Tagesabschluss, besser lesbar",
     items: [
       { tag: "verbessert", text: "Heute: Die Kennzahlen führen per Tipp direkt zu Kalender, Kasse, Rechnungen und Posteingang. Bei erledigten Terminen steht „Quittung“ gleich in der Zeile. Der Vertrags-Hinweis (AVV) ist nur noch eine Zeile, die Schnittstellen-Karte meldet sich nur noch bei Fehlern oder echten Verbindungen.", href: "/heute" },
       { tag: "verbessert", text: "Terminliste: Normale Termine sind neutral, erledigte grün, Hausbesuche gelb – Rot gibt es nur noch bei Problemen. „Nicht da“ und „Absagen“ liegen im Menü „⋯“, auf dem Handy steht die Uhrzeit über dem Namen." },
       { tag: "verbessert", text: "Kasse: Den Tagesabschluss startest du oben mit einem Knopf und gehst ihn in drei Schritten durch – Zählen, Prüfen, Abschließen. Die Differenz siehst du erst nach dem Zählen. Auf dem Handy sind die Zahlungen als Liste lesbar.", href: "/kasse" },
-      { tag: "neu", text: "Verordnungen: „Verordnung erfassen“ direkt in der Übersicht (mit Patientensuche). Jede Verordnung zeigt, wo sie steht: erfasst, behandelt, abrechnungsreif, abgerechnet, bezahlt.", href: "/verordnungen" },
+      { tag: "neu", text: "Verordnungen: „Verordnung erfassen“ direkt in der Übersicht (mit Patientensuche). Jede Verordnung zeigt, wo sie steht: erfasst, in Behandlung (z. B. 2 von 6), abgeschlossen, abrechnungsreif, abgerechnet.", href: "/verordnungen" },
       { tag: "verbessert", text: "Neuer Termin: Leistungen stehen mit vollem Namen da statt als Kürzel. Neue Rechnung: ein Suchfeld für die Patient:in, und jede Belegart sagt kurz, wofür sie ist." },
       { tag: "verbessert", text: "Online-Buchung für deine Patient:innen: größere Schrift, „Termin anfragen“ statt „buchen“, Festnetznummern sind erlaubt, und die Bestätigung nennt Wunschtag und Uhrzeit." },
       { tag: "neu", text: "Neue Praxen starten mit der Ansicht „Einfach“ und richten im Assistenten auch gleich die Öffnungszeiten ein. Deine bisherige Ansicht bleibt unverändert.", href: "/einstellungen/ansicht" },
       { tag: "verbessert", text: "Besser bedienbar: deutlichere Rahmen an Eingabefeldern, ein Sprunglink „Zum Inhalt“ für die Tastatur, Fehlermeldungen bleiben stehen, bis du sie schließt, und der aktive Bereich in der unteren Leiste ist klarer markiert." },
       { tag: "verbessert", text: "Einstellungen → Praxisdaten beginnt jetzt mit Name, Anschrift und Kontakt; die Angaben zur Kassenzulassung stehen eingeklappt am Ende. Im Menü heißt „News“ jetzt „Fachnews“.", href: "/einstellungen/praxis" },
+    ],
+  },
+  {
+    id: "2026-12-23-b",
+    date: "2026-12-23",
+    title: "Zuzahlung ab 2027: 15 € je Verordnung",
+    items: [
+      { tag: "neu", text: "Ab 01.01.2027 beträgt die Zuzahlung je Verordnung 15 € statt 10 € (maßgeblich ist der erste Behandlungstag). PodoHero rechnet das automatisch." },
+      { tag: "neu", text: "Beginnt eine Verordnung vom Dezember erst im Januar, siehst du in der Akte einen Hinweis: Die Schätzung rechnet noch mit 10 €, bei Beginn ab 01.01.2027 sind es 15 €." },
+      { tag: "verbessert", text: "Die Zuzahlungsquittung nennt den Betrag, der für diese Verordnung gilt. Bereits ausgestellte Quittungen bleiben unverändert." },
+    ],
+  },
+  {
+    id: "2026-12-23",
+    date: "2026-12-23",
+    title: "Anamnese: IWGDF-Risikoklasse trägst du selbst ein",
+    items: [
+      { tag: "verbessert", text: "Die IWGDF-Risikoklasse trägst du jetzt selbst ein; die Kriterien der Leitlinie stehen zum Nachschlagen daneben. Einen Vorschlag der Software gibt es nicht mehr." },
+      { tag: "verbessert", text: "Das Merkmal „Neuropathie“ in der Patientenakte wird nur noch gesetzt, wenn du es in der Anamnese ankreuzt – nicht mehr automatisch aus Monofilament- oder Stimmgabelwerten oder aus dem Online-Bogen. Bereits gespeicherte Merkmale und Klassen bleiben erhalten; ein in der Akte gesetztes Merkmal ist beim Aktualisieren der Anamnese vorangekreuzt." },
     ],
   },
   {
