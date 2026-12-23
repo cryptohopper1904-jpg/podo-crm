@@ -161,3 +161,22 @@ describe("CHANNEL_LABEL", () => {
     expect([CHANNEL_LABEL.sms, CHANNEL_LABEL.phone, CHANNEL_LABEL.email, CHANNEL_LABEL.whatsapp]).toEqual(["SMS", "Telefon", "E-Mail", "WhatsApp"]);
   });
 });
+
+describe("Rückholung und Spangen-Kontrolle: gleichlautender Text nur einmal", () => {
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86400_000);
+  const c = (patch: Partial<ReminderCandidates>) =>
+    base({
+      patients: new Map([["p1", pat("p1")]]),
+      consents: new Map([["p1", new Set(["sms_reminders"])]]),
+      lastVisit: new Map([["p1", ago(80)]]),
+      braceEpisodes: [{ id: "b1", patientId: "p1", startedAt: "2026-06-01", lastRecordAt: ago(80) }],
+      ...patch,
+    });
+  it("nach einer Rückholung keine Spangen-Kontrolle im nächsten Lauf – und umgekehrt", () => {
+    expect(planReminders(c({})).planned.map((x) => x.kind)).toEqual(["recall"]);
+    expect(planReminders(c({ lastRecallAt: new Map([["p1", ago(1)]]) })).planned).toEqual([]);
+    expect(planReminders(c({ lastBraceCheckAt: new Map([["p1", ago(1)]]) })).planned).toEqual([]);
+    // nach Ablauf des Abstands wieder genau eine
+    expect(planReminders(c({ lastRecallAt: new Map([["p1", ago(40)]]), lastBraceCheckAt: new Map([["p1", ago(40)]]) })).planned).toHaveLength(1);
+  });
+});

@@ -693,7 +693,9 @@ Erfassungszeit steht getrennt in `created_at` (auch Reihenfolge der Hash-Kette).
 
 54. **Annahme „14 Tage“ für Nachträge**: § 630f BGB verlangt die Dokumentation „in unmittelbarem zeitlichen
     Zusammenhang“; der Vertrag nach § 125 SGB V nennt keine Frist für die Erfassung in der Software. 14 Tage sind eine
-    Produktentscheidung (Urlaub/Krankheit überbrückbar, kein Nachtragen über Abrechnungsmonate hinweg). Ob die Frist
+    Produktentscheidung (Urlaub/Krankheit überbrückbar). Die Grenze zählt Kalendertage, nicht Abrechnungsmonate: Anfang
+    des Monats lässt sich auch eine Behandlung aus dem Vormonat (und über den Jahreswechsel hinweg) nachtragen. In der
+    Akte und im Audit steht dann „nachgetragen am …“. Ob die Frist
     für Hausbesuchs-/Heimtouren reicht oder länger sein muss, bitte mit Verband/Abrechnungszentrum klären.
 55. **Nachgetragene frühere Behandlung und Frequenz**: Wird zwischen zwei dokumentierten Behandlungen eine frühere
     nachgetragen, prüft PodoHero deren Abstand zur vorherigen – nicht rückwirkend den Abstand der späteren zur

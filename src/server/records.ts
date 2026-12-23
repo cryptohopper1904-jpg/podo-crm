@@ -1,6 +1,6 @@
 import { checkBatchUsable } from "@/server/hygiene";
 import "server-only";
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, notExists, sql } from "drizzle-orm";
 import { withOrg, type Tx } from "@/db";
 import { appointments, organizations, patients, prescriptions, treatmentRecords, type FootPoint } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -22,8 +22,11 @@ import {
   type FrequencyDeviation,
   type PrescriptionStatus,
 } from "@/lib/rules/prescription";
-import { berlinDateIso } from "@/lib/format";
-import { appointmentLinkable, resolveTreatedAt } from "@/lib/treatment-date";
+import { statusForDay } from "@/lib/rules/prescription-bookable";
+import { addDaysIso } from "@/lib/calendar-grid";
+import { berlinDateIso, berlinToUtc, dateDe, timeDe } from "@/lib/format";
+import { appointmentLinkable, backdatedInfo, earliestTreatmentDay, resolveTreatedAt } from "@/lib/treatment-date";
+import { invoicedAppointmentIdsInTx } from "./appointment-invoiced";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, type PendingSignatureFiles, type PreparedSignature } from "./signatures";
 
 /**
@@ -38,9 +41,12 @@ export type NewTreatment = {
   /**
    * Termin, zu dem die Doku gehört. Verknüpft (und auf „erledigt“ gesetzt) wird er nur, wenn er zur Person gehört,
    * weder abgesagt noch „nicht erschienen“ ist, nicht an einem künftigen Tag liegt und am Behandlungstag stattfand –
-   * sonst entsteht die Doku ohne Terminbezug (Logik-Review L-9).
+   * sonst entsteht die Doku ohne Terminbezug (Logik-Review L-9), gemeldet in SavedTreatment.appointmentNotLinked. Ist der
+   * Termin abgerechnet oder angezahlt, wird in diesem Fall nicht gespeichert (sonst ließe sich doppelt abrechnen).
    */
   appointmentId?: string | null;
+  /** Im Formular ausdrücklich „ohne Termin“ gewählt: am Behandlungstag keinen Termin selbst zuordnen (s. invoicedOnDay) */
+  withoutAppointment?: boolean;
   prescriptionId?: string | null;
   /**
    * Behandlungstag (Berliner Datum JJJJ-MM-TT). Standard: Tag des verknüpften Termins, sonst heute. Nie in der Zukunft,
@@ -75,28 +81,84 @@ export class RecordInputError extends Error {
   }
 }
 
+export type SavedTreatment = {
+  id: string;
+  /** Behandlungstag (Berliner Datum) */
+  treatedOn: string;
+  /** Behandlungstag ≠ Tag der Erfassung */
+  backdated: boolean;
+  /** angegebener Termin, der nicht verknüpft wurde (anderer Tag, abgesagt, künftig) – sichtbar melden */
+  appointmentNotLinked: { id: string; startsAt: Date } | null;
+  /** Nachtrag auf eine automatisch abgelaufene Verordnung – sie läuft wieder */
+  prescriptionResumed: boolean;
+};
+
+/** Angaben zum Behandlungstag für den Audit-Eintrag record.create (ohne Inhalte) */
+export function recordAuditMeta(r: SavedTreatment): Record<string, unknown> {
+  return {
+    treatedOn: r.treatedOn,
+    backdated: r.backdated,
+    ...(r.appointmentNotLinked ? { appointmentNotLinked: r.appointmentNotLinked.id } : {}),
+    ...(r.prescriptionResumed ? { prescriptionResumed: true } : {}),
+  };
+}
+
+/** Termine der Person im Zeitraum (Berliner Tage, inklusive), die sich verknüpfen lassen und noch keine Doku haben */
+async function linkableAppointments(tx: Tx, org: string, patientId: string, fromDay: string, toDay: string, now: Date, lock = false) {
+  const q = tx
+    .select({ id: appointments.id, status: appointments.status, startsAt: appointments.startsAt })
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.organizationId, org),
+        eq(appointments.patientId, patientId),
+        inArray(appointments.status, ["planned", "confirmed", "done"]),
+        gte(appointments.startsAt, berlinToUtc(fromDay, "00:00")),
+        lt(appointments.startsAt, berlinToUtc(addDaysIso(toDay, 1), "00:00")),
+        notExists(tx.select({ one: sql`1` }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.appointmentId, appointments.id)))),
+      ),
+    )
+    .orderBy(asc(appointments.startsAt));
+  return (lock ? await q.for("update") : await q).filter((a) => appointmentLinkable(a, now));
+}
+
+export type OpenAppointment = { id: string; day: string; time: string; invoiced: boolean };
+
+/** Für das Doku-Formular: noch nicht dokumentierte Termine, zu denen sich heute eine Doku erfassen lässt (14 Tage), mit Abrechnungsstand. */
+export async function undocumentedAppointments(tx: Tx, org: string, patientId: string, now = new Date()): Promise<OpenAppointment[]> {
+  const list = await linkableAppointments(tx, org, patientId, earliestTreatmentDay(now), berlinDateIso(now), now);
+  const invoiced = await invoicedAppointmentIdsInTx(tx, org, list.map((a) => a.id), { deposits: true });
+  return list.map((a) => ({ id: a.id, day: berlinDateIso(a.startsAt), time: timeDe(a.startsAt), invoiced: invoiced.has(a.id) }));
+}
+
 /** Serialisiert die Hash-Kette eines Patienten (parallele Einträge dürfen nicht verzweigen). */
 export async function lockPatientChain(tx: Tx, patientId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"rec:" + patientId}))`);
 }
 
-/** Prüft Patient, Termin und Verordnung. Gibt eine Fehlermeldung zurück oder null. Vorher lockPatientChain aufrufen. */
-export async function checkTreatmentRefs(tx: Tx, ctx: RecordCtx, input: Pick<NewTreatment, "patientId" | "appointmentId" | "prescriptionId">): Promise<string | null> {
+/**
+ * Prüft Patient, Termin und Verordnung. Gibt eine Fehlermeldung zurück oder null. Vorher lockPatientChain aufrufen.
+ * Der Behandlungstag (Eingabe, sonst Tag des Termins, sonst heute) zählt für Nachträge auf abgelaufene Verordnungen.
+ */
+export async function checkTreatmentRefs(tx: Tx, ctx: RecordCtx, input: Pick<NewTreatment, "patientId" | "appointmentId" | "prescriptionId" | "treatedOn">): Promise<string | null> {
   const { org } = ctx;
   const [p] = await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, input.patientId)));
   if (!p) return "Patient nicht gefunden.";
+  const today = berlinDateIso();
+  let day = input.treatedOn || today;
   if (input.appointmentId) {
-    const [a] = await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, input.appointmentId), eq(appointments.patientId, input.patientId)));
+    const [a] = await tx.select({ status: appointments.status, startsAt: appointments.startsAt }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, input.appointmentId), eq(appointments.patientId, input.patientId)));
     if (!a) return "Der Termin gehört nicht zu diesem Patienten.";
+    if (!input.treatedOn && appointmentLinkable(a)) day = berlinDateIso(a.startsAt);
   }
   if (input.prescriptionId) {
     const [vo] = await tx
-      .select({ status: prescriptions.status, units: prescriptions.units })
+      .select({ status: prescriptions.status, units: prescriptions.units, expiredReason: prescriptions.expiredReason })
       .from(prescriptions)
       .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId), eq(prescriptions.patientId, input.patientId)));
     if (!vo) return "Die Verordnung gehört nicht zu diesem Patienten.";
     const used = await unitsUsed(tx, org, input.prescriptionId);
-    if (!acceptsUnit(vo.status, used, vo.units)) return "Auf diese Verordnung kann keine weitere Einheit gebucht werden (abgeschlossen oder alle Einheiten erbracht).";
+    if (!acceptsUnit(vo.status, used, vo.units, { date: day, today, expiredReason: vo.expiredReason })) return "Auf diese Verordnung kann keine weitere Einheit gebucht werden (abgeschlossen oder alle Einheiten erbracht).";
   }
   return null;
 }
@@ -129,7 +191,8 @@ export async function prescriptionGate(
     issuedAt: vo.issuedAt,
     urgent: vo.urgent,
     units: vo.units,
-    status: vo.status,
+    // automatisch abgelaufen, aber an einem früheren Tag behandelt: mit dem Stand dieses Tages bewerten
+    status: statusForDay(vo.status, dates.length > 0, { date: input.date, today: berlinDateIso(), expiredReason: vo.expiredReason }),
     frequency: vo.frequencyPerWeek,
     treatmentDates: dates,
     today: input.date,
@@ -169,43 +232,69 @@ export async function unitsUsed(tx: Tx, org: string, prescriptionId: string): Pr
  * Legt den Eintrag an (innerhalb einer withOrg-Transaktion). Wirft RecordInputError bei ungültigen Bezügen.
  * Zählt bei gesetzter Verordnung eine Einheit (Status open → active → completed).
  */
-export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTreatment): Promise<{ id: string }> {
+export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTreatment): Promise<SavedTreatment> {
   const { org, userId, role } = ctx;
   await lockPatientChain(tx, input.patientId);
   const refError = await checkTreatmentRefs(tx, ctx, input);
   if (refError) throw new RecordInputError(refError);
-  // Gesperrte oder abgelaufene Sterilgut-Chargen dürfen nicht dokumentiert werden.
-  // Unbekannte Chargen bleiben erlaubt (Praxen ohne Hygiene-Modul / Fremdetiketten).
-  if (input.sterileBatchCode) {
-    const batch = await checkBatchUsable(tx, org, input.sterileBatchCode);
-    if (!batch.ok && (batch.reason === "rejected" || batch.reason === "expired")) {
-      throw new RecordInputError(
-        batch.reason === "rejected"
-          ? "Diese Sterilgut-Charge ist gesperrt und darf nicht verwendet werden."
-          : "Diese Sterilgut-Charge ist abgelaufen.",
-      );
-    }
-  }
-
   // Termin nur verknüpfen, wenn er dafür taugt (L-9); gehört er nicht zur Person, hat checkTreatmentRefs schon abgewiesen
   const now = new Date();
   let appointment: { id: string; startsAt: Date } | null = null;
+  let requested: { id: string; startsAt: Date } | null = null;
   if (input.appointmentId) {
     const [a] = await tx
       .select({ id: appointments.id, status: appointments.status, startsAt: appointments.startsAt })
       .from(appointments)
       .where(and(eq(appointments.organizationId, org), eq(appointments.id, input.appointmentId), eq(appointments.patientId, input.patientId)))
       .for("update");
+    if (a) requested = { id: a.id, startsAt: a.startsAt };
     if (a && appointmentLinkable(a, now)) appointment = a;
   }
   // Behandlungstag: Eingabe, sonst Tag des Termins, sonst heute (L-1) – nicht der Zeitpunkt des Speicherns
   const resolved = resolveTreatedAt({ treatedOn: input.treatedOn, appointmentStartsAt: appointment?.startsAt, now });
   if ("error" in resolved) throw new RecordInputError(resolved.error);
-  const treatedAt = resolved.treatedAt;
+  let treatedAt = resolved.treatedAt;
   // fand die Behandlung an einem anderen Tag statt als der Termin, gehört sie nicht zu ihm
   if (appointment && berlinDateIso(appointment.startsAt) !== resolved.date) appointment = null;
+  const appointmentNotLinked = requested && !appointment ? requested : null;
+  // Doppelabrechnung verhindern: Belege werden über Doku- oder Termin-ID gefunden (assertNotInvoiced, unbilledItems).
+  // Ginge der Bezug zu einem abgerechneten oder angezahlten Termin verloren, ließe sich die Doku noch einmal abrechnen.
+  if (appointmentNotLinked && (await invoicedAppointmentIdsInTx(tx, org, [appointmentNotLinked.id], { deposits: true })).size) {
+    const day = dateDe(appointmentNotLinked.startsAt);
+    throw new RecordInputError(
+      `Der Termin vom ${day} ist bereits abgerechnet oder angezahlt – die Doku muss mit ihm verknüpft bleiben. Bitte als Behandlungsdatum den ${day} wählen oder zuerst den Beleg stornieren. Gehört die Behandlung nicht zu diesem Termin, dokumentiere sie über die Akte ohne diesen Termin.`,
+    );
+  }
+  // Keine Terminangabe: gibt es am Behandlungstag einen abgerechneten Termin ohne Doku, gehört die Behandlung zu ihm
+  if (!appointment) {
+    const sameDay = await linkableAppointments(tx, org, input.patientId, resolved.date, resolved.date, now, true);
+    const invoiced = await invoicedAppointmentIdsInTx(tx, org, sameDay.map((a) => a.id), { deposits: true });
+    const match = sameDay.find((a) => invoiced.has(a.id));
+    if (match && input.withoutAppointment) {
+      throw new RecordInputError(`Der Termin vom ${dateDe(match.startsAt)} um ${timeDe(match.startsAt)} Uhr ist bereits abgerechnet oder angezahlt und noch nicht dokumentiert. Bitte diesen Termin auswählen, damit die Behandlung nicht zweimal abgerechnet wird.`);
+    }
+    if (match) {
+      appointment = { id: match.id, startsAt: match.startsAt };
+      if (resolved.date !== berlinDateIso(now)) treatedAt = match.startsAt;
+    }
+  }
   const appointmentId = appointment?.id ?? null;
+  // Gesperrte oder am Behandlungstag abgelaufene Sterilgut-Chargen dürfen nicht dokumentiert werden.
+  // Unbekannte Chargen bleiben erlaubt (Praxen ohne Hygiene-Modul / Fremdetiketten).
+  if (input.sterileBatchCode) {
+    const batch = await checkBatchUsable(tx, org, input.sterileBatchCode, resolved.date);
+    if (!batch.ok && (batch.reason === "rejected" || batch.reason === "expired")) {
+      throw new RecordInputError(
+        batch.reason === "rejected"
+          ? "Diese Sterilgut-Charge ist gesperrt und darf nicht verwendet werden."
+          : `Diese Sterilgut-Charge ist abgelaufen${resolved.date === berlinDateIso(now) ? "" : ` (Behandlungstag ${dateDe(resolved.treatedAt)})`}.`,
+      );
+    }
+  }
   let structured = input.structured ?? {};
+  // Nachtrag in der Akte erkennbar machen; ohne Abweichung bleibt der Inhalt wie bisher (gleiche Hashes)
+  const backdated = backdatedInfo(resolved.date, now);
+  if (backdated) structured = { ...structured, backdated };
   if (input.prescriptionId) {
     const gate = await prescriptionGate(tx, org, { prescriptionId: input.prescriptionId, date: resolved.date, frequencyDeviationNote: input.frequencyDeviationNote });
     if ("error" in gate) throw new RecordInputError(gate.error, gate.deviationText ?? null);
@@ -260,18 +349,22 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
       .set({ status: "done", updatedAt: new Date() })
       .where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId), eq(appointments.patientId, input.patientId)));
   }
+  let prescriptionResumed = false;
   if (input.prescriptionId) {
     const [vo] = await tx
       .select({ status: prescriptions.status, units: prescriptions.units })
       .from(prescriptions)
       .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId)));
     const used = await unitsUsed(tx, org, input.prescriptionId);
-    const next = statusAfterUnit(vo.status as PrescriptionStatus, used, vo.units);
+    // „Frist überschritten“ kommt hier nur beim Nachtragen an (checkTreatmentRefs, prescriptionGate): Die Behandlung war
+    // rechtzeitig, der Ablauf beruhte auf der fehlenden Erfassung → Verordnung läuft weiter
+    prescriptionResumed = vo.status === "expired";
+    const next = statusAfterUnit(prescriptionResumed ? "active" : (vo.status as PrescriptionStatus), used, vo.units);
     if (next !== vo.status) {
-      await tx.update(prescriptions).set({ status: next }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId)));
+      await tx.update(prescriptions).set({ status: next, ...(prescriptionResumed ? { expiredReason: null } : {}) }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId)));
     }
   }
-  return rec;
+  return { id: rec.id, treatedOn: resolved.date, backdated: !!backdated, appointmentNotLinked, prescriptionResumed };
 }
 
 /** Komfortfunktion: eigener Mandanten-Kontext + Audit. Gibt Fehlertext statt Exception zurück. */
@@ -281,7 +374,7 @@ export async function createTreatmentRecord(
   auditMeta: Record<string, unknown> = {},
   /** Unterschrift der versicherten Person (Leistungsnachweis) – nur bei Behandlung auf Verordnung gespeichert */
   signature: PreparedSignature | null = null,
-): Promise<{ id: string } | { error: string; deviationText?: string | null }> {
+): Promise<SavedTreatment | { error: string; deviationText?: string | null }> {
   assertCan(auth, "medical.write");
   if (input.prescriptionId) {
     const blocked = gkvGuard(auth.organization, "verordnungen");
@@ -290,7 +383,7 @@ export async function createTreatmentRecord(
   const org = auth.organization.id;
   const pending: PendingSignatureFiles = [];
   const ctx = { org, userId: auth.user.id, role: auth.role };
-  let saved: { rec: { id: string }; sig: { id: string; prescriptionId: string } | null };
+  let saved: { rec: SavedTreatment; sig: { id: string; prescriptionId: string } | null };
   try {
     saved = await withOrg(org, async (tx) => {
       const rec = await insertTreatmentRecord(tx, ctx, input);
@@ -305,7 +398,7 @@ export async function createTreatmentRecord(
     throw e;
   }
   const { rec, sig } = saved;
-  await audit({ organizationId: org, userId: auth.user.id, action: "record.create", entity: "treatment_record", entityId: rec.id, meta: { patientId: input.patientId, prescriptionId: input.prescriptionId ?? null, ...auditMeta } });
+  await audit({ organizationId: org, userId: auth.user.id, action: "record.create", entity: "treatment_record", entityId: rec.id, meta: { patientId: input.patientId, prescriptionId: input.prescriptionId ?? null, ...recordAuditMeta(rec), ...auditMeta } });
   if (sig && signature) await auditSignature(org, auth.user.id, sig, rec.id, signature.kind, signature.signerRole, false);
   return rec;
 }

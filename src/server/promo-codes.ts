@@ -253,6 +253,7 @@ export async function redeemPromoCodeTx(
     .set({
       plan,
       subscriptionStatus: "trialing",
+      pastDueSince: null,
       trialEndsAt,
       seats,
       stripeSubscriptionId: null,

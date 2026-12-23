@@ -203,9 +203,10 @@ export function accessMode(org: OrgBilling, now: Date = new Date()): AccessInfo 
   // canceled, paused, none …: 14 Tage Kulanz ab Ende des bezahlten Zeitraums.
   // past_due: ab Beginn des Verzugs. Stripe setzt current_period_end bei der Verlängerung schon VOR dem Zahlungsversuch
   // auf die neue Periode – ab dem Periodenende gerechnet liefe die Kulanz rund sechs Wochen statt 14 Tage (L-6).
-  // Konservativ zählt der frühere der beiden Zeitpunkte (Verzugsbeginn, gespeichertes Periodenende).
+  // Konservativ zählt der frühere der beiden Zeitpunkte (Verzugsbeginn, gespeichertes Periodenende). Endet oder pausiert
+  // das Abo aus dem Verzug heraus, bleibt der Verzugsbeginn stehen (past-due.ts) – die Kulanz beginnt nicht von vorn.
   const periodBase = org.currentPeriodEnd ?? org.trialEndsAt;
-  const base = status === "past_due" && org.pastDueSince ? (periodBase && periodBase < org.pastDueSince ? periodBase : org.pastDueSince) : periodBase;
+  const base = (status === "past_due" || status === "canceled" || status === "paused") && org.pastDueSince ? (periodBase && periodBase < org.pastDueSince ? periodBase : org.pastDueSince) : periodBase;
   if (base) {
     const graceEndsAt = new Date(base.getTime() + GRACE_DAYS * DAY);
     if (now < graceEndsAt) return { mode: "full", graceEndsAt };

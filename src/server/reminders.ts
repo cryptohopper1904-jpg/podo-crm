@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gt, gte, inArray, isNull, lt, max, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
 import { db, withOrg, type Tx } from "@/db";
 import { appointments, braceEpisodes, consents, messages, organizations, patients, reminderLog, treatmentRecords } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -19,6 +19,8 @@ import {
   noRemindersFlag,
 } from "@/lib/reminders";
 import { entitlements } from "@/lib/plans";
+import { deliveryUnclear } from "@/integrations/delivery";
+import { log } from "@/lib/log";
 import { describeError } from "@/integrations/test-connection";
 import type { MessagingPort, MessagingProvider } from "@/integrations/types";
 import { adapterFor, logSync } from "./integrations";
@@ -68,10 +70,15 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
       .from(appointments)
       .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, now), inArray(appointments.status, ["planned", "confirmed"])));
     for (const u of upcoming) if (u.patientId) c.hasUpcoming.add(u.patientId);
+    // „unklar“ zählt wie gesendet; „in Versand“ nur, solange der Versuch noch laufen kann (danach gilt er als gescheitert)
+    const contacted = or(
+      inArray(reminderLog.status, ["sent", "unclear"]),
+      and(eq(reminderLog.status, "pending"), sql`${reminderLog.at} > now() - make_interval(mins => ${REMINDER_STALE_PENDING_MINUTES})`),
+    );
     const logs = await tx
       .select({ patientId: reminderLog.patientId, kind: reminderLog.kind, at: max(reminderLog.at) })
       .from(reminderLog)
-      .where(and(eq(reminderLog.organizationId, org), inArray(reminderLog.kind, ["recall", "brace_check"]), inArray(reminderLog.status, ["sent", "pending"])))
+      .where(and(eq(reminderLog.organizationId, org), inArray(reminderLog.kind, ["recall", "brace_check"]), contacted))
       .groupBy(reminderLog.patientId, reminderLog.kind);
     for (const l of logs) {
       if (!l.patientId || !l.at) continue;
@@ -201,7 +208,7 @@ export const REMINDER_STALE_PENDING_MINUTES = 30;
  *
  * Ein Fehlversuch belegt den Schlüssel nicht endgültig (Logik-Review L-3): Eine fehlgeschlagene Zeile – oder eine, die
  * seit REMINDER_STALE_PENDING_MINUTES „in Versand“ hängt – wird nach der Wartezeit erneut beansprucht, höchstens
- * REMINDER_MAX_ATTEMPTS Versuche. „Gesendet“ bleibt gesendet. Nach Terminbeginn gibt es keinen Versuch mehr: Geplant
+ * REMINDER_MAX_ATTEMPTS Versuche. „Gesendet“ bleibt gesendet, „Versand unklar“ wird nie wiederholt. Nach Terminbeginn gibt es keinen Versuch mehr: Geplant
  * wird die 24-h-Erinnerung nur im Fenster R24_WINDOW vor dem Termin (planReminders).
  */
 export async function claimReminder(org: string, r: PlannedReminder): Promise<{ id: string; attempts: number } | null> {
@@ -235,28 +242,60 @@ export async function claimReminder(org: string, r: PlannedReminder): Promise<{ 
 
 type SendDeps = { getPort?: (org: string, provider: MessagingProvider) => Promise<MessagingPort> };
 
-/** Versendet geplante Erinnerungen einer Praxis: erst Log-Zeile (Dedupe), dann Versand, dann Status. */
+/**
+ * Versendet geplante Erinnerungen einer Praxis: erst Log-Zeile (Dedupe), dann Versand, dann Status, zuletzt der Verlauf.
+ *
+ * Direkt vor der Übergabe an den Anbieter steht die Zeile auf „unclear“: Bricht danach irgendetwas ab (Absturz,
+ * Datenbank nicht erreichbar, Zeitüberschreitung), wird nicht noch einmal gesendet. „failed“ – und damit eine
+ * Wiederholung – gibt es nur, wenn die Nachricht sicher nicht übergeben wurde (deliveryUnclear). Fehler bei einer Person
+ * halten den Lauf für die übrigen nicht auf. Protokolliert wird ohne personenbezogene Daten.
+ */
 export async function sendPlannedReminders(org: string, list: PlannedReminder[], deps: SendDeps = {}) {
   // E-Mail über den MailPort (Drosselung, Fehler-Audit), SMS/WhatsApp über die Registry
   const getPort = deps.getPort ?? ((o, p) => (p === "email_imap" ? mailMessagingPort(o, { purpose: "reminder" }) : adapterFor(o, p)));
   const out = { sent: 0, failed: 0, duplicates: 0, mock: false };
   const ports = new Map<MessagingProvider, MessagingPort | Error>();
+  const setLog = (id: string, status: "unclear" | "sent" | "failed", detail: string) =>
+    withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, id))));
+  const problem = (step: string, r: PlannedReminder, reminderId: string | null, e: unknown) => log.error("reminders.step_failed", { organizationId: org, step, kind: r.kind, reminderId, error: describeError(e) });
+
   for (const r of list) {
-    const claim = await claimReminder(org, r);
+    let claim: { id: string; attempts: number } | null;
+    try {
+      claim = await claimReminder(org, r);
+    } catch (e) {
+      problem("claim", r, null, e);
+      out.failed++;
+      continue;
+    }
     if (!claim) {
       out.duplicates++;
       continue;
     }
+    const id = claim.id;
     const provider = PROVIDER[r.channel];
-    let status: "sent" | "failed" = "sent";
-    let detail: string;
+    let port: MessagingPort;
+    let externalId: string;
     try {
       if (!ports.has(provider)) ports.set(provider, await getPort(org, provider).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))));
-      const port = ports.get(provider)!;
-      if (port instanceof Error) throw port;
-      const res = await port.send({ to: r.to, body: r.body, subject: r.channel === "email" ? r.subject : undefined });
-      out.mock ||= port.isMock;
-      detail = port.isMock ? "Testmodus – nicht wirklich versendet" : `versendet (${res.externalId})`.slice(0, 200);
+      const p = ports.get(provider)!;
+      if (p instanceof Error) throw p;
+      port = p;
+      await setLog(id, "unclear", "an den Anbieter übergeben, Ergebnis nicht gespeichert – wird nicht wiederholt");
+      externalId = (await port.send({ to: r.to, body: r.body, subject: r.channel === "email" ? r.subject : undefined })).externalId;
+    } catch (e) {
+      out.failed++;
+      const unclear = deliveryUnclear(e);
+      const attempt = claim.attempts > 1 ? ` (Versuch ${claim.attempts} von ${REMINDER_MAX_ATTEMPTS})` : "";
+      const detail = unclear ? `Ausgang unklar: ${describeError(e)} – womöglich zugestellt, wird nicht wiederholt` : `${describeError(e)}${attempt}`;
+      await setLog(id, unclear ? "unclear" : "failed", detail.slice(0, 300)).catch((err: unknown) => problem("status", r, id, err));
+      continue;
+    }
+    // ab hier gilt: gesendet – nichts darf mehr zu einer Wiederholung führen
+    out.sent++;
+    out.mock ||= port.isMock;
+    await setLog(id, "sent", port.isMock ? "Testmodus – nicht wirklich versendet" : `versendet (${externalId})`.slice(0, 200)).catch((e: unknown) => problem("status", r, id, e));
+    try {
       await withOrg(org, (tx) =>
         tx.insert(messages).values({
           organizationId: org,
@@ -267,18 +306,13 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
           subject: r.channel === "email" ? r.subject : null,
           body: r.body,
           status: "answered",
-          externalId: res.externalId,
+          externalId,
           threadKey: r.to,
         }),
       );
-      out.sent++;
     } catch (e) {
-      status = "failed";
-      detail = describeError(e).slice(0, 300);
-      if (claim.attempts > 1) detail = `${detail} (Versuch ${claim.attempts} von ${REMINDER_MAX_ATTEMPTS})`;
-      out.failed++;
+      problem("messages", r, id, e);
     }
-    await withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, claim.id))));
   }
   return out;
 }

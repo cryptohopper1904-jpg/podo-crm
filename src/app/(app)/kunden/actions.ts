@@ -68,12 +68,13 @@ export async function recordConsentAction(form: FormData) {
   revalidatePath(`/kunden/${patientId}`);
 }
 
-export async function archivePatientAction(form: FormData) {
+export async function archivePatientAction(form: FormData): Promise<DeletionState> {
   const auth = await requireAuth("patients.write");
   // Archivieren statt Löschen: Aufbewahrungspflicht 10 Jahre (§ 630f BGB). Gesperrt, solange künftige Termine
   // bestehen – die Meldung nennt sie (src/server/patient-archive.ts).
+  // Als Rückgabe, nicht als Ausnahme: geworfene Meldungen zeigt Next in Produktion nur als allgemeine Fehlerseite.
   const res = await archivePatient(auth, String(form.get("id")));
-  if (!res.ok) throw new Error(res.error);
+  if (!res.ok) return { error: res.error };
   redirect("/kunden");
 }
 

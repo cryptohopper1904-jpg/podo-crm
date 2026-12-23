@@ -282,6 +282,7 @@ async function freeSwitchTx(
       plan: "free",
       seats: 1,
       subscriptionStatus: "none",
+      pastDueSince: null,
       stripeSubscriptionId: null,
       settings: sql`(coalesce(${organizations.settings}, '{}'::jsonb) - 'promoReturnFree') || jsonb_build_object('billingLastEventAt', greatest(coalesce((${organizations.settings}->>'billingLastEventAt')::bigint, 0), ${nowSec}::bigint))`,
     })

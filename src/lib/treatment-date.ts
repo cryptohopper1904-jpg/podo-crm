@@ -36,6 +36,21 @@ export function appointmentLinkable(a: { status: string; startsAt: Date }, now: 
   return berlinDateIso(a.startsAt) <= berlinDateIso(now);
 }
 
+/** Vermerk „nachgetragen“ in treatment_records.structured – geht damit in die Hash-Kette ein */
+export type Backdated = { treatedOn: string; recordedAt: string };
+
+/** Vermerk für die Akte, wenn der Behandlungstag vom Tag der Erfassung abweicht; sonst null (Eintrag bleibt wie bisher). */
+export function backdatedInfo(treatedOn: string, now: Date): Backdated | null {
+  return treatedOn === berlinDateIso(now) ? null : { treatedOn, recordedAt: now.toISOString() };
+}
+
+/** Anzeige „nachgetragen am TT.MM.JJJJ“ aus dem gespeicherten Vermerk; null bei Einträgen ohne Vermerk. */
+export function backdatedLabel(structured: unknown): string | null {
+  const b = (structured as { backdated?: Partial<Backdated> } | null)?.backdated;
+  const at = typeof b?.recordedAt === "string" ? new Date(b.recordedAt) : null;
+  return at && !Number.isNaN(at.getTime()) ? `nachgetragen am ${de(berlinDateIso(at))}` : null;
+}
+
 export type ResolvedTreatmentDate = { treatedAt: Date; date: string } | { error: string };
 
 export function resolveTreatedAt(input: { treatedOn?: string | null; appointmentStartsAt?: Date | null; now?: Date }): ResolvedTreatmentDate {

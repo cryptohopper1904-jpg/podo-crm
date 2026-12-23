@@ -24,8 +24,20 @@ describe("Zugriffsmodus (Nur-Lesen)", () => {
     // konservativ: liegt das gespeicherte Periodenende vor dem Verzugsbeginn, zählt das frühere Datum
     const early = org({ plan: "praxis", subscriptionStatus: "past_due", currentPeriodEnd: new Date("2026-02-27T09:00:00Z"), pastDueSince });
     expect(accessMode(early, new Date("2026-03-14T12:00:00Z"))).toEqual({ mode: "readonly", reason: "payment_overdue" });
-    // ohne gespeicherten Verzugsbeginn (Altbestand) und bei Kündigung: wie bisher ab Periodenende
-    expect(accessMode(org({ plan: "praxis", subscriptionStatus: "canceled", currentPeriodEnd: new Date("2026-04-01T09:00:00Z"), pastDueSince }), new Date("2026-04-10T12:00:00Z")).mode).toBe("full");
+  });
+  it("Kündigung bzw. Pause aus dem Verzug heraus: keine neue Kulanz – sie zählt weiter ab Verzugsbeginn", () => {
+    const pastDueSince = new Date("2026-03-01T10:00:00Z");
+    for (const subscriptionStatus of ["canceled", "paused"]) {
+      // Stripe beendet das Abo nach den Zahlungsversuchen am 22.03. (Periodenende = Tag der Beendigung)
+      const o = org({ plan: "praxis", subscriptionStatus, currentPeriodEnd: new Date("2026-03-22T09:00:00Z"), pastDueSince });
+      expect(accessMode(o, new Date("2026-03-14T12:00:00Z")).mode).toBe("full");
+      expect(accessMode(o, new Date("2026-03-23T12:00:00Z"))).toEqual({ mode: "readonly", reason: "canceled" });
+    }
+  });
+  it("Kündigung ohne Verzug: 14 Tage Kulanz ab Periodenende", () => {
+    const o = org({ plan: "praxis", subscriptionStatus: "canceled", currentPeriodEnd: new Date("2026-04-01T09:00:00Z"), pastDueSince: null });
+    expect(accessMode(o, new Date("2026-04-10T12:00:00Z")).mode).toBe("full");
+    expect(accessMode(o, new Date("2026-04-16T12:00:00Z")).mode).toBe("readonly");
   });
 
   it("überfällig/gekündigt: 14 Tage Kulanz ab Periodenende, dann nur lesen", () => {

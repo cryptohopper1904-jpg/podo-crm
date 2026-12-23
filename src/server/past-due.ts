@@ -4,16 +4,17 @@ import { organizations } from "@/db/schema";
 
 /**
  * SET-Baustein für organizations.past_due_since, passend zum neuen Abo-Status (Logik-Review L-6):
- *  - Status „past_due“: Beginn des Verzugs festhalten – nur beim Wechsel in den Verzug. Weitere past_due-Meldungen
- *    (Wiederholungsversuche, neue Periode) verschieben ihn nicht. Ein Wert aus einem früheren, beendeten Verzug zählt
- *    nicht (der alte Status in der Zeile war dann nicht „past_due“).
- *  - anderer Status: Verzug beendet → leeren.
+ *  - Status „past_due“: Beginn des Verzugs festhalten. Weitere past_due-Meldungen (Wiederholungsversuche, neue Periode)
+ *    verschieben ihn nicht.
+ *  - „active“/„trialing“: bezahlt bzw. neue Testphase → Verzug beendet, leeren. Nur diese beiden leeren ihn.
+ *  - anderer Status (z. B. „canceled“, „paused“): Beginn behalten. Beendet Stripe das Abo nach den erfolglosen
+ *    Zahlungsversuchen, begänne sonst eine zweite Kulanz ab dem Periodenende (accessMode in src/lib/plans.ts).
  *  - kein Status im Patch: nichts ändern.
- * In UPDATE … SET stehen die Spalten rechts für die Werte VOR der Änderung.
+ * Wer den Status ohne diesen Baustein direkt auf einen Stand ohne Verzug setzt (Kostenlos-Wechsel, Aktionscode,
+ * Plattform-Konsole), schreibt pastDueSince: null dazu.
  */
 export function pastDueSinceSet(status: string | undefined, at: Date = new Date()) {
-  if (status === undefined) return {};
-  if (status !== "past_due") return { pastDueSince: null };
-  const t = sql`${at.toISOString()}::timestamptz`;
-  return { pastDueSince: sql<Date>`case when ${organizations.subscriptionStatus} = 'past_due' then coalesce(${organizations.pastDueSince}, ${t}) else ${t} end` };
+  if (status === "active" || status === "trialing") return { pastDueSince: null };
+  if (status !== "past_due") return {};
+  return { pastDueSince: sql<Date>`coalesce(${organizations.pastDueSince}, ${at.toISOString()}::timestamptz)` };
 }

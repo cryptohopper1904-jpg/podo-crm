@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appointmentLinkable, resolveTreatedAt } from "./treatment-date";
+import { appointmentLinkable, backdatedInfo, backdatedLabel, resolveTreatedAt } from "./treatment-date";
 
 // Montag, 01.12.2025, 09:30 Uhr Berlin
 const now = new Date("2025-12-01T08:30:00Z");
@@ -53,5 +53,17 @@ describe("Termin mit Doku verknüpfen (L-9)", () => {
     expect(appointmentLinkable({ status: "cancelled", startsAt: at("2025-12-01T07:00:00Z") }, now)).toBe(false);
     expect(appointmentLinkable({ status: "no_show", startsAt: at("2025-12-01T07:00:00Z") }, now)).toBe(false);
     expect(appointmentLinkable({ status: "planned", startsAt: at("2025-12-02T07:00:00Z") }, now)).toBe(false);
+  });
+});
+
+describe("Vermerk „nachgetragen“", () => {
+  it("nur bei abweichendem Tag (Berliner Kalendertag)", () => {
+    const late = new Date("2025-12-01T23:30:00Z"); // in Berlin schon der 02.12.
+    expect(backdatedInfo("2025-12-02", late)).toBeNull();
+    expect(backdatedInfo("2025-12-01", late)).toEqual({ treatedOn: "2025-12-01", recordedAt: late.toISOString() });
+    expect(backdatedLabel({ backdated: backdatedInfo("2025-12-01", late) })).toBe("nachgetragen am 02.12.2025");
+  });
+  it("ältere Einträge ohne Vermerk bzw. mit unlesbarem Inhalt: keine Anzeige", () => {
+    for (const v of [null, {}, { backdated: null }, { backdated: { recordedAt: "x" } }]) expect(backdatedLabel(v)).toBeNull();
   });
 });

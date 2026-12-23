@@ -69,6 +69,8 @@ export class MailSendError extends Error {
   constructor(
     message: string,
     public readonly code: string | null = null,
+    /** Verbindung nach dem Aufbau abgebrochen: Der Server kann die Nachricht schon angenommen haben (../delivery.ts) */
+    public readonly unclear = false,
   ) {
     super(message);
     this.name = "MailSendError";
@@ -174,6 +176,18 @@ const CODE_TEXT: Record<string, string> = {
   EMESSAGE: "Nachricht wurde vom Server abgelehnt.",
 };
 
+/** Zeitüberschreitung beim Verbindungsaufbau, bei der Begrüßung bzw. bei STARTTLS (nodemailer timeoutType) – nichts übergeben */
+const SETUP_TIMEOUTS = new Set(["CONNECT_TIMEOUT", "GREETING_TIMEOUT", "UPGRADE_TIMEOUT"]);
+const BROKEN_CONNECTION = new Set(["ECONNRESET", "ECONNABORTED", "EPIPE", "ETIMEDOUT"]);
+
+/** Kann die Nachricht trotz Fehler angenommen worden sein? Eine ablehnende Serverantwort (4xx/5xx) ist eindeutig: nein. */
+function smtpUnclear(err: { code?: unknown; responseCode?: unknown; timeoutType?: unknown; originalCode?: unknown }): boolean {
+  if (typeof err.responseCode === "number" && err.responseCode >= 400) return false;
+  if (err.code === "ETIMEDOUT") return !SETUP_TIMEOUTS.has(String(err.timeoutType));
+  if (err.code === "ECONNECTION" || err.code === "ESOCKET") return err.originalCode === undefined || BROKEN_CONNECTION.has(String(err.originalCode));
+  return BROKEN_CONNECTION.has(String(err.code));
+}
+
 /** Beliebiger nodemailer-Fehler → MailSendError ohne Geheimnisse (nur Code + SMTP-Statuscode). */
 export function toMailError(e: unknown): MailSendError {
   if (e instanceof MailSendError) return e;
@@ -181,7 +195,7 @@ export function toMailError(e: unknown): MailSendError {
   const code = typeof err.code === "string" && /^[A-Z_]{2,20}$/.test(err.code) ? err.code : null;
   const status = typeof err.responseCode === "number" && err.responseCode >= 200 && err.responseCode < 600 ? err.responseCode : null;
   const text = (code && CODE_TEXT[code]) || "E-Mail-Versand fehlgeschlagen.";
-  return new MailSendError(status ? `${text} (SMTP ${status})` : text, code);
+  return new MailSendError(status ? `${text} (SMTP ${status})` : text, code, smtpUnclear(err));
 }
 
 // ───────────── Adapter ─────────────

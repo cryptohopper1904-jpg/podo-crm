@@ -215,4 +215,72 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const log = await mod.reminderLogFor(org);
     expect(log.map((l) => l.log.patientId).sort()).toEqual([b, c].sort());
   });
+
+  const recallTo = (p: string, phone: string, patch: Record<string, unknown> = {}) => ({ kind: "recall" as const, dedupeKey: `recall:${p}:2026-12`, patientId: p, appointmentId: null, channel: "sms" as const, to: phone, subject: "s", body: "b", ...patch });
+
+  it("Speichern im Verlauf scheitert nach dem Versand: gilt als gesendet, kein zweiter Versand, der Lauf geht weiter", async () => {
+    const org = await f.org();
+    const a = await f.patient(org, { phoneMobile: "+49 170 7777771" });
+    const b = await f.patient(org, { lastName: "Zwei", phoneMobile: "+49 170 7777772" });
+    // NUL-Zeichen im Betreff: PostgreSQL lehnt den Eintrag in messages ab
+    const list = [recallTo(a, "a@example.org", { channel: "email", subject: "Betreff\u0000" }), recallTo(b, "+49 170 7777772")];
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const before = sent.length;
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => port() })).toMatchObject({ sent: 2, failed: 0 });
+    // protokolliert ohne personenbezogene Daten
+    expect(err).toHaveBeenCalled();
+    expect(JSON.stringify(err.mock.calls)).not.toMatch(/example\.org|Betreff|7777771/);
+    err.mockRestore();
+    expect((await mod.reminderLogFor(org)).map((l) => l.log.status)).toEqual(["sent", "sent"]);
+    await backdate(org, 600);
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 2 });
+    expect(sent.length).toBe(before + 2);
+  });
+
+  it("Status „gesendet“ lässt sich nicht speichern: kein zweiter Versand nach 30 Minuten, die übrigen Personen werden bedient", async () => {
+    const org = await f.org();
+    const a = await f.patient(org, { phoneMobile: "+49 170 7777773" });
+    const b = await f.patient(org, { lastName: "Zwei", phoneMobile: "+49 170 7777774" });
+    const list = [recallTo(a, "+49 170 7777773"), recallTo(b, "+49 170 7777774")];
+    let n = 0;
+    // NUL-Zeichen in der Kennung des Anbieters: weder reminder_log noch messages lassen sich schreiben
+    const broken: MessagingPort = { ...port(), isMock: false, send: async () => ({ externalId: n++ === 0 ? "x\u0000" : `ok${n}` }) };
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => broken })).toMatchObject({ sent: 2 });
+    err.mockRestore();
+    expect(n).toBe(2);
+    const status = async (p: string) => (await mod.reminderLogFor(org)).find((l) => l.log.patientId === p)!.log.status;
+    expect(await status(b)).toBe("sent");
+    expect(await status(a)).toBe("unclear");
+    await backdate(org, 600);
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => broken })).toMatchObject({ sent: 0, duplicates: 2 });
+    expect(n).toBe(2);
+  });
+
+  it("unklarer Ausgang (Zeitüberschreitung nach der Übergabe) wird nicht wiederholt", async () => {
+    const org = await f.org();
+    const p = await f.patient(org, { phoneMobile: "+49 170 7777775" });
+    const list = [recallTo(p, "+49 170 7777775")];
+    const timeout: MessagingPort = { ...port(), send: async () => Promise.reject(new DOMException("The operation timed out", "TimeoutError")) };
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => timeout })).toMatchObject({ sent: 0, failed: 1 });
+    const [l] = await mod.reminderLogFor(org);
+    expect(l.log).toMatchObject({ status: "unclear", attempts: 1 });
+    expect(l.log.detail).toMatch(/nicht wiederholt/);
+    await backdate(org, 600);
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
+  });
+
+  it("hängendes „in Versand“ zählt nur 30 Minuten als letzte Rückholung", async () => {
+    const settings = { reminders: { recall: true } };
+    const org = await f.org({ settings });
+    const p = await f.patient(org, { phoneMobile: "+49 170 7777776" });
+    const last = async () => {
+      const c = await import("@/db").then(({ withOrg }) => withOrg(org, (tx) => mod.loadReminderCandidates(tx, org, mod.parseReminderSettings(settings.reminders), { name: "T", phone: null })));
+      return c.lastRecallAt.has(p);
+    };
+    expect(await mod.claimReminder(org, recallTo(p, "+49 170 7777776"))).not.toBeNull();
+    expect(await last()).toBe(true);
+    await backdate(org, 40);
+    expect(await last()).toBe(false);
+  });
 });
