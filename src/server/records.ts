@@ -1,6 +1,7 @@
 import { checkBatchUsable } from "@/server/hygiene";
 import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, lt, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { withOrg, type Tx } from "@/db";
 import { appointments, organizations, patients, prescriptions, treatmentRecords, type FootPoint } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -135,6 +136,29 @@ export async function undocumentedAppointments(tx: Tx, org: string, patientId: s
 /** Serialisiert die Hash-Kette eines Patienten (parallele Einträge dürfen nicht verzweigen). */
 export async function lockPatientChain(tx: Tx, patientId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"rec:" + patientId}))`);
+}
+
+/**
+ * Letzter Eintrag der Kette = der, auf den noch kein anderer zeigt. Nicht der mit der jüngsten Erfassungszeit: Eine
+ * früher begonnene, aber später gespeicherte Transaktion trug bisher eine ältere Zeit als ihr Vorgänger – der nächste
+ * Eintrag hängte sich dann an den falschen und scheiterte dauerhaft am eindeutigen Index treatment_records_chain.
+ * Vorher lockPatientChain aufrufen.
+ */
+async function chainTip(tx: Tx, org: string, patientId: string): Promise<{ id: string; hash: string } | null> {
+  const next = alias(treatmentRecords, "next_record");
+  const [tip] = await tx
+    .select({ id: treatmentRecords.id, hash: treatmentRecords.hash })
+    .from(treatmentRecords)
+    .where(
+      and(
+        eq(treatmentRecords.organizationId, org),
+        eq(treatmentRecords.patientId, patientId),
+        notExists(tx.select({ one: sql`1` }).from(next).where(and(eq(next.organizationId, org), eq(next.patientId, patientId), eq(next.prevHash, treatmentRecords.hash)))),
+      ),
+    )
+    .orderBy(desc(treatmentRecords.createdAt))
+    .limit(1);
+  return tip ?? null;
 }
 
 /**
@@ -306,12 +330,7 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
     // Abweichung + Begründung gehen in die Hash-Kette ein (structured) – Dokumentation „auf der Verordnung“ (Anlage 3 Buchst. i a)
     if (gate.deviation) structured = { ...structured, frequencyDeviation: { ...gate.deviation, note: input.frequencyDeviationNote!.trim().slice(0, 500) } };
   }
-  const [prev] = await tx
-    .select({ hash: treatmentRecords.hash })
-    .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.patientId, input.patientId)))
-    .orderBy(desc(treatmentRecords.createdAt))
-    .limit(1);
+  const prev = await chainTip(tx, org, input.patientId);
   const values = {
     findings: input.findings,
     servicesText: input.servicesText,
@@ -345,6 +364,11 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
       ...values,
       prevHash: prev?.hash ?? null,
       hash,
+      // Zeitpunkt des Speicherns unter der Sperre (nicht now() = Beginn der Transaktion) und immer nach dem Vorgänger:
+      // nach created_at gelesen steht die Kette in ihrer echten Reihenfolge. created_at ist nicht Teil des Hashes.
+      createdAt: prev
+        ? sql`greatest(clock_timestamp(), (select r.created_at + interval '1 microsecond' from treatment_records r where r.organization_id = ${org} and r.id = ${prev.id}))`
+        : sql`clock_timestamp()`,
     })
     .returning({ id: treatmentRecords.id });
 
