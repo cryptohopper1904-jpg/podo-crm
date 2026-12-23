@@ -85,9 +85,9 @@ export async function createTask(auth: Auth, raw: { title: unknown; dueAt?: unkn
       const [p] = await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, d.patientId)));
       if (!p) return { error: "Akte nicht gefunden." };
     }
-    // Obergrenze offener Aufgaben je Praxis; pro Mandant serialisiert, damit parallele Anfragen sie nicht überschreiten
+    // Obergrenze offener Aufgaben je Praxis (ohne Hygiene-Aufgaben, die lassen sich hier nicht abhaken); pro Mandant serialisiert, damit parallele Anfragen sie nicht überschreiten
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`tasks-limit:${org}`}))`);
-    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(tasks).where(and(eq(tasks.organizationId, org), isNull(tasks.doneAt)));
+    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(tasks).where(and(eq(tasks.organizationId, org), eq(tasks.kind, "manual"), isNull(tasks.doneAt)));
     if (n >= TASK_OPEN_LIMIT) return { error: `Es sind höchstens ${TASK_OPEN_LIMIT} offene Aufgaben möglich. Bitte hake zuerst erledigte Aufgaben ab.` };
     const [r] = await tx.insert(tasks).values({ organizationId: org, title: d.title, kind: "manual", dueAt: d.dueAt, patientId: d.patientId }).returning({ id: tasks.id });
     return { id: r.id };

@@ -77,7 +77,7 @@ test("Doku: Baustein in das angeklickte Feld einfügen, danach Vorschlag „Näc
   expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   const days = Math.round((new Date(`${date}T12:00:00Z`).getTime() - Date.now()) / 86400_000);
   expect(days).toBeGreaterThanOrEqual(27);
-  expect(days).toBeLessThanOrEqual(31); // 4 Wochen, vom Wochenende ggf. auf Montag
+  expect(days).toBeLessThanOrEqual(34); // 4 Wochen, Wochenende und Feiertage übersprungen
   await card.getByRole("button", { name: "Termin vergeben" }).click();
   await expect(page).toHaveURL(new RegExp(`/kalender/neu\\?patient=${patientId}&datum=${date}`));
   await expect(page.locator('form input[name="date"]')).toHaveValue(date);
@@ -161,6 +161,14 @@ test("Aufgaben auf „Heute“: aus der Akte anlegen, abhaken, wieder öffnen", 
   await expect(item.getByText("heute fällig")).toBeVisible();
   await expect(item.getByRole("link", { name: `Akte Erna ${lastName}` })).toHaveAttribute("href", `/kunden/${patientId}`);
   await expect(card.getByLabel("Titel")).toHaveValue("");
+  // nach dem Anlegen: Meldung bleibt, Adresse ohne ?aufgabe=, nächste Aufgabe hängt nicht mehr an der Akte
+  await expect(card.getByText("Aufgabe angelegt.")).toBeVisible();
+  await expect(page).toHaveURL(/\/heute#aufgaben$/);
+  await expect(card.getByRole("link", { name: "Link entfernen" })).toHaveCount(0);
+  // Hygiene-Aufgabe (Demo-Daten): sichtbar, aber nicht abhakbar
+  const hygiene = card.locator("li").filter({ hasText: "Sterilisator: Validierung" });
+  await expect(hygiene.getByRole("link", { name: "Im Bereich Hygiene erledigen" })).toBeVisible();
+  await expect(hygiene.getByRole("button")).toHaveCount(0);
 
   await card.getByRole("button", { name: `Erledigt: ${taskTitle}` }).click();
   await expect(card.getByRole("button", { name: `Erledigt: ${taskTitle}` })).toHaveCount(0);

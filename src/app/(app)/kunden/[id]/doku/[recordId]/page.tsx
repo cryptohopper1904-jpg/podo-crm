@@ -10,7 +10,7 @@ import { audit } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth/session";
 import { feature } from "@/lib/features";
 import { berlinDateIso, dateDe, dateTimeDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
-import { followUpSpan } from "@/lib/follow-up-date";
+import { followUpReason } from "@/lib/follow-up-date";
 import { followUpProposal } from "@/server/follow-up-proposal";
 import { BRACE_ACTION_LABEL, MEDIA_PURPOSE_LABEL } from "@/lib/labels";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE, RECEIPT_COLLECTIVE_HINT } from "@/lib/invoice-labels";
@@ -58,14 +58,8 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
   // Direkt nach dem Speichern: Vorschlag „Nächsten Termin vergeben“ (Datum aus Akte/Verordnung, sonst 6 Wochen)
   const followUp = sp.gespeichert && auth.can("appointments.write") ? await followUpProposal(auth, id, recordId) : null;
   const today = berlinDateIso();
-  const followUpDate = followUp && followUp.suggestion.date > today ? followUp.suggestion.date : today;
-  const followUpWhy = followUp
-    ? followUp.suggestion.source === "akte"
-      ? `in ${followUpSpan(followUp.suggestion.days)} – Wunsch-Intervall aus der Akte`
-      : followUp.suggestion.source === "verordnung"
-        ? `in ${followUpSpan(followUp.suggestion.days)} – frühester Abstand laut Verordnung${followUp.frequency ? ` („${followUp.frequency}“)` : ""}`
-        : `in ${followUpSpan(followUp.suggestion.days)} – Standard, weil in der Akte kein Wunsch-Intervall steht`
-    : "";
+  const followUpDate = followUp?.suggestion.date ?? today;
+  const followUpWhy = followUp ? followUpReason(followUp.suggestion, followUp.frequency, today) : "";
   return (
     <div className="mx-auto max-w-4xl">
       <BackLink href={`/kunden/${id}`} label={`Akte ${fullName(data.p)}`} />

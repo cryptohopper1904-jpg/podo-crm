@@ -7,6 +7,7 @@ import { berlinParts, toHhmm } from "@/lib/calendar-grid";
 import { feature } from "@/lib/features";
 import { followUpSuggestion, type FollowUpSuggestion } from "@/lib/follow-up-date";
 import { berlinDateIso } from "@/lib/format";
+import type { StateCode } from "@/lib/holidays";
 import { isDeceased } from "@/lib/patient-deceased";
 import { DIAGNOSIS_GROUPS, type DiagnosisGroup } from "@/lib/rules/prescription";
 import { assertCan } from "./authz";
@@ -22,7 +23,7 @@ type Auth = Pick<AuthContext, "can" | "organization">;
 
 export type FollowUpProposal = {
   suggestion: FollowUpSuggestion;
-  /** Frequenzangabe, falls der Vorschlag aus der Verordnung stammt */
+  /** Frequenzangabe, falls der Vorschlag aus der Verordnung stammt oder an sie angepasst wurde */
   frequency: string | null;
   serviceIds: string[];
   therapistId: string | null;
@@ -45,9 +46,12 @@ export async function followUpProposal(auth: Auth, patientId: string, recordId: 
     if (!p || p.archivedAt || isDeceased(p.extra)) return null;
 
     let frequency: string | null = null;
+    let frequencyBinding = false;
     if (r.prescriptionId && feature(auth.organization, "verordnungen")) {
       const [vo] = await tx.select({ frequency: prescriptions.frequencyPerWeek, group: prescriptions.diagnosisGroup }).from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, r.prescriptionId)));
-      frequency = vo ? vo.frequency?.trim() || (DIAGNOSIS_GROUPS[vo.group as DiagnosisGroup]?.defaultFrequency ?? null) : null;
+      const rule = vo ? DIAGNOSIS_GROUPS[vo.group as DiagnosisGroup] : undefined;
+      frequency = vo ? vo.frequency?.trim() || (rule?.defaultFrequency ?? null) : null;
+      frequencyBinding = rule?.frequencyBinding ?? false;
     }
 
     let serviceIds: string[] = [];
@@ -74,7 +78,7 @@ export async function followUpProposal(auth: Auth, patientId: string, recordId: 
       .orderBy(asc(appointments.startsAt))
       .limit(1);
 
-    const suggestion = followUpSuggestion({ treatedDate: berlinDateIso(r.treatedAt), visitIntervalWeeks: p.visitIntervalWeeks, frequency });
-    return { suggestion, frequency: suggestion.source === "verordnung" ? frequency : null, serviceIds, therapistId, time, next: next ?? null };
+    const suggestion = followUpSuggestion({ treatedDate: berlinDateIso(r.treatedAt), visitIntervalWeeks: p.visitIntervalWeeks, frequency, frequencyBinding, state: auth.organization.state as StateCode, today: berlinDateIso(now) });
+    return { suggestion, frequency: suggestion.source === "verordnung" || suggestion.adjusted ? frequency : null, serviceIds, therapistId, time, next: next ?? null };
   });
 }

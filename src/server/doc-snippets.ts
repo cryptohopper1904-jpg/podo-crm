@@ -6,7 +6,7 @@ import { docSnippets } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import { isSnippetField, SNIPPET_BODY_MAX, SNIPPET_FIELDS, SNIPPET_LIMIT, SNIPPET_TITLE_MAX, type DocSnippet } from "@/lib/doc-snippets";
-import { assertCan, ForbiddenError } from "./authz";
+import { assertCan } from "./authz";
 
 /**
  * Eigene Textbausteine der Praxis für die Behandlungsdokumentation (Tabelle doc_snippets, Migration 0071).
@@ -23,9 +23,7 @@ type Auth = Pick<AuthContext, "can" | "organization" | "user">;
  */
 export const canEditSnippets = (auth: Pick<AuthContext, "can">): boolean => auth.can("medical.write") && auth.can("appointments.write");
 
-function assertEdit(auth: Pick<AuthContext, "can">) {
-  if (!canEditSnippets(auth)) throw new ForbiddenError("Textbausteine bearbeiten");
-}
+const assertEdit = (auth: Pick<AuthContext, "can">) => assertCan(auth, "medical.write", "appointments.write");
 
 /** Zeilenumbrüche vereinheitlichen (CRLF/CR → LF), bevor die Länge geprüft wird – Browser senden Textareas mit CRLF. */
 const lf = (v: unknown) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v);

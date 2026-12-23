@@ -7,7 +7,7 @@ import { requireAuth } from "@/lib/auth/session";
 import { feature } from "@/lib/features";
 import { fullName } from "@/lib/format";
 import { bookablePrescriptions } from "@/server/prescriptions";
-import { listDocSnippets } from "@/server/doc-snippets";
+import { canEditSnippets, listDocSnippets } from "@/server/doc-snippets";
 import { DokuForm } from "../doku-form";
 import { BackLink, pageTitleCls } from "@/components/ui";
 
@@ -50,6 +50,7 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
         defaultPrescriptionId={data.defaultVo}
         patientName={[data.p.firstName, data.p.lastName].filter(Boolean).join(" ")}
         snippets={snippets}
+        canEditSnippets={canEditSnippets(auth) && !auth.readOnly}
       />
     </div>
   );

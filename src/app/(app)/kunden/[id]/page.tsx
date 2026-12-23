@@ -106,7 +106,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
             ) : null}
           </>
         ) : null}
-        {canManageTasks(auth) ? (
+        {canManageTasks(auth) && !auth.readOnly ? (
           <LinkButton href={`/heute?aufgabe=${p.id}#aufgaben`} variant="secondary" className={cls} title="Aufgabe auf „Heute“ mit Link zu dieser Akte"><ListTodo size={18} aria-hidden className="shrink-0" /> Aufgabe</LinkButton>
         ) : null}
         {auth.can("patients.write") ? (

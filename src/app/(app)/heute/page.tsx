@@ -18,7 +18,7 @@ import { requireAuth } from "@/lib/auth/session";
 import { feature, isGkvArea } from "@/lib/features";
 import { berlinDateIso, berlinToUtc, dateDe, money, timeDe, weekdayLong } from "@/lib/format";
 import { taskDue } from "@/lib/tasks";
-import { canManageTasks, listTasks } from "@/server/tasks";
+import { canManageTasks, canSeeTasks, listTasks } from "@/server/tasks";
 import { setTaskDoneAction } from "./actions";
 import { TaskForm } from "./task-form";
 import { holidayOn, type StateCode } from "@/lib/holidays";
@@ -128,7 +128,8 @@ export default async function TodayPage(props: PageProps<"/heute">) {
   const followUps = auth.can("patients.read") && auth.can("medical.read") ? await followUpsDue(auth) : { total: 0, items: [] };
   const hasTasks = taskList.open.length > 0 || stats.countersign > 0;
   // „Einfach“ zeigt die Karte nur bei offenen Aufgaben – und wenn gerade eine angelegt wird (Schnellaktion, Akte)
-  const showTasks = show.tasks === "always" || hasTasks || (manageTasks && !!taskParam);
+  // – Steuerberatung sieht keine Aufgaben (canSeeTasks)
+  const showTasks = canSeeTasks(auth) && (show.tasks === "always" || hasTasks || (manageTasks && !!taskParam));
   const sideColumn = (show.inbox && stats.recent.length > 0) || (show.collective && !!reminderYear && openCollective.length > 0) || followUps.total > 0 || showTasks || show.integrations;
 
   // Handy (< md): erst die heutigen Termine, dann Kennzahlen (2×2), Nebenkarten und zuletzt „Praxis einrichten“ –
@@ -273,7 +274,7 @@ export default async function TodayPage(props: PageProps<"/heute">) {
                   const due = taskDue(t.dueAt, today);
                   return (
                     <li key={t.id} className="flex items-start gap-1 border-t border-border first:border-t-0">
-                      {manageTasks ? (
+                      {manageTasks && t.manual ? (
                         <form action={setTaskDoneAction} className="-ml-2 shrink-0">
                           <input type="hidden" name="id" value={t.id} />
                           <input type="hidden" name="done" value="1" />
@@ -287,12 +288,13 @@ export default async function TodayPage(props: PageProps<"/heute">) {
                       )}
                       <div className="min-w-0 flex-1 py-2.5">
                         <p className="text-[15px] leading-6 wrap-break-word">{t.title}</p>
-                        {t.dueAt || t.patient ? (
+                        {t.dueAt || t.patient || !t.manual ? (
                           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5 text-muted">
                             {t.dueAt ? (
                               due === "overdue" ? <Badge tone="accent">überfällig seit {dateDe(t.dueAt)}</Badge> : due === "today" ? <Badge tone="warn">heute fällig</Badge> : <span>fällig am {dateDe(t.dueAt)}</span>
                             ) : null}
                             {t.patient ? <Link href={`/kunden/${t.patient.id}`} className="font-semibold text-primary hover:underline">Akte {t.patient.name}</Link> : null}
+                            {!t.manual ? auth.can("medical.read") ? <Link href="/hygiene" className="font-semibold text-primary hover:underline">Im Bereich Hygiene erledigen</Link> : <span>wird im Bereich Hygiene erledigt</span> : null}
                           </p>
                         ) : null}
                       </div>

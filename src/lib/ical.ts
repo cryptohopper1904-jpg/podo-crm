@@ -10,7 +10,8 @@ export interface IcsEvent {
   status?: "CONFIRMED" | "TENTATIVE" | "CANCELLED";
 }
 
-const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n").replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "");
+/** Text maskieren; jeder Zeilenumbruch (CRLF, LF, auch einzelnes CR) wird „\n“, übrige Steuerzeichen entfallen – so lässt sich keine eigene Zeile einschleusen. */
+const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n").replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "");
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 
 /** Faltet Zeilen > 75 Oktette (UTF-8-sicher). */

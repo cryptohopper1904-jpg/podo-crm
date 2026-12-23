@@ -47,6 +47,12 @@ describe("Terminzettel: Kalenderdatei", () => {
     expect(ics).toContain("SUMMARY:Termin Praxis A\\\\B\\nC");
     expect(ics).not.toMatch(/SUMMARY:[^\r]*\n[^ ]C/);
   });
+  it("einzelnes CR, CRLF und Steuerzeichen schleusen keine eigene Zeile ein", () => {
+    const ics = unfold(slipIcs({ name: "A\rATTENDEE:x\r\nB\u0000\u000BC" }, [appt("a1", "2026-01-15", "10:00")], now));
+    expect(ics).toContain("SUMMARY:Termin Praxis A\\nATTENDEE:x\\nBC\r\n");
+    expect(ics.split(/\r\n|\r|\n/).some((l) => l.startsWith("ATTENDEE"))).toBe(false);
+    expect(ics.replace(/\r\n/g, "")).not.toMatch(/[\u0000-\u001F]/);
+  });
   it("faltet lange Zeilen auf höchstens 75 Oktette", () => {
     const ics = slipIcs({ ...practice, name: "Podologische Praxis ".repeat(8) }, [appt("a1", "2026-01-15", "10:00")], now);
     for (const line of ics.split("\r\n")) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);

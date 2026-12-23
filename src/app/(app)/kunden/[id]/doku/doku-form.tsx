@@ -39,6 +39,7 @@ export function DokuForm({
   defaultPrescriptionId,
   patientName = "",
   snippets = [],
+  canEditSnippets = false,
 }: {
   patientId: string;
   appointmentId?: string;
@@ -52,6 +53,8 @@ export function DokuForm({
   patientName?: string;
   /** eigene Textbausteine der Praxis (Einstellungen → Textbausteine) */
   snippets?: DocSnippet[];
+  /** darf Textbausteine anlegen/ändern (Inhaber:in, Podolog:in) */
+  canEditSnippets?: boolean;
 }) {
   const [state, action, pending] = useActionState<DokuFormState, FormData>(saveTreatmentAction, undefined);
   const [points, setPoints] = useState<FootPoint[]>([]);
@@ -373,7 +376,7 @@ export function DokuForm({
       </Card>
 
       <Card>
-        <SnippetPicker snippets={snippets} target={snippetTarget} onInsert={insertDocSnippet} />
+        <SnippetPicker snippets={snippets} target={snippetTarget} canEdit={canEditSnippets} onInsert={insertDocSnippet} />
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Befund">
             <Textarea name="findings" value={fields.findings} onChange={(e) => setFields({ ...fields, findings: e.target.value })} rows={4} />

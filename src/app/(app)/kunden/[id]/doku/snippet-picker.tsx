@@ -12,8 +12,8 @@ const linkCls = "inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold
  * „Textbaustein einfügen“ im Doku-Formular: Auswahl der eigenen Bausteine der Praxis; eingefügt wird in das zuletzt
  * angeklickte Freitextfeld (`target`) an der Schreibmarke. PodoHero liefert keine medizinischen Texte mit – der leere
  * Zustand erklärt, wie man welche anlegt. Die Verwaltung öffnet in einem neuen Tab (das Formular bleibt erhalten),
- * Ohne Bearbeitungsrecht (Azubis, `canEdit` false) steht statt des Verwaltungslinks „Textbausteine legt die Praxisleitung an.“
  * „Liste aktualisieren“ lädt die Bausteine nach, ohne Eingaben zu verlieren (router.refresh).
+ * Ohne Bearbeitungsrecht (Azubis, `canEdit` false) steht statt des Verwaltungslinks „Textbausteine legt die Praxisleitung an.“
  */
 export function SnippetPicker({ snippets, target, canEdit, onInsert }: { snippets: DocSnippet[]; target: SnippetField; canEdit: boolean; onInsert: (s: DocSnippet) => string | null }) {
   const router = useRouter();

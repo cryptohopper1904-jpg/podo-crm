@@ -29,8 +29,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-23",
     title: "Praxis-Alltag: Folgetermin nach der Doku, eigene Textbausteine, Terminzettel, Aufgaben",
     items: [
-      { tag: "neu", text: "Nach dem Speichern einer Behandlung schlägt PodoHero gleich den nächsten Termin vor. Das Datum kommt aus dem Wunsch-Intervall der Akte oder aus der Frequenz der Verordnung, sonst sind es 6 Wochen. Mit „Termin vergeben“ öffnest du die Terminanlage – Patient:in, Leistung und Datum sind schon eingetragen." },
-      { tag: "neu", text: "Eigene Textbausteine für die Doku: Lege deine Formulierungen unter Einstellungen → Textbausteine an. In der Behandlungsdokumentation tippst du in ein Feld und fügst den Baustein über „Textbaustein einfügen“ ein. PodoHero bringt keine fertigen medizinischen Texte mit.", href: "/einstellungen/textbausteine" },
+      { tag: "neu", text: "Nach dem Speichern einer Behandlung schlägt PodoHero gleich den nächsten Termin vor. Das Datum kommt aus dem Wunsch-Intervall der Akte oder aus der Frequenz der Verordnung, sonst sind es 6 Wochen; Wochenenden und Feiertage werden übersprungen. Mit „Termin vergeben“ öffnest du die Terminanlage – Patient:in, Leistung und Datum sind schon eingetragen." },
+      { tag: "neu", text: "Eigene Textbausteine für die Doku: Lege deine Formulierungen unter Einstellungen → Textbausteine an. In der Behandlungsdokumentation tippst du in ein Feld und fügst den Baustein über „Textbaustein einfügen“ ein. Anlegen und ändern können Inhaber:in und Podolog:in. PodoHero bringt keine fertigen medizinischen Texte mit.", href: "/einstellungen/textbausteine" },
       { tag: "neu", text: "Terminzettel zum Mitgeben: Am Termin und in der Akte (Kommende Termine) findest du „Terminzettel drucken“ und „Kalenderdatei (.ics)“. Darauf stehen nur Name, Datum, Uhrzeit und deine Praxis – keine Leistung." },
       { tag: "neu", text: "Aufgaben auf „Heute“: Aufgaben anlegen, mit Fälligkeit versehen und abhaken. Über „Aufgabe“ in der Akte bekommt die Aufgabe einen Link zur Akte. Bitte keine Gesundheitsangaben in den Titel schreiben.", href: "/heute#aufgaben" },
     ],
