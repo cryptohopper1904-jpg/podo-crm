@@ -162,8 +162,9 @@ export interface Abrechnungsfall {
   /** ZHE Zuzahlungskennzeichen (Anlage 3 8.1.3) */
   zuzahlungskennzeichen: Zuzahlungskennzeichen;
   /**
-   * Bei Zuzahlungskennzeichen 2, 4, 5 (VKZ ≠ 03) und bei VKZ 03 mit ZK 5: ob die Pauschale (10,00 €) je Verordnung
-   * anfällt (Pflicht). Bei VKZ 03 mit ZK 1/2 optional: Standard ja, `false` nimmt die Pauschale von der Forderung aus.
+   * Bei Zuzahlungskennzeichen 2, 4, 5 (VKZ ≠ 03) und bei VKZ 03 mit ZK 5: ob die Pauschale je Verordnung (10,00 €, ab
+   * erstem Behandlungstag 01.01.2027 15,00 €) anfällt (Pflicht). Bei VKZ 03 mit ZK 1/2 optional: Standard ja, `false`
+   * nimmt die Pauschale von der Forderung aus.
    */
   pauschaleZuzahlung?: boolean;
   /**
@@ -233,7 +234,12 @@ export interface Nutzdatendatei {
    * den Wert nicht; er ergibt sich aus § 61 SGB V und ist von der Praxis/vom Vertrag zu bestätigen.
    */
   zuzahlungProzent: number;
-  /** Pauschaler Zuzahlungsbetrag je Verordnungsblatt in Cent (TA1 BES: 10,00 Euro) */
+  /**
+   * Pauschaler Zuzahlungsbetrag je Verordnungsblatt in Cent – nur zum Übersteuern (Sonderfälle/Tests). Ohne Angabe
+   * (Regelfall) gilt je Fall die gesetzliche Pauschale nach dem ersten Behandlungstag: 10,00 Euro, ab 01.01.2027
+   * 15,00 Euro (§ 61 Satz 3 SGB V i. d. F. BGBl. 2026 I Nr. 228; `pauschaleFuerFall`). Der Wortlaut der TA1 (BES:
+   * „10,00 Euro“) ist dazu noch nicht geprüft angepasst – offene Frage in docs/GKV-302.md.
+   */
   zuzahlungPauschaleCent?: number;
   leistungserbringer: LeistungserbringerAbrechnung[];
   /** Segmente durch Zeilenumbruch trennen (nur zur Lesbarkeit; die TA1 sieht das nicht vor) */

@@ -51,7 +51,7 @@ import {
 import { accountingRemark, CREATABLE_KINDS, DEPOSIT_METHODS, DEPOSIT_PAST_ERROR, IMPORTED_APPOINTMENT_NOT_BILLABLE, INTERNAL_NOTE_PREFIX, INVOICE_KIND_LABEL, PAYMENT_METHODS, THERAPEUTIC_LABEL } from "@/lib/invoice-labels";
 import { inTreatmentSuffix, resolveProductVat, type VatRuleLine } from "@/lib/product-vat";
 import { bookSaleStock, lockProducts, ProductError, productsForInvoice, restoreSaleStock } from "./products";
-import { buildInvoiceSnapshot, readInvoiceSnapshot, smallBusinessNoteFor, withSnapshot } from "@/lib/invoice-snapshot";
+import { buildInvoiceSnapshot, copaymentNoteFor, readInvoiceSnapshot, smallBusinessNoteFor, withSnapshot } from "@/lib/invoice-snapshot";
 import { bookingDocumentRetentionEnd } from "@/lib/retention";
 import { findInvoiceArchive, reportToInbox, withArchiveCleanup, type PendingFiles } from "./document-archive";
 import { archivePaymentReceipts, paymentReceiptsFor, paymentsMissingReceipt, recordPaymentReceipts, reportReceiptRecordFailure } from "./payment-receipts";
@@ -1468,6 +1468,7 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
       );
     }
     const totals = computeTotals(neg);
+    const origCopaymentNote = orig.kind === "copayment" ? copaymentNoteFor(readInvoiceSnapshot(orig.issuedSnapshot)) : null;
     const number = await nextNumber(tx, org, "credit_note", Number(today.slice(0, 4)));
     const paidCents = creditNoteSettlement(orig.totalCents, orig.paidCents - creditedCents);
     await tx
@@ -1481,7 +1482,8 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
         vatCents: totals.vatCents,
         totalCents: totals.totalCents,
         paidCents,
-        issuedSnapshot: await issuedSnapshot(tx, org, await loadOrg(tx, org), orig.patientId, orig.billingContactId),
+        // Storno einer Zuzahlungsquittung: Zuzahlungshinweis im Wortlaut des Originals (10 € bzw. 15 € je Verordnung)
+        issuedSnapshot: { ...(await issuedSnapshot(tx, org, await loadOrg(tx, org), orig.patientId, orig.billingContactId)), ...(origCopaymentNote ? { copaymentNote: origCopaymentNote } : {}) },
       })
       .where(and(eq(invoices.organizationId, org), eq(invoices.id, draft.id)));
     // Storno: offene Zahlungslinks/Terminal-Zuordnung entfernen (eine spätere SumUp-Zahlung wird dann nicht gebucht, sondern gemeldet)
@@ -1731,6 +1733,8 @@ export async function loadInvoiceBundle(tx: Tx, org: string, id: string) {
     fromSnapshot: printed.fromSnapshot,
     /** Kleinunternehmer-Hinweis im Wortlaut des Belegs */
     smallBusinessNote: smallBusinessNoteFor(snap),
+    /** Zuzahlungshinweis im Wortlaut des Belegs (null = früherer Beleg → bisheriger Wortlaut mit 10 €) */
+    copaymentNote: copaymentNoteFor(snap),
     /** archiviertes Original (PDF) – null bei Altbelegen vor dem Beleg-Archiv */
     archive: archive
       ? {
