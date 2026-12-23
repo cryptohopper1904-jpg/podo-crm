@@ -10,9 +10,10 @@ import { TrialButton, TrialText, trialOpen } from "../_content/trial-cta";
 
 
 export const metadata = pageMeta({
-  title: "Wechseln zu PodoHero",
+  title: "Praxissoftware wechseln: Umstieg auf PodoHero",
+  absolute: true,
   description:
-    "Von Pododesk, Tinana, Excel oder Doctolib zu PodoHero wechseln: Übernahme-Assistent mit Vorschau, Import mit Prüfbericht, Doctolib-Kalender-Abo, Checkliste und Antworten auf häufige Fragen.",
+    "Praxissoftware in der Podologie wechseln: Daten aus Pododesk, Tinana, Excel oder Doctolib übernehmen – mit Vorschau, Prüfbericht und Checkliste.",
   path: "/wechseln",
 });
 
@@ -35,7 +36,7 @@ const PATHS = [
   {
     icon: CalendarSync,
     title: "Doctolib-Termine per Kalender-Abo",
-    text: "Eine öffentlich dokumentierte Schnittstelle von Doctolib für Drittanbieter ist uns nicht bekannt. Mit einem Synchronisationsdienst wie Docal.io oder CalMedi landen Ihre Doctolib-Buchungen in einem Google-Kalender; PodoHero liest ihn über die private iCal-Adresse etwa alle 5 Minuten – nur lesend, Termine werden nie automatisch einer Akte zugeordnet. (Testmodus) Prüfen Sie vorher Auftragsverarbeitungsverträge mit dem Synchronisationsdienst und Google sowie die Übermittlung in Drittländer.",
+    text: "Eine öffentlich dokumentierte Schnittstelle von Doctolib für Drittanbieter ist uns nicht bekannt. Über einen Kalender-Synchronisationsdienst eines Drittanbieters landen Ihre Doctolib-Buchungen in einem Google-Kalender; PodoHero liest ihn über die private iCal-Adresse etwa alle 5 Minuten – nur lesend, Termine werden nie automatisch einer Akte zugeordnet. (Testmodus) Prüfen Sie vorher Auftragsverarbeitungsverträge mit dem Synchronisationsdienst und Google sowie die Übermittlung in Drittländer.",
   },
 ] as const;
 
@@ -63,7 +64,7 @@ const faq = (open: boolean) => [
   ["Was kostet der Wechsel?", `Der Import ist in allen Tarifen enthalten (im kostenlosen Tarif bis 20 Patient:innen). ${open ? "Sie können 30 Tage kostenlos testen" : "Testzugänge schalten wir derzeit auf Anfrage frei; die Testphase dauert 30 Tage"}; danach wählen Sie einen Tarif oder nutzen den kostenlosen Tarif (1 Behandler:in, bis 20 Patient:innen, unbefristet, mit drei Monaten Frist kündbar laut AGB § 3a, eingeschränkter Funktionsumfang – siehe Preise).`],
   ["Kann ich Daten aus jeder Praxissoftware importieren?", "Direkt eingelesen werden der Gesamtexport aus Pododesk, der Datenexport aus Tinana, die Excel-Vorlage „Podologie Rechnungsmanager“ und die Doctolib-Patientenliste (CSV). Aus anderen Programmen exportieren Sie die Patientenliste und übertragen sie in die Excel-Vorlage. Welche Exporte Ihr bisheriges Programm anbietet, erfahren Sie beim jeweiligen Anbieter."],
   ["Werden Behandlungsdokumentationen und Fotos übernommen?", "Ein automatischer Import alter Behandlungsdokumentation ist nicht vorgesehen. Bewahren Sie die alte Dokumentation für die gesetzliche Frist auf – lesend im alten System oder als vollständiger Export."],
-  ["Was passiert mit Doctolib?", "Sie können Doctolib parallel weiter nutzen: Termine kommen über das Kalender-Abo zu PodoHero, Patientenlisten per CSV. Zusätzlich bietet PodoHero eine eigene Online-Buchung und ein Patientenportal."],
+  ["Was passiert mit Doctolib?", "Sie können Doctolib parallel weiter nutzen: Patientenlisten per CSV; Termine über ein Kalender-Abo mit einem Synchronisationsdienst eines Drittanbieters (Testmodus). Prüfen Sie vorher Ihre Doctolib-Vertragsbedingungen und die Auftragsverarbeitung mit dem Dienst und Google. Zusätzlich bietet PodoHero eine eigene Online-Buchung und ein Patientenportal."],
   ["Kann ich PodoHero wieder verlassen?", "Ja. Kostenpflichtige Tarife sind monatlich kündbar; für den kostenlosen Tarif gilt die Frist laut AGB. Ihre Daten können Sie jederzeit vollständig exportieren."],
   ["Wo liegen meine Daten?", "Die PodoHero-Cloud läuft bei Hetzner in Deutschland. Fotos und Dokumente werden mit einem eigenen Schlüssel je Praxis verschlüsselt."],
 ] as const;
@@ -144,7 +145,7 @@ export default async function SwitchPage() {
         <div className="flex-1">
           <h2 className="font-display text-2xl font-semibold">Jetzt unverbindlich wechseln</h2>
           <p className="mt-1">
-            <TrialText open="30 Tage alle Funktionen testen." closed="Testzugang auf Anfrage – wir schalten Praxen schrittweise frei." /> Danach kostenlos weiter mit bis zu 20 Patient:innen (eingeschränkter Funktionsumfang,{" "}
+            <TrialText open="30 Tage alle verfügbaren Funktionen zum Ausprobieren (Schnittstellen im Testmodus)." closed="Testzugang auf Anfrage – wir schalten Praxen schrittweise frei." /> Danach kostenlos weiter mit bis zu 20 Patient:innen (eingeschränkter Funktionsumfang,{" "}
             <Link href="/preise" className="underline">siehe Preise</Link>) oder Tarif wählen.
           </p>
         </div>

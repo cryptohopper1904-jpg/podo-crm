@@ -2,7 +2,7 @@
 
 > **Entwurf – vor Verwendung anwaltlich prüfen lassen.** Diese Vorlage ist keine Rechtsberatung.
 >
-> Version 0.7 · Stand 19.11.2026
+> Version 0.8 · Stand 23.12.2026
 
 Diese Datenschutzerklärung gilt für die **Website** von PodoHero und für die **Konten der Praxen**, die PodoHero nutzen. Für die Daten der Patientinnen und Patienten, die eine Praxis in PodoHero verarbeitet, ist die jeweilige **Praxis Verantwortliche**; wir verarbeiten diese Daten nur in ihrem Auftrag (siehe [Auftragsverarbeitungsvertrag](/avv)). Patientinnen und Patienten wenden sich mit Fragen bitte an ihre Praxis.
 
@@ -24,9 +24,9 @@ Beim Aufruf der Website verarbeitet unser Server technisch notwendige Daten: IP-
 
 - **Zweck:** Auslieferung der Website, Sicherheit (z. B. Abwehr von Angriffen, Begrenzung von Anmeldeversuchen)
 - **Rechtsgrundlage:** Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem sicheren Betrieb)
-- **Speicherdauer:** Sicherheitsprotokolle der Anwendung siehe Abschnitt 4
+- **Speicherdauer:** Server-Protokolle speichern wir nur so lange, wie es für den sicheren Betrieb nötig ist, längstens 14 Tage einschließlich Sicherungen. Sicherheitsprotokolle der Anwendung siehe Abschnitt 4.
 
-<!-- TODO (Betreiber): Speicherdauer der Server-Protokolle erst angeben, wenn belegt. Stand 16.11.2026: Container-Logs werden per logrotate nach 7 Tagen gelöscht (deploy/log-retention.sh), ABER (1) im Subdomain-Modus erfasst das die Zugriffslogs des vorhandenen Host-Caddy nicht (BETRIEB.md 4.4 – prüfen, ob dort ein `log`-Eintrag besteht, ggf. `roll_keep_for 168h`), und (2) für den Server sind Hetzner-Backups aktiv (Backup-Fenster 02–06 Uhr, bis zu 7 Sicherungen) – Logs liegen damit bis zu ca. 14 Tage in Sicherungen. Danach Frist eintragen (z. B. „höchstens 14 Tage einschließlich Sicherungen“). -->
+<!-- TODO (Betreiber): Die 14 Tage vor dem Start belegen. Stand 16.11.2026: Container-Logs werden per logrotate nach 7 Tagen gelöscht (deploy/log-retention.sh); im Subdomain-Modus erfasst das die Zugriffslogs des vorhandenen Host-Caddy nicht (BETRIEB.md 4.4 – dort ggf. `roll_keep_for 168h` setzen). Hetzner-Backups (bis zu 7 Sicherungen) halten Logs bis zu ca. 14 Tage vor. -->
 
 ### Erklärvideo auf der Startseite
 
@@ -69,6 +69,18 @@ Für die Abrechnung des Abonnements setzen wir den Zahlungsdienstleister Stripe 
 
 Wenn Sie uns per E-Mail kontaktieren, verarbeiten wir Ihre Angaben zur Bearbeitung der Anfrage (Art. 6 Abs. 1 lit. b bzw. f DSGVO) und löschen sie, wenn die Anfrage erledigt ist und keine Aufbewahrungspflichten bestehen.
 
+### Kontaktformular (Testzugang, Vorführung, Rückruf) {#kontaktformular}
+
+Über das [Kontaktformular](/kontakt) können Praxen einen Testzugang, eine Vorführung oder einen Rückruf anfragen.
+
+- **Daten:** Name der Praxis, Ihr Name, E-Mail-Adresse und Ihr Wunsch (Pflichtangaben); freiwillig Telefonnummer, Zahl der Behandler:innen, bisherige Software, Kassenzulassung und Ihre Nachricht; dazu Datum und Uhrzeit der Anfrage. Bitte tragen Sie keine Patientendaten ein.
+- **Zweck und Rechtsgrundlage:** Beantwortung Ihrer Anfrage und Vorbereitung eines Testzugangs oder einer Vorführung (Art. 6 Abs. 1 lit. b DSGVO, vorvertragliche Maßnahmen auf Ihre Anfrage). Die Anfrage ist keine Einwilligung in Werbung. Eine Telefonnummer verwenden wir nur für den gewünschten Rückruf oder für Rückfragen zu dieser Anfrage, nicht für Werbeanrufe.
+- **Neuigkeiten per E-Mail:** nur, wenn Sie das dafür vorgesehene Kästchen ankreuzen (Art. 6 Abs. 1 lit. a DSGVO, § 7 Abs. 2 Nr. 2 UWG). Wir speichern dann Datum, Erteilungsweg und Wortlaut der Einwilligung. Sie können sie jederzeit mit Wirkung für die Zukunft widerrufen (siehe Abschnitt 6a, „Ihre Rechte“).
+- **Speicherung und Speicherdauer:** Ihre Anfrage wird als Eintrag in unserer Vertriebsübersicht gespeichert (Quelle „Kontaktformular Website“). Gibt es zu Ihrer E-Mail-Adresse schon einen Eintrag, ergänzen wir ihn um die Anfrage. Wir löschen den Eintrag automatisch spätestens 12 Monate nach seiner Anlage. Haben Sie in Neuigkeiten eingewilligt, speichern wir ihn bis 24 Monate nach Ihrer letzten Anfrage, Antwort oder Einwilligung. Kommt ein Vertrag zustande, gelten die Fristen des Vertrags und die gesetzlichen Aufbewahrungsfristen.
+- **Schutz vor Missbrauch:** Wir setzen dafür keinen Fremddienst (z. B. Captcha) ein. Das Formular enthält ein verstecktes Feld und einen Zeitstempel; außerdem zählt unser Server Anfragen je Internetanschluss für höchstens eine Stunde im Arbeitsspeicher (Art. 6 Abs. 1 lit. f DSGVO, Schutz vor automatisierten Massenanfragen). In der Anfrage selbst speichern wir Ihre IP-Adresse nicht; für die allgemeinen Server-Protokolle gilt Abschnitt 2.
+- **Sperrliste:** Steht Ihre E-Mail-Adresse nach einem Widerspruch oder einer Abmeldung auf unserer Sperrliste (Abschnitt 6a), speichern wir die Anfrage nicht in der Vertriebsübersicht. Sie erreicht uns dann nur als E-Mail und wird ausschließlich zur Beantwortung verwendet.
+- **Empfänger:** Hosting in Deutschland (siehe Abschnitt 7). Ist ein E-Mail-Versand eingerichtet, informiert uns das System per E-Mail über eine neue Anfrage; diese Nachricht enthält im Regelfall nur den Hinweis auf die Anfrage, nicht Ihre Angaben.
+
 ## 6a. Vertrieb / Kontaktaufnahme mit Praxen {#vertrieb}
 
 Wir sprechen podologische Praxen und Praxen für medizinische Fußpflege auf PodoHero an. Verantwortlich ist der in Abschnitt 1 Genannte.
@@ -79,14 +91,14 @@ Wir sprechen podologische Praxen und Praxen für medizinische Fußpflege auf Pod
 - **Zweck und Rechtsgrundlage:**
   - **Briefwerbung:** Wir informieren Praxen per Brief über PodoHero, ordnen eine Antwort zu und vermeiden doppelte Anschreiben. Rechtsgrundlage ist unser berechtigtes Interesse an der Gewinnung von Kundinnen und Kunden (Art. 6 Abs. 1 lit. f DSGVO). Dem ersten Brief liegt ein Datenschutzhinweis nach Art. 14 DSGVO bei, spätestens einen Monat nach dem Abruf der Daten.
   - **E-Mail und Telefon:** Werbung per E-Mail nur mit Ihrer vorherigen ausdrücklichen Einwilligung in E-Mails (§ 7 Abs. 2 Nr. 2 UWG), Werbeanrufe nur mit Ihrer vorherigen ausdrücklichen Einwilligung in Anrufe (§ 7 Abs. 2 Nr. 1 UWG); Rechtsgrundlage ist dann Ihre Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Die Einwilligung gilt nur für den Kanal, für den sie erteilt wurde. Auf eine „mutmaßliche Einwilligung“ stützen wir uns nicht; Kaltanrufe finden nicht statt. Jede E-Mail nennt die Quelle Ihrer Kontaktdaten.
-- **Speicherdauer:** Ohne Einwilligung löschen wir einen Eintrag automatisch an seinem Löschdatum: 6 bis 12 Monate nach der Erhebung (je Eintrag festgelegt, Standard 12 Monate). Unsere Schreiben und Ihre Antworten verlängern diese Frist nicht. Haben Sie in Werbe-E-Mails oder Werbeanrufe eingewilligt, speichern wir den Eintrag bis 24 Monate nach Ihrer letzten Antwort oder Einwilligung; widerrufen Sie, löschen wir am Löschdatum oder, wenn es schon vorbei ist, umgehend. Werden Sie Kundin oder Kunde, gelten die Fristen unseres Vertrags und die gesetzlichen Aufbewahrungsfristen. Melden Sie sich ab oder widersprechen Sie, löschen wir Ihren Eintrag samt Verlauf und Notizen sofort. Einträge aus der Zeit vor dieser Regel werden frühestens 30 Tage nach ihrer Einführung gelöscht.
+- **Speicherdauer:** Ohne Einwilligung löschen wir einen Eintrag automatisch an seinem Löschdatum: 6 bis 12 Monate nach der Erhebung (je Eintrag festgelegt, Standard 12 Monate). Unsere Schreiben und Ihre Antworten verlängern diese Frist nicht. Haben Sie in Werbe-E-Mails oder Werbeanrufe eingewilligt, speichern wir den Eintrag bis 24 Monate nach Ihrer letzten Antwort, Anfrage über das Kontaktformular oder Einwilligung; widerrufen Sie, löschen wir am Löschdatum oder, wenn es schon vorbei ist, umgehend. Werden Sie Kundin oder Kunde, gelten die Fristen unseres Vertrags und die gesetzlichen Aufbewahrungsfristen. Melden Sie sich ab oder widersprechen Sie, löschen wir Ihren Eintrag samt Verlauf und Notizen sofort. Einträge aus der Zeit vor dieser Regel werden frühestens 30 Tage nach ihrer Einführung gelöscht.
 - **Sperrliste:** Damit wir Sie nach einem Widerspruch bzw. einer Abmeldung nicht erneut ansprechen, speichern wir Ihre E-Mail-Adresse, den Host Ihrer Website sowie Praxisname und Postleitzahl nur noch als HMAC-Prüfwert (kein Klartext, nicht umkehrbar) mit Datum und Anlass. Diese Prüfwerte sind pseudonymisiert und bleiben personenbezogene Daten. Rechtsgrundlage ist unser berechtigtes Interesse, Ihren Widerspruch dauerhaft zu beachten (Art. 6 Abs. 1 lit. f DSGVO). Wir speichern die Sperrliste, solange wir Vertriebsschreiben (Briefe, E-Mails) versenden; danach wird sie gelöscht.
 - **Empfänger:** Hosting in Deutschland; für den Versand der E-Mails einen E-Mail-Versanddienstleister als Auftragsverarbeiter (siehe Abschnitt 7 und [Unterauftragnehmer](/unterauftragnehmer)). Wir verkaufen oder vermieten Ihre Daten nicht.
 - **Ihre Rechte:** Sie können der Verwendung Ihrer Daten für Werbung jederzeit ohne Angabe von Gründen widersprechen (Art. 21 Abs. 2 DSGVO) und eine Einwilligung jederzeit mit Wirkung für die Zukunft widerrufen (Art. 7 Abs. 3 DSGVO) – über den Abmeldelink in jeder E-Mail, durch Antwort mit „Abmelden“, per Brief oder per E-Mail an die oben genannte Adresse. Die übrigen Rechte nach Abschnitt 8 gelten entsprechend.
 
 ## 7. Empfänger
 
-Wir setzen sorgfältig ausgewählte Dienstleister ein, die Daten nur nach unserer Weisung verarbeiten, darunter einen E-Mail-Versanddienstleister für System- und Vertriebs-E-Mails. Die aktuelle Liste finden Sie unter [Unterauftragnehmer](/unterauftragnehmer). Eine Verwendung von Daten zum Training von KI-Modellen findet nicht statt.
+Wir setzen Dienstleister ein, die Daten nur nach unserer Weisung verarbeiten (derzeit Hosting). Einen E-Mail-Versanddienstleister für System- und Vertriebs-E-Mails tragen wir vor dem ersten Versand in die Liste der Unterauftragnehmer ein. Die aktuelle Liste finden Sie unter [Unterauftragnehmer](/unterauftragnehmer). Eine Verwendung von Daten zum Training von KI-Modellen findet nicht statt.
 
 ## 8. Ihre Rechte
 

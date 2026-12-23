@@ -5,12 +5,20 @@
  */
 import type { Source } from "./competitors";
 
-export type ArticleSection = { heading: string; paragraphs?: string[]; list?: string[]; ordered?: boolean };
+export type ArticleSection = { heading: string; paragraphs?: string[]; list?: string[]; ordered?: boolean; /** interne Links unter dem Abschnitt */ links?: { href: string; label: string }[] };
 
 export type Article = {
   slug: string;
   title: string;
+  /** Kürzerer Titel für <title>/Open Graph (H1 und Article-Schema behalten `title`) */
+  seoTitle?: string;
   description: string;
+  /** „Kurz gesagt“: Antwort in zwei bis drei Sätzen direkt unter der H1 – nur Aussagen, die im Artikel belegt sind */
+  summary: string;
+  /** Häufige Fragen (sichtbar + FAQPage-Schema) – Antworten nur aus dem belegten Artikeltext */
+  faq?: readonly (readonly [string, string])[];
+  /** Slugs verwandter Artikel für „Weitere Artikel“ (Reihenfolge = Anzeige) */
+  related?: string[];
   /** ISO-Datum */
   published: string;
   modified: string;
@@ -30,9 +38,18 @@ export const ARTICLES: Article[] = [
   {
     slug: "sammelrechnung-und-quittung-podologie",
     title: "Sammelrechnung und Quittung in der Podologie",
-    description: "Wann reicht eine Quittung, wann braucht es eine Rechnung, und wie funktioniert eine Sammelrechnung für Pflegeheime oder Stammpatient:innen? Pflichtangaben, Kleinbetragsrechnung und Aufbewahrung im Überblick.",
+    description: "Quittung oder Rechnung? Pflichtangaben, Kleinbetragsrechnung bis 250 €, Sammelrechnung fürs Pflegeheim und Aufbewahrung – Überblick für Podologie-Praxen.",
+    summary:
+      "Eine Quittung reicht, wenn die Leistung sofort bezahlt wird und der Beleg die Pflichtangaben enthält; bis 250 Euro brutto genügen die vereinfachten Angaben der Kleinbetragsrechnung (§ 33 UStDV). Eine Sammelrechnung fasst mehrere Behandlungen zusammen, etwa alle eines Monats – als Leistungszeitraum genügt der Kalendermonat (§ 31 Abs. 4 UStDV).",
+    faq: [
+      ["Reicht eine Quittung statt einer Rechnung?", "Ja, wenn die Leistung sofort bezahlt wird und der Beleg die Pflichtangaben enthält. Steuerlich ist auch eine Quittung eine Rechnung. Bis 250 Euro brutto genügen die vereinfachten Angaben nach § 33 UStDV."],
+      ["Was muss auf einer Sammelrechnung stehen?", "Der Leistungszeitraum – bei mehreren Leistungen genügt der Kalendermonat (§ 31 Abs. 4 UStDV) –, der Rechnungsempfänger mit vollständiger Anschrift und nachvollziehbare Positionen mit Datum und Leistung. Leistungen, die schon per Quittung bezahlt wurden, werden nicht nochmals berechnet, sondern als bereits bezahlt angerechnet."],
+      ["Wie lange muss ich Rechnungen aufbewahren?", "Rechnungen sind Buchungsbelege. Für sie gilt nach § 147 Abs. 3 AO eine Aufbewahrungsfrist von acht Jahren (seit 2025; vorher zehn Jahre). Die Frist beginnt mit dem Schluss des Kalenderjahres, in dem die Rechnung ausgestellt wurde. Die Behandlungsdokumentation ist davon unabhängig zehn Jahre nach Abschluss der Behandlung aufzubewahren (§ 630f Abs. 3 BGB)."],
+      ["Darf ich die Rechnung an Angehörige oder das Pflegeheim schicken?", "Nur mit Einwilligung der Patientin bzw. des Patienten oder mit nachgewiesener Vertretungsbefugnis, zum Beispiel einer Betreuung mit passendem Aufgabenkreis. Rechnungen enthalten Gesundheitsdaten und unterliegen der Schweigepflicht (§ 203 StGB) und dem Datenschutz."],
+    ],
+    related: ["umsatzsteuer-podologie-paragraf-4-nr-14-ustg", "hausbesuche-und-pflegeheime-organisieren", "verordnung-df-nf-qf-praxissoftware"],
     published: "2026-11-13",
-    modified: "2026-11-13",
+    modified: "2026-12-23",
     minutes: 6,
     topic: "Abrechnung",
     intro:
@@ -50,7 +67,7 @@ export const ARTICLES: Article[] = [
         heading: "Pflichtangaben einer Rechnung",
         paragraphs: [
           "§ 14 Abs. 4 UStG nennt die Pflichtangaben: vollständiger Name und Anschrift von Praxis und Empfänger:in, Steuernummer oder USt-IdNr., Ausstellungsdatum, eine fortlaufende, einmalig vergebene Rechnungsnummer, Menge und Art der Leistung, Zeitpunkt bzw. Zeitraum der Leistung, Entgelt sowie Steuersatz und Steuerbetrag – oder ein Hinweis auf die Steuerbefreiung.",
-          "Für steuerfreie Heilbehandlungen gehört deshalb ein Hinweis wie „umsatzsteuerfrei nach § 4 Nr. 14 Buchst. a UStG“ auf den Beleg. Bei kosmetischen Leistungen wird Umsatzsteuer ausgewiesen.",
+          "Für steuerfreie Heilbehandlungen gehört deshalb ein Hinweis wie „umsatzsteuerfrei nach § 4 Nr. 14 Buchst. a UStG“ auf den Beleg. Bei kosmetischen Leistungen wird Umsatzsteuer ausgewiesen – außer bei Kleinunternehmer:innen nach § 19 UStG, die stattdessen auf die Kleinunternehmerregelung hinweisen.",
         ],
       },
       {
@@ -84,6 +101,10 @@ export const ARTICLES: Article[] = [
       },
       {
         heading: "So unterstützt PodoHero",
+        links: [
+          { href: "/funktionen#rechnungen", label: "Rechnungen und Sammelrechnung in PodoHero" },
+          { href: "/wissen/umsatzsteuer-podologie-paragraf-4-nr-14-ustg", label: "Umsatzsteuer bei podologischen Leistungen" },
+        ],
         paragraphs: [
           "PodoHero vergibt lückenlose Nummernkreise je Belegart, sperrt ausgestellte Belege gegen Änderungen und erstellt Sammelrechnungen für Pflegeheime aus den Behandlungen des Besuchstags. Bereits bezahlte Quittungen lassen sich mit ihren Leistungen in die Sammelrechnung übernehmen und werden als „bereits bezahlt“ angerechnet; Anzahlungen vor der Behandlung (z. B. Nagelspange) ebenso.",
         ],
@@ -98,15 +119,26 @@ export const ARTICLES: Article[] = [
       { label: "§ 630f BGB – Dokumentation der Behandlung", url: G("bgb/__630f.html") },
       { label: "§ 203 StGB – Verletzung von Privatgeheimnissen", url: G("stgb/__203.html") },
     ],
-    feature: { href: "/funktionen#rechnungen", label: "Rechnungen, Kasse & Gutscheine in PodoHero" },
+    feature: { href: "/funktionen#rechnungen", label: "Rechnungen, Kassenbuch & Gutscheine in PodoHero" },
     legal: true,
   },
   {
     slug: "umsatzsteuer-podologie-paragraf-4-nr-14-ustg",
     title: "Umsatzsteuer bei podologischen Leistungen (§ 4 Nr. 14 UStG) – Überblick",
-    description: "Wann sind podologische Leistungen umsatzsteuerfrei, wann fallen 19 % an? Heilbehandlung vs. kosmetische Fußpflege, Produktverkauf, Gutscheine und Kleinunternehmerregelung im Überblick.",
+    seoTitle: "Umsatzsteuer Podologie: § 4 Nr. 14 UStG erklärt",
+    description: "Wann sind podologische Leistungen umsatzsteuerfrei, wann fallen 19 % an? Heilbehandlung, kosmetische Fußpflege, Produkte, Gutscheine, Kleinunternehmer.",
+    summary:
+      "Podologische Heilbehandlungen durch Podolog:innen mit Erlaubnis nach dem Podologengesetz sind nach § 4 Nr. 14 Buchst. a UStG umsatzsteuerfrei, wenn sie ein therapeutisches Ziel haben. Kosmetische Fußpflege und der Verkauf von Pflegeprodukten sind in der Regel steuerpflichtig.",
+    faq: [
+      ["Ist die Nagelkorrekturspange umsatzsteuerfrei?", "In der Regel ja, wenn sie bei einem eingewachsenen Nagel mit Befund therapeutisch begründet ist."],
+      ["Muss ich auf Cremes und Pflegeprodukte Umsatzsteuer berechnen?", "Der Verkauf von Cremes, Einlagen oder Pflegeprodukten ist ein eigener Umsatz und in der Regel steuerpflichtig."],
+      ["Sind Selbstzahler-Leistungen umsatzsteuerfrei?", "Auch Selbstzahler-Leistungen können steuerfrei sein, wenn ein therapeutisches Ziel besteht und dokumentiert ist. Eine ärztliche Verordnung ist ein Indiz dafür. Kosmetische Fußpflege, Nagellack und Wellness-Anwendungen sind steuerpflichtig."],
+      ["Wie rechne ich Heilbehandlung und kosmetische Leistung zusammen ab?", "Gemischte Rechnungen werden nach Positionen getrennt mit dem jeweils richtigen Steuersatz ausgewiesen. Die Behandlungsdokumentation sollte Befund und Behandlungsziel festhalten."],
+      ["Welche Grenzen gelten für die Kleinunternehmerregelung?", "Seit 2025 gelten 25.000 Euro Gesamtumsatz im Vorjahr und 100.000 Euro im laufenden Jahr (§ 19 UStG). Bestimmte steuerfreie Umsätze, darunter Heilbehandlungen nach § 4 Nr. 14 UStG, bleiben bei der Berechnung des Gesamtumsatzes außer Betracht. Ob sich die Regelung lohnt, sollte die Steuerberatung beurteilen."],
+    ],
+    related: ["sammelrechnung-und-quittung-podologie", "verordnung-df-nf-qf-praxissoftware", "hausbesuche-und-pflegeheime-organisieren"],
     published: "2026-11-13",
-    modified: "2026-11-13",
+    modified: "2026-12-23",
     minutes: 6,
     topic: "Steuern",
     intro:
@@ -143,6 +175,10 @@ export const ARTICLES: Article[] = [
       },
       {
         heading: "So unterstützt PodoHero",
+        links: [
+          { href: "/funktionen#rechnungen", label: "Belege und Steuersätze in PodoHero" },
+          { href: "/wissen/sammelrechnung-und-quittung-podologie", label: "Sammelrechnung und Quittung" },
+        ],
         paragraphs: [
           "Leistungen tragen in PodoHero einen Steuersatz. Bei 0 % fragt der „USt-Wächter“ vor dem Ausstellen nach dem therapeutischen Ziel und schreibt den Hinweis auf die Steuerbefreiung auf den Beleg. Die Kleinunternehmerregelung lässt sich in den Praxisdaten einstellen.",
         ],
@@ -161,9 +197,19 @@ export const ARTICLES: Article[] = [
   {
     slug: "verordnung-df-nf-qf-praxissoftware",
     title: "Verordnung DF, NF, QF – was die Praxissoftware prüfen sollte",
-    description: "Diagnosegruppen der podologischen Therapie, Fristen für den Behandlungsbeginn, Einheiten und Unterbrechungen: eine Checkliste, was Ihre Software bei GKV-Verordnungen im Blick behalten sollte.",
+    seoTitle: "Verordnung DF, NF, QF: Fristen und Prüfpunkte",
+    description: "Diagnosegruppen DF, NF, QF und UI, 28-Tage-Frist, Einheiten und Unterbrechung: Was Sie bei podologischen GKV-Verordnungen prüfen sollten.",
+    summary:
+      "Die podologische Therapie kennt die Diagnosegruppen DF, NF, QF und UI. Die Behandlung muss grundsätzlich innerhalb von 28 Kalendertagen nach der Verordnung beginnen, bei dringlichem Bedarf innerhalb von 14 (§ 15 HeilM-RL). Eine Praxissoftware sollte Pflichtangaben, Fristen und verbrauchte Einheiten prüfen.",
+    faq: [
+      ["Bis wann muss die podologische Behandlung beginnen?", "Grundsätzlich innerhalb von 28 Kalendertagen nach der Verordnung, bei dringlichem Behandlungsbedarf innerhalb von 14 Kalendertagen (§ 15 HeilM-RL). Sonst verliert die Verordnung ihre Gültigkeit."],
+      ["Wofür stehen DF, NF, QF und UI?", "DF steht für das diabetische Fußsyndrom, NF für Schädigungen am Fuß infolge einer sensiblen oder sensomotorischen Neuropathie, QF für Schädigungen am Fuß infolge eines Querschnittsyndroms. UI1 und UI2 betreffen den eingewachsenen Zehennagel zur Behandlung mit Nagelkorrekturspange."],
+      ["Wird eine podologische Verordnung durch eine Unterbrechung ungültig?", "Grundsätzlich verliert eine Verordnung ihre Gültigkeit, wenn die Behandlung länger als 14 Kalendertage ohne angemessene Begründung unterbrochen wird (§ 16 Abs. 4 HeilM-RL). Für Maßnahmen der podologischen Therapie gilt das ausdrücklich nicht. Ergänzende Regeln können sich aus Ihrem Vertrag nach § 125 SGB V ergeben."],
+      ["Wie lange gilt eine Blankoverordnung in der Podologie?", "Verordnungen mit erweiterter Versorgungsverantwortung sind bei Maßnahmen der podologischen Therapie höchstens 40 Wochen ab Verordnungsdatum gültig (§ 13a Abs. 2 HeilM-RL)."],
+    ],
+    related: ["hausbesuche-und-pflegeheime-organisieren", "sammelrechnung-und-quittung-podologie", "hygieneplan-podologie-checkliste"],
     published: "2026-11-13",
-    modified: "2026-11-13",
+    modified: "2026-12-23",
     minutes: 5,
     topic: "Verordnungen",
     intro:
@@ -202,8 +248,12 @@ export const ARTICLES: Article[] = [
       },
       {
         heading: "So unterstützt PodoHero",
+        links: [
+          { href: "/funktionen#verordnungen", label: "GKV-Verordnungen in PodoHero" },
+          { href: "/wissen/hausbesuche-und-pflegeheime-organisieren", label: "Hausbesuche und Pflegeheime organisieren" },
+        ],
         paragraphs: [
-          "PodoHero erfasst Verordnungen mit Positionen und Foto, zeigt eine Fristen-Ampel und zählt Einheiten bei jeder Behandlung. Abrechnungsreife Verordnungen gehen per Export an ein Abrechnungszentrum, das die Übermittlung nach § 302 SGB V übernimmt. Die Prüfregeln sind versioniert und vor dem Echtbetrieb gegen die aktuelle Richtlinie zu prüfen.",
+          "PodoHero erfasst Verordnungen mit Positionen und Foto, zeigt eine Fristen-Ampel und zählt Einheiten bei jeder Behandlung. Abrechnungsreife Verordnungen gehen per Export an ein Abrechnungszentrum (Format vorab mit dem Zentrum klären; keine feste Partneranbindung), das die Übermittlung nach § 302 SGB V übernimmt. Die Prüfregeln sind versioniert; wir gleichen sie mit der jeweils aktuellen Heilmittel-Richtlinie ab, die fachliche Verantwortung bleibt bei der Praxis.",
         ],
       },
     ],
@@ -222,9 +272,18 @@ export const ARTICLES: Article[] = [
   {
     slug: "hygieneplan-podologie-checkliste",
     title: "Hygieneplan Podologie: Checkliste für den Praxisalltag",
-    description: "Was in einen Hygieneplan für die podologische Praxis gehört: Flächen, Hände, Instrumentenaufbereitung, Sterilgut-Freigabe, Geräte-Fristen und Dokumentation – als praktische Checkliste.",
+    seoTitle: "Hygieneplan Podologie: Checkliste mit Quellen",
+    description: "Hygieneplan für die podologische Praxis: Flächen, Hände, Instrumentenaufbereitung, Sterilgut-Freigabe, Gerätefristen – als Checkliste mit Quellen.",
+    summary:
+      "Ein Hygieneplan für die Podologie regelt Flächen- und Händedesinfektion, die Aufbereitung der Instrumente mit validierten Verfahren (§ 8 MPBetreibV), die Freigabe jeder Sterilgut-Charge sowie Wartungs- und Prüffristen der Geräte – und hält das nachvollziehbar fest.",
+    faq: [
+      ["Was gehört in einen Hygieneplan für die Podologie?", "Flächen- und Händehygiene, die Aufbereitung der Instrumente (Reinigung, Desinfektion, Verpackung, Sterilisation), die Freigabe jeder Sterilgut-Charge, Wartungs-, Validierungs- und Prüffristen der Geräte sowie die Dokumentation."],
+      ["Was muss ich zu einer Sterilgut-Charge dokumentieren?", "Datum, Gerät, Zyklusnummer, Ergebnis der Indikatoren und die Freigabe durch eine berechtigte Person. Die Chargennummer wird in der Behandlungsdoku vermerkt – so lässt sich nachvollziehen, bei welchen Behandlungen welche Instrumente verwendet wurden."],
+      ["Welche Vorschriften gelten für die Aufbereitung der Instrumente?", "§ 8 MPBetreibV verlangt geeignete validierte Verfahren, § 5 MPBetreibV die nötige Sachkenntnis. Eine ordnungsgemäße Aufbereitung wird vermutet, wenn die gemeinsame Empfehlung von KRINKO und BfArM von 2012 beachtet wird. Für den Arbeitsschutz gilt die TRBA 250; viele Bundesländer haben zusätzlich eigene Hygieneverordnungen."],
+    ],
+    related: ["hausbesuche-und-pflegeheime-organisieren", "verordnung-df-nf-qf-praxissoftware", "umsatzsteuer-podologie-paragraf-4-nr-14-ustg"],
     published: "2026-11-13",
-    modified: "2026-11-13",
+    modified: "2026-12-23",
     minutes: 6,
     topic: "Hygiene",
     intro:
@@ -273,6 +332,10 @@ export const ARTICLES: Article[] = [
       },
       {
         heading: "So unterstützt PodoHero",
+        links: [
+          { href: "/funktionen#praxis", label: "Hygiene und Gerätebuch in PodoHero" },
+          { href: "/wissen/hausbesuche-und-pflegeheime-organisieren", label: "Hausbesuche und Pflegeheime organisieren" },
+        ],
         paragraphs: [
           "PodoHero führt Sterilgut-Chargen mit Freigabe, QR-Etiketten und Rückverfolgung bis zur Behandlung, ein Gerätebuch mit Wartungs-, Validierungs- und Prüffristen, eine Tages-Checkliste und eine Materialliste mit Mindestbestand. Fristen in den nächsten 30 Tagen erscheinen als Aufgabe.",
         ],
@@ -290,9 +353,18 @@ export const ARTICLES: Article[] = [
   {
     slug: "hausbesuche-und-pflegeheime-organisieren",
     title: "Hausbesuche und Pflegeheime organisieren",
-    description: "Besuchstage planen, Touren fahren, schnell dokumentieren und sauber abrechnen: praktische Tipps für podologische Hausbesuche und die Versorgung in Pflegeeinrichtungen.",
+    seoTitle: "Podologie-Hausbesuche und Pflegeheime organisieren",
+    description: "Besuchstage planen, Touren fahren, vor Ort dokumentieren, Sammelrechnung stellen: Tipps für podologische Hausbesuche und Pflegeheime.",
+    summary:
+      "Ein Besuchstag läuft rund, wenn vorher Bewohnerliste, Verordnungen und Einwilligungen geprüft sind, die Tour nach Fahrzeit geordnet ist, vor Ort je Person kurz dokumentiert wird und Selbstzahler-Leistungen monatlich per Sammelrechnung abgerechnet werden.",
+    faq: [
+      ["Wie bereite ich einen Besuchstag im Pflegeheim vor?", "Bewohnerliste je Einrichtung pflegen, Verordnungen prüfen (Hausbesuch verordnet, Fristen und Einheiten ausreichend), Einwilligungen und Datenschutzhinweise bereithalten und den Termin mit der Einrichtung abstimmen."],
+      ["Wie rechne ich Selbstzahler-Leistungen im Pflegeheim ab?", "Mit einer Sammelrechnung je Monat an Pflegeheim, Angehörige oder Betreuer:in – mit Leistungszeitraum und Positionen je Person. GKV-Leistungen mit Hausbesuch laufen nach Verordnung über das Abrechnungszentrum."],
+      ["Was gehört ins Fahrtenbuch bei Hausbesuchen?", "Halten Sie die Fahrten fest, ohne Patientennamen im Ziel. Welche Angaben Ihr Fahrtenbuch enthalten muss und wie sich das mit der Schweigepflicht verträgt, klären Sie bitte mit Ihrer Steuerberatung."],
+    ],
+    related: ["sammelrechnung-und-quittung-podologie", "hygieneplan-podologie-checkliste", "verordnung-df-nf-qf-praxissoftware"],
     published: "2026-11-13",
-    modified: "2026-11-13",
+    modified: "2026-12-23",
     minutes: 5,
     topic: "Organisation",
     intro:
@@ -331,6 +403,10 @@ export const ARTICLES: Article[] = [
       },
       {
         heading: "So unterstützt PodoHero",
+        links: [
+          { href: "/funktionen#praxis", label: "Pflegeheim-Modus und Touren in PodoHero" },
+          { href: "/wissen/sammelrechnung-und-quittung-podologie", label: "Sammelrechnung und Quittung" },
+        ],
         paragraphs: [
           "PodoHero hat einen Pflegeheim-Modus mit Bewohnerlisten, Besuchstag und Schnell-Doku, erstellt Sammelrechnungen je Monat und plant Touren mit Strecke und Fahrzeit. An den Routing-Dienst gehen nur Koordinaten, keine Namen.",
         ],
@@ -346,3 +422,16 @@ export const ARTICLES: Article[] = [
 ];
 
 export const articleBySlug = (slug: string) => ARTICLES.find((a) => a.slug === slug);
+
+/**
+ * „Weitere Artikel“: zuerst die je Artikel gepflegten verwandten (`related`), dann gleiches Thema, dann die zuletzt
+ * geänderten – damit nicht immer dieselben drei Artikel verlinkt werden und jeder Artikel eingehende Links bekommt.
+ */
+export function relatedArticles(a: Article, n = 3, all: readonly Article[] = ARTICLES): Article[] {
+  const others = all.filter((x) => x.slug !== a.slug);
+  const picked = (a.related ?? []).map((slug) => others.find((x) => x.slug === slug)).filter((x): x is Article => !!x);
+  const rest = others
+    .filter((x) => !picked.includes(x))
+    .sort((x, y) => Number(y.topic === a.topic) - Number(x.topic === a.topic) || y.modified.localeCompare(x.modified));
+  return [...picked, ...rest].slice(0, n);
+}

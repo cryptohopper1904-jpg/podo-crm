@@ -25,12 +25,12 @@ export function softwareApplicationLd() {
     url: absoluteUrl("/"),
     image: absoluteUrl(OG_IMAGE.url),
     description:
-      "Praxissoftware nur für Podologie: Patientenakte, Terminplanung mit Online-Buchung, Behandlungsdoku mit Fußschema und Fotos am iPad, GKV-Verordnungen bis zur Abrechnungsreife mit Export für ein Abrechnungszentrum, Rechnungen, Kasse mit Z-Bon, Hygiene, Pflegeheime und Touren – gehostet in Deutschland.",
+      "Praxissoftware nur für Podologie: Patientenakte, Terminplanung mit Online-Buchung, Behandlungsdoku mit Fußschema und Fotos am iPad, GKV-Verordnungen bis zur Abrechnungsreife mit Export für ein Abrechnungszentrum, Rechnungen, Kassenbuch mit Tagesabschluss (TSE-Anbindung in Vorbereitung), Hygiene, Pflegeheime und Touren – gehostet in Deutschland.",
     featureList: [
       "GKV-Verordnungen mit Verordnungsprüfung, Unterschrift je Behandlung, Leistungsnachweis und Export für ein Abrechnungszentrum",
       "Zuzahlungsquittung mit Kassenbuchung, Therapiebericht und Folgeverordnung",
       "Terminplanung, Online-Buchung, Patientenportal und Warteliste",
-      "Kasse mit Kassenbuch, Z-Bon und DSFinV-K-Export",
+      "Kassenbuch mit Tagesabschluss (TSE-Anbindung in Vorbereitung)",
       "Behandlungsdoku mit Fußschema in 2D und 3D",
       "Hygiene, Sterilgut-Chargen und Gerätebuch",
     ],
@@ -47,6 +47,19 @@ export function organizationLd() {
     name: SITE_NAME,
     url: absoluteUrl("/"),
     logo: absoluteUrl("/icons/icon-512.png"),
+  };
+}
+
+/** Website als Ganzes – Suchmaschinen lesen daraus den Seitennamen im Suchergebnis. */
+export function webSiteLd() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "@id": absoluteUrl("/#website"),
+    name: SITE_NAME,
+    url: absoluteUrl("/"),
+    inLanguage: "de-DE",
+    publisher: { "@id": ORGANIZATION_ID() },
   };
 }
 

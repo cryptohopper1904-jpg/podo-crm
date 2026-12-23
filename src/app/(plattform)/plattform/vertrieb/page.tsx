@@ -4,7 +4,7 @@ import { Badge, Card, LinkButton, Stat, cx } from "@/components/ui";
 import { berlinDateIso, dateDe, dateTimeDe } from "@/lib/format";
 import { describeMailSettings, resolveMailSettings } from "@/integrations/mail/mail";
 import { LEAD_STATUSES, MAX_PER_CLICK, MAX_PER_DAY, STATUS_LABEL, isLeadStatus } from "@/lib/vertrieb/constants";
-import { art14Deadline, art14Overdue, emailConsentValid, originLabel, phoneConsentValid, sourceLabel } from "@/lib/vertrieb/dsgvo";
+import { art14Deadline, art14Overdue, emailConsentValid, isSelfSubmitted, originLabel, phoneConsentValid, SELF_SOURCE, sourceLabel } from "@/lib/vertrieb/dsgvo";
 import { isRunning } from "@/lib/vertrieb/lead-search";
 import { isStage, replyRate, STAGE_HINT, STAGE_LABEL, STAGES, stageLabel, type Stage } from "@/lib/vertrieb/pipeline";
 import { requirePlatformAdmin } from "@/server/platform";
@@ -57,6 +57,8 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
   const leads = filter.stage ? withoutStage.filter((l) => l.stage === filter.stage) : withoutStage;
   const sources = leadSources(all);
   const rate = replyRate(dash.contacted, dash.replied);
+  // Anfragen über das Kontaktformular der Website (/kontakt): eigener Schnellfilter über die Quelle
+  const inquiries = all.filter(isSelfSubmitted).length;
 
   const run = ls.lastRun;
   const searchLine = !ls.center
@@ -103,6 +105,19 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
           <Link href={hrefWith(sp, { ansicht: "board" })} aria-current={board ? "page" : undefined} className={cx("rounded-xl px-3 py-2 text-sm font-semibold", board ? "bg-surface-2" : "hover:bg-surface-2")}>Board</Link>
         </span>
       </nav>
+
+      {inquiries ? (
+        <p className="text-sm">
+          <Link
+            href={hrefWith({}, { quelle: filter.source === SELF_SOURCE ? null : SELF_SOURCE })}
+            aria-current={filter.source === SELF_SOURCE ? "page" : undefined}
+            className={cx("inline-flex min-h-10 items-center rounded-xl border px-3 py-2 font-semibold", filter.source === SELF_SOURCE ? "border-primary bg-primary-soft text-primary-soft-text" : "border-border bg-surface hover:bg-surface-2")}
+          >
+            Anfragen über das Kontaktformular <span className="ml-1 tabular-nums">({inquiries})</span>
+          </Link>
+          <span className="ml-2 text-muted">Praxen, die sich über die Website gemeldet haben. Der Wunsch steht im Verlauf des Eintrags.</span>
+        </p>
+      ) : null}
 
       <form className="flex flex-wrap items-end gap-2" role="search">
         {filter.stage ? <input type="hidden" name="stufe" value={filter.stage} /> : null}

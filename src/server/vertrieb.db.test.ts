@@ -14,6 +14,7 @@ import { MAX_PER_DAY } from "@/lib/vertrieb/constants";
 import { verifyUnsubscribeToken } from "@/lib/vertrieb/unsubscribe-token";
 import { Pool } from "pg";
 import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
+import { kontaktSuite } from "./__tests__/kontakt-suite";
 
 const env = { PUBLIC_URL: "https://podo.example", NODE_ENV: "test" };
 const day = 86_400_000;
@@ -742,4 +743,7 @@ const day = 86_400_000;
       expect(v.settingsProblems({ ...s, mailProcessorConfirmed: true }, env).some((x) => /Versanddienstleister/.test(x))).toBe(false);
     });
 });
+
+  // Kontaktformular der Website (gleiche Tabellen) – bewusst als letzter Block in dieser Datei, siehe kontakt-suite.ts
+  kontaktSuite({ f, ownerPool });
 });

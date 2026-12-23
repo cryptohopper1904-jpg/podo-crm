@@ -210,7 +210,7 @@ export const leadSources = (items: PipelineItem[]) => [...new Set(items.map((l) 
 
 export type TimelineEntry =
   | { at: Date; kind: "send"; step: number; ok: boolean; mock: boolean; error: string | null }
-  | { at: Date; kind: "note" | "status" | "reply" | "campaign" | "consent" | "letter"; text: string | null; meta: Record<string, unknown> | null }
+  | { at: Date; kind: "note" | "status" | "reply" | "campaign" | "consent" | "letter" | "inquiry"; text: string | null; meta: Record<string, unknown> | null }
   | { at: Date; kind: "created" };
 
 export async function leadTimeline(lead: Lead): Promise<TimelineEntry[]> {
@@ -221,7 +221,7 @@ export async function leadTimeline(lead: Lead): Promise<TimelineEntry[]> {
   const out: TimelineEntry[] = [
     { at: lead.createdAt, kind: "created" },
     ...sends.map((s) => ({ at: s.sentAt, kind: "send" as const, step: s.step, ok: s.ok, mock: s.mock, error: s.error })),
-    ...events.map((e) => ({ at: e.createdAt, kind: e.kind as "note" | "status" | "reply" | "campaign" | "consent" | "letter", text: e.text, meta: e.meta })),
+    ...events.map((e) => ({ at: e.createdAt, kind: e.kind as "note" | "status" | "reply" | "campaign" | "consent" | "letter" | "inquiry", text: e.text, meta: e.meta })),
   ];
   return out.sort((a, b) => b.at.getTime() - a.at.getTime());
 }

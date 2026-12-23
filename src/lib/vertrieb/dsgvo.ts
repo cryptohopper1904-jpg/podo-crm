@@ -89,8 +89,16 @@ export function art14Deadline(retrievedAt: string | null): string | null {
   return addMonthsUtc(new Date(`${retrievedAt}T00:00:00Z`), 1).toISOString().slice(0, 10);
 }
 
+/**
+ * Eigene Anfrage der Praxis über das Kontaktformular der Website: Die Daten stammen von der Praxis selbst, der
+ * Datenschutzhinweis steht am Formular (Art. 13 DSGVO) – ein Erstbrief nach Art. 14 entfällt.
+ */
+export const SELF_SOURCE = "Kontaktformular Website";
+export const isSelfSubmitted = (l: { source?: string | null }) => l.source === SELF_SOURCE;
+
 /** Erstbrief überfällig: Frist abgelaufen und kein Versand vermerkt. Keine automatische Löschung – das entscheidet der Mensch. */
-export function art14Overdue(l: { sourceRetrievedAt: string | null; art14NoticeAt: string | null }, today = berlinDateIso()): boolean {
+export function art14Overdue(l: { sourceRetrievedAt: string | null; art14NoticeAt: string | null; source?: string | null }, today = berlinDateIso()): boolean {
+  if (isSelfSubmitted(l)) return false;
   const d = art14Deadline(l.sourceRetrievedAt);
   return !l.art14NoticeAt && !!d && d < today;
 }

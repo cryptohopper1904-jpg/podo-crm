@@ -1,30 +1,30 @@
+import Link from "next/link";
 import { Check } from "lucide-react";
-import { Badge } from "@/components/ui";
+import { Badge, LinkButton } from "@/components/ui";
+import { FREE_MAX_PATIENTS, TRIAL_DAYS } from "@/lib/plans";
 import { faqLd, JsonLd, softwareApplicationLd } from "../_content/json-ld";
 import { ADDONS, PRICE_NOTE, PRICE_PRELIMINARY_TEXT, PUBLIC_PLANS, SEATS_FAQ } from "../_content/plans";
 import { pageMeta } from "../_content/site";
 import { TrialButton } from "../_content/trial-cta";
 
-const paid = PUBLIC_PLANS.filter((p) => p.priceCents > 0).map((p) => `${p.name} ${p.price} (${p.therapists})`).join(", ");
-
 export const metadata = pageMeta({
-  title: "Preise",
-  description: `PodoHero-Tarife: Testphase 30 Tage, unbefristeter kostenloser Tarif bis 20 Patient:innen, ${paid} pro Monat, netto zzgl. USt., vorläufig. Empfang kostenlos. Nur für Unternehmer.`,
+  title: "Preise: Podologie-Software ab 0 € im Monat",
+  description: `Was kostet PodoHero? Kostenloser Tarif bis ${FREE_MAX_PATIENTS} Patient:innen, ${TRIAL_DAYS} Tage Testphase, bezahlte Tarife monatlich kündbar. Preise netto, vorläufig, nur für Praxen.`,
   path: "/preise",
 });
 
 const INCLUDED = [
   "Patientenakte, Kalender, Behandlungsdoku mit Fotos",
   "Rechnungen, Quittungen, Gutscheine, Auswertungen",
-  "Verordnungen mit Export im neutralen Format für Ihr Abrechnungszentrum",
-  "Erinnerungen per E-Mail/SMS",
+  "Verordnungen mit Export im neutralen Format für Ihr Abrechnungszentrum (Format vorab mit dem Zentrum klären; keine feste Partneranbindung)",
+  "Erinnerungen per E-Mail/SMS (Testmodus; Versand über Ihren eigenen Mail- bzw. SMS-Anbieter, dessen Kosten kommen hinzu)",
   "Hygiene, Gerätebuch, Pflegeheime",
   "Vollständiger Datenexport jederzeit",
-  "Hosting bei Hetzner in Deutschland, tägliche verschlüsselte Datensicherung",
+  "Hosting bei Hetzner in Deutschland, tägliche verschlüsselte Datensicherung; zusätzlich Server-Sicherungen beim Hoster in Deutschland",
 ];
 
 const FAQ = [
-  ["Gibt es eine kostenlose Version?", "Ja. Der Tarif „Kostenlos“ kostet 0 € und ist unbefristet; beide Seiten können ihn mit drei Monaten Frist zum Monatsende kündigen (AGB § 3a). Er gilt für bis zu 20 Patient:innen (archivierte zählen mit) und eine Person und umfasst Termine, Behandlungsdoku, Rechnungen und Kasse. Patientenportal und Praxis-Website gibt es in den bezahlten Tarifen; das KI-Telefon ist als Pilot in Vorbereitung. Änderungen am kostenlosen Tarif kündigen wir mindestens drei Monate vorher an (AGB § 3a). Ihre Daten bleiben immer exportierbar."],
+  ["Gibt es eine kostenlose Version?", "Ja. Der Tarif „Kostenlos“ kostet 0 € und ist unbefristet; beide Seiten können ihn mit drei Monaten Frist zum Monatsende kündigen (AGB § 3a). Er gilt für bis zu 20 Patient:innen (archivierte zählen mit) und eine Person und umfasst Termine, Behandlungsdoku, Rechnungen und Kassenbuch (TSE-Anbindung in Vorbereitung – bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen). Patientenportal und Praxis-Website gibt es in den bezahlten Tarifen; das KI-Telefon ist als Pilot in Vorbereitung. Änderungen am kostenlosen Tarif kündigen wir mindestens drei Monate vorher an (AGB § 3a). Ihre Daten bleiben bis zur Löschung nach AGB § 9 exportierbar."],
   ["Was passiert nach der Testphase?", "Die Testphase endet nach 30 Tagen automatisch. Es wird nichts berechnet, solange Sie keinen Tarif buchen. Kleine Praxen können danach kostenlos weitermachen: bis zu 20 Patient:innen, 1 Person."],
   ["Kostet der Empfang extra?", SEATS_FAQ],
   ["Gelten die Preise netto oder brutto?", "PodoHero richtet sich ausschließlich an Unternehmer, also Praxen. Maßgeblich sind die Nettopreise zuzüglich der gesetzlichen Umsatzsteuer (derzeit 19 %). Den Bruttobetrag zeigen wir zur Orientierung daneben."],
@@ -37,7 +37,7 @@ export default function PricingPage() {
     <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
       <JsonLd data={[softwareApplicationLd(), faqLd(FAQ)]} />
       <header className="max-w-3xl">
-        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Preise</h1>
+        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Preise für die Podologie-Software PodoHero</h1>
         <p className="mt-4 text-lg text-muted">Ein Preis je Praxisgröße, kostenpflichtige Tarife monatlich kündbar.</p>
         <p className="mt-3"><Badge tone="warn">{PRICE_NOTE}</Badge></p>
       </header>
@@ -51,7 +51,7 @@ export default function PricingPage() {
           >
             <div className="flex items-center justify-between gap-2">
               <h2 id={`plan-${p.id}`} className="font-display text-xl font-semibold">{p.name}</h2>
-              {p.highlight ? <Badge tone="primary">beliebt für Teams</Badge> : null}
+              {p.highlight ? <Badge tone="primary">für Teams gedacht</Badge> : null}
             </div>
             <p className="mt-4">
               <span className="font-display text-4xl font-bold">{p.price}</span>
@@ -107,6 +107,20 @@ export default function PricingPage() {
               <p className="mt-3 text-[15px] text-muted">{a}</p>
             </details>
           ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="preise-weiter" className="mt-12 rounded-[var(--radius-card)] border border-border bg-surface-2 p-6">
+        <h2 id="preise-weiter" className="font-display text-2xl font-semibold">Passt PodoHero zu Ihrer Praxis?</h2>
+        <p className="mt-2 max-w-3xl text-[15px] text-muted">
+          Was in den Tarifen steckt, zeigt die Seite <Link href="/funktionen" className="font-semibold text-primary hover:underline">Funktionen</Link> mit
+          Status je Funktion. Wie PodoHero neben anderer Software steht, lesen Sie im{" "}
+          <Link href="/vergleich" className="font-semibold text-primary hover:underline">Vergleich</Link>; den Vertrag zur Auftragsverarbeitung finden Sie
+          unter <Link href="/avv" className="font-semibold text-primary hover:underline">AVV</Link>.
+        </p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <TrialButton variant="accent" label="Kostenlos testen" />
+          <LinkButton href="/funktionen" variant="secondary">Funktionen ansehen</LinkButton>
         </div>
       </section>
     </div>

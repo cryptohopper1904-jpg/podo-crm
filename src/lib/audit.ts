@@ -16,12 +16,16 @@ export async function audit(entry: {
   entity?: string;
   entityId?: string;
   meta?: Record<string, unknown>;
+  /** IP-Adresse NICHT speichern (z. B. Kontaktformular der Website: Datensparsamkeit, keine Anmeldung) */
+  withoutIp?: boolean;
 }, tx?: Tx) {
   let ip: string | null = null;
-  try {
-    ip = (await requestMeta()).ip;
-  } catch {
-    // außerhalb eines Requests (Skripte, Jobs)
+  if (!entry.withoutIp) {
+    try {
+      ip = (await requestMeta()).ip;
+    } catch {
+      // außerhalb eines Requests (Skripte, Jobs)
+    }
   }
   await (tx ?? db).insert(auditLog).values({
     organizationId: entry.organizationId ?? null,

@@ -14,6 +14,7 @@ import {
   emailConsentValid,
   isConsentKind,
   isExistingCustomerForRetention,
+  isSelfSubmitted,
   minDeleteMonths,
   NO_CONSENT_CONTACT_HINT,
   originLabel,
@@ -55,6 +56,23 @@ function describe(e: TimelineEntry): { title: string; detail?: string | null; to
       return e.meta?.removed
         ? { title: `Einwilligung ${e.meta.reason ? "entfernt" : "widerrufen"}${ch}`, detail: e.meta.reason ? String(e.meta.reason) : null }
         : { title: `Einwilligung dokumentiert${ch}`, detail: [e.meta?.kindLabel ? `Erteilungsweg: ${String(e.meta.kindLabel)}` : null, e.meta?.date ? `erteilt am ${dateDe(String(e.meta.date))}` : null, e.text].filter(Boolean).join(" · ") };
+    }
+    case "inquiry": {
+      const m = e.meta ?? {};
+      const line = (label: string, v: unknown) => (typeof v === "string" && v ? `${label}: ${v}` : null);
+      return {
+        title: `Anfrage über das Kontaktformular${typeof m.wunschLabel === "string" ? `: ${m.wunschLabel}` : ""}`,
+        detail: [
+          line("Praxis laut Formular", m.praxis),
+          line("Ansprechperson", m.ansprechperson),
+          typeof m.telefon === "string" && m.telefon ? `${m.wunsch === "rueckruf" ? "Rückrufbitte unter" : "Telefon für Rückfragen zu dieser Anfrage"}: ${m.telefon} (keine Einwilligung in Werbeanrufe)` : null,
+          line("Behandler:innen", m.behandler),
+          line("Bisherige Software", m.software),
+          line("Kassenzulassung", m.kasse),
+          m.werbung ? "Neuigkeiten per E-Mail gewünscht (Kästchen gesetzt)" : "Keine Werbe-Einwilligung: nur diese Anfrage beantworten (Art. 6 Abs. 1 lit. b DSGVO)",
+          e.text ? `Nachricht: ${e.text}` : null,
+        ].filter(Boolean).join("\n"),
+      };
     }
     case "letter":
       return { title: "Erstbrief mit Datenschutzhinweis versendet", detail: e.meta?.date ? `am ${dateDe(`${String(e.meta.date)}T12:00:00Z`)}` : null };
@@ -108,7 +126,9 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
             </dd>
             <dt className="text-muted">Erstbrief</dt>
             <dd>
-              {lead.art14NoticeAt
+              {isSelfSubmitted(lead)
+                ? "entfällt (eigene Anfrage über das Kontaktformular, Datenschutzhinweis am Formular nach Art. 13 DSGVO)"
+                : lead.art14NoticeAt
                 ? `Datenschutzhinweis versendet am ${dateDe(`${lead.art14NoticeAt}T12:00:00Z`)}`
                 : deadline
                   ? <>Erstbrief bis {dateDe(`${deadline}T12:00:00Z`)}{overdue ? <> <Badge tone="warn">überfällig</Badge></> : null}</>

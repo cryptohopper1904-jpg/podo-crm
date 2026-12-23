@@ -31,10 +31,11 @@ import {
 import type { Metadata } from "next";
 import { Badge, LinkButton } from "@/components/ui";
 import { getAuth } from "@/lib/auth/session";
+import { FREE_MAX_PATIENTS, TRIAL_DAYS } from "@/lib/plans";
 import { HeroShots } from "./_content/hero-shots";
 import { ExplainerVideoPlayer } from "./_content/explainer-video-player";
 import { EXPLAINER_VIDEO_NOTE } from "./_content/explainer-video";
-import { faqLd, JsonLd, organizationLd, softwareApplicationLd, videoObjectLd } from "./_content/json-ld";
+import { faqLd, JsonLd, organizationLd, softwareApplicationLd, videoObjectLd, webSiteLd } from "./_content/json-ld";
 import { FaqList } from "./_content/faq-list";
 import { PRICE_NOTE, PUBLIC_PLANS } from "./_content/plans";
 import { DemoDataNote, ScreenshotFrame, ShotImage } from "./_content/screenshot-frame";
@@ -42,9 +43,9 @@ import { SHOTS, type Screenshot } from "./_content/screenshots";
 import { OG_IMAGE } from "./_content/site";
 import { TrialButton, TrialText } from "./_content/trial-cta";
 
-const HOME_TITLE = "PodoHero – Praxissoftware für Podologie mit GKV-Abrechnung";
+const HOME_TITLE = "PodoHero – Praxissoftware für Podologie mit GKV-Verordnungsprüfung";
 const HOME_DESCRIPTION =
-  "Praxissoftware für Podologie: Terminplanung mit Online-Buchung, GKV-Verordnungen bis zur Abrechnung, Kasse mit Z-Bon, Doku am iPad. Hosting in Deutschland.";
+  "Praxissoftware für Podologie: Termine mit Online-Buchung, GKV-Verordnungen mit Prüfung und Export fürs Abrechnungszentrum, Doku am iPad. Hosting in Deutschland.";
 
 export const metadata: Metadata = {
   title: { absolute: HOME_TITLE },
@@ -56,7 +57,7 @@ export const metadata: Metadata = {
 
 /** GKV-Abrechnung: nur, was laut docs/GKV.md umgesetzt ist. § 302-Direktabrechnung ist ausdrücklich nur in Vorbereitung. */
 const GKV_POINTS = [
-  "Verordnungsprüfung: Pflichtangaben, Fristen, Frequenz, Höchstmengen und Positionsnummern – mit Quelle zu jeder Regel",
+  "Verordnungsprüfung: Pflichtangaben, Fristen, Frequenz, Höchstmengen und Positionsnummern – mit Quelle zu jeder Regel, als Hinweis für Ihre eigene Kontrolle",
   "Unterschrift der versicherten Person je Behandlung am Tablet oder Vermerk auf der Papier-Verordnung",
   "Leistungsnachweis als PDF, Therapiebericht und Vorlage zur Anforderung der Folgeverordnung",
   "Zuzahlungsquittung mit eigener Belegnummer, direkt in der Kasse gebucht",
@@ -64,8 +65,25 @@ const GKV_POINTS = [
   "Abrechnungslauf mit Export im neutralen Format für Ihr Abrechnungszentrum, Auswertung Kasse vs. privat und Belegliste",
 ] as const;
 
+/** Rechtsprüfung G11: Die Verordnungsprüfung ist eine Hilfe, keine Gewähr gegen Absetzungen. */
+const GKV_CHECK_NOTE = "Die Prüfung gibt Hinweise und ersetzt nicht Ihre eigene Kontrolle oder die des Abrechnungszentrums; für Absetzungen übernehmen wir keine Gewähr.";
+
+/** Definition in einem Stück (sichtbarer Abschnitt „Was ist PodoHero?“ und erste FAQ) – Aussagen wie /funktionen und /sicherheit */
+const WHAT_IS =
+  "PodoHero ist eine Praxissoftware für Podologie-Praxen in Deutschland. Sie läuft im Browser sowie auf iPad und iPhone und umfasst Patientenakte, Terminplanung mit Online-Buchung, Behandlungsdokumentation mit Fußschema und Fotos, GKV-Verordnungen mit Prüfung, Rechnungen und Kassenbuch (Kassen-TSE in Vorbereitung). Gesetzliche Kassen rechnen Sie über ein Abrechnungszentrum ab; die Direktabrechnung nach § 302 SGB V ist in Vorbereitung. Die Daten liegen bei Hetzner in Deutschland.";
+
+/** Antwort „Was kostet PodoHero?“ aus den Tarifen erzeugt (nichts fest eingetragen) */
+const paid = PUBLIC_PLANS.filter((p) => p.priceCents > 0);
+const PRICE_ANSWER = `Es gibt einen kostenlosen Tarif für eine Person mit bis zu ${FREE_MAX_PATIENTS} Patient:innen und eine Testphase von ${TRIAL_DAYS} Tagen. Die bezahlten Tarife kosten ${paid.map((p) => `${p.price} (${p.name})`).join(", ")} netto pro Monat zuzüglich 19 % Umsatzsteuer und sind monatlich kündbar. Die Preise sind vorläufig und gelten nur für Unternehmer, zum Beispiel Praxen.`;
+
 /** Kurze FAQ (sichtbar + FAQPage-JSON-LD) – Antworten müssen mit /funktionen, /sicherheit und docs/ übereinstimmen. */
 const HOME_FAQ = [
+  ["Was ist PodoHero?", WHAT_IS],
+  ["Was kostet PodoHero?", PRICE_ANSWER],
+  [
+    "Läuft PodoHero auf dem iPad?",
+    "Ja. PodoHero läuft im Browser und lässt sich auf iPad, iPhone, Android-Geräten und am Computer wie eine App installieren – ohne App Store. Für die Nutzung ist eine Internetverbindung nötig; Patientendaten werden nicht für die Offline-Nutzung auf dem Gerät gespeichert.",
+  ],
   [
     "Kann ich mit PodoHero gesetzliche Krankenkassen abrechnen?",
     "Über ein Abrechnungszentrum: PodoHero prüft die Verordnungen, sammelt Unterschriften und Leistungsnachweise und stellt abrechnungsreife Verordnungen als Export im neutralen Format zur Weitergabe an Ihr Abrechnungszentrum bereit. Ob Ihr Zentrum das Format übernimmt, klären Sie bitte vorab; eine feste Partneranbindung besteht noch nicht. Die Übermittlung nach § 302 SGB V übernimmt das Zentrum.",
@@ -92,8 +110,8 @@ const HOME_FAQ = [
 const LIVE: { shot: Screenshot; title: string; text: string; href: string; tag: string }[] = [
   { shot: SHOTS.fussschema, tag: "iPad", title: "Doku am Behandlungsstuhl", text: "Befunde im Fußschema antippen, je Stelle notieren, Sterilgut-Charge erfassen.", href: "/funktionen#doku" },
   { shot: SHOTS.besuchstag, tag: "iPad", title: "Besuchstag im Pflegeheim", text: "Je Bewohner:in Leistungen antippen und Kurzbefund speichern – Liste statt Einzelakten.", href: "/funktionen#praxis" },
-  { shot: SHOTS.sammelrechnung, tag: "Desktop", title: "Sammelrechnung ans Pflegeheim", text: "Positionen kommen aus dem Besuchstag, Steuerbefreiung wird geprüft und vermerkt.", href: "/funktionen#rechnungen" },
-  { shot: SHOTS.kasse, tag: "Desktop", title: "Kasse mit Z-Bon", text: "Bar, Karte, Gutschein – Kassenbuch, Zählprotokoll und lückenloser Tagesabschluss; TSE-Anbindung (fiskaly) in Vorbereitung.", href: "/funktionen#rechnungen" },
+  { shot: SHOTS.sammelrechnung, tag: "Desktop", title: "Sammelrechnung ans Pflegeheim", text: "Positionen kommen aus dem Besuchstag; die Steuerbefreiung wird abgefragt und auf dem Beleg vermerkt.", href: "/funktionen#rechnungen" },
+  { shot: SHOTS.kasse, tag: "Desktop", title: "Kassenbuch mit Tagesabschluss", text: "Bar, Karte, Gutschein – Kassenbuch, Zählprotokoll und lückenlos nummerierter Tagesabschluss. Ohne TSE: Die Anbindung (fiskaly) ist in Vorbereitung.", href: "/funktionen#rechnungen" },
   { shot: SHOTS.hygiene, tag: "Desktop", title: "Hygiene & Gerätebuch", text: "Chargen freigeben, Fristen für Wartung und Validierung, Tages-Checkliste.", href: "/funktionen#praxis" },
   { shot: SHOTS.website, tag: "Website", title: "Ihre Praxis-Website", text: "Aus Ihren Praxisdaten erzeugt – mit „Termin online buchen“, ohne Cookies.", href: "/funktionen#termine" },
 ];
@@ -133,8 +151,8 @@ const CAPABILITIES: { group: string; items: Capability[] }[] = [
     group: "Abrechnung & Kasse",
     items: [
       { icon: CreditCard, title: "Rechnungen & Kartenzahlung", text: "Lückenlose Nummernkreise, Gutscheine; Kartenzahlung über SumUp-Terminal und Zahlungslink.", href: "/funktionen#rechnungen", test: true },
-      { icon: Receipt, title: "Kasse mit Z-Bon", text: "Kassenbuch, Z-Bon und DSFinV-K-Export. TSE-Anbindung (fiskaly) in Vorbereitung – vor dem Echtbetrieb als elektronische Kasse noch nicht einsetzen.", href: "/funktionen#rechnungen" },
-      { icon: ClipboardList, title: "GKV-Abrechnung", text: "Verordnungsprüfung, Unterschrift je Behandlung, Leistungsnachweis, Export im neutralen Format fürs Abrechnungszentrum.", href: "/funktionen#verordnungen" },
+      { icon: Receipt, title: "Kassenbuch mit Tagesabschluss", text: "Kassenbuch, Z-Bon und DSFinV-K-Export. TSE-Anbindung (fiskaly) in Vorbereitung – bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen.", href: "/funktionen#rechnungen" },
+      { icon: ClipboardList, title: "GKV-Verordnungen", text: "Verordnungsprüfung, Unterschrift je Behandlung, Leistungsnachweis, Export im neutralen Format fürs Abrechnungszentrum.", href: "/funktionen#verordnungen" },
       { icon: FileSignature, title: "Zuzahlung & Retaxen", text: "Zuzahlungsquittung mit Kassenbuchung, Absetzungen verfolgen, Korrektur und Neuabrechnung.", href: "/funktionen#verordnungen" },
     ],
   },
@@ -154,16 +172,16 @@ const DAY: { time: string; title: string; text: string }[] = [
   { time: "9:00", title: "Am Behandlungsstuhl", text: "Risiken sind sofort sichtbar. Leistungen antippen, Befund am Fuß markieren, Fotos aufnehmen – fertig dokumentiert." },
   { time: "11:30", title: "Während Sie behandeln", text: "Eine Absage? Die Warteliste bietet den Termin automatisch an. Ein KI-Telefonassistent für Terminwünsche ist als Pilot in Vorbereitung." },
   { time: "14:00", title: "Hausbesuch im Pflegeheim", text: "Bewohnerliste öffnen, Schnell-Doku je Person. Die Sammelrechnung entsteht am Monatsende von selbst." },
-  { time: "17:30", title: "Abrechnen", text: "Rechnung mit Karte über SumUp bezahlen lassen, Verordnungen abrechnungsreif setzen und als Export für das Abrechnungszentrum bereitstellen." },
-  { time: "18:30", title: "Feierabend", text: "Tagesabschluss mit Z-Bon. Die Erinnerungen für morgen gehen automatisch raus, sobald E-Mail- oder SMS-Versand eingerichtet ist – nur an Personen mit Einwilligung." },
+  { time: "17:30", title: "Abrechnen", text: "Rechnung mit Karte über SumUp bezahlen lassen, Verordnungen abrechnungsreif setzen und als Export für das Abrechnungszentrum bereitstellen (Format vorab mit dem Zentrum klären; keine feste Partneranbindung)." },
+  { time: "18:30", title: "Feierabend", text: "Tagesabschluss vorbereiten (Kassen-TSE in Vorbereitung). Die Erinnerungen für morgen gehen automatisch raus, sobald E-Mail- oder SMS-Versand eingerichtet ist – nur an Personen mit Einwilligung." },
 ];
 
 const SECURITY = [
   { icon: ServerCog, title: "Hosting in Deutschland", text: "Die PodoHero-Cloud läuft bei Hetzner in Deutschland." },
   { icon: Lock, title: "Verschlüsselt", text: "Fotos und Dokumente mit eigenem Schlüssel je Praxis." },
   { icon: ShieldCheck, title: "Doppelte Mandantentrennung", text: "In der Anwendung und per Row-Level-Security der Datenbank." },
-  { icon: Sparkles, title: "Kein KI-Training durch PodoHero", text: "Wir nutzen Ihre Daten nicht zum KI-Training (AGB § 7). KI-Funktionen sind standardmäßig aus. Für externe KI-Anbieter bestätigen Sie vor dem Einschalten AVV, Verarbeitung in der EU und den Ausschluss des Trainings." },
-  { icon: KeyRound, title: "Zwei-Faktor-Anmeldung", text: "Pflicht für Inhaber:innen, auf Wunsch für das ganze Team." },
+  { icon: Sparkles, title: "Kein KI-Training durch PodoHero", text: "Wir nutzen Ihre Daten nicht zum KI-Training (AGB § 7). KI-Funktionen sind standardmäßig aus. Für externe KI-Anbieter bestätigen Sie vor dem Einschalten den AVV mit Verschwiegenheitsverpflichtung nach § 203 StGB, die Verarbeitung in der EU bzw. im EWR (bei einem Drittland nur mit Garantien nach Art. 44 ff. DSGVO), den Ausschluss von Speicherung und Training sowie die Information Ihrer Patient:innen." },
+  { icon: KeyRound, title: "Zwei-Faktor-Anmeldung", text: "Pflicht für Inhaber:innen; für alle Konten mit Zugriff auf Gesundheitsdaten nach unseren AGB vorgesehen und in den Einstellungen erzwingbar." },
   { icon: Lock, title: "Unveränderbare Doku", text: "Einträge und Kassenabschlüsse in einer prüfbaren Hash-Kette." },
 ] as const;
 
@@ -171,7 +189,7 @@ type Cell = true | false | string;
 const COMPARISON: { topic: string; podo: Cell }[] = [
   { topic: "Behandlungsdoku mit Fotos direkt am iPad/iPhone", podo: true },
   { topic: "Pflichtfoto-Assistent für Nagelspangen", podo: true },
-  { topic: "CRM: Rückholung, Erinnerungen, Patientenportal mit Selbstbuchung", podo: "ja (Patientenportal ab Tarif Praxis)" },
+  { topic: "CRM: Rückholung, Erinnerungen, Patientenportal mit Selbstbuchung", podo: "ja; Erinnerungsversand im Testmodus mit eigenem Anbietervertrag (Patientenportal ab Tarif Praxis)" },
   { topic: "KI-Telefonassistent für Terminwünsche", podo: "Pilot in Vorbereitung" },
   { topic: "Selbstzahler: Gutscheine, Mischzahlung, eigene Online-Buchung", podo: true },
   { topic: "Hygiene: Sterilgut-Chargen, Rückverfolgung, Gerätebuch", podo: true },
@@ -209,19 +227,19 @@ export default async function Landing() {
 
   return (
     <>
-      <JsonLd data={[softwareApplicationLd(), organizationLd(), faqLd(HOME_FAQ)]} />
+      <JsonLd data={[softwareApplicationLd(), organizationLd(), webSiteLd(), faqLd(HOME_FAQ)]} />
       {/* Hero */}
       <section aria-labelledby="hero-title" className="relative overflow-hidden">
         <div className="mx-auto grid grid-cols-1 max-w-6xl items-center gap-10 px-4 pb-12 pt-12 sm:px-6 md:pt-16 lg:grid-cols-[1fr_1.05fr] lg:gap-8 lg:pb-16">
           <div>
             <Badge tone="primary">Gebaut nur für Podologie</Badge>
             <h1 id="hero-title" className="mt-5 font-display text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl lg:text-[3.6rem]">
-              <span className="block text-xl font-semibold tracking-normal text-muted sm:text-2xl">Praxissoftware für Podologie</span>
+              <span className="block text-xl font-semibold tracking-normal text-muted sm:text-2xl">Praxissoftware für Podologie</span>{" "}
               <span className="mt-3 block">Ihre Praxis läuft.</span>{" "}<span className="block text-primary">Sie behandeln.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg text-muted">
-              PodoHero dokumentiert am Behandlungsstuhl, füllt freie Termine über die Warteliste nach, erinnert Ihre Patient:innen (Versand per E-Mail/SMS mit eigenem Anbietervertrag) und schließt abends
-              die Kasse. Eine Software für die ganze Praxis – vom Termin bis zum Z-Bon.
+              PodoHero dokumentiert am Behandlungsstuhl, füllt freie Termine über die Warteliste nach, erinnert Ihre Patient:innen (Versand per E-Mail/SMS mit eigenem Anbietervertrag) und bereitet den
+              Tagesabschluss vor. Eine Software für die ganze Praxis – vom Termin bis zur Rechnung. (Kassen-TSE in Vorbereitung.)
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <TrialButton variant="accent" className="h-12 px-6 text-base">
@@ -251,6 +269,12 @@ export default async function Landing() {
           <ExplainerVideoPlayer />
         </div>
         <p className="mx-auto mt-3 max-w-3xl text-center text-xs text-muted sm:text-sm" data-testid="erklaervideo-hinweis">{EXPLAINER_VIDEO_NOTE}</p>
+      </section>
+
+      {/* Definition in einem Stück (für Suchmaschinen und KI-Auszüge) */}
+      <section aria-labelledby="was-ist" className="mx-auto max-w-3xl px-4 pb-14 sm:px-6">
+        <h2 id="was-ist" className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">Was ist PodoHero?</h2>
+        <p className="mt-3 text-lg text-muted">{WHAT_IS}</p>
       </section>
 
       {/* Alles drin */}
@@ -312,13 +336,14 @@ export default async function Landing() {
         <div className="grid grid-cols-1 gap-8 rounded-[24px] border border-border bg-surface p-6 sm:p-10 lg:grid-cols-[1fr_1.2fr]">
           <div>
             <Badge tone="primary"><ClipboardList size={14} aria-hidden className="mr-1" /> Für Kassenpraxen</Badge>
-            <h2 id="gkv" className="mt-4 font-display text-3xl font-semibold tracking-tight">Podologie-Software mit GKV-Abrechnung</h2>
+            <h2 id="gkv" className="mt-4 font-display text-3xl font-semibold tracking-tight">GKV-Verordnungen: prüfen, dokumentieren, fürs Abrechnungszentrum exportieren</h2>
             <p className="mt-3 text-muted">
               Von der Heilmittelverordnung bis zum Abrechnungslauf: PodoHero prüft Verordnungen auf Pflichtangaben, Fristen, Frequenz und Höchstmengen nach Anlage 3 zum
               Podologie-Vertrag und meldet, was vor der Abrechnung fehlt. Abgerechnet wird über Ihr Abrechnungszentrum: Abrechnungsreife Verordnungen stehen als
               Export im neutralen Format bereit – ob Ihr Zentrum das Format übernimmt, bitte vorab klären; eine feste Partneranbindung besteht noch
               nicht. Die Übermittlung nach § 302 SGB V übernimmt das Zentrum.
             </p>
+            <p className="mt-3 text-sm text-muted">{GKV_CHECK_NOTE}</p>
             <p className="mt-3 rounded-xl bg-surface-2 px-4 py-3 text-sm text-muted">
               <span className="font-semibold text-text">In Vorbereitung:</span> Direktabrechnung nach § 302 SGB V. Prüflauf und
               Testdatei-Export sind eingebaut; ein Versand an die Kassen ist noch nicht möglich.
@@ -493,7 +518,7 @@ export default async function Landing() {
 
       {/* FAQ */}
       <div className="mx-auto max-w-3xl px-4 pb-16 sm:px-6">
-        <FaqList items={HOME_FAQ} title="Häufige Fragen zu GKV-Abrechnung, Kasse und Datenschutz" />
+        <FaqList items={HOME_FAQ} title="Häufige Fragen zu PodoHero, Abrechnung und Datenschutz" />
       </div>
 
       {/* Abschluss */}
@@ -510,8 +535,8 @@ export default async function Landing() {
           </div>
           <div className="flex flex-wrap gap-3">
             <TrialButton variant="accent" className="h-12 px-6 text-base" label="Kostenlos testen" />
-            <LinkButton href="/login" variant="secondary" className="h-12 px-6 text-base">
-              Anmelden
+            <LinkButton href="/preise" variant="secondary" className="h-12 px-6 text-base">
+              Preise ansehen
             </LinkButton>
           </div>
         </div>

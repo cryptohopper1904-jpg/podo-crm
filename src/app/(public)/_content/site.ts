@@ -52,14 +52,18 @@ export function publicSiteMetadata(env: Env = process.env): Metadata {
   };
 }
 
-/** Metadaten-Baustein für Unterseiten: Canonical + Open Graph mit gleichem Titel/Text (relativ, s. metadataBase). */
-export function pageMeta({ title, description, path, type = "website" }: { title: string; description: string; path: string; type?: "website" | "article" }) {
+/**
+ * Metadaten-Baustein für Unterseiten: Canonical + Open Graph mit gleichem Titel/Text (relativ, s. metadataBase).
+ * `absolute`: Titel ohne den Anhang „ · PodoHero“ (wenn die Marke schon im Titel steht – sonst stünde sie doppelt).
+ */
+export function pageMeta({ title, description, path, type = "website", absolute = false }: { title: string; description: string; path: string; type?: "website" | "article"; absolute?: boolean }) {
+  const full = absolute ? title : `${title} · ${SITE_NAME}`;
   return {
-    title,
+    title: absolute ? { absolute: title } : title,
     description,
     alternates: { canonical: path },
-    openGraph: { title: `${title} · ${SITE_NAME}`, description, url: path, type, locale: "de_DE", siteName: SITE_NAME, images: [OG_IMAGE] },
-    twitter: { card: "summary_large_image" as const, title: `${title} · ${SITE_NAME}`, description, images: [OG_IMAGE.url] },
+    openGraph: { title: full, description, url: path, type, locale: "de_DE", siteName: SITE_NAME, images: [OG_IMAGE] },
+    twitter: { card: "summary_large_image" as const, title: full, description, images: [OG_IMAGE.url] },
   };
 }
 
@@ -74,11 +78,16 @@ export const TRIAL_ON_REQUEST = "Testzugang auf Anfrage – wir schalten Praxen 
 export const TRIAL_REQUEST_LABEL = "Testzugang anfragen";
 
 /**
- * Ziel für „Testzugang anfragen“: mailto an PUBLIC_CONTACT_EMAIL (Kontaktadresse aus dem Impressum), sonst das Impressum
- * mit den Kontaktdaten. Bewusst keine Adresse im Code.
+ * Ziel für „Testzugang anfragen“ bei gesperrter Registrierung: die Kontaktseite mit Formular (/kontakt). Der frühere
+ * mailto-Link entfällt als Hauptweg (scheitert ohne eingerichtetes Mailprogramm).
  */
-export function trialRequestHref(env: Env = process.env): string {
+export const trialRequestHref = () => "/kontakt";
+
+/**
+ * Zusätzliche Kontaktadresse auf der Kontaktseite: PUBLIC_CONTACT_EMAIL, nur wenn gültig (sonst null). Bewusst keine
+ * Adresse im Code; die strenge Prüfung verhindert das Einschleusen weiterer mailto-Kopfzeilen über die Variable.
+ */
+export function contactEmail(env: Env = process.env): string | null {
   const mail = env.PUBLIC_CONTACT_EMAIL?.trim();
-  if (mail && /^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(mail)) return `mailto:${mail}?subject=${encodeURIComponent("Testzugang PodoHero")}`;
-  return "/impressum";
+  return mail && /^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(mail) ? mail : null;
 }

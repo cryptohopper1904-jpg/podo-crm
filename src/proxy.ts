@@ -16,8 +16,10 @@ const PUBLIC = ["/login", "/login/passwort-vergessen", "/login/passwort-neu", "/
   "/agb", "/avv", "/datenschutz", "/impressum", "/preise", "/funktionen", "/sicherheit", "/unterauftragnehmer",
   // Vergleich, Wechsel-Ratgeber und Wissensbereich (statisch, ohne Praxisdaten)
   "/vergleich", "/wechseln", "/wissen",
-  // SEO-Dateien der Website (src/app/robots.ts, src/app/sitemap.ts)
-  "/robots.txt", "/sitemap.xml",
+  // Kontaktformular der Website: Anfrage wird Lead im Vertriebstool; Honeypot, Mindest-Ausfüllzeit, Drosselung je IP
+  "/kontakt",
+  // SEO-Dateien der Website (src/app/robots.ts, src/app/sitemap.ts, src/app/llms.txt/route.ts)
+  "/robots.txt", "/sitemap.xml", "/llms.txt",
   // Installierbare Web-App: Offline-Hinweis (vom Service Worker ohne Cookies vorab geladen), Infoseite /app, Service Worker
   "/offline", "/app", "/sw.js"];
 
