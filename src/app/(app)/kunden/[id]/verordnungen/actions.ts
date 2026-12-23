@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
 import { EURO_INPUT_MAX_LENGTH, parseEuroInputCents } from "@/lib/euro-input";
+import { readPrivateAck } from "@/lib/private-ack";
 import type { ConfirmDocument } from "@/components/private-documents-confirm";
 import { PRESCRIPTION_STATUSES } from "@/lib/rules/prescription";
 import type { OcrSuggestion } from "@/integrations/ocr/schema";
@@ -35,15 +36,16 @@ const statusSchema = z.object({
   patientId: z.string().uuid(),
   to: z.enum(PRESCRIPTION_STATUSES),
   interruptionNote: z.string().trim().max(500).optional(),
-  privateAck: z.array(z.string().uuid()).max(500),
 });
 
 export async function prescriptionStatusAction(_: PrescriptionFormState, form: FormData): Promise<PrescriptionFormState> {
   const auth = await requireAuth("medical.write");
-  const parsed = statusSchema.safeParse({ ...Object.fromEntries(form), privateAck: form.getAll("privateAck") });
+  const parsed = statusSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Ungültige Anfrage." };
-  const res = await changePrescriptionStatus(auth, parsed.data);
-  if ("error" in res) return { error: res.error, ...(res.confirm ? { confirm: res.confirm.map((d) => ({ id: d.id, number: d.number, label: d.label })) } : {}) };
+  const ack = readPrivateAck(form);
+  if ("error" in ack) return { error: ack.error };
+  const res = await changePrescriptionStatus(auth, { ...parsed.data, privateAck: ack.keys });
+  if ("error" in res) return { error: res.error, ...(res.confirm ? { confirm: res.confirm.map(({ key, id, number, label, prescription }) => ({ key, id, number, label, prescription })) } : {}) };
   revalidatePath(`/kunden/${parsed.data.patientId}/verordnungen`);
   revalidatePath("/verordnungen");
   return res.warning ? { warning: res.warning } : undefined;
@@ -85,6 +87,7 @@ const copaymentReceiptSchema = z.object({
   /** Betrag in Euro („12,50“, „12.5“, „1.234,56“); leer = offene Zuzahlung – Parser: src/lib/euro-input.ts */
   amount: z.string().max(EURO_INPUT_MAX_LENGTH, "Betrag ungültig – bitte z. B. 12,50 eingeben.").optional(),
   method: z.string().max(20),
+  startedOn: z.string().max(10).optional(),
   registerReceiptNo: z.string().max(60).optional(),
   confirmOverpay: z.string().optional(),
 });
@@ -97,7 +100,7 @@ export async function copaymentReceiptAction(_: CopaymentPaidState, form: FormDa
   const d = parsed.data;
   const amount = parseEuroInputCents(d.amount);
   if (amount !== null && typeof amount === "object") return { error: amount.error };
-  const res = await createCopaymentReceipt(auth, { prescriptionId: d.prescriptionId, patientId: d.patientId, amountCents: amount, method: d.method as CopaymentReceiptInput["method"], registerReceiptNo: d.registerReceiptNo ?? null, confirmOverpay: d.confirmOverpay === "on" });
+  const res = await createCopaymentReceipt(auth, { prescriptionId: d.prescriptionId, patientId: d.patientId, amountCents: amount, method: d.method as CopaymentReceiptInput["method"], registerReceiptNo: d.registerReceiptNo ?? null, startedOn: d.startedOn ?? null, confirmOverpay: d.confirmOverpay === "on" });
   if ("error" in res) return { error: res.error };
   revalidatePath(`/kunden/${d.patientId}/verordnungen`);
   revalidatePath("/kasse");

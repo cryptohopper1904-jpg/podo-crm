@@ -50,7 +50,7 @@ export function StatusControls({ id, patientId, status, unitsUsed, units, openCo
             <Button key={to} type="submit" name="to" value={to} variant={variant} disabled={pending} className="h-10 text-sm">{label}</Button>
           ))}
           {canEnd ? <Button type="button" variant="secondary" className="h-10 text-sm" onClick={() => setEarly(true)}>Behandlung abgebrochen …</Button> : null}
-          {canReopen ? <Button type="button" variant="secondary" className="h-10 text-sm" onClick={() => setReopen(true)}>Irrtümlich abgelaufen – wieder aufnehmen …</Button> : null}
+          {canReopen ? <Button type="button" variant="secondary" className="h-auto! min-h-11 max-w-full whitespace-normal! py-2 text-sm" onClick={() => setReopen(true)}>Irrtümlich abgelaufen – wieder aufnehmen …</Button> : null}
         </div>
       )}
     </form>

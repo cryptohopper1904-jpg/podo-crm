@@ -38,12 +38,13 @@ import {
   type PriceSnapshot,
 } from "@/lib/rules/prescription";
 import { prescriptionLabel, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
-import { startedElsewhereOn, treatmentStart, treatmentStartProblem, treatmentStartUnclear, withTreatmentStart, TREATMENT_START_UNCLEAR } from "@/lib/rules/treatment-start";
+import { isImportedPrescription, startedElsewhereOn, treatmentStart, treatmentStartAllowed, treatmentStartEditable, treatmentStartProblem, treatmentStartUnclear, withImportOrigin, withTreatmentStart, TREATMENT_START_UNCLEAR, type TreatmentStart } from "@/lib/rules/treatment-start";
 import { INSURED_STATUS, normalizeId } from "@/lib/rules/gkv-ids";
 import { copaymentFlatChangeNote } from "@/lib/rules/copayment-flat";
 import { collectedCents, copaymentDue, copaymentReceiptsFor, legacyCopayment, overpaidText, type CopaymentReceiptRow } from "./copayments";
 import { lockInvoiceRecords } from "./invoices";
-import { privateDocumentsFor, privateDocumentsQuestion, type PrivateDocument } from "./private-insurance-overlap";
+import { privateDocumentsFor, privateDocumentsQuestion, type PrivateDocument, PRIVATE_DOCUMENTS_NEUTRAL } from "./private-insurance-overlap";
+import { privateAckKey } from "@/lib/private-ack";
 import { missingSignatureCounts, signatureRequired } from "./signatures";
 import { reportOrdered, reportsFor, therapyReportDate } from "./therapy-reports";
 import { followUpForPatient } from "./follow-ups";
@@ -86,9 +87,11 @@ export const prescriptionInput = z.object({
   homeVisit: checkbox,
   urgent: checkbox,
   copaymentExempt: checkbox,
-  /** erste Behandlung vor PodoHero (anderes Programm); leer = noch nicht begonnen. Nur mit startedOnAsked wird geändert */
+  /** erste Behandlung vor PodoHero (anderes Programm); leer = keine Angabe (löscht nie eine gespeicherte) */
   startedOn: z.preprocess(emptyToUndef, z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum der ersten Behandlung ist ungültig.").optional()),
   startedOnAsked: checkbox,
+  /** Vorbelegung beim Öffnen des Formulars: unverändert → gespeicherte Angabe bleibt (z. B. inzwischen anders eingetragen) */
+  startedOnWas: z.preprocess(emptyToUndef, z.string().max(10).optional()),
   therapyReportRequested: checkbox,
   scanMediaId: z.preprocess(emptyToUndef, z.string().uuid().optional()),
   /** „ocr“ nur zusammen mit gültiger importData (Vorschlag + Sicherheit, nie Bilddaten) */
@@ -295,6 +298,8 @@ export async function listPatientPrescriptions(auth: AuthContext, patientId: str
         exemptionHint: exemptionHint(r, p.copaymentExemptions),
         /** Behandlungsbeginn vor PodoHero: Angabe (null = noch keine) */
         treatmentStart: treatmentStart(r.importData),
+        /** aus einer anderen Praxissoftware übernommen (auch nach dem Bearbeiten) */
+        imported: isImportedPrescription(r),
         /** Therapiebericht (Paket B Teil 2): vorhanden bzw. per 78530 verordnet/angefordert */
         therapyReport: reports.get(r.id) ? { id: reports.get(r.id)!.id, reportDate: reports.get(r.id)!.reportDate } : null,
         therapyReportOrdered: reportOrdered(r.positions),
@@ -483,7 +488,7 @@ export async function savePrescription(
   if (d.source === "ocr" && !ocr) return { error: "Die ausgelesenen Daten sind ungültig – bitte erneut auslesen oder manuell erfassen." };
   if (ocr && !d.scanMediaId) return { error: "Zur Auslesung gehört das Foto der Verordnung." };
 
-  const run = async (tx: Tx): Promise<{ error: string } | { id: string; warnings: string[]; created: boolean; correction?: boolean; changedFields?: string[] }> => {
+  const run = async (tx: Tx): Promise<{ error: string } | { id: string; warnings: string[]; created: boolean; correction?: boolean; changedFields?: string[]; start?: { from: TreatmentStart | null; to: TreatmentStart | null } }> => {
     const [p] = await tx
       .select({ id: patients.id, birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions })
       .from(patients)
@@ -494,7 +499,7 @@ export async function savePrescription(
       if (!m) return { error: "Das Foto der Verordnung gehört nicht zu diesem Patienten." };
     }
     const [oldRow] = d.id
-      ? await tx.select({ importData: prescriptions.importData }).from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id), eq(prescriptions.patientId, d.patientId))).for("update")
+      ? await tx.select({ importData: prescriptions.importData, rulesVersion: prescriptions.rulesVersion, externalRef: prescriptions.externalRef }).from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id), eq(prescriptions.patientId, d.patientId))).for("update")
       : [];
     // Zuzahlung (Schätzung): Preise aus der bundeseinheitlichen Vergütungsliste (Anlage 2) zum heutigen Datum,
     // Altpositionen ohne Listenpreis aus dem Leistungskatalog (Feld „GKV-Position“). Endgültig: Preis-Snapshot bei
@@ -507,8 +512,12 @@ export async function savePrescription(
     const cost = remedyCostCents(positions.map((x) => ({ units: x.units, priceCents: x.position ? (priceFor(x.position, today)?.cents ?? catalogPrice.get(x.position)) : null })));
     const maxUnits = Math.max(0, ...positions.map((x) => x.units));
     // Behandlungsbeginn vor PodoHero (anderes Programm): bestimmt die Pauschale und wahrt die Beginnfrist
-    const startedOn = d.startedOnAsked ? (d.startedOn ?? null) : startedElsewhereOn(oldRow?.importData);
-    if (d.startedOnAsked && startedOn) {
+    // Ein leeres oder unverändertes Feld lässt die gespeicherte Angabe stehen – das Formular kann älter sein als sie.
+    // Entfernt wird sie nur ausdrücklich an der Verordnung („Behandlungsbeginn ändern“, setTreatmentStart).
+    const keptStart = treatmentStart(oldRow?.importData);
+    const newStart: TreatmentStart | null = d.startedOnAsked && d.startedOn && !(keptStart && d.startedOn === d.startedOnWas) ? { on: d.startedOn } : keptStart;
+    const startedOn = newStart?.on ?? null;
+    if (startedOn) {
       const firstRecorded = d.id ? ((await usageFor(tx, org, [d.id])).get(d.id)?.[0] ?? null) : null;
       const problem = treatmentStartProblem(startedOn, d, firstRecorded, today);
       if (problem) return { error: problem };
@@ -517,6 +526,7 @@ export async function savePrescription(
     // Runde 4 nur einmal je Tag (priceSnapshot), gleiche Tage würden die Zuzahlung zu niedrig schätzen
     const estimate = priceSnapshot({ positions, treatmentDates: Array.from({ length: maxUnits }, (_, i) => addDaysIso(today, i)), birthDate: p.birthDate, exemptions: p.copaymentExemptions, computedOn: today, insurerIk: d.insurerIk, startedOn });
     const warnings = [...check.warnings];
+    if (d.startedOnAsked && startedOn && startedOn !== d.startedOn) warnings.push(`Der eingetragene Behandlungsbeginn (${dateDe(startedOn)}) bleibt gespeichert. Ändern oder entfernen: an der Verordnung unter „Behandlungsbeginn ändern“.`);
     // Jahreswechsel 2026/2027: die Schätzung nimmt „Beginn heute“ an (10 € je Verordnung); beginnt die Behandlung erst
     // ab 01.01.2027, sind es 15 € (erster Behandlungstag maßgeblich) – nur vor der ersten Behandlung (nicht bei Korrektur)
     const flatChangeNote = startedOn ? null : estimate.flatFeeCents > 0 || !estimate.complete ? copaymentFlatChangeNote(today, startDeadline(d.issuedAt, d.urgent)) : null;
@@ -531,9 +541,9 @@ export async function savePrescription(
     }
     const ik = await practiceIk(tx, org);
     const importBase = ocr ?? opts.origin?.importData ?? oldRow?.importData ?? null;
-    // leeres Feld: „noch nicht begonnen“ löscht die Angabe – eine bestätigte Angabe „Beginn in PodoHero“ bleibt stehen
-    const keptStart = treatmentStart(oldRow?.importData);
-    const mergedImportData = withTreatmentStart(importBase, startedOn ? { on: startedOn } : d.startedOnAsked && keptStart?.on ? null : keptStart);
+    // Herkunft merken, bevor unten das aktuelle Regelwerk eingetragen wird – sonst entfiele die Frage nach dem Beginn
+    const mergedImportData = withTreatmentStart(withImportOrigin(importBase, oldRow), newStart);
+    const start = (keptStart?.on ?? null) !== startedOn ? { from: keptStart, to: newStart } : undefined;
     const values = {
       issuedAt: d.issuedAt,
       doctorName: d.doctorName ?? null,
@@ -585,24 +595,24 @@ export async function savePrescription(
         await tx.update(prescriptions).set({ ...values, rulesVersion: old.rulesVersion, copaymentCents: old.copaymentCents }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id)));
         // Audit: Namen der geänderten Felder (keine Werte – Diagnosen/ICD), damit keine Änderung im Korrekturstatus still bleibt
         const changedFields = changedPrescriptionFields(before, await prescriptionJson(tx, org, d.id));
-        return { id: d.id, warnings, created: false, correction: true, changedFields };
+        return { id: d.id, warnings, created: false, correction: true, changedFields, start };
       }
       if (old.status !== "open" || used > 0) return { error: "Nach der ersten Behandlung ist die Verordnung nicht mehr änderbar." };
       await tx.update(prescriptions).set(values).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id)));
       if (flatChangeNote) warnings.push(`Hinweis: ${flatChangeNote}`);
-      return { id: d.id, warnings, created: false };
+      return { id: d.id, warnings, created: false, start };
     }
     const [row] = await tx
       .insert(prescriptions)
       .values({ ...values, ...(opts.origin ? { ...opts.origin, importData: mergedImportData } : {}), organizationId: org, patientId: d.patientId, status: "open", createdBy: auth.user.id })
       .returning({ id: prescriptions.id });
     if (flatChangeNote) warnings.push(`Hinweis: ${flatChangeNote}`);
-    return { id: row.id, warnings, created: true };
+    return { id: row.id, warnings, created: true, start };
   };
   const result = opts.tx ? await run(opts.tx) : await withOrg(org, run);
   if ("error" in result) return { error: result.error };
   const writeAudit = () =>
-    audit({ organizationId: org, userId: auth.user.id, action: result.created ? "prescription.create" : "prescription.update", entity: "prescription", entityId: result.id, meta: { patientId: d.patientId, rulesVersion: RULES_VERSION, source: ocr ? "ocr" : undefined, edited: ocr?.edited, correction: result.correction || undefined, changedFields: result.changedFields } });
+    audit({ organizationId: org, userId: auth.user.id, action: result.created ? "prescription.create" : "prescription.update", entity: "prescription", entityId: result.id, meta: { patientId: d.patientId, rulesVersion: RULES_VERSION, source: ocr ? "ocr" : undefined, edited: ocr?.edited, correction: result.correction || undefined, changedFields: result.changedFields, ...(result.start ? { treatmentStart: result.start } : {}) } });
   if (opts.tx) return { id: result.id, warnings: result.warnings, afterCommit: writeAudit };
   await writeAudit();
   return { id: result.id, warnings: result.warnings };
@@ -610,7 +620,7 @@ export async function savePrescription(
 
 export async function changePrescriptionStatus(
   auth: AuthContext,
-  input: { id: string; patientId: string; to: PrescriptionStatus; interruptionNote?: string | null; /** als zusätzliche Leistung bestätigte private Belege (IDs) */ privateAck?: string[] },
+  input: { id: string; patientId: string; to: PrescriptionStatus; interruptionNote?: string | null; /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */ privateAck?: string[] },
 ): Promise<{ ok: true; warning?: string } | { error: string; confirm?: PrivateDocument[] }> {
   assertCan(auth, "medical.write");
   const blocked = gkvGuard(auth.organization, "verordnungen");
@@ -665,7 +675,9 @@ export async function changePrescriptionStatus(
       if (!vo.prescriptionKind) return { error: `Noch nicht abrechnungsreif: ${KIND_MISSING}` };
       // Privat gegen Kasse: dieselbe Behandlung nicht doppelt abrechnen (Zusatzleistung nach Bestätigung möglich)
       const privateDocs = await privateDocumentsFor(tx, org, [vo.id]);
-      const ask = privateDocs.filter((x) => !input.privateAck?.includes(x.id));
+      // Belege sehen und bestätigen nur Personen mit Zugriff auf Rechnungen (nicht Azubis)
+      if (privateDocs.length && !auth.can("invoices.read")) return { error: PRIVATE_DOCUMENTS_NEUTRAL };
+      const ask = privateDocs.filter((x) => !input.privateAck?.includes(x.key));
       if (ask.length) return { error: privateDocumentsQuestion(ask), confirm: ask };
       if (privateDocs.length) snap.confirmedPrivateDocuments = privateDocs.map((x) => x.id);
       Object.assign(extra, { priceSnapshot: snap, remedyCostCents: snap.remedyCents, copaymentCents: snap.copaymentCents });
@@ -685,9 +697,9 @@ export async function changePrescriptionStatus(
       }
     }
     if (vo.status === "billing_ready" && input.to === "completed" && vo.priceSnapshot) auditMeta = { previousSnapshot: vo.priceSnapshot };
-    if (input.to === "cancelled") {
-      // ohne Behandlung storniert, Zuzahlung schon quittiert → Erstattung
-      warning = overpaidText(copaymentDue({ ...vo, status: "cancelled" }, { birthDate: null, copaymentExemptions: [] }, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
+    if (input.to === "cancelled" || input.to === "expired") {
+      // ohne Behandlung storniert bzw. verfallen, Zuzahlung schon quittiert → Erstattung
+      warning = overpaidText(copaymentDue({ ...vo, status: input.to }, { birthDate: null, copaymentExemptions: [] }, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
     }
     if (input.to === "expired") extra.expiredReason = vo.expiredReason ?? "manual";
     if (reopen) Object.assign(extra, { expiredReason: null, reopenedAt: today, reopenNote: note });
@@ -698,9 +710,6 @@ export async function changePrescriptionStatus(
   await audit({ organizationId: org, userId: auth.user.id, action: "prescription.status", entity: "prescription", entityId: input.id, meta: { from: result.from, to: input.to, ...result.meta } });
   return result.warning ? { ok: true, warning: result.warning } : { ok: true };
 }
-
-/** Zustände, in denen sich der Behandlungsbeginn noch angeben lässt (danach stehen die Beträge fest) */
-export const START_EDITABLE: readonly string[] = ["open", "active", "completed", "correction_needed", "expired"];
 
 /**
  * Behandlungsbeginn vor PodoHero festhalten (übernommene Verordnungen): Datum der ersten Behandlung im bisherigen Programm
@@ -715,7 +724,8 @@ export async function setTreatmentStart(auth: AuthContext, input: { id: string; 
   const result = await withOrg(org, async (tx) => {
     const [vo] = await tx.select().from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.id), eq(prescriptions.patientId, input.patientId))).for("update");
     if (!vo) return { error: "Verordnung nicht gefunden." };
-    if (!START_EDITABLE.includes(vo.status)) return { error: "Der Behandlungsbeginn lässt sich in diesem Stand nicht mehr ändern – bei „abrechnungsreif“ zuerst zurücknehmen." };
+    if (!treatmentStartAllowed(vo)) return { error: "Einen früheren Behandlungsbeginn gibt es nur bei Verordnungen, die in einem anderen Programm begonnen wurden." };
+    if (!treatmentStartEditable(vo)) return { error: "Der Behandlungsbeginn lässt sich in diesem Stand nicht mehr ändern – bei „abrechnungsreif“ zuerst zurücknehmen." };
     if (input.startedOn) {
       const problem = treatmentStartProblem(input.startedOn, vo, (await usageFor(tx, org, [vo.id])).get(vo.id)?.[0] ?? null, today);
       if (problem) return { error: problem };
@@ -781,7 +791,7 @@ export async function listBillingBatches(auth: AuthContext) {
 }
 
 /** Erstellt einen Abrechnungslauf aus abrechnungsreifen Verordnungen und markiert sie als abgerechnet. */
-export async function createBillingBatch(auth: AuthContext, ids: string[], opts: { partner: string; note?: string | null; /** als zusätzliche Leistung bestätigte private Belege (IDs) */ privateAck?: string[] }): Promise<{ id: string; count: number } | { error: string; confirm?: PrivateDocument[] }> {
+export async function createBillingBatch(auth: AuthContext, ids: string[], opts: { partner: string; note?: string | null; /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */ privateAck?: string[] }): Promise<{ id: string; count: number } | { error: string; confirm?: PrivateDocument[] }> {
   assertCan(auth, "invoices.write", "medical.read");
   const blocked = gkvGuard(auth.organization, "gkvBilling");
   if (blocked) return blocked;
@@ -807,9 +817,10 @@ export async function createBillingBatch(auth: AuthContext, ids: string[], opts:
     const noKind = rows.filter((r) => !r.prescriptionKind);
     if (noKind.length) return { error: `${noKind.length === 1 ? "Eine Verordnung hat" : `${noKind.length} Verordnungen haben`} kein bestätigtes Kennzeichen Verordnungsart (03/04) – bitte in der Akte unter „Abrechnungsangaben“ wählen.` };
     // private Belege, die seit „abrechnungsreif“ dazugekommen sind (dort bestätigte stehen im Snapshot)
-    const known = new Set(rows.flatMap((r) => (r.priceSnapshot as PriceSnapshot).confirmedPrivateDocuments ?? []));
-    const newDocs = (await privateDocumentsFor(tx, org, rows.map((r) => r.id))).filter((x) => !known.has(x.id));
-    const ask = newDocs.filter((x) => !opts.privateAck?.includes(x.id));
+    const known = new Set(rows.flatMap((r) => ((r.priceSnapshot as PriceSnapshot).confirmedPrivateDocuments ?? []).map((id) => privateAckKey(r.id, id))));
+    const newDocs = (await privateDocumentsFor(tx, org, rows.map((r) => r.id))).filter((x) => !known.has(x.key));
+    if (newDocs.length && !auth.can("invoices.read")) return { error: PRIVATE_DOCUMENTS_NEUTRAL };
+    const ask = newDocs.filter((x) => !opts.privateAck?.includes(x.key));
     if (ask.length) return { error: privateDocumentsQuestion(ask), confirm: ask };
     const total = rows.reduce((s, r) => s + (r.copaymentCents ?? 0), 0);
     // Heilmittelkosten aus den Preis-Snapshots (fehlt einer → Summe unvollständig, Spalte bleibt trotzdem die Summe der vorhandenen)
@@ -822,10 +833,14 @@ export async function createBillingBatch(auth: AuthContext, ids: string[], opts:
     await tx.update(prescriptions).set({ status: "billed", billedAt: now, billingBatchId: batch.id }).where(and(eq(prescriptions.organizationId, org), inArray(prescriptions.id, ids)));
     // erneut abgerechnete Korrekturen (GKV Paket C) als „erneut abgerechnet in diesem Lauf“ abschließen
     const rebilled = await resolveCorrectionsRebilled(tx, org, auth.user.id, ids, batch.id);
-    return { id: batch.id, count: rows.length, rebilled, confirmedPrivate: newDocs.map((x) => x.number ?? x.id) };
+    return { id: batch.id, count: rows.length, rebilled, confirmedPrivate: rows.flatMap((r) => {
+      const documents = newDocs.filter((x) => x.prescriptionId === r.id).map((x) => x.number ?? x.id);
+      return documents.length ? [{ prescriptionId: r.id, documents }] : [];
+    }) };
   });
   if ("error" in result) return { error: result.error ?? "Fehler", ...("confirm" in result && result.confirm ? { confirm: result.confirm } : {}) };
   await audit({ organizationId: org, userId: auth.user.id, action: "billing_batch.create", entity: "billing_batch", entityId: result.id, meta: { count: result.count, partner: opts.partner, ...(result.rebilled ? { rebilledCorrections: result.rebilled } : {}), ...(result.confirmedPrivate.length ? { confirmedPrivateDocuments: result.confirmedPrivate } : {}) } });
+  for (const c of result.confirmedPrivate) await audit({ organizationId: org, userId: auth.user.id, action: "prescription.private_documents_confirmed", entity: "prescription", entityId: c.prescriptionId, meta: { batchId: result.id, documents: c.documents } });
   return { id: result.id, count: result.count };
 }
 

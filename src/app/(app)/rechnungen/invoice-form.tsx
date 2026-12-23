@@ -840,7 +840,7 @@ export function InvoiceForm({
         <Card className="border-warn-soft-text/40 bg-warn-soft text-warn-soft-text">
           <div className="flex gap-3">
             <AlertTriangle size={22} className="mt-0.5 shrink-0" aria-hidden />
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <p className="font-semibold">USt-Wächter (§ 4 Nr. 14 UStG)</p>
               <p className="text-sm">
                 0 % USt ist nur bei einer Heilbehandlung mit therapeutischem Ziel zulässig. Bitte bestätigen – sonst die betroffenen Positionen mit dem regulären Satz abrechnen (Leistungen 19 %, Produkte ihr Verkaufssatz).
@@ -849,6 +849,7 @@ export function InvoiceForm({
               <Button
                 type="button"
                 variant="secondary"
+                className="h-auto! min-h-11 max-w-full whitespace-normal! py-2"
                 onClick={() =>
                   setLines((ls) => ls.map((l, i) => (computed[i]?.needsConfirm ? (l.productId ? { ...l, inTreatment: false, treatmentKey: undefined } : { ...l, vatRate: 19 }) : l)))
                 }

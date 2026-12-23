@@ -28,14 +28,41 @@ export function withTreatmentStart(importData: unknown, start: TreatmentStart | 
   return Object.keys(rest).length ? rest : null;
 }
 
-export const isImportedPrescription = (rulesVersion: string | null | undefined) => !!rulesVersion?.startsWith("import-");
+type ImportedFields = { rulesVersion?: string | null; importData?: unknown; externalRef?: string | null };
+
+/**
+ * Aus einer anderen Praxissoftware übernommen? Beim Bearbeiten bekommt die Verordnung das aktuelle Regelwerk; die Herkunft
+ * bleibt dann unter import_data.importedRules (withImportOrigin). Früher bearbeitete erkennt man an der Kennung „tinana:…“.
+ */
+export const isImportedPrescription = (vo: ImportedFields) =>
+  !!vo.rulesVersion?.startsWith("import-") || !!vo.externalRef?.startsWith("tinana:") || typeof (vo.importData as Record<string, unknown> | null | undefined)?.importedRules === "string";
+
+/** import_data mit gemerkter Herkunft, bevor das Regelwerk „import-…“ überschrieben wird */
+export function withImportOrigin(importData: unknown, old: ImportedFields | undefined): unknown {
+  if (!old || !isImportedPrescription(old)) return importData;
+  const kept = (old.importData as Record<string, unknown> | null | undefined)?.importedRules;
+  return { ...(importData && typeof importData === "object" ? importData : {}), importedRules: kept ?? (old.rulesVersion?.startsWith("import-") ? old.rulesVersion : "import-tinana") };
+}
+
+/** Zustände, in denen sich der Behandlungsbeginn noch angeben lässt (danach stehen die Beträge fest) */
+const START_EDITABLE: readonly string[] = ["open", "active", "completed", "correction_needed", "expired"];
+
+/** Beginn an der Verordnung noch änderbar? Abgerechnete sperrt auch die Datenbank – dort wird er beim Quittieren angegeben. */
+export const treatmentStartEditable = (vo: { status: string }) => START_EDITABLE.includes(vo.status);
+
+/** Beginn nur bei übernommenen Verordnungen bzw. wenn beim Erfassen schon einer angegeben wurde */
+export const treatmentStartAllowed = (vo: ImportedFields) => isImportedPrescription(vo) || treatmentStart(vo.importData) !== null;
+
+/** An der Verordnung nach dem Beginn fragen? Bei beendeten nur, wenn es für die Zuzahlung noch zählt. */
+export const askTreatmentStart = (vo: ImportedFields & { status: string }, o: { unclear: boolean; receipts: number }) =>
+  isImportedPrescription(vo) && !treatmentStart(vo.importData) && treatmentStartEditable(vo) && (o.unclear || ["open", "active", "completed", "correction_needed"].includes(vo.status) || (vo.status === "expired" && o.receipts > 0));
 
 /**
  * Übernommene Verordnung, bei der die Höhe der Pauschale am unbekannten Behandlungsbeginn hängt: ausgestellt vor dem
  * Stichtag, erste bekannte Behandlung (sonst heute) erst danach und keine Angabe zum Beginn.
  */
-export function treatmentStartUnclear(vo: { rulesVersion?: string | null; issuedAt?: string | null; importData?: unknown }, dates: string[], today: string): boolean {
-  if (!isImportedPrescription(vo.rulesVersion) || !vo.issuedAt || treatmentStart(vo.importData)) return false;
+export function treatmentStartUnclear(vo: ImportedFields & { issuedAt?: string | null }, dates: string[], today: string): boolean {
+  if (!isImportedPrescription(vo) || !vo.issuedAt || treatmentStart(vo.importData)) return false;
   const first = dates.length ? dates.reduce((a, d) => (d < a ? d : a)) : today;
   return vo.issuedAt < COPAYMENT_FLAT_CHANGE_DATE && first >= COPAYMENT_FLAT_CHANGE_DATE;
 }

@@ -1095,7 +1095,7 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
       sameDayConfirmed = groups.length;
       // Behandlung läuft über eine Verordnung → die Krankenkasse bezahlt sie; private Zusatzleistungen sind zulässig
       if (!isPrivateOnly(auth.organization)) {
-        const freeDay = ownFreeTreatment && input.patientId && (!freeRange.to || freeRange.to === freeRange.from) ? { patientId: input.patientId, day: freeRange.from } : null;
+        const freeDay = ownFreeTreatment && input.patientId ? { patientId: input.patientId, from: freeRange.from, to: freeRange.to ?? freeRange.from } : null;
         // Sperre vor dem Lesen: „abrechnungsreif“ prüft unter derselben Sperre die privaten Belege
         if (freeDay) await lockInvoiceRecords(tx, org);
         const covered = await insuranceTreatmentsFor(tx, org, units, freeDay);

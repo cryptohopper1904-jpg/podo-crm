@@ -308,6 +308,7 @@ export function PrescriptionForm({
           </Field>
           <Field label="Schon begonnen? Erste Behandlung am (optional)" hint="Nur ausfüllen, wenn schon in einem anderen Programm oder einer anderen Praxis behandelt wurde – der erste Tag bestimmt die Zuzahlung je Verordnung.">
             <input type="hidden" name="startedOnAsked" value="1" />
+            <input type="hidden" name="startedOnWas" value={initial.startedOn} />
             <Input name="startedOn" type="date" defaultValue={initial.startedOn} />
           </Field>
           <Field label="Frequenz" hint={hint("frequencyPerWeek")}>

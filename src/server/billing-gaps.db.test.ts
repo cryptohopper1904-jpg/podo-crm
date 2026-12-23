@@ -150,16 +150,17 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(asked).toMatchObject({ error: expect.stringContaining(priv.number), confirm: [{ id: priv.id, number: priv.number }] });
     expect((await w.due(vo)).status).toBe("completed");
     expect(await w.ready(vo, ["00000000-0000-4000-8000-000000000000"])).toHaveProperty("confirm");
-    expect(await w.ready(vo, [priv.id])).toEqual({ ok: true });
+    expect(await w.ready(vo, [`${vo}:${priv.id}`])).toEqual({ ok: true });
     expect(await w.meta("prescription.status", vo)).toMatchObject({ to: "billing_ready", confirmedPrivateDocuments: [priv.number] });
     // danach noch ein privater Beleg am selben Tag: nur dieser wird beim Lauf abgefragt
     const later = await w.doc([{ serviceId: w.service }], { duplicateAck: vo });
     const run = await presc.createBillingBatch(w.auth, [vo], { partner: "manual" });
     expect(run).toMatchObject({ error: expect.stringContaining(later.number), confirm: [{ id: later.id }] });
     expect((run as { confirm: unknown[] }).confirm).toHaveLength(1);
-    const ok = await presc.createBillingBatch(w.auth, [vo], { partner: "manual", privateAck: [later.id] });
+    const ok = await presc.createBillingBatch(w.auth, [vo], { partner: "manual", privateAck: [`${vo}:${later.id}`] });
     expect(ok).toMatchObject({ count: 1 });
-    expect(await w.meta("billing_batch.create", (ok as { id: string }).id)).toMatchObject({ confirmedPrivateDocuments: [later.number] });
+    expect(await w.meta("billing_batch.create", (ok as { id: string }).id)).toMatchObject({ confirmedPrivateDocuments: [{ prescriptionId: vo, documents: [later.number] }] });
+    expect(await w.meta("prescription.private_documents_confirmed", vo)).toMatchObject({ batchId: (ok as { id: string }).id, documents: [later.number] });
   });
 
   it("1: stornierte Privatquittung und Beleg eines anderen Tages: keine Rückfrage", async () => {
@@ -320,18 +321,29 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     if ("error" in s) throw new Error(s.error);
     expect(await w.due(s.id)).toMatchObject({ status: "open", copaymentCents: 2 * 519 + 1000, importData: { treatmentStart: { on: "2026-12-15" } } });
     expect((await w.due(s.id)).evaluation.startState).toBe("started");
-    // Bearbeiten ohne das Feld (z. B. älteres Formular) lässt die Angabe stehen, leeres Feld entfernt sie
+    expect(await w.meta("prescription.create", s.id)).toMatchObject({ treatmentStart: { from: null, to: { on: "2026-12-15" } } });
+    // Bearbeiten ohne das Feld oder mit leerem Feld (z. B. vorher geöffnetes Formular) lässt die Angabe stehen
     await presc.savePrescription(w.auth, form(w, { id: s.id, startedOnAsked: undefined }));
     expect((await w.due(s.id)).importData).toEqual({ treatmentStart: { on: "2026-12-15" } });
-    await presc.savePrescription(w.auth, form(w, { id: s.id }));
-    expect((await w.due(s.id)).copaymentCents).toBe(2 * 519 + 1500);
+    const kept = await presc.savePrescription(w.auth, form(w, { id: s.id }));
+    expect(kept).toMatchObject({ warnings: expect.arrayContaining([expect.stringMatching(/bleibt gespeichert/)]) });
+    expect(await w.due(s.id)).toMatchObject({ copaymentCents: 2 * 519 + 1000, importData: { treatmentStart: { on: "2026-12-15" } } });
+    // Datum ändern steht mit altem und neuem Wert im Protokoll; ein altes Formular mit altem Datum ändert nichts zurück
+    await presc.savePrescription(w.auth, form(w, { id: s.id, startedOn: "2026-12-18", startedOnWas: "2026-12-15" }));
+    expect(await w.meta("prescription.update", s.id)).toMatchObject({ treatmentStart: { from: { on: "2026-12-15" }, to: { on: "2026-12-18" } } });
+    await presc.savePrescription(w.auth, form(w, { id: s.id, startedOn: "2026-12-15", startedOnWas: "2026-12-15" }));
+    expect((await w.due(s.id)).importData).toEqual({ treatmentStart: { on: "2026-12-18" } });
+    // entfernen geht nur ausdrücklich
+    expect(await presc.setTreatmentStart(w.auth, { id: s.id, patientId: w.patient, startedOn: null })).toEqual({ ok: true });
+    // Frist war nur durch den früheren Beginn gewahrt → ohne ihn verfallen, nichts mehr fällig
+    expect(await w.due(s.id)).toMatchObject({ status: "expired", importData: { treatmentStart: { on: null } }, copaymentDue: { expectedCents: 0 } });
   });
 
   // ───────────── 7 fehlende Tests: Restquittung und Nachtrag ─────────────
 
   it("7: vorab mit 10 € geschätzt quittiert, erste Behandlung 2027 → Restquittung über 5 €; Nachtrag aus 2026 → 5 € überzahlt", async () => {
     const w = await world();
-    const vo = await w.vo({ issuedAt: "2026-12-10" });
+    const vo = await w.vo({ issuedAt: "2026-12-10", rules: "import-tinana", importData: { treatmentStart: { on: null } } });
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T10:00:00Z") });
     const first = await copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents: null, method: "transfer" });
     if ("error" in first) throw new Error(first.error);
@@ -347,5 +359,146 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const d = (await w.due(vo)).copaymentDue;
     expect(d).toMatchObject({ expectedCents: 519 + 1000, openCents: 0, overpaidCents: 500 });
     expect(copay.overpaidText(d)).toMatch(/Überzahlt: 5,00 €/);
+  });
+
+  // ───────────── Nachbesserung aus den Prüfungen ─────────────
+
+  it("7: übernommene Verordnung mit leerem Beginn bearbeitet → Herkunft bleibt bekannt, Rückfrage bleibt", async () => {
+    const w = await world();
+    const vo = await w.vo({ issuedAt: "2026-12-10", rules: "import-tinana", units: 2 });
+    in2027();
+    expect(await presc.savePrescription(w.auth, form(w, { id: vo }))).not.toHaveProperty("error");
+    const d = await w.due(vo);
+    expect(d.imported).toBe(true);
+    expect(d.copaymentDue).toMatchObject({ startUnclear: true });
+    expect(await copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents: null, method: "transfer" })).toEqual({ error: expect.stringMatching(/Behandlungsbeginn/) });
+    // zweites Bearbeiten verliert die Herkunft auch nicht
+    await presc.savePrescription(w.auth, form(w, { id: vo }));
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ startUnclear: true });
+    // vor dieser Änderung bearbeitet: nur die Kennung des alten Programms ist geblieben
+    await w.q("update prescriptions set import_data = null, external_ref = 'tinana:1' where id = $1", [vo]);
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ startUnclear: true });
+  });
+
+  it("7: Beginn nur bei übernommenen bzw. so gekennzeichneten Verordnungen setzbar", async () => {
+    const w = await world();
+    const vo = await w.vo({ issuedAt: "2026-12-10" });
+    in2027();
+    expect(await presc.setTreatmentStart(w.auth, { id: vo, patientId: w.patient, startedOn: "2026-12-15" })).toEqual({ error: expect.stringMatching(/anderen Programm/) });
+    expect((await w.due(vo)).importData).toBeNull();
+  });
+
+  it("7: verfallene Übernahme: Beginn eintragen, dann Quittung", async () => {
+    const w = await world();
+    const vo = await w.vo({ issuedAt: "2026-12-10", status: "expired", rules: "import-tinana" });
+    in2027();
+    await treatedAt(w, vo, "2027-01-14");
+    const receipt = () => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents: null, method: "transfer" });
+    expect(await receipt()).toEqual({ error: expect.stringMatching(/Behandlungsbeginn/) });
+    expect(await presc.setTreatmentStart(w.auth, { id: vo, patientId: w.patient, startedOn: "2026-12-15" })).toEqual({ ok: true });
+    expect(await receipt()).toMatchObject({ amountCents: 519 + 1000 });
+  });
+
+  it("7: schon abgerechnete Übernahme ohne Preisstand (Verordnung gesperrt): Beginn beim Quittieren angeben", async () => {
+    for (const [startedOn, flat] of [["2026-12-15", 1000], ["2027-01-14", 1500]] as const) {
+      const w = await world();
+      const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+      in2027();
+      await treatedAt(w, vo, "2027-01-14");
+      const receipt = (on?: string) => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents: null, method: "transfer", startedOn: on });
+      expect((await w.due(vo)).copaymentDue).toMatchObject({ startUnclear: true, startAtReceipt: true });
+      expect(await receipt()).toEqual({ error: expect.stringMatching(/erste Behandlung/) });
+      expect(await receipt("2027-01-15")).toHaveProperty("error");
+      expect(await receipt(startedOn)).toMatchObject({ amountCents: 519 + flat });
+      expect(await w.meta("prescription.copayment_receipt", vo)).toMatchObject({ startedOn });
+      expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 0, overpaidCents: 0 });
+      vi.useRealTimers();
+    }
+  });
+
+  it("7: „abrechnungsreif“ zurückgenommen und Beginn geändert → alter Preisstand zählt nicht mehr; abgerechnet bleibt er", async () => {
+    const w = await world();
+    const vo = await w.vo({ issuedAt: "2026-12-10", status: "active", rules: "import-tinana", units: 2 });
+    in2027();
+    await treatedAt(w, vo, "2027-01-14");
+    await presc.setTreatmentStart(w.auth, { id: vo, patientId: w.patient, startedOn: null });
+    const to = (t: string) => presc.changePrescriptionStatus(w.auth, { id: vo, patientId: w.patient, to: t as never, interruptionNote: "abgebrochen" });
+    expect(await to("completed")).toEqual({ ok: true });
+    expect(await to("billing_ready")).toEqual({ ok: true });
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ expectedCents: 519 + 1500, estimated: false });
+    expect(await to("completed")).toEqual({ ok: true });
+    expect(await presc.setTreatmentStart(w.auth, { id: vo, patientId: w.patient, startedOn: "2026-12-15" })).toEqual({ ok: true });
+    // nur die eine erbrachte Einheit, 10 € statt 15 €
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ expectedCents: 519 + 1000, estimated: true, snapshotStale: true });
+    const { importData, priceSnapshot, ...row } = await w.due(vo);
+    expect(priceSnapshot).toMatchObject({ flatFeeCents: 1500 });
+    const due = (status: string) => copay.copaymentDue({ ...row, importData, priceSnapshot, status }, { birthDate: "1950-03-01", copaymentExemptions: [] }, row.dates, []);
+    expect(due("correction_needed")).toMatchObject({ expectedCents: 519 + 1000, snapshotStale: true });
+    expect(due("billed")).toMatchObject({ expectedCents: 519 + 1500, estimated: false, snapshotStale: false });
+    expect(await to("billing_ready")).toEqual({ ok: true });
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ expectedCents: 519 + 1000, estimated: false });
+    expect(await presc.setTreatmentStart(w.auth, { id: vo, patientId: w.patient, startedOn: null })).toHaveProperty("error");
+  });
+
+  it("1: ohne Recht auf Rechnungen nur ein neutraler Hinweis, bestätigen können nur Berechtigte", async () => {
+    const w = await world();
+    const vo = await w.vo();
+    const rec = await w.treat({ prescriptionId: vo });
+    await w.sign(rec.id, vo);
+    const priv = await w.doc([{ treatmentRecordId: rec.id }], { duplicateAck: vo });
+    const trainee = { ...(w.auth as object), role: "trainee", can: (p: string) => !p.startsWith("invoices.") } as never;
+    for (const privateAck of [undefined, [`${vo}:${priv.id}`]]) {
+      const res = (await presc.changePrescriptionStatus(trainee, { id: vo, patientId: w.patient, to: "billing_ready", privateAck })) as { error: string };
+      expect(res).not.toHaveProperty("confirm");
+      expect(res.error).toMatch(/Zugriff auf Rechnungen/);
+      expect(res.error).not.toMatch(/Quittung|\d/);
+    }
+    expect((await w.due(vo)).status).toBe("completed");
+  });
+
+  it("1: zwei Verordnungen auf derselben Sammelrechnung → Bestätigung und Protokoll je Verordnung", async () => {
+    const w = await world();
+    const [v1, v2] = [await w.vo(), await w.vo()];
+    const r1 = await w.treat({ prescriptionId: v1, treatedOn: berlinDay(-2) });
+    const r2 = await w.treat({ prescriptionId: v2, treatedOn: berlinDay(-1) });
+    await w.sign(r1.id, v1);
+    await w.sign(r2.id, v2);
+    // v1 abrechnungsreif und dort bestätigt, v2 vor dem Beleg
+    expect(await w.ready(v2)).toEqual({ ok: true });
+    const inv = await w.doc([{ treatmentRecordId: r1.id }, { treatmentRecordId: r2.id }], { kind: "collective", duplicateAck: [v1, v2].sort().join(",") });
+    expect(await w.ready(v1, [`${v1}:${inv.id}`])).toEqual({ ok: true });
+    const run = (privateAck?: string[]) => presc.createBillingBatch(w.auth, [v1, v2], { partner: "manual", privateAck });
+    const asked = (await run()) as { confirm: { key: string }[] };
+    expect(asked.confirm.map((c) => c.key)).toEqual([`${v2}:${inv.id}`]);
+    expect(await run([`${v1}:${inv.id}`])).toHaveProperty("confirm");
+    expect(await run([`${v2}:${inv.id}`])).toMatchObject({ count: 2 });
+    expect(await w.meta("prescription.private_documents_confirmed", v2)).toMatchObject({ documents: [inv.number] });
+    expect(await w.meta("prescription.private_documents_confirmed", v1)).toBeUndefined();
+  });
+
+  it("1: freie 0-%-Position über mehrere Tage → Rückfrage in beide Richtungen", async () => {
+    const w = await world();
+    const vo = await w.vo();
+    const rec = await w.treat({ prescriptionId: vo, treatedOn: berlinDay(-2) });
+    await w.sign(rec.id, vo);
+    const range = { kind: "collective", serviceDate: berlinDay(-4), serviceDateTo: berlinDay(-2) };
+    await expect(w.doc([{ serviceId: w.service }], range)).rejects.toMatchObject({ duplicate: { id: vo } });
+    await expect(w.doc([{ serviceId: w.service }], { ...range, serviceDate: berlinDay(-1), serviceDateTo: berlinDay(0) })).resolves.toMatchObject({ status: "issued" });
+    const inv = await w.doc([{ serviceId: w.service }], { ...range, duplicateAck: vo });
+    expect(await w.ready(vo)).toMatchObject({ confirm: [{ id: inv.id, day: berlinDay(-2) }] });
+  });
+
+  it("3: ohne Behandlung verfallen, Zuzahlung quittiert → Erstattungshinweis; nichts mehr zu quittieren", async () => {
+    const w = await world();
+    const vo = await w.vo();
+    await copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents: null, method: "transfer" });
+    const res = await presc.changePrescriptionStatus(w.auth, { id: vo, patientId: w.patient, to: "expired" });
+    expect(res).toMatchObject({ ok: true, warning: expect.stringMatching(/verfallen.*erstatten/) });
+    const d = (await w.due(vo)).copaymentDue;
+    expect(d).toMatchObject({ expectedCents: 0, openCents: 0, overpaidCents: 1519 });
+    expect(copay.overpaidText(d)).toMatch(/verfallen/);
+    // im bisherigen Programm behandelt: Zuzahlung bleibt fällig, keine Erstattung
+    const other = await w.vo({ importData: { treatmentStart: { on: berlinDay(-5) } }, rules: "import-tinana", status: "expired" });
+    expect((await w.due(other)).copaymentDue.expectedCents).toBeGreaterThan(0);
   });
 });

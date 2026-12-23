@@ -57,7 +57,7 @@ export function BatchForm({ rows }: { rows: ReadyRow[] }) {
         <Field label="Notiz (optional)"><Input name="note" maxLength={500} placeholder="z. B. Abrechnung Oktober" /></Field>
       </div>
       <div>
-        <Button type="submit" disabled={pending}>{pending ? "…" : "Abrechnungslauf erstellen und als abgerechnet markieren"}</Button>
+        <Button type="submit" className="h-auto! min-h-11 max-w-full whitespace-normal! py-2" disabled={pending}>{pending ? "…" : "Abrechnungslauf erstellen und als abgerechnet markieren"}</Button>
       </div>
     </form>
   );

@@ -69,4 +69,25 @@ describe("Behandlungsbeginn vor PodoHero", () => {
     expect(fall("2026-12-15").abweichungen).toEqual([]);
     expect(fall("2026-12-15").fall?.behandlungsbeginn).toBe("2026-12-15");
   });
+
+  it("§ 302: Befreiung wechselt nach dem früheren Beginn → Pauschale nach dem Stand am tatsächlichen Beginn", () => {
+    const fall = (befreiungen: { validFrom: string; validTo: string }[], birthDate = "1950-01-01") =>
+      bildeAbrechnungsfall(
+        "1",
+        { id: "v", issuedAt: "2026-12-10", doctorLanr: "123456601", doctorBsnr: "123456789", diagnosisGroup: "DF", icd10: "E11.74", homeVisit: false, urgent: false, copaymentExempt: false, therapyReportRequested: false, externalRef: null, source: "paper" },
+        { lastName: "Musterfrau", firstName: "Erika", birthDate, street: "Weg 1", zip: "10115", city: "Berlin", insuranceNumber: "A000500015", insuranceStatus: "1", insurerIk: "109911114" } as never,
+        snapshotAus(priceSnapshot({ positions: [{ position: "78020", label: "groß", units: 1 }], treatmentDates: ["2027-01-14"], birthDate, exemptions: befreiungen, computedOn: "2027-01-20", startedOn: "2026-12-15" }))!,
+        { verordnungsart: "03", leitsymptomatik: { art: "heilmittelrichtlinie", a: true, b: false, c: false, patientenindividuell: false }, befreiungen } as never,
+      );
+    // befreit am Beginn, danach zuzahlungspflichtig: 10 % ohne Pauschale
+    const bis = fall([{ validFrom: "2026-01-01", validTo: "2026-12-31" }]);
+    expect(bis.abweichungen).toEqual([]);
+    expect(bis.fall).toMatchObject({ zuzahlungskennzeichen: "5", pauschaleZuzahlung: false });
+    // zuzahlungspflichtig am Beginn, danach befreit: nur Pauschale
+    const ab = fall([{ validFrom: "2027-01-01", validTo: "2027-12-31" }]);
+    expect(ab.abweichungen).toEqual([]);
+    expect(ab.fall).toMatchObject({ zuzahlungskennzeichen: "4", pauschaleZuzahlung: true });
+    // 18. Geburtstag dazwischen
+    expect(fall([], "2009-01-01").abweichungen).toEqual([]);
+  });
 });
