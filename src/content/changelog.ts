@@ -30,7 +30,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Anamnese: IWGDF-Risikoklasse trägst du selbst ein",
     items: [
       { tag: "verbessert", text: "Die IWGDF-Risikoklasse trägst du jetzt selbst ein; die Kriterien der Leitlinie stehen zum Nachschlagen daneben. Einen Vorschlag der Software gibt es nicht mehr." },
-      { tag: "verbessert", text: "Das Merkmal „Neuropathie“ in der Patientenakte wird nur noch gesetzt, wenn du es in der Anamnese ankreuzt – nicht mehr automatisch aus Monofilament- oder Stimmgabelwerten oder aus dem Online-Bogen. Bereits gespeicherte Merkmale und Klassen bleiben unverändert." },
+      { tag: "verbessert", text: "Das Merkmal „Neuropathie“ in der Patientenakte wird nur noch gesetzt, wenn du es in der Anamnese ankreuzt – nicht mehr automatisch aus Monofilament- oder Stimmgabelwerten oder aus dem Online-Bogen. Bereits gespeicherte Merkmale und Klassen bleiben erhalten; ein in der Akte gesetztes Merkmal ist beim Aktualisieren der Anamnese vorangekreuzt." },
     ],
   },
   {

@@ -156,14 +156,15 @@ export const IWGDF_LABEL: Record<number, string> = {
 export const IWGDF_REFERENCE = {
   title: "IWGDF-Risikoklassen laut Leitlinie (zum Nachschlagen)",
   disclaimer: "Die Software bewertet nicht; die Einstufung nimmst du vor.",
-  source: "IWGDF-Leitlinie 2023 (International Working Group on the Diabetic Foot) / NVL Typ-2-Diabetes, Fußkomplikationen",
-  asOf: "Leitlinienfassung 2023",
-  legend: "LOPS = verminderte Schutzsensibilität · pAVK = periphere arterielle Verschlusskrankheit",
+  source: "IWGDF-Leitlinie 2023 zur Prävention von Fußulzera bei Menschen mit Diabetes (Bus SA et al.), Tabelle 1 – iwgdfguidelines.org",
+  asOf: "IWGDF-Update 2023 (nächste Aktualisierung laut IWGDF 2027)",
+  footnote: "Die Abstände beruhen laut Leitlinie auf Expertenmeinung; Evidenz für die Intervalle liegt nicht vor.",
+  legend: "LOPS = Verlust der Schutzsensibilität (loss of protective sensation) · pAVK = periphere arterielle Verschlusskrankheit",
   rows: [
     { klasse: "0", risiko: "sehr gering", kriterien: "kein LOPS und keine pAVK", kontrolle: "1× jährlich" },
     { klasse: "1", risiko: "gering", kriterien: "LOPS oder pAVK", kontrolle: "alle 6–12 Monate" },
     { klasse: "2", risiko: "mittel", kriterien: "LOPS und pAVK, oder LOPS und Fußdeformität, oder pAVK und Fußdeformität", kontrolle: "alle 3–6 Monate" },
-    { klasse: "3", risiko: "hoch", kriterien: "LOPS oder pAVK und zusätzlich eines von: Ulkus in der Vorgeschichte, Amputation, terminale Niereninsuffizienz (Dialyse)", kontrolle: "alle 1–3 Monate" },
+    { klasse: "3", risiko: "hoch", kriterien: "LOPS oder pAVK und zusätzlich mindestens eines von: Fußulkus in der Vorgeschichte, Amputation an der unteren Extremität (Minor oder Major), terminale Niereninsuffizienz", kontrolle: "alle 1–3 Monate" },
   ],
 } as const;
 
@@ -289,3 +290,18 @@ export const ANAMNESIS_PAPER: { section: string; yesNo: string[]; text: string[]
     text: ["Monofilament 10 g – links / rechts", "Stimmgabel 128 Hz (0–8) – links / rechts", "IWGDF-Risikoklasse (nur bei Diabetes)", "Notizen"],
   },
 ];
+
+/**
+ * Vorbelegung des Praxisformulars aus der letzten Version.
+ * „Neuropathie bekannt“ wird nie aus der Symptomangabe des Online-Bogens („Taubheitsgefühle oder Kribbeln“) vorangekreuzt,
+ * aber 1:1 aus dem Merkmal der Akte – sonst entfiele ein vorhandenes Merkmal beim Speichern, ohne dass es jemand abwählt.
+ * Keine Ableitung aus Messwerten.
+ */
+export function prefillFromLatest<T extends { neuropathy: boolean }>(
+  latest: { data: T | null; source: string } | null | undefined,
+  riskFlags: { neuropathy?: boolean } | null | undefined,
+): T | null {
+  if (!latest?.data) return null;
+  const fromVersion = latest.source === "online" ? false : latest.data.neuropathy;
+  return { ...latest.data, neuropathy: fromVersion || !!riskFlags?.neuropathy };
+}

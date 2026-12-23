@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as anamnesis from "./anamnesis";
-import { IWGDF_LABEL, IWGDF_REFERENCE, anamnesisSummary, mergeRiskFlagsAdditive, parseAnamnesis, riskFlagsFromAnamnesis } from "./anamnesis";
+import { IWGDF_LABEL, IWGDF_REFERENCE, anamnesisSummary, mergeRiskFlagsAdditive, parseAnamnesis, riskFlagsFromAnamnesis, prefillFromLatest } from "./anamnesis";
 
 describe("Anamnese – Datensparsamkeit", () => {
   it("verwirft den Diabetes-Block ohne Diabetes", () => {
@@ -110,5 +110,21 @@ describe("Online-Risiken nur ergänzend", () => {
   it("setzt gemeldete Merkmale, entfernt nie bestehende", () => {
     const merged = mergeRiskFlagsAdditive({ mrsa: true, allergies: "Latex", diabetesType: "Typ 1", diabetes: true }, { diabetes: false, mrsa: false, anticoagulation: true, allergies: "Pflaster" });
     expect(merged).toMatchObject({ mrsa: true, diabetes: true, diabetesType: "Typ 1", anticoagulation: true, allergies: "Latex; Pflaster" });
+  });
+});
+
+describe("Vorbelegung des Praxisformulars (prefillFromLatest)", () => {
+  const base = { neuropathy: false, monofilament: "3/10" };
+  it("übernimmt ein vorhandenes Akten-Merkmal 1:1, damit es beim Speichern nicht still entfällt", () => {
+    expect(prefillFromLatest({ data: base, source: "practice" }, { neuropathy: true })?.neuropathy).toBe(true);
+  });
+  it("kreuzt aus der Symptomangabe des Online-Bogens nichts vor", () => {
+    expect(prefillFromLatest({ data: { ...base, neuropathy: true }, source: "online" }, {})?.neuropathy).toBe(false);
+  });
+  it("leitet aus Messwerten nichts ab", () => {
+    expect(prefillFromLatest({ data: base, source: "practice" }, {})?.neuropathy).toBe(false);
+  });
+  it("ohne letzte Version: null", () => {
+    expect(prefillFromLatest(null, { neuropathy: true })).toBeNull();
   });
 });

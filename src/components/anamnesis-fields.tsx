@@ -182,7 +182,7 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
                       <th scope="col" className="py-2 pr-3 font-semibold">Klasse</th>
                       <th scope="col" className="py-2 pr-3 font-semibold">Risiko</th>
                       <th scope="col" className="py-2 pr-3 font-semibold">Kriterien</th>
-                      <th scope="col" className="py-2 font-semibold">Kontrollabstand laut Leitlinie</th>
+                      <th scope="col" className="py-2 font-semibold">Fußuntersuchung (Screening) laut Leitlinie</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -198,6 +198,7 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
                 </table>
               </div>
               <p className="mt-3 text-[13px] leading-5 text-muted">{IWGDF_REFERENCE.legend}</p>
+              <p className="text-[13px] leading-5 text-muted">{IWGDF_REFERENCE.footnote}</p>
               <p className="text-[13px] leading-5 text-muted">Quelle: {IWGDF_REFERENCE.source}. Stand: {IWGDF_REFERENCE.asOf}.</p>
             </div>
           </details>
