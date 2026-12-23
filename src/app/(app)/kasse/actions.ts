@@ -44,14 +44,15 @@ export async function closeDayAction(_: KasseState, form: FormData): Promise<Kas
   // angezeigtes Soll ist Pflicht (fehlt nur bei einer Seite von vor dem Update)
   const shownDay = form.get("shownDay");
   const shownCents = form.get("shownCents");
-  if (!shownDay || !shownCents) return { error: "Die Seite ist veraltet – bitte neu laden und den Abschluss erneut prüfen." };
+  const shownEntries = form.get("shownEntries");
+  if (!shownDay || !shownCents || !shownEntries) return { error: "Die Seite ist veraltet – bitte neu laden und den Abschluss erneut prüfen." };
   const parsed = closingInput.safeParse({
     businessDate: form.get("businessDate"),
     denominations,
     openingCents: opening,
     differenceReason: form.get("differenceReason"),
     note: form.get("note"),
-    shown: { day: shownDay, cents: Number(shownCents) },
+    shown: { day: shownDay, cents: Number(shownCents), entries: Number(shownEntries) },
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   let id: string;

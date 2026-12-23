@@ -7,7 +7,7 @@ const org = (o: Partial<OrgBilling>): OrgBilling => ({ plan: "praxis", subscript
 
 describe("Sonder- und Auslandsnummern (Rückruf aus der Online-Buchung)", () => {
   it("erkennt teure Sondernummern und Ausland in allen Schreibweisen", () => {
-    for (const n of ["0900 1234567", "+49 900 1234567", "+49 (0)900 1234567", "0049 900 1234567", "0137 123456", "0049 137 123456", "0180 5 123456", "01805-123456", "+49 (0)180/5123456", "118 33", "11833", "+49 11833", "+43 1 234567", "0043 1 234567", "+1 900 1234567", "010 49 30 1234567", "0190 123456"]) expect(isSpecialOrForeignNumber(n), n).toBe(true);
+    for (const n of ["0900 1234567", "+49 900 1234567", "+49 (0)900 1234567", "0049 900 1234567", "0137 123456", "0049 137 123456", "0180 5 123456", "01805-123456", "+49 (0)180/5123456", "118 33", "11833", "+49 11833", "+43 1 234567", "0043 1 234567", "+1 900 1234567", "010 49 30 1234567", "0190 123456", "(0)0900 1234567", "0 0900 1234567", "(0)0137 123456", "+49 (0)0900 1234567"]) expect(isSpecialOrForeignNumber(n), n).toBe(true);
   });
   it("lässt Festnetz, Mobil und kostenlose Nummern zu", () => {
     for (const n of ["030 1234567", "+49 (0)30 1234567", "0049 151 1234567", "0151 7654321", "(089) 12 34 56", "0800 1234567", "0211 118118", "1234567"]) expect(isSpecialOrForeignNumber(n), n).toBe(false);

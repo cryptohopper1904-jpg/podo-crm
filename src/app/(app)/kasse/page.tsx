@@ -207,6 +207,7 @@ export default async function KassePage(props: PageProps<"/kasse">) {
               today={data.today}
               minDate={data.lastClosing?.businessDate ?? null}
               expectedWithoutOpeningCents={expectedWithoutOpening}
+              entries={data.open.payments.length + data.open.movements.length}
               openingCents={data.openingCents}
               needsOpening={data.needsOpening}
             />

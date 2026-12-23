@@ -203,11 +203,11 @@ test("Tagesabschluss: Soll zum gewählten Buchungstag; neue Barzahlung während 
   const own = await createOwnPractice();
   const ctx = await browser.newContext({ serviceWorkers: "block" });
   try {
-    const cash = (cents: number) =>
+    const cash = (cents: number, method = "cash") =>
       own.asOrg(async (c) => {
         const patient = (await c.query("insert into patients (organization_id, number, last_name) values ($1, (select coalesce(max(number),0)+1 from patients where organization_id = $1), 'Barzahlung') returning id", [own.org])).rows[0].id;
         const inv = (await c.query("insert into invoices (organization_id, patient_id, status, service_date, total_cents, net_cents) values ($1,$2,'draft',$3,$4,$4) returning id", [own.org, patient, TODAY, cents])).rows[0].id;
-        await c.query("insert into payments (organization_id, invoice_id, method, amount_cents) values ($1,$2,'cash',$3)", [own.org, inv, cents]);
+        await c.query("insert into payments (organization_id, invoice_id, method, amount_cents) values ($1,$2,$4,$3)", [own.org, inv, cents, method]);
       });
     await cash(4500);
     const pg = await ctx.newPage();
@@ -238,7 +238,30 @@ test("Tagesabschluss: Soll zum gewählten Buchungstag; neue Barzahlung während 
     await pg.locator('input[name="d_500"]').fill("1");
     await pg.getByRole("button", { name: "Weiter: Prüfen" }).click();
     await expect(box("Differenz")).toHaveText(/stimmt/);
-    await pg.getByRole("button", { name: "Weiter: Abschließen" }).click();
+    // solange das Soll geladen wird, geht es nicht weiter
+    const next = pg.getByRole("button", { name: "Weiter: Abschließen" });
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await pg.route("**/kasse", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    await pg.getByRole("button", { name: "Zurück" }).click();
+    await pg.getByRole("button", { name: "Weiter: Prüfen" }).click();
+    await expect(pg.getByText("Soll wird aktualisiert …")).toBeVisible();
+    await expect(next).toBeDisabled();
+    release();
+    await expect(next).toBeEnabled();
+    await pg.unroute("**/kasse");
+    await next.click();
+    await confirm.check();
+    // neue Kartenzahlung: Bar-Soll gleich, trotzdem erst prüfen und neu bestätigen
+    await cash(3000, "card");
+    await submit.click();
+    await expect(pg.getByRole("alert").filter({ hasText: /Vorgänge geändert: 2 statt 1/ })).toBeVisible();
+    await expect(pg.getByText(/^2 Vorgänge/)).toBeVisible();
+    await next.click();
+    await expect(confirm).not.toBeChecked();
     await confirm.check();
     await cash(1000);
     await submit.click();
