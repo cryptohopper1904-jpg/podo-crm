@@ -32,7 +32,7 @@ export function PayoutImport({ batchId, disabled }: { batchId: string; disabled:
     <div className="flex flex-col gap-4">
       <FormError message={state?.error ?? done?.error} revealKey={state ?? done} />
       <FormSuccess message={done?.ok} />
-      <Field label="Rückmeldung (CSV oder JSON)" hint="Neutrales Format laut Beschreibung „Rückmeldung“ (docs/GKV-ABRECHNUNGSZENTRUM.md), höchstens 1 MB. Wird geprüft, nie ausgeführt.">
+      <Field label="Rückmeldung (CSV oder JSON)" hint="Neutrales PodoHero-Format „Rückmeldung“, höchstens 1 MB. Wird geprüft, nie ausgeführt.">
         <input
           type="file"
           accept=".csv,.json,text/csv,application/json"

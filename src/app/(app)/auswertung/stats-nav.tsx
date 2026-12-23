@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Tabs } from "@/components/ui";
 import { dateDe } from "@/lib/format";
 import { PERIOD_LABELS, PERIOD_PRESETS, type Period } from "@/lib/stats";
 import { PeriodSelect } from "./period-select";
@@ -18,20 +18,7 @@ export function StatsTabs({ active, statsQuery, year }: { active: StatsTab; stat
     ["kasse", "Kasse vs. privat", { pathname: "/auswertung/kasse", query: statsQuery }],
     ["belegliste", "Belegliste", { pathname: "/auswertung/belegliste", query: statsQuery }],
   ];
-  return (
-    <nav aria-label="Bereiche der Auswertung" className="no-print mb-6 flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1">
-      {tabs.map(([key, label, href]) => (
-        <Link
-          key={key}
-          href={href}
-          aria-current={active === key ? "page" : undefined}
-          className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3.5 text-sm font-semibold ${active === key ? "bg-primary-soft text-primary-soft-text" : "hover:bg-surface-2"}`}
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
-  );
+  return <Tabs label="Bereiche der Auswertung" className="mb-6" items={tabs.map(([key, label, href]) => ({ href, label, active: active === key }))} />;
 }
 
 /** Zeitraum der Statistik → Jahr für den Reiter „Finanzen“ */

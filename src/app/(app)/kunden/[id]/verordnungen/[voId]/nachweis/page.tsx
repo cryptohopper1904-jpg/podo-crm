@@ -110,7 +110,7 @@ export default async function ProofPage(props: PageProps<"/kunden/[id]/verordnun
           </Table>
         </Card>
       )}
-      <p className="mt-4 text-xs text-muted">Erfasste Unterschriften sind unveränderbar. Die Positionen je Tag stammen aus dem Preis-Snapshot bzw. der Zuordnung in zeitlicher Reihenfolge (docs/GKV.md).</p>
+      <p className="mt-4 text-xs text-muted">Erfasste Unterschriften sind unveränderbar. Die Positionen je Tag stammen aus dem Preis-Snapshot bzw. der Zuordnung in zeitlicher Reihenfolge.</p>
     </div>
   );
 }

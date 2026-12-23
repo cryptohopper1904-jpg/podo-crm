@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FileDown, FileText } from "lucide-react";
-import { Badge, Button, Card, CardTitle, Empty, Field, Input, LinkButton, PageHeader, Stat, Table } from "@/components/ui";
+import { Badge, Button, Card, CardTitle, Empty, Field, Input, LinkButton, Notice, PageHeader, SectionTitle, Stat, Table } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { berlinDateIso, dateDe, dateTimeDe, money, timeDe } from "@/lib/format";
 import { addDaysIso } from "@/lib/invoice-math";
@@ -44,66 +44,62 @@ export default async function KassePage(props: PageProps<"/kasse">) {
             : "Noch kein Tagesabschluss"
         }
         actions={
-          auth.can("cash.export") && !ext ? (
-            <LinkButton href="/kasse/export" variant="secondary">
-              <FileDown size={18} aria-hidden /> DSFinV-K-Export
-            </LinkButton>
-          ) : undefined
+          <>
+            {/* Hauptaktion der Seite: springt zum geführten Abschluss weiter unten */}
+            {canWrite && !ext && !data.closedToday ? <LinkButton href="#abschluss">Tagesabschluss</LinkButton> : null}
+            {auth.can("cash.export") && !ext ? (
+              <LinkButton href="/kasse/export" variant="secondary">
+                <FileDown size={18} aria-hidden /> DSFinV-K-Export
+              </LinkButton>
+            ) : null}
+          </>
         }
       />
 
-      <section aria-label="Kassensystem" className="mb-6 rounded-xl border border-border bg-surface px-4 py-3 text-sm">
-        {ext ? (
-          <p>
-            <strong>Eigene Praxiskasse aktiv{data.externalRegisterInfo ? ` (${data.externalRegisterInfo})` : ""}.</strong> Bar-, Karten- und
-            Gutscheinzahlungen werden in PodoHero nur an der Rechnung vermerkt – ohne TSE-Signatur, ohne Kassenbeleg und ohne
-            Tagesabschluss. Erfasse jede Zahlung <strong>zuerst in der Praxiskasse</strong> und vermerke sie danach in PodoHero
-            (mit der Bon-Nr. der Praxiskasse). Beleg, TSE, Kassenbuch und Tagesabschluss kommen aus deiner Praxiskasse.
-          </p>
-        ) : (
-          <p>
-            <strong>Nutzt du bereits eine eigene Kasse mit TSE?</strong> Dann kann PodoHero Zahlungen nur vermerken; Beleg, TSE und
-            Tagesabschluss bleiben in deiner Praxiskasse. Umschalten geht nur, wenn alle PodoHero-Kassenvorgänge abgeschlossen sind
-            (Tagesabschluss).
-          </p>
-        )}
-        {auth.can("settings.manage") && !auth.support ? <ExternalRegisterForm active={ext} /> : null}
-      </section>
+      {ext ? (
+        <Notice tone="info" className="mb-6">
+          <strong>Eigene Praxiskasse aktiv{data.externalRegisterInfo ? ` (${data.externalRegisterInfo})` : ""}.</strong> Bar-, Karten- und
+          Gutscheinzahlungen werden in PodoHero nur an der Rechnung vermerkt – ohne TSE-Signatur, ohne Kassenbeleg und ohne
+          Tagesabschluss. Erfasse jede Zahlung <strong>zuerst in der Praxiskasse</strong> und vermerke sie danach in PodoHero
+          (mit der Bon-Nr. der Praxiskasse). Beleg, TSE, Kassenbuch und Tagesabschluss kommen aus deiner Praxiskasse.
+        </Notice>
+      ) : null}
 
       {fiscalLiveBlockedReason() && !ext ? (
-        <p className="mb-6 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">
+        <Notice tone="accent" role="alert" className="mb-6">
           <strong>Echtbetrieb der TSE gesperrt.</strong> {fiscalLiveBlockedReason()}
-        </p>
+        </Notice>
       ) : null}
       {data.tseMode === "none" && !ext ? (
-        <p className="mb-6 rounded-xl bg-warn-soft px-4 py-3 text-sm text-warn-soft-text" role="note">
+        <Notice tone="warn" role="note" className="mb-6">
+          {/* Wortlaut rechtlich abgestimmt – nicht ändern, nicht einklappen */}
           <strong>Keine TSE angebunden.</strong> Abschlüsse werden als „{NO_TSE_NOTE}“ gekennzeichnet. Wer Bargeld mit einem
           elektronischen Aufzeichnungssystem erfasst, braucht eine zertifizierte TSE und muss die Kasse beim Finanzamt melden – bitte mit der
           Steuerberatung abstimmen (siehe Hilfe „Kasse“).
-        </p>
+        </Notice>
       ) : null}
 
       {ext ? (
         <ExternalRegisterSection auth={auth} searchParams={await props.searchParams} active />
       ) : (
         <>
-      <h2 className="mb-3 font-display text-xl font-semibold">Offene Einnahmen (noch nicht abgeschlossen)</h2>
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <SectionTitle className="mt-0">Offene Einnahmen (noch nicht abgeschlossen)</SectionTitle>
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {METHODS.map(([m, label]) => (
-          <Stat key={m} label={label} value={money(by[m] ?? 0)} tone={m === "cash" ? "primary" : "info"} sub={m === "transfer" ? "nicht kassenrelevant" : undefined} />
+          <Stat key={m} label={label} value={money(by[m] ?? 0)} tone={m === "cash" ? "primary" : "neutral"} sub={m === "transfer" ? "nicht kassenrelevant" : undefined} />
         ))}
       </div>
       {other ? <p className="mb-6 text-sm text-muted">Zusätzlich per Zahlungslink: {money(other)} (nicht kassenrelevant).</p> : null}
 
-      <div className="mb-6 grid gap-6 lg:grid-cols-2">
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardTitle>Kassenbestand (Bargeld)</CardTitle>
-          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-[15px] tabular-nums">
+          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-[15px] tabular-nums [&_dd]:whitespace-nowrap">
             <dt>Anfangsbestand</dt>
-            <dd className="text-right">{data.needsOpening ? "beim ersten Abschluss erfassen" : money(data.openingCents)}</dd>
+            <dd className="text-right" title={data.needsOpening ? "wird beim ersten Abschluss erfasst" : undefined}>{data.needsOpening ? "noch offen" : money(data.openingCents)}</dd>
             <dt>+ Bareinnahmen</dt>
             <dd className="text-right">{money(calc.cashPaymentsCents)}</dd>
-            <dt>± Einlagen/Entnahmen</dt>
+            <dt><span className="whitespace-nowrap">± Einlagen</span>/<wbr />Entnahmen</dt>
             <dd className="text-right">{money(calc.movementsCents)}</dd>
             <dt className="font-semibold">= Soll-Bestand</dt>
             <dd className="text-right font-semibold">{money(data.openingCents + expectedWithoutOpening)}</dd>
@@ -135,35 +131,55 @@ export default async function KassePage(props: PageProps<"/kasse">) {
         </Card>
       </div>
 
-      <h2 className="mb-3 font-display text-xl font-semibold">Zahlungen seit dem letzten Abschluss</h2>
+      <SectionTitle>Zahlungen seit dem letzten Abschluss</SectionTitle>
       {open.payments.length ? (
         <div className="mb-6">
-          <Table>
-            <thead>
-              <tr>
-                <th>Zeit</th>
-                <th>Rechnung</th>
-                <th>Zahlart</th>
-                <th>TSE</th>
-                <th className="text-right">Betrag</th>
-              </tr>
-            </thead>
-            <tbody>
-              {open.payments.map((p) => (
-                <tr key={p.id}>
-                  <td>{dateTimeDe(p.paidAt)}</td>
-                  <td>{p.invoiceNumber ?? "–"}</td>
-                  <td>{PAYMENT_METHOD_LABEL[p.method] ?? p.method}</td>
-                  <td>{p.externalRef?.startsWith("tse:test:") ? <Badge tone="warn">Test</Badge> : p.externalRef?.startsWith("tse:") ? <Badge tone="primary">signiert</Badge> : "–"}</td>
-                  <td className="text-right tabular-nums">{money(p.amountCents)}</td>
+          {/* Handy: Liste (Zeit · Betrag, darunter Beleg · Zahlart) statt einer abgeschnittenen Tabelle */}
+          <ul aria-label="Zahlungen seit dem letzten Abschluss" className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface sm:hidden">
+            {open.payments.map((p) => (
+              <li key={p.id} className="border-t border-border px-4 py-3 first:border-t-0">
+                <p className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm text-muted tabular-nums">{dateTimeDe(p.paidAt)}</span>
+                  <span className="font-semibold whitespace-nowrap tabular-nums">{money(p.amountCents)}</span>
+                </p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px]">
+                  <span>{p.invoiceNumber ?? "ohne Beleg"}</span>
+                  <span className="text-muted">· {PAYMENT_METHOD_LABEL[p.method] ?? p.method}</span>
+                  {p.externalRef?.startsWith("tse:test:") ? <Badge tone="warn">TSE-Test</Badge> : p.externalRef?.startsWith("tse:") ? <Badge tone="primary">TSE signiert</Badge> : null}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden sm:block">
+            <Table label="Zahlungen seit dem letzten Abschluss" minWidth={520}>
+              <thead>
+                <tr>
+                  <th>Zeit</th>
+                  <th>Rechnung</th>
+                  <th>Zahlart</th>
+                  <th className="hidden md:table-cell">TSE</th>
+                  <th className="text-right">Betrag</th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
+              </thead>
+              <tbody>
+                {open.payments.map((p) => (
+                  <tr key={p.id}>
+                    <td>{dateTimeDe(p.paidAt)}</td>
+                    <td>{p.invoiceNumber ?? "–"}</td>
+                    <td>{PAYMENT_METHOD_LABEL[p.method] ?? p.method}</td>
+                    <td className="hidden md:table-cell">{p.externalRef?.startsWith("tse:test:") ? <Badge tone="warn">Test</Badge> : p.externalRef?.startsWith("tse:") ? <Badge tone="primary">signiert</Badge> : "–"}</td>
+                    <td className="text-right tabular-nums">{money(p.amountCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </div>
         </div>
       ) : (
         <div className="mb-6">
-          <Empty title="Keine offenen Zahlungen">Zahlungen entstehen in den Rechnungen (Bar, Karte, Gutschein, Überweisung).</Empty>
+          <Empty title="Keine offenen Zahlungen" action={auth.can("invoices.write") ? <LinkButton href="/rechnungen/neu" variant="secondary">Neue Rechnung</LinkButton> : undefined}>
+            Zahlungen entstehen in den Rechnungen (Bar, Karte, Gutschein, Überweisung).
+          </Empty>
         </div>
       )}
 
@@ -181,11 +197,11 @@ export default async function KassePage(props: PageProps<"/kasse">) {
 
       {canWrite && !ext ? (
         <section className="mb-8" aria-labelledby="abschluss">
-          <h2 id="abschluss" className="mb-3 font-display text-xl font-semibold">Tagesabschluss</h2>
+          <SectionTitle id="abschluss">Tagesabschluss</SectionTitle>
           {data.closedToday ? (
-            <p className="mb-4 rounded-xl bg-primary-soft px-4 py-3 text-sm text-primary-soft-text">
+            <Notice tone="primary" className="mb-4">
               Heute ist bereits abgeschlossen. Spätere Zahlungen gehen in den nächsten Abschluss.
-            </p>
+            </Notice>
           ) : (
             <CloseDayForm
               today={data.today}
@@ -198,7 +214,7 @@ export default async function KassePage(props: PageProps<"/kasse">) {
         </section>
       ) : null}
 
-      <h2 className="mb-3 font-display text-xl font-semibold">{ext ? "Frühere PodoHero-Abschlüsse" : "Abschlüsse"}</h2>
+      <SectionTitle>{ext ? "Frühere PodoHero-Abschlüsse" : "Abschlüsse"}</SectionTitle>
       {ext && data.recent.length && auth.can("cash.export") ? (
         <p className="mb-3 text-sm text-muted">
           Aufbewahrungspflichtig wie bisher – Export früherer PodoHero-Abschlüsse: <Link href="/kasse/export" className="font-semibold text-primary hover:underline">DSFinV-K-Export</Link>
@@ -240,8 +256,26 @@ export default async function KassePage(props: PageProps<"/kasse">) {
           </tbody>
         </Table>
       ) : (
-        <Empty title="Noch keine Abschlüsse" />
+        <Empty title="Noch keine Abschlüsse" action={canWrite && !ext && !data.closedToday ? <LinkButton href="#abschluss" variant="secondary">Zum Tagesabschluss</LinkButton> : undefined} />
       )}
+
+      {/* Einmalige Grundsatzfrage (eigene Kasse mit TSE) – am Seitenende eingeklappt, nicht über dem Tagesgeschäft */}
+      {auth.can("settings.manage") && !auth.support ? (
+        <details className="mt-8 rounded-[var(--radius-card)] border border-border bg-surface px-5" aria-label="Kassensystem">
+          <summary className="flex min-h-14 cursor-pointer items-center font-semibold">{ext ? "Wieder mit der PodoHero-Kasse arbeiten?" : "Nutzt du bereits eine eigene Kasse mit TSE?"}</summary>
+          <div className="pb-5 text-sm">
+            {ext ? (
+              <p>Nach dem Zurückschalten signiert und belegt wieder PodoHero. Umschalten geht nur ohne offene PodoHero-Kassenvorgänge.</p>
+            ) : (
+              <p>
+                Dann kann PodoHero Zahlungen nur vermerken; Beleg, TSE und Tagesabschluss bleiben in deiner Praxiskasse. Umschalten geht nur, wenn alle
+                PodoHero-Kassenvorgänge abgeschlossen sind (Tagesabschluss).
+              </p>
+            )}
+            <ExternalRegisterForm active={ext} />
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -274,10 +308,10 @@ async function ExternalRegisterSection({
   return (
     <section className={active ? "mb-8" : ""} aria-labelledby={active ? "kassenvermerke" : undefined} aria-label={active ? undefined : "Frühere Kassenvermerke"}>
       {active ? (
-        <p className="mb-6 rounded-xl bg-warn-soft px-4 py-3 text-sm text-warn-soft-text" role="note">
+        <Notice tone="warn" role="note" className="mb-6">
           <strong>SumUp:</strong> Kartenzahlungen am SumUp-Terminal über die PodoHero-Anbindung bucht PodoHero nur als Vermerk. Du musst sie <strong>zusätzlich in der Praxiskasse</strong> als Kartenzahlung erfassen – für jeden Eingang erscheint eine
           Meldung im Posteingang.
-        </p>
+        </Notice>
       ) : null}
       {active ? <h2 id="kassenvermerke" className="mb-3 font-display text-xl font-semibold">Kassenvermerke</h2> : null}
       <p className="mb-4 text-sm text-muted">
