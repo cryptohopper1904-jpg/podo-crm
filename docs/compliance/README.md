@@ -11,6 +11,7 @@
 | [UNTERAUFTRAGNEHMER.md](UNTERAUFTRAGNEHMER.md) | AVV-Kette (Hosting, KI, WhatsApp, SMS …) | offen |
 | [BELEG-ARCHIV.md](BELEG-ARCHIV.md) | Beleg-Archiv, Zahlungsbelege, Nachholen – Baustein Verfahrensdokumentation (GoBD) | Entwurf |
 | [PENTEST-CHECKLISTE.md](PENTEST-CHECKLISTE.md) | Pentest-Plan (OWASP ASVS L2) inkl. `pnpm audit --prod` | Entwurf |
+| [MDR-ABGRENZUNG.md](MDR-ABGRENZUNG.md) | Abgrenzung Medizinprodukt: keine patientenbezogene Berechnung oder Bewertung (MDR Regel 11, MDCG 2019-11) | Entwurf |
 
 ## Checkliste vor dem ersten echten Patienten
 - [ ] AVV mit Hoster, § 203-Verpflichtung der IT-Dienstleister

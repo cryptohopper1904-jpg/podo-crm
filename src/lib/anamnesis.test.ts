@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { hasLops, mergeRiskFlagsAdditive, parseAnamnesis, riskFlagsFromAnamnesis, suggestIwgdfRisk } from "./anamnesis";
+import * as anamnesis from "./anamnesis";
+import { IWGDF_LABEL, IWGDF_REFERENCE, anamnesisSummary, mergeRiskFlagsAdditive, parseAnamnesis, riskFlagsFromAnamnesis, prefillFromLatest } from "./anamnesis";
 
 describe("Anamnese – Datensparsamkeit", () => {
   it("verwirft den Diabetes-Block ohne Diabetes", () => {
@@ -40,23 +41,46 @@ describe("Anamnese – Datensparsamkeit", () => {
   });
 });
 
-describe("IWGDF-Helfer", () => {
-  const none = { lops: false, pad: false, deformity: false, ulcerHistory: false, amputation: false, dialysis: false };
-  it("stuft 0–3 ein", () => {
-    expect(suggestIwgdfRisk(none)).toBe(0);
-    expect(suggestIwgdfRisk({ ...none, deformity: true })).toBe(0);
-    expect(suggestIwgdfRisk({ ...none, lops: true })).toBe(1);
-    expect(suggestIwgdfRisk({ ...none, lops: true, pad: true })).toBe(2);
-    expect(suggestIwgdfRisk({ ...none, pad: true, deformity: true })).toBe(2);
-    expect(suggestIwgdfRisk({ ...none, lops: true, ulcerHistory: true })).toBe(3);
-    expect(suggestIwgdfRisk({ ...none, pad: true, dialysis: true })).toBe(3);
-    // Ulkus ohne LOPS/pAVK → laut Schema keine Klasse 3
-    expect(suggestIwgdfRisk({ ...none, ulcerHistory: true })).toBe(0);
+describe("Abgrenzung Medizinprodukt: keine patientenbezogene Berechnung oder Bewertung", () => {
+  // auffällige Messwerte + alle Kriterien, aus denen früher Klasse 3 und „Neuropathie“ errechnet wurden
+  const auffaellig = { diabetes: "on", pavk: "on", ulcerHistory: "on", amputation: "on", dialysis: "on", deformity: "on", sensTested: "on", monofilamentLeft: "absent", monofilamentRight: "reduced", tuningForkLeft: "0", tuningForkRight: "2" };
+
+  it("aus Messwerten entsteht weder eine Klasse noch ein Merkmal", () => {
+    const r = parseAnamnesis(auffaellig, "practice");
+    if (!r.ok) throw new Error("parse");
+    expect(r.data).not.toHaveProperty("iwgdfRisk");
+    expect(r.data.neuropathy).toBe(false);
+    expect(riskFlagsFromAnamnesis(r.data).neuropathy).toBe(false);
+    const labels = anamnesisSummary(r.data).map(([k]) => k);
+    expect(labels).not.toContain("IWGDF-Risikoklasse");
+    expect(anamnesisSummary(r.data).find(([k]) => k === "Neuropathie (bekannt)")?.[1]).toBe("nein");
   });
-  it("erkennt LOPS aus Testbefunden", () => {
-    expect(hasLops({ neuropathy: false, sensTested: true, monofilamentRight: "reduced" })).toBe(true);
-    expect(hasLops({ neuropathy: false, sensTested: true, tuningForkLeft: 4 })).toBe(true);
-    expect(hasLops({ neuropathy: false, sensTested: true, tuningForkLeft: 6, monofilamentLeft: "normal" })).toBe(false);
+  it("Neuropathie und Klasse nur, wenn die Fachkraft sie einträgt", () => {
+    const r = parseAnamnesis({ diabetes: "on", neuropathy: "on", iwgdfRisk: "1" }, "practice");
+    if (!r.ok) throw new Error("parse");
+    expect(r.data.iwgdfRisk).toBe(1);
+    expect(riskFlagsFromAnamnesis(r.data).neuropathy).toBe(true);
+  });
+  it("früher gesetzte Merkmale bleiben beim ergänzenden Zusammenführen erhalten", () => {
+    const r = parseAnamnesis(auffaellig, "online");
+    if (!r.ok) throw new Error("parse");
+    expect(mergeRiskFlagsAdditive({ neuropathy: true }, { ...riskFlagsFromAnamnesis(r.data), neuropathy: false }).neuropathy).toBe(true);
+  });
+  it("kein Rechenweg mehr im Modul (Vorschlag, LOPS-Ableitung, Grenzwert)", () => {
+    for (const name of ["suggestIwgdfRisk", "hasLops", "TUNING_FORK_ABNORMAL_MAX"]) expect(anamnesis).not.toHaveProperty(name);
+  });
+  it("Bezeichnung der eingetragenen Klasse nennt keinen Kontrollabstand", () => {
+    for (const label of Object.values(IWGDF_LABEL)) expect(label).not.toMatch(/Monat|jährlich|Kontroll/i);
+    const r = parseAnamnesis({ diabetes: "on", iwgdfRisk: "3" }, "practice");
+    if (!r.ok) throw new Error("parse");
+    expect(anamnesisSummary(r.data).find(([k]) => k === "IWGDF-Risikoklasse")?.[1]).toBe("3 – hohes Risiko");
+  });
+  it("Nachschlagetabelle ist statisch: vier Klassen, Quelle, Stand und Hinweis", () => {
+    expect(IWGDF_REFERENCE.rows.map((x) => x.klasse)).toEqual(["0", "1", "2", "3"]);
+    expect(IWGDF_REFERENCE.title).toBe("IWGDF-Risikoklassen laut Leitlinie (zum Nachschlagen)");
+    expect(IWGDF_REFERENCE.disclaimer).toBe("Die Software bewertet nicht; die Einstufung nimmst du vor.");
+    expect(IWGDF_REFERENCE.source).toMatch(/IWGDF/);
+    expect(IWGDF_REFERENCE.asOf).toMatch(/2023/);
   });
 });
 
@@ -86,5 +110,21 @@ describe("Online-Risiken nur ergänzend", () => {
   it("setzt gemeldete Merkmale, entfernt nie bestehende", () => {
     const merged = mergeRiskFlagsAdditive({ mrsa: true, allergies: "Latex", diabetesType: "Typ 1", diabetes: true }, { diabetes: false, mrsa: false, anticoagulation: true, allergies: "Pflaster" });
     expect(merged).toMatchObject({ mrsa: true, diabetes: true, diabetesType: "Typ 1", anticoagulation: true, allergies: "Latex; Pflaster" });
+  });
+});
+
+describe("Vorbelegung des Praxisformulars (prefillFromLatest)", () => {
+  const base = { neuropathy: false, monofilament: "3/10" };
+  it("übernimmt ein vorhandenes Akten-Merkmal 1:1, damit es beim Speichern nicht still entfällt", () => {
+    expect(prefillFromLatest({ data: base, source: "practice" }, { neuropathy: true })?.neuropathy).toBe(true);
+  });
+  it("kreuzt aus der Symptomangabe des Online-Bogens nichts vor", () => {
+    expect(prefillFromLatest({ data: { ...base, neuropathy: true }, source: "online" }, {})?.neuropathy).toBe(false);
+  });
+  it("leitet aus Messwerten nichts ab", () => {
+    expect(prefillFromLatest({ data: base, source: "practice" }, {})?.neuropathy).toBe(false);
+  });
+  it("ohne letzte Version: null", () => {
+    expect(prefillFromLatest(null, { neuropathy: true })).toBeNull();
   });
 });

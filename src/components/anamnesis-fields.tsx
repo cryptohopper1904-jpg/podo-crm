@@ -2,7 +2,7 @@
 
 import { useState, type ChangeEvent } from "react";
 import type { AnamnesisData } from "@/lib/anamnesis";
-import { IWGDF_LABEL, hasLops, suggestIwgdfRisk } from "@/lib/anamnesis";
+import { IWGDF_LABEL, IWGDF_REFERENCE } from "@/lib/anamnesis";
 import { Card, Checkbox, Field, Input, Select, Textarea } from "./ui";
 
 type Mode = "practice" | "online";
@@ -72,31 +72,14 @@ const SENS: [string, string][] = [["", "–"], ["normal", "normal"], ["reduced",
 export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Partial<AnamnesisData> | null }) {
   const t = T[mode];
   const i = initial ?? {};
+  // Zustand nur für das Ein-/Ausblenden von Feldern. Aus den Angaben wird nichts errechnet (kein Klassen-Vorschlag,
+  // kein abgeleitetes Merkmal) – siehe docs/compliance/MDR-ABGRENZUNG.md.
   const [v, setV] = useState({
     diabetes: !!i.diabetes,
     anticoagulation: !!i.anticoagulation,
     sensTested: !!i.sensTested,
-    pavk: !!i.pavk,
-    neuropathy: !!i.neuropathy,
-    deformity: !!i.deformity,
-    ulcerHistory: !!i.ulcerHistory,
-    amputation: !!i.amputation,
-    dialysis: !!i.dialysis,
-    monofilamentLeft: i.monofilamentLeft ?? "",
-    monofilamentRight: i.monofilamentRight ?? "",
-    tuningForkLeft: i.tuningForkLeft !== undefined ? String(i.tuningForkLeft) : "",
-    tuningForkRight: i.tuningForkRight !== undefined ? String(i.tuningForkRight) : "",
   });
   const toggle = (k: keyof typeof v) => (e: ChangeEvent<HTMLInputElement>) => setV((s) => ({ ...s, [k]: e.target.checked }));
-  const lops = hasLops({
-    neuropathy: v.neuropathy,
-    sensTested: v.sensTested,
-    monofilamentLeft: (v.monofilamentLeft || undefined) as AnamnesisData["monofilamentLeft"],
-    monofilamentRight: (v.monofilamentRight || undefined) as AnamnesisData["monofilamentRight"],
-    tuningForkLeft: v.tuningForkLeft === "" ? undefined : Number(v.tuningForkLeft),
-    tuningForkRight: v.tuningForkRight === "" ? undefined : Number(v.tuningForkRight),
-  });
-  const suggestion = suggestIwgdfRisk({ lops, pad: v.pavk, deformity: v.deformity, ulcerHistory: v.ulcerHistory, amputation: v.amputation, dialysis: v.dialysis });
 
   return (
     <div className="flex flex-col gap-5">
@@ -104,8 +87,8 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
         <h3 className="mb-2 font-display text-lg font-semibold">{t.base}</h3>
         <div className="grid gap-x-6 sm:grid-cols-2">
           <Checkbox name="diabetes" checked={v.diabetes} onChange={toggle("diabetes")} label={t.diabetes} />
-          <Checkbox name="pavk" checked={v.pavk} onChange={toggle("pavk")} label={t.pavk} />
-          <Checkbox name="neuropathy" checked={v.neuropathy} onChange={toggle("neuropathy")} label={t.neuropathy} />
+          <Checkbox name="pavk" defaultChecked={i.pavk} label={t.pavk} />
+          <Checkbox name="neuropathy" defaultChecked={i.neuropathy} label={t.neuropathy} />
           <Checkbox name="anticoagulation" checked={v.anticoagulation} onChange={toggle("anticoagulation")} label={t.anticoagulation} />
           <Checkbox name="mrsa" defaultChecked={i.mrsa} label={t.mrsa} />
           <Checkbox name="allergyLatex" defaultChecked={i.allergyLatex} label={t.allergyLatex} />
@@ -143,10 +126,10 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
       <Card>
         <h3 className="mb-2 font-display text-lg font-semibold">{t.history}</h3>
         <div className="grid gap-x-6 sm:grid-cols-2">
-          <Checkbox name="ulcerHistory" checked={v.ulcerHistory} onChange={toggle("ulcerHistory")} label={t.ulcerHistory} />
-          <Checkbox name="amputation" checked={v.amputation} onChange={toggle("amputation")} label={t.amputation} />
-          <Checkbox name="dialysis" checked={v.dialysis} onChange={toggle("dialysis")} label={t.dialysis} />
-          <Checkbox name="deformity" checked={v.deformity} onChange={toggle("deformity")} label={t.deformity} />
+          <Checkbox name="ulcerHistory" defaultChecked={i.ulcerHistory} label={t.ulcerHistory} />
+          <Checkbox name="amputation" defaultChecked={i.amputation} label={t.amputation} />
+          <Checkbox name="dialysis" defaultChecked={i.dialysis} label={t.dialysis} />
+          <Checkbox name="deformity" defaultChecked={i.deformity} label={t.deformity} />
         </div>
       </Card>
 
@@ -165,13 +148,13 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
           {v.sensTested ? (
             <div className="mt-3 grid gap-4 sm:grid-cols-4">
               <Field label="Monofilament links">
-                <Select name="monofilamentLeft" value={v.monofilamentLeft} onChange={(e) => setV((s) => ({ ...s, monofilamentLeft: e.target.value }))}>{SENS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+                <Select name="monofilamentLeft" defaultValue={i.monofilamentLeft ?? ""}>{SENS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
               </Field>
               <Field label="Monofilament rechts">
-                <Select name="monofilamentRight" value={v.monofilamentRight} onChange={(e) => setV((s) => ({ ...s, monofilamentRight: e.target.value }))}>{SENS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+                <Select name="monofilamentRight" defaultValue={i.monofilamentRight ?? ""}>{SENS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
               </Field>
-              <Field label="Stimmgabel links (0–8)"><Input name="tuningForkLeft" type="number" min={0} max={8} value={v.tuningForkLeft} onChange={(e) => setV((s) => ({ ...s, tuningForkLeft: e.target.value }))} /></Field>
-              <Field label="Stimmgabel rechts (0–8)"><Input name="tuningForkRight" type="number" min={0} max={8} value={v.tuningForkRight} onChange={(e) => setV((s) => ({ ...s, tuningForkRight: e.target.value }))} /></Field>
+              <Field label="Stimmgabel links (0–8)"><Input name="tuningForkLeft" type="number" min={0} max={8} defaultValue={i.tuningForkLeft !== undefined ? String(i.tuningForkLeft) : ""} /></Field>
+              <Field label="Stimmgabel rechts (0–8)"><Input name="tuningForkRight" type="number" min={0} max={8} defaultValue={i.tuningForkRight !== undefined ? String(i.tuningForkRight) : ""} /></Field>
             </div>
           ) : (
             <p className="text-xs text-muted">Testergebnisse werden nur gespeichert, wenn heute getestet wurde.</p>
@@ -182,12 +165,43 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
       {mode === "practice" && v.diabetes ? (
         <Card>
           <h3 className="mb-2 font-display text-lg font-semibold">IWGDF-Risikoklasse</h3>
-          <Field label="Einstufung" hint={`Vorschlag aus den Angaben: Klasse ${suggestion} (LOPS ${lops ? "ja" : "nein"}, pAVK ${v.pavk ? "ja" : "nein"}). Nur Hilfestellung – die Einstufung trifft die Fachkraft.`}>
+          <Field label="Einstufung durch die Fachkraft" hint={IWGDF_REFERENCE.disclaimer}>
             <Select name="iwgdfRisk" defaultValue={i.iwgdfRisk !== undefined ? String(i.iwgdfRisk) : ""}>
               <option value="">– nicht eingestuft –</option>
-              {[0, 1, 2, 3].map((k) => <option key={k} value={k}>{IWGDF_LABEL[k]}{k === suggestion ? " (Vorschlag)" : ""}</option>)}
+              {[0, 1, 2, 3].map((k) => <option key={k} value={k}>{IWGDF_LABEL[k]}</option>)}
             </Select>
           </Field>
+          <details className="mt-3 rounded-xl border border-border bg-surface px-4">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">{IWGDF_REFERENCE.title}</summary>
+            <div className="pb-4 text-sm">
+              <p className="mb-3">{IWGDF_REFERENCE.disclaimer} Die Tabelle gibt die Leitlinie allgemein wieder und bezieht sich nicht auf diese Patient:in.</p>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[32rem] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-border text-[13px] text-muted">
+                      <th scope="col" className="py-2 pr-3 font-semibold">Klasse</th>
+                      <th scope="col" className="py-2 pr-3 font-semibold">Risiko</th>
+                      <th scope="col" className="py-2 pr-3 font-semibold">Kriterien</th>
+                      <th scope="col" className="py-2 font-semibold">Fußuntersuchung (Screening) laut Leitlinie</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {IWGDF_REFERENCE.rows.map((r) => (
+                      <tr key={r.klasse} className="border-b border-border align-top last:border-b-0">
+                        <th scope="row" className="py-2 pr-3 font-semibold">{r.klasse}</th>
+                        <td className="py-2 pr-3">{r.risiko}</td>
+                        <td className="py-2 pr-3">{r.kriterien}</td>
+                        <td className="py-2">{r.kontrolle}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-3 text-[13px] leading-5 text-muted">{IWGDF_REFERENCE.legend}</p>
+              <p className="text-[13px] leading-5 text-muted">{IWGDF_REFERENCE.footnote}</p>
+              <p className="text-[13px] leading-5 text-muted">Quelle: {IWGDF_REFERENCE.source}. Stand: {IWGDF_REFERENCE.asOf}.</p>
+            </div>
+          </details>
         </Card>
       ) : null}
 
