@@ -3,14 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
-import { deleteDocSnippet, saveDocSnippet } from "@/server/doc-snippets";
+import { canEditSnippets, deleteDocSnippet, saveDocSnippet } from "@/server/doc-snippets";
 
 type State = { error?: string; ok?: string } | undefined;
 const PATH = "/einstellungen/textbausteine";
 
-/** Textbaustein anlegen oder ändern (Doku-Schreibrecht; im Nur-Lesen-Modus gesperrt – requireAuth) */
+const DENIED = "Textbausteine legt die Praxisleitung an. Dafür fehlt dir die Berechtigung.";
+
+/** Textbaustein anlegen oder ändern (nur Inhaber:in und Podolog:in – canEditSnippets; im Nur-Lesen-Modus gesperrt – requireAuth) */
 export async function saveSnippetAction(_: State, form: FormData): Promise<State> {
   const auth = await requireAuth("medical.write");
+  if (!canEditSnippets(auth)) return { error: DENIED };
   const rawId = form.get("id");
   const id = rawId ? z.uuid().safeParse(rawId) : null;
   if (id && !id.success) return { error: "Textbaustein nicht gefunden." };
@@ -22,6 +25,7 @@ export async function saveSnippetAction(_: State, form: FormData): Promise<State
 
 export async function deleteSnippetAction(_: State, form: FormData): Promise<State> {
   const auth = await requireAuth("medical.write");
+  if (!canEditSnippets(auth)) return { error: DENIED };
   const id = z.uuid().safeParse(form.get("id"));
   if (!id.success || !(await deleteDocSnippet(auth, id.data))) return { error: "Textbaustein nicht gefunden." };
   revalidatePath(PATH);

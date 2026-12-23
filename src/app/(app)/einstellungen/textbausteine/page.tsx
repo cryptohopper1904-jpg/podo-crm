@@ -2,7 +2,7 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Card, CardTitle, Empty, Field, Input, PageHeader, Select, Textarea } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { SNIPPET_BODY_MAX, SNIPPET_FIELD_LABEL, SNIPPET_FIELDS, SNIPPET_LIMIT, SNIPPET_TITLE_MAX, type DocSnippet } from "@/lib/doc-snippets";
-import { listDocSnippets } from "@/server/doc-snippets";
+import { canEditSnippets, listDocSnippets } from "@/server/doc-snippets";
 import { deleteSnippetAction, saveSnippetAction } from "./actions";
 
 export const metadata = { title: "Textbausteine" };
@@ -31,15 +31,20 @@ function SnippetFields({ s }: { s?: DocSnippet }) {
 /**
  * Eigene Textbausteine für die Behandlungsdokumentation. PodoHero liefert bewusst keine medizinischen Texte mit:
  * Die Praxis legt ihre eigenen Formulierungen an und fügt sie im Doku-Formular in das angeklickte Feld ein.
- * Recht: Doku-Schreibrecht (medical.write) – Inhaber:in, Podolog:innen, Azubis.
+ * Ansehen: Doku-Schreibrecht (medical.write). Anlegen, Ändern, Löschen: nur Inhaber:in und Podolog:in (canEditSnippets) –
+ * Azubis sehen die Liste ohne Formulare.
  */
 export default async function SnippetsPage() {
   const auth = await requireAuth("medical.write");
   const snippets = await listDocSnippets(auth);
+  const canEdit = canEditSnippets(auth) && !auth.readOnly;
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Textbausteine" subtitle="Eigene Formulierungen für die Behandlungsdokumentation" />
 
+      {!canEdit ? (
+        <p className="rounded-xl bg-surface-2 p-3 text-sm text-muted">Textbausteine legt die Praxisleitung an. Du kannst sie ansehen und in der Behandlungsdokumentation einfügen.</p>
+      ) : (
       <Card>
         <CardTitle>Neuer Textbaustein</CardTitle>
         {snippets.length >= SNIPPET_LIMIT ? (
@@ -50,11 +55,13 @@ export default async function SnippetsPage() {
           </ActionForm>
         )}
       </Card>
+      )}
 
       {snippets.length === 0 ? (
         <Empty title="Noch keine Textbausteine">
-          PodoHero bringt keine fertigen medizinischen Texte mit – die Formulierungen bestimmst du. Lege oben deinen ersten Baustein an (Titel und Text). In der
-          Behandlungsdokumentation tippst du dann in ein Feld, wählst unter „Textbaustein einfügen“ den Baustein aus, und der Text steht an der Schreibmarke.
+          {canEdit
+            ? "PodoHero bringt keine fertigen medizinischen Texte mit – die Formulierungen bestimmst du. Lege oben deinen ersten Baustein an (Titel und Text). In der Behandlungsdokumentation tippst du dann in ein Feld, wählst unter „Textbaustein einfügen“ den Baustein aus, und der Text steht an der Schreibmarke."
+            : "PodoHero bringt keine fertigen medizinischen Texte mit. Sobald die Praxisleitung Bausteine angelegt hat, findest du sie hier und in der Behandlungsdokumentation."}
         </Empty>
       ) : (
         <ul aria-label="Textbausteine" className="flex flex-col gap-3">
@@ -66,6 +73,7 @@ export default async function SnippetsPage() {
                   <Badge tone={s.field ? "primary" : "neutral"}>{s.field ? SNIPPET_FIELD_LABEL[s.field] : "Alle Felder"}</Badge>
                 </div>
                 <p className="line-clamp-3 text-sm whitespace-pre-wrap text-muted wrap-break-word">{s.body}</p>
+                {canEdit ? (
                 <details className="group">
                   <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">Ändern oder löschen</summary>
                   <div className="mt-2 flex flex-col gap-6">
@@ -79,6 +87,7 @@ export default async function SnippetsPage() {
                     </ActionForm>
                   </div>
                 </details>
+                ) : null}
               </Card>
             </li>
           ))}

@@ -12,15 +12,18 @@ const linkCls = "inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold
  * „Textbaustein einfügen“ im Doku-Formular: Auswahl der eigenen Bausteine der Praxis; eingefügt wird in das zuletzt
  * angeklickte Freitextfeld (`target`) an der Schreibmarke. PodoHero liefert keine medizinischen Texte mit – der leere
  * Zustand erklärt, wie man welche anlegt. Die Verwaltung öffnet in einem neuen Tab (das Formular bleibt erhalten),
+ * Ohne Bearbeitungsrecht (Azubis, `canEdit` false) steht statt des Verwaltungslinks „Textbausteine legt die Praxisleitung an.“
  * „Liste aktualisieren“ lädt die Bausteine nach, ohne Eingaben zu verlieren (router.refresh).
  */
-export function SnippetPicker({ snippets, target, onInsert }: { snippets: DocSnippet[]; target: SnippetField; onInsert: (s: DocSnippet) => string | null }) {
+export function SnippetPicker({ snippets, target, canEdit, onInsert }: { snippets: DocSnippet[]; target: SnippetField; canEdit: boolean; onInsert: (s: DocSnippet) => string | null }) {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const matching = snippets.filter((s) => s.field === target);
   const others = snippets.filter((s) => s.field !== target);
-  const manage = (
+  const manage = !canEdit ? (
+    <p className="flex min-h-11 items-center text-sm text-muted">Textbausteine legt die Praxisleitung an.</p>
+  ) : (
     <a href="/einstellungen/textbausteine" target="_blank" rel="noopener" className={linkCls}>
       Textbausteine verwalten<span className="sr-only"> (öffnet in neuem Tab)</span>
     </a>
@@ -35,8 +38,9 @@ export function SnippetPicker({ snippets, target, onInsert }: { snippets: DocSni
       <div className="mb-4 rounded-xl bg-surface-2 p-3 text-sm">
         <p className="font-semibold">Textbausteine</p>
         <p className="mt-1 text-muted">
-          Du hast noch keine eigenen Textbausteine. PodoHero bringt keine fertigen medizinischen Texte mit – lege deine Formulierungen unter Einstellungen →
-          Textbausteine an. Danach fügst du sie hier mit einem Tipp in das angeklickte Feld ein.
+          {canEdit
+            ? "Du hast noch keine eigenen Textbausteine. PodoHero bringt keine fertigen medizinischen Texte mit – lege deine Formulierungen unter Einstellungen → Textbausteine an. Danach fügst du sie hier mit einem Tipp in das angeklickte Feld ein."
+            : "Deine Praxis hat noch keine Textbausteine. Sobald welche angelegt sind, fügst du sie hier mit einem Tipp in das angeklickte Feld ein."}
         </p>
         <div className="mt-1 flex flex-wrap gap-x-5">
           {manage}

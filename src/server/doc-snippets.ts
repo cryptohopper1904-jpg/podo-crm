@@ -1,23 +1,38 @@
 import "server-only";
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg } from "@/db";
 import { docSnippets } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import { isSnippetField, SNIPPET_BODY_MAX, SNIPPET_FIELDS, SNIPPET_LIMIT, SNIPPET_TITLE_MAX, type DocSnippet } from "@/lib/doc-snippets";
-import { assertCan } from "./authz";
+import { assertCan, ForbiddenError } from "./authz";
 
 /**
  * Eigene Textbausteine der Praxis für die Behandlungsdokumentation (Tabelle doc_snippets, Migration 0071).
- * Lesen, Anlegen, Ändern und Löschen: Doku-Schreibrecht (medical.write) – wer dokumentiert, pflegt auch die Bausteine.
+ * Lesen und Einfügen: Doku-Schreibrecht (medical.write) – auch Azubis. Anlegen, Ändern und Löschen: nur Inhaber:in und
+ * Podolog:in (canEditSnippets) – Azubis dokumentieren unter Gegenzeichnung und sollen die Vorlagen der Praxis nicht ändern.
  * PodoHero liefert keine medizinischen Texte mit; die Liste ist anfangs leer.
  */
 type Auth = Pick<AuthContext, "can" | "organization" | "user">;
 
+/**
+ * Wer Textbausteine anlegt, ändert und löscht: Doku-Schreibrecht UND Termin-Schreibrecht. Laut Rollenmatrix
+ * (src/lib/auth/permissions.ts) trifft das genau Inhaber:in und Podolog:in: Azubis fehlt appointments.write, dem Empfang
+ * medical.write. Bewusst nicht settings.manage (das hat auch der Support).
+ */
+export const canEditSnippets = (auth: Pick<AuthContext, "can">): boolean => auth.can("medical.write") && auth.can("appointments.write");
+
+function assertEdit(auth: Pick<AuthContext, "can">) {
+  if (!canEditSnippets(auth)) throw new ForbiddenError("Textbausteine bearbeiten");
+}
+
+/** Zeilenumbrüche vereinheitlichen (CRLF/CR → LF), bevor die Länge geprüft wird – Browser senden Textareas mit CRLF. */
+const lf = (v: unknown) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v);
+
 const input = z.object({
   title: z.string().trim().min(1, "Bitte einen Titel angeben.").max(SNIPPET_TITLE_MAX, `Der Titel darf höchstens ${SNIPPET_TITLE_MAX} Zeichen haben.`),
-  body: z.string().trim().min(1, "Bitte den Text des Bausteins eingeben.").max(SNIPPET_BODY_MAX, `Der Text darf höchstens ${SNIPPET_BODY_MAX} Zeichen haben.`),
+  body: z.preprocess(lf, z.string().trim().min(1, "Bitte den Text des Bausteins eingeben.").max(SNIPPET_BODY_MAX, `Der Text darf höchstens ${SNIPPET_BODY_MAX} Zeichen haben.`)),
   field: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.enum(SNIPPET_FIELDS).nullable()),
 });
 
@@ -34,7 +49,7 @@ export async function listDocSnippets(auth: Auth): Promise<DocSnippet[]> {
 
 /** Anlegen (ohne `id`) oder Ändern. Fehler als Meldung für das Formular. */
 export async function saveDocSnippet(auth: Auth, raw: { id?: string; title: unknown; body: unknown; field?: unknown }): Promise<{ id: string } | { error: string }> {
-  assertCan(auth, "medical.write");
+  assertEdit(auth);
   const org = auth.organization.id;
   const parsed = input.safeParse({ title: raw.title, body: raw.body, field: raw.field });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
@@ -44,6 +59,8 @@ export async function saveDocSnippet(auth: Auth, raw: { id?: string; title: unkn
       const [r] = await tx.update(docSnippets).set({ ...d, updatedAt: new Date() }).where(and(eq(docSnippets.organizationId, org), eq(docSnippets.id, raw.id))).returning({ id: docSnippets.id });
       return r ? { id: r.id } : { error: "Textbaustein nicht gefunden." };
     }
+    // paralleles Anlegen darf die Obergrenze nicht überschreiten: pro Mandant serialisieren
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`doc-snippets:${org}`}))`);
     const [{ n }] = await tx.select({ n: count() }).from(docSnippets).where(eq(docSnippets.organizationId, org));
     if (n >= SNIPPET_LIMIT) return { error: `Es sind höchstens ${SNIPPET_LIMIT} Textbausteine möglich. Bitte lösche zuerst einen, den du nicht mehr brauchst.` };
     const [r] = await tx.insert(docSnippets).values({ ...d, organizationId: org }).returning({ id: docSnippets.id });
@@ -55,7 +72,7 @@ export async function saveDocSnippet(auth: Auth, raw: { id?: string; title: unkn
 }
 
 export async function deleteDocSnippet(auth: Auth, id: string): Promise<boolean> {
-  assertCan(auth, "medical.write");
+  assertEdit(auth);
   const org = auth.organization.id;
   const rows = await withOrg(org, (tx) => tx.delete(docSnippets).where(and(eq(docSnippets.organizationId, org), eq(docSnippets.id, id))).returning({ id: docSnippets.id }));
   if (rows.length) await audit({ organizationId: org, userId: auth.user.id, action: "doc_snippet.delete", entity: "doc_snippet", entityId: id });

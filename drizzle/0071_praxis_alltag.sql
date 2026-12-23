@@ -45,3 +45,13 @@ CREATE POLICY tenant_isolation ON "doc_snippets"
   WITH CHECK (organization_id = NULLIF(current_setting('app.org_id', true), '')::uuid);
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "tasks_org_open" ON "tasks" USING btree ("organization_id", "due_at") WHERE "done_at" IS NULL;
+
+--> statement-breakpoint
+-- Selbst angelegte Aufgaben (kind 'manual'): Titel höchstens 140 Zeichen. Automatisch erzeugte Hygiene-Aufgaben sind
+-- ausgenommen, ihr Titel enthält Gerätename und Seriennummer und kann länger sein. NOT VALID: Altbestand bleibt unberührt.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tasks_manual_title_len') THEN
+    ALTER TABLE "tasks" ADD CONSTRAINT "tasks_manual_title_len" CHECK ("kind" <> 'manual' OR char_length("title") <= 140) NOT VALID;
+  END IF;
+END $$;

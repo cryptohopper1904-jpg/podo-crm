@@ -1,6 +1,8 @@
 /** Aufgaben auf „Heute“: Grenzen und Fälligkeit. Keine Server-Importe. */
 export const TASK_TITLE_MAX = 140;
 /** so viele offene Aufgaben zeigt die Karte */
+/** Obergrenze offener Aufgaben je Praxis (Schutz vor Vollschreiben) */
+export const TASK_OPEN_LIMIT = 500;
 export const TASKS_SHOWN = 20;
 export const TASK_PRIVACY_HINT = "Keine Gesundheitsangaben in den Titel schreiben.";
 
