@@ -25,7 +25,7 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "2026-12-23",
+    id: "2026-12-23-c",
     date: "2026-12-23",
     title: "Praxis-Alltag: Folgetermin nach der Doku, eigene Textbausteine, Terminzettel, Aufgaben",
     items: [
@@ -33,6 +33,15 @@ export const CHANGELOG: ChangelogEntry[] = [
       { tag: "neu", text: "Eigene Textbausteine für die Doku: Lege deine Formulierungen unter Einstellungen → Textbausteine an. In der Behandlungsdokumentation tippst du in ein Feld und fügst den Baustein über „Textbaustein einfügen“ ein. PodoHero bringt keine fertigen medizinischen Texte mit.", href: "/einstellungen/textbausteine" },
       { tag: "neu", text: "Terminzettel zum Mitgeben: Am Termin und in der Akte (Kommende Termine) findest du „Terminzettel drucken“ und „Kalenderdatei (.ics)“. Darauf stehen nur Name, Datum, Uhrzeit und deine Praxis – keine Leistung." },
       { tag: "neu", text: "Aufgaben auf „Heute“: Aufgaben anlegen, mit Fälligkeit versehen und abhaken. Über „Aufgabe“ in der Akte bekommt die Aufgabe einen Link zur Akte. Bitte keine Gesundheitsangaben in den Titel schreiben.", href: "/heute#aufgaben" },
+    ],
+  },
+  {
+    id: "2026-12-23",
+    date: "2026-12-23",
+    title: "Anamnese: IWGDF-Risikoklasse trägst du selbst ein",
+    items: [
+      { tag: "verbessert", text: "Die IWGDF-Risikoklasse trägst du jetzt selbst ein; die Kriterien der Leitlinie stehen zum Nachschlagen daneben. Einen Vorschlag der Software gibt es nicht mehr." },
+      { tag: "verbessert", text: "Das Merkmal „Neuropathie“ in der Patientenakte wird nur noch gesetzt, wenn du es in der Anamnese ankreuzt – nicht mehr automatisch aus Monofilament- oder Stimmgabelwerten oder aus dem Online-Bogen. Bereits gespeicherte Merkmale und Klassen bleiben erhalten; ein in der Akte gesetztes Merkmal ist beim Aktualisieren der Anamnese vorangekreuzt." },
     ],
   },
   {
