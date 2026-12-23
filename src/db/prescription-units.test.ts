@@ -22,13 +22,16 @@ const url = process.env.TEST_DATABASE_URL;
     orgId = (await pool.query("insert into organizations (name, slug) values ('VO-Test', $1) returning id", [`vo-${sfx}`])).rows[0].id;
     userId = (await pool.query("insert into users (email, name, password_hash) values ($1, 'T', 'x') returning id", [`vo-${sfx}@example.org`])).rows[0].id;
     await pool.query("insert into memberships (organization_id, user_id, role) values ($1,$2,'owner')", [orgId, userId]);
+    // Ausstellungsdatum relativ zu heute: Ein festes Datum lief mit der Beginnfrist (28 Tage) ab – der Test schlug ab
+    // dem 30.11.2026 fehl („Frist überschritten“).
+    const issuedAt = new Date(Date.now() - 10 * 86400_000).toISOString().slice(0, 10);
     const c = await pool.connect();
     try {
       await c.query("begin");
       await c.query("select set_config('app.org_id', $1, true)", [orgId]);
       patientId = (await c.query("insert into patients (organization_id, number, last_name) values ($1, 1, 'Beispiel') returning id", [orgId])).rows[0].id;
       otherPatientId = (await c.query("insert into patients (organization_id, number, last_name) values ($1, 2, 'Andere') returning id", [orgId])).rows[0].id;
-      voId = (await c.query("insert into prescriptions (organization_id, patient_id, issued_at, diagnosis_group, units) values ($1, $2, '2026-11-01', 'DF', 2) returning id", [orgId, patientId])).rows[0].id;
+      voId = (await c.query("insert into prescriptions (organization_id, patient_id, issued_at, diagnosis_group, units) values ($1, $2, $3, 'DF', 2) returning id", [orgId, patientId, issuedAt])).rows[0].id;
       await c.query("commit");
     } finally {
       c.release();

@@ -71,14 +71,14 @@ export function DunningOverviewTable({ items, canWrite }: { items: OverviewItem[
       <Table>
         <thead>
           <tr>
-            {canWrite ? <th className="w-10"><span className="sr-only">Auswahl</span></th> : null}
-            <th>Rechnung</th>
-            <th>Empfänger</th>
-            <th>Zahlbar bis</th>
-            <th className="text-right">Tage überfällig</th>
-            <th className="text-right">Offen</th>
-            <th>Nächste Stufe</th>
-            <th>Letztes Schreiben</th>
+            {canWrite ? <th scope="col" className="w-10"><span className="sr-only">Auswahl</span></th> : null}
+            <th scope="col">Rechnung</th>
+            <th scope="col">Empfänger</th>
+            <th scope="col">Zahlbar bis</th>
+            <th scope="col" className="text-right">Tage überfällig</th>
+            <th scope="col" className="text-right">Offen</th>
+            <th scope="col">Nächste Stufe</th>
+            <th scope="col">Letztes Schreiben</th>
           </tr>
         </thead>
         <tbody>

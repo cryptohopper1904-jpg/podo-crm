@@ -44,10 +44,10 @@ function ProductList({ rows, view, manage }: { rows: ProductRow[]; view: Catalog
   if (view === "liste") {
     return (
       <Table>
-        <thead><tr><th>Produkt</th><th>Kategorie</th><th className="text-right">Preis</th><th>USt</th><th>Bestand</th><th>Lieferant</th><th></th></tr></thead>
+        <thead><tr><th scope="col">Produkt</th><th scope="col">Kategorie</th><th scope="col" className="text-right">Preis</th><th scope="col">USt</th><th scope="col">Bestand</th><th scope="col">Lieferant</th><th scope="col"></th></tr></thead>
         <tbody>
           {rows.map((p) => (
-            <tr key={p.id} className={p.active ? undefined : "opacity-60"}>
+            <tr key={p.id} className={p.active ? undefined : "text-muted"}>
               <td>
                 <p className="font-semibold">{p.name}</p>
                 <p className="text-xs text-muted">{[p.code, p.sku && `Art.-Nr. ${p.sku}`, p.ean && `EAN ${p.ean}`].filter(Boolean).join(" · ")}</p>
@@ -68,7 +68,7 @@ function ProductList({ rows, view, manage }: { rows: ProductRow[]; view: Catalog
     return (
       <ul className="divide-y divide-border rounded-xl border border-border bg-surface">
         {rows.map((p) => (
-          <li key={p.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm ${p.active ? "" : "opacity-60"}`}>
+          <li key={p.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm ${p.active ? "" : "text-muted"}`}>
             <span className="w-14 shrink-0 font-mono font-semibold">{p.code ?? "–"}</span>
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
             <span className="tabular-nums">{money(p.priceCents)}</span>
@@ -88,7 +88,7 @@ function ProductList({ rows, view, manage }: { rows: ProductRow[]; view: Catalog
           <h2 className="mb-2 font-display text-lg font-semibold">{PRODUCT_CATEGORY_LABELS[cat] ?? cat} <span className="text-sm font-normal text-muted">({list.length})</span></h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {list.map((p) => (
-              <article key={p.id} className={`flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface p-4 ${p.active ? "" : "opacity-60"}`}>
+              <article key={p.id} className={`flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface p-4 ${p.active ? "" : "text-muted"}`}>
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="min-w-0 font-semibold leading-snug">{p.name}</h3>
                   {p.code ? <span className="shrink-0 rounded-lg bg-surface-2 px-2 py-0.5 font-mono text-sm font-semibold">{p.code}</span> : null}

@@ -127,6 +127,7 @@ export function CalendarHeader({
       {newHref ? (
         <Link
           href={newHref}
+          data-floating-action
           className="no-print fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(var(--podo-sticky-bottom)+0.25rem)] z-30 inline-flex h-14 items-center gap-2 rounded-full bg-primary pr-5 pl-4 text-[15px] font-semibold text-on-primary shadow-lg hover:bg-primary-hover sm:hidden"
         >
           <Plus size={22} aria-hidden /> Termin

@@ -503,7 +503,11 @@ function Block({
             ? "bg-surface-2 text-text [border-left-style:dashed]"
             : "bg-primary-soft text-primary-soft-text";
   const tint = color && a.status !== "cancelled" && a.status !== "no_show" ? { background: colorVar(color, "soft"), color: colorVar(color, "text") } : {};
-  const done = a.status === "done" ? "✓ " : "";
+  // „✓“ ist nur das sichtbare Zeichen; Status, Hausbesuch und Behandler:in stehen zusätzlich als Text im Link (sr-only) –
+  // der title allein ist auf Touch-Geräten und per Tastatur nicht erreichbar (WCAG 1.3.1/4.1.2)
+  const done = a.status === "done" ? <span aria-hidden>✓ </span> : null;
+  const statusText = a.status === "done" ? "erledigt" : a.status === "no_show" ? "nicht erschienen" : a.status === "cancelled" ? "abgesagt" : a.status === "confirmed" ? "bestätigt" : null;
+  const srInfo = [a.homeVisit ? "Hausbesuch" : null, therapist, statusText].filter(Boolean).join(", ");
   const blockH = Math.max(14, Math.round(h) - 1);
   // Markierungen wie auf „Heute“ (N/R + Kürzel der Behandler:in): nur ab 20 px Blockhöhe (sonst nur im Tooltip).
   // Platz: ab 52 px eigene Zeile unten rechts; zweizeilige Blöcke rechts in der Zeitzeile (der Name behält die volle
@@ -529,7 +533,7 @@ function Block({
     sub,
     a.homeVisit ? "Hausbesuch" : null,
     therapist,
-    a.status === "done" ? "erledigt" : a.status === "no_show" ? "nicht erschienen" : a.status === "cancelled" ? "abgesagt" : a.status === "confirmed" ? "bestätigt" : null,
+    statusText,
     b.row.feed ? `aus Kalender-Abo „${b.row.feed.label}“` : null,
     mark?.newPatient ? MARK_LABELS.newPatient : null,
     mark?.invoice ? MARK_LABELS[mark.invoice] : null,
@@ -561,13 +565,14 @@ function Block({
       ) : (
         <>
           <span className="flex min-w-0 items-start gap-1">
-            <span className="min-w-0 truncate text-xs tabular-nums">{done}{time}{a.homeVisit ? " · HB" : ""}</span>
+            <span className="min-w-0 truncate text-xs tabular-nums">{done}{time}{a.homeVisit ? <> · <abbr title="Hausbesuch" className="no-underline">HB</abbr></> : null}</span>
             {place === "top" ? marksEl : null}
           </span>
           <strong className="truncate">{name}</strong>
           {sub && h >= (place === "line" ? 66 : 46) ? <span className="truncate">{sub}</span> : null}
         </>
       )}
+      {srInfo ? <span className="sr-only"> ({srInfo})</span> : null}
       {place === "line" || place === "corner" ? marksEl : null}
       {move.movable && h >= 22 ? (
         <span data-resize="" className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize" title="Ziehen = Dauer ändern" aria-hidden>

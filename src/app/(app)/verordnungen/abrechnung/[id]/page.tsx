@@ -100,7 +100,7 @@ export default async function BatchPage(props: PageProps<"/verordnungen/abrechnu
         ) : null}
         {info.payouts.length ? (
           <Table label="Auszahlungen zu diesem Lauf" minWidth={880}>
-            <thead><tr><th>Datum</th><th>Netto</th><th>Gebühr</th><th>Absetzungen</th><th>Referenz</th><th>Quelle</th><th>Erfasst</th><th><span className="sr-only">Aktion</span></th></tr></thead>
+            <thead><tr><th scope="col">Datum</th><th scope="col">Netto</th><th scope="col">Gebühr</th><th scope="col">Absetzungen</th><th scope="col">Referenz</th><th scope="col">Quelle</th><th scope="col">Erfasst</th><th scope="col"><span className="sr-only">Aktion</span></th></tr></thead>
             <tbody>
               {info.payouts.map((p) => (
                 <tr key={p.id} className={p.reversedBy ? "text-muted line-through" : undefined}>

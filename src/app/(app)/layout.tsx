@@ -113,7 +113,7 @@ function PlatformOnlyShell({ name, totpEnabled, switcher, children }: { name: st
         </div>
         <HeaderAccountMenu name={name} meta="Plattform-Konsole" switcher={switcher?.show ? { ...switcher, platformLink: false } : null} className="ml-auto lg:hidden" />
       </header>
-      <main className="flex-1 pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(2.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-8">
+      <main id="inhalt" tabIndex={-1} className="flex-1 pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(2.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] focus:outline-none lg:px-8">
         {totpEnabled ? children : (
           <div className="mx-auto max-w-xl rounded-[var(--radius-card)] border border-border bg-surface p-6">
             <h1 className="font-display text-2xl font-semibold">Zwei-Faktor-Anmeldung erforderlich</h1>
@@ -158,7 +158,11 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const navCollapsed = (await cookies()).get(NAV_COOKIE)?.value === "collapsed";
 
   return (
-    <div className="flex min-h-screen">
+    <div data-app-shell className="flex min-h-screen">
+      {/* Sprunglink: sonst liegen Seitenleiste und Kopfzeile (rund 30 Tab-Stopps) vor dem Inhalt (WCAG 2.4.1) */}
+      <a href="#inhalt" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:font-semibold focus:shadow-lg">
+        Zum Inhalt springen
+      </a>
       <Sidebar
         initialCollapsed={navCollapsed}
         allowed={allowed}
@@ -169,7 +173,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         canChangeView={!auth.support}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className={headerCls}>
+        <header data-app-header className={headerCls}>
           <Link href="/heute" aria-label="PodoHero – Heute" className="min-w-0 shrink lg:hidden">
             <Logo />
           </Link>
@@ -197,7 +201,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <AccessBanner auth={auth} deletionAt={expiry?.deletionAt ?? null} />
         {auth.support ? null : <InstallBanner />}
         {/* unten Platz für die feste Leiste (BottomNav) samt Home-Indikator des iPhones */}
-        <main className="flex-1 pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(7rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-8 lg:pb-10">{children}</main>
+        <main id="inhalt" tabIndex={-1} data-app-main className="flex-1 pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(7rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] focus:outline-none lg:px-8 lg:pb-10">{children}</main>
       </div>
       <BottomNav allowed={allowed} level={level} badges={badges} personal={!auth.support} />
       {auth.support ? null : <LoginChangelog />}

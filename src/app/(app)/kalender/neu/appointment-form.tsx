@@ -138,7 +138,7 @@ export function AppointmentForm({
               <label
                 key={s.id}
                 title={`Kürzel ${s.code}`}
-                className={`flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-xl px-3.5 py-1.5 text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary ${picked.includes(s.id) ? "bg-primary-soft text-primary-soft-text ring-2 ring-primary" : "border border-border-strong bg-surface"}`}
+                className={`flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-xl px-3.5 py-1.5 text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary ${picked.includes(s.id) ? "bg-primary-soft text-primary-soft-text ring-2 ring-primary" : "border border-border-input bg-surface"}`}
               >
                 <input type="checkbox" name="serviceId" value={s.id} className="sr-only" defaultChecked={defaults.serviceIds.includes(s.id)} onChange={(e) => setPicked((x) => (e.target.checked ? [...x, s.id] : x.filter((y) => y !== s.id)))} />
                 {/* Name ausgeschrieben (Kürzel kennt am Empfang nicht jede:r); Leistungen ohne eigene Dauer sind Zuschläge */}

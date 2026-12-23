@@ -97,7 +97,7 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
   const hasMarks = markKinds(mark).length > 0 || (therapistBadge && !!row.therapist);
   const label = `${timeDe(a.startsAt)} ${who}`.trim();
   return (
-    <div data-appt-row className={`@container border-t border-border py-3 first:border-t-0 ${cancelled ? "opacity-50" : ""}`}>
+    <div data-appt-row data-cancelled={cancelled || undefined} className="@container border-t border-border py-3 first:border-t-0">
       <div className="grid grid-cols-[4px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 @xl:grid-cols-[6.75rem_4px_minmax(0,1fr)_7.5rem] @xl:gap-y-2 @min-[62.5rem]:grid-cols-[6.75rem_4px_minmax(10rem,1fr)_7.5rem_28.5rem]">
         <span
           data-status-bar
@@ -108,8 +108,9 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
           {timeDe(a.startsAt)}–{timeDe(a.endsAt)}
         </Link>
         <div className="col-start-2 row-start-2 min-w-0 @xl:col-start-3 @xl:row-start-1">
+          {/* abgesagt: keine Deckkraft (Kontrast), sondern durchgestrichen + gedämpft; das Badge „abgesagt“ steht daneben */}
           <p className={`font-semibold ${hasMarks ? "flex items-start justify-between gap-2" : ""}`}>
-            <span className="min-w-0">
+            <span className={`min-w-0 ${cancelled ? "text-muted line-through" : ""}`}>
               {patient ? <Link href={`/kunden/${patient.id}`} className="hover:text-primary">{[patient.firstName, patient.lastName].filter(Boolean).join(" ")}</Link> : a.title}
             </span>
             {hasMarks ? <AppointmentMarks mark={mark} therapist={therapistBadge ? row.therapist : null} color={color} /> : null}

@@ -485,7 +485,7 @@ export function InvoiceForm({
               role="radio"
               aria-checked={kind === k}
               onClick={() => chooseKind(k)}
-              className={`flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-xl px-3.5 py-2 text-left ${kind === k ? "bg-primary-soft text-primary-soft-text ring-2 ring-primary" : "border border-border-strong bg-surface hover:bg-surface-2"}`}
+              className={`flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-xl px-3.5 py-2 text-left ${kind === k ? "bg-primary-soft text-primary-soft-text ring-2 ring-primary" : "border border-border-input bg-surface hover:bg-surface-2"}`}
             >
               <span className="text-[15px] font-semibold">{INVOICE_KIND_LABEL[k]}</span>
               {/* halber Satz: wann welche Belegart (UX R-04) */}

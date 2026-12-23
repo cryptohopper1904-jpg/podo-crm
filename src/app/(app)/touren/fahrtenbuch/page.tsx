@@ -48,7 +48,7 @@ export default async function TripLogPage(props: PageProps<"/touren/fahrtenbuch"
       ) : (
         <Table>
           <thead>
-            <tr><th>Datum</th><th>Start</th><th>Ziel</th><th>Zweck</th><th className="text-right">km</th><th>Kennzeichen</th><th>Status</th><th /></tr>
+            <tr><th scope="col">Datum</th><th scope="col">Start</th><th scope="col">Ziel</th><th scope="col">Zweck</th><th scope="col" className="text-right">km</th><th scope="col">Kennzeichen</th><th scope="col">Status</th><th scope="col" /></tr>
           </thead>
           <tbody>
             {trips.map((t) => (

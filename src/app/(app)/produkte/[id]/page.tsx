@@ -73,7 +73,7 @@ export default async function ProductPage(props: PageProps<"/produkte/[id]">) {
           <Empty title="Noch keine Bewegungen" />
         ) : (
           <Table>
-            <thead><tr><th>Datum</th><th>Art</th><th className="text-right">Menge</th><th>Details</th><th>Person</th></tr></thead>
+            <thead><tr><th scope="col">Datum</th><th scope="col">Art</th><th scope="col" className="text-right">Menge</th><th scope="col">Details</th><th scope="col">Person</th></tr></thead>
             <tbody>
               {p.movements.map((m) => (
                 <tr key={m.id}>

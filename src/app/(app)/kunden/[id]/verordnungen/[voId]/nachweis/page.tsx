@@ -67,10 +67,10 @@ export default async function ProofPage(props: PageProps<"/kunden/[id]/verordnun
           <Table label="Behandlungen mit Unterschrift" minWidth={720}>
             <thead>
               <tr>
-                <th>Datum</th>
-                <th>Position(en)</th>
-                <th>Unterschrift</th>
-                <th>Unterschrieben von</th>
+                <th scope="col">Datum</th>
+                <th scope="col">Position(en)</th>
+                <th scope="col">Unterschrift</th>
+                <th scope="col">Unterschrieben von</th>
               </tr>
             </thead>
             <tbody>

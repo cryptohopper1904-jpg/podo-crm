@@ -47,7 +47,7 @@ export default async function BeleglistePage(props: PageProps<"/auswertung/beleg
           <Empty title="Keine Zuzahlungsquittungen im Zeitraum" />
         ) : (
           <Table label="Zuzahlungsquittungen" minWidth={720}>
-            <thead><tr><th>Datum</th><th>Beleg</th><th>Person</th><th>Betrag</th><th>Zahlungsart</th><th>Status</th></tr></thead>
+            <thead><tr><th scope="col">Datum</th><th scope="col">Beleg</th><th scope="col">Person</th><th scope="col">Betrag</th><th scope="col">Zahlungsart</th><th scope="col">Status</th></tr></thead>
             <tbody>
               {b.receipts.map((r) => (
                 <tr key={r.invoiceId}>
@@ -72,7 +72,7 @@ export default async function BeleglistePage(props: PageProps<"/auswertung/beleg
           <Empty title="Keine Abrechnungsläufe im Zeitraum" />
         ) : (
           <Table label="Abrechnungsläufe" minWidth={820}>
-            <thead><tr><th>Lauf</th><th>Partner</th><th>Verordnungen</th><th>Heilmittelkosten</th><th>Zuzahlungen</th><th>Kassenanteil</th><th>Export</th></tr></thead>
+            <thead><tr><th scope="col">Lauf</th><th scope="col">Partner</th><th scope="col">Verordnungen</th><th scope="col">Heilmittelkosten</th><th scope="col">Zuzahlungen</th><th scope="col">Kassenanteil</th><th scope="col">Export</th></tr></thead>
             <tbody>
               {b.batches.map((x) => (
                 <tr key={x.id}>

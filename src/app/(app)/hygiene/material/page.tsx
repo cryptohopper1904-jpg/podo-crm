@@ -33,12 +33,12 @@ export default async function MaterialsPage(props: PageProps<"/hygiene/material"
         <Empty title="Noch kein Material erfasst" />
       ) : (
         <Table label="Material">
-          <thead><tr><th>Material</th><th className="text-right">Bestand</th><th className="text-right">Mindest</th><th>Lieferant</th><th></th></tr></thead>
+          <thead><tr><th scope="col">Material</th><th scope="col" className="text-right">Bestand</th><th scope="col" className="text-right">Mindest</th><th scope="col">Lieferant</th><th scope="col"></th></tr></thead>
           <tbody>
             {mats.map((m) => {
               const url = safeHttpUrl(m.orderUrl);
               return (
-                <tr key={m.id} className={m.active ? undefined : "opacity-60"}>
+                <tr key={m.id} className={m.active ? undefined : "text-muted"}>
                   <td>
                     <p className="font-semibold">{m.name}</p>
                     {needsReorder(m) && m.active ? <Badge tone="warn">nachbestellen</Badge> : null}

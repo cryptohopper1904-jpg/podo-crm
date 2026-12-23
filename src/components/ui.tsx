@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { ArrowLeft, CircleAlert, Info, Search, TriangleAlert } from "lucide-react";
-import { Children, cloneElement, isValidElement, useId, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { Children, cloneElement, Fragment, isValidElement, useId, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { DateInput } from "./date-input";
 import { FormError, FormSuccess } from "./form-error";
 import { StepButton } from "./number-stepper";
@@ -187,10 +187,10 @@ export function Stat({ label, value, sub, tone = "primary", href }: { label: str
 }
 
 const inputCls =
-  "w-full rounded-xl border border-border bg-surface px-3.5 h-11 text-[15px] text-text placeholder:text-muted focus:border-primary focus:outline-none aria-invalid:border-danger disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full rounded-xl border border-border-input bg-surface px-3.5 h-11 text-[15px] text-text placeholder:text-muted focus:border-primary focus:outline-none aria-invalid:border-danger disabled:cursor-not-allowed disabled:opacity-60";
 /** Rahmen für Eingaben mit Einheit/Stepper (Rahmen + Fokusring am Rahmen, siehe globals.css .podo-affix) */
 const affixCls =
-  "podo-affix flex h-11 w-full min-w-0 items-center rounded-xl border border-border bg-surface text-[15px] text-text has-[input:focus]:border-primary has-[input[aria-invalid=true]]:border-danger has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-60";
+  "podo-affix flex h-11 w-full min-w-0 items-center rounded-xl border border-border-input bg-surface text-[15px] text-text has-[input:focus]:border-primary has-[input[aria-invalid=true]]:border-danger has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-60";
 /** Zahlenfeld ohne Browser-Pfeile (sie lagen über der Einheit) */
 const noSpinCls = "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
@@ -428,9 +428,26 @@ export function Empty({ title, children, action, titleId, variant = "page" }: { 
 }
 
 /**
+ * Setzt `scope` an Tabellenköpfen, wo es fehlt: `<th>` im `<thead>` → „col“, sonst → „row“ (WCAG 1.3.1). Läuft über die
+ * JSX-Kinder der Tabelle (auch durch Fragmente und .map()-Listen); `<th>` aus eigenen Unterkomponenten setzen `scope` selbst.
+ */
+function withScope(node: ReactNode, inHead = false): ReactNode {
+  return Children.map(node, (child) => {
+    if (!isValidElement(child)) return child;
+    const el = child as ReactElement<{ children?: ReactNode; scope?: string }>;
+    if (typeof el.type !== "string" && el.type !== Fragment) return el;
+    if (el.type === "th") return el.props.scope ? el : cloneElement(el, { scope: inHead ? "col" : "row" });
+    if (el.props.children == null) return el;
+    return cloneElement(el, undefined, withScope(el.props.children, inHead || el.type === "thead"));
+  });
+}
+
+/**
  * Tabelle in einem seitlich scrollbaren Bereich (ScrollArea): wird sie breiter als der Platz, ist der Bereich per
  * Tastatur erreichbar (Tab, Pfeiltasten), hat einen Namen (`label`, z. B. „Rechnungen“) und zeigt am Rand einen
- * Schatten als Scroll-Hinweis. `minWidth` (Standard 640 px) ist die Breite, unter der gescrollt wird.
+ * Schatten als Scroll-Hinweis. `minWidth` (Standard 640 px) ist die Breite, unter der gescrollt wird – je Tabelle
+ * passend setzen und Nebenspalten auf dem Handy ausblenden (`hidden md:table-cell`), damit die wichtigste Spalte
+ * (Betrag) nicht abgeschnitten ist. Tabellenköpfe bekommen automatisch `scope` (siehe withScope).
  */
 export function Table({ children, label, minWidth = 640 }: { children: ReactNode; label?: string; minWidth?: number }) {
   return (
@@ -439,7 +456,7 @@ export function Table({ children, label, minWidth = 640 }: { children: ReactNode
         style={{ minWidth }}
         className="w-full border-collapse text-left text-[15px] [&_td]:border-t [&_td]:border-border [&_td]:px-4 [&_td]:py-3 [&_th]:bg-surface-2 [&_th]:px-4 [&_th]:py-2.5 [&_th]:text-[13px] [&_th]:leading-5 [&_th]:font-semibold [&_th]:text-muted"
       >
-        {children}
+        {withScope(children)}
       </table>
     </ScrollArea>
   );

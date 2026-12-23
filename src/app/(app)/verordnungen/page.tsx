@@ -89,7 +89,7 @@ export default async function PrescriptionsOverviewPage(props: PageProps<"/veror
       ) : (
         <Table label="Verordnungen" minWidth={760}>
           <thead>
-            <tr><th>Ampel</th><th>Patient:in</th><th>Verordnung</th><th>Beginn bis</th><th>Einheiten</th><th>Stand</th><th>Hinweis</th></tr>
+            <tr><th scope="col">Ampel</th><th scope="col">Patient:in</th><th scope="col">Verordnung</th><th scope="col">Beginn bis</th><th scope="col">Einheiten</th><th scope="col">Stand</th><th scope="col">Hinweis</th></tr>
           </thead>
           <tbody>
             {rows.map(({ vo, p, evaluation: ev, findings }) => (

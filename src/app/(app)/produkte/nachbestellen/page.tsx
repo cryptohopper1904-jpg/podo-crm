@@ -43,7 +43,7 @@ export default async function ReorderPage() {
                 {g.customerNumber ? <span className="ml-2 text-sm font-normal text-muted">Kundennr. {g.customerNumber}</span> : null}
               </h3>
               <Table>
-                <thead><tr><th>Artikel</th><th>Art.-Nr.</th><th className="text-right">Bestand</th><th className="text-right">Mindest</th><th className="text-right">Vorschlag</th></tr></thead>
+                <thead><tr><th scope="col">Artikel</th><th scope="col">Art.-Nr.</th><th scope="col" className="text-right">Bestand</th><th scope="col" className="text-right">Mindest</th><th scope="col" className="text-right">Vorschlag</th></tr></thead>
                 <tbody>
                   {g.lines.map((l) => (
                     <tr key={l.name + (l.sku ?? "")}>

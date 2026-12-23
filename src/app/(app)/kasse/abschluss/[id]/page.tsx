@@ -114,10 +114,10 @@ export default async function ClosingPage(props: PageProps<"/kasse/abschluss/[id
           <Table>
             <thead>
               <tr>
-                <th>Nr.</th>
-                <th>Zeit</th>
-                <th>Vorgang</th>
-                <th className="text-right">Betrag</th>
+                <th scope="col">Nr.</th>
+                <th scope="col">Zeit</th>
+                <th scope="col">Vorgang</th>
+                <th scope="col" className="text-right">Betrag</th>
               </tr>
             </thead>
             <tbody>

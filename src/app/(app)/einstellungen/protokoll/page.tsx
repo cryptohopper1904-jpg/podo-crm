@@ -21,7 +21,7 @@ export default async function AuditPage() {
     <>
       <p className="mb-4 text-sm text-muted">Jeder Zugriff auf Patientenakten, Fotos und Doku wird protokolliert (unveränderbar). Die letzten 300 Einträge:</p>
       <Table label="Zugriffsprotokoll">
-        <thead><tr><th>Zeit</th><th>Person</th><th>Aktion</th><th>Objekt</th><th>IP</th></tr></thead>
+        <thead><tr><th scope="col">Zeit</th><th scope="col">Person</th><th scope="col">Aktion</th><th scope="col">Objekt</th><th scope="col">IP</th></tr></thead>
         <tbody>
           {rows.map(({ l, name }) => (
             <tr key={l.id}>

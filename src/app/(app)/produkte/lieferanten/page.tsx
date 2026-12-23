@@ -22,12 +22,12 @@ export default async function SuppliersPage(props: PageProps<"/produkte/lieferan
         <Empty title="Noch keine Lieferanten" />
       ) : (
         <Table>
-          <thead><tr><th>Lieferant</th><th>Kundennr.</th><th>Kontakt</th><th className="text-right">Produkte</th><th></th></tr></thead>
+          <thead><tr><th scope="col">Lieferant</th><th scope="col">Kundennr.</th><th scope="col">Kontakt</th><th scope="col" className="text-right">Produkte</th><th scope="col"></th></tr></thead>
           <tbody>
             {rows.map(({ supplier: s, products }) => {
               const url = safeHttpUrl(s.website);
               return (
-                <tr key={s.id} className={s.active ? undefined : "opacity-60"}>
+                <tr key={s.id} className={s.active ? undefined : "text-muted"}>
                   <td>
                     <p className="font-semibold">{s.name}</p>
                     {!s.active ? <Badge>archiviert</Badge> : null}

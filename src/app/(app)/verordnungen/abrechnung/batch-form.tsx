@@ -25,7 +25,7 @@ export function BatchForm({ rows }: { rows: ReadyRow[] }) {
       ) : null}
       <Table>
         <thead>
-          <tr><th className="w-12"><span className="sr-only">Auswahl</span></th><th>Patient</th><th>VO</th><th>Ausgestellt</th><th>Einheiten</th><th>Heilmittelkosten</th><th>Zuzahlung</th><th>Hinweis</th></tr>
+          <tr><th scope="col" className="w-12"><span className="sr-only">Auswahl</span></th><th scope="col">Patient</th><th scope="col">VO</th><th scope="col">Ausgestellt</th><th scope="col">Einheiten</th><th scope="col">Heilmittelkosten</th><th scope="col">Zuzahlung</th><th scope="col">Hinweis</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (

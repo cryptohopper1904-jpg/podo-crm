@@ -73,7 +73,7 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
               <fieldset className="flex flex-col gap-2">
                 <legend className="sr-only">Ansicht wählen</legend>
                 {VIEW_LEVELS.map((l) => (
-                  <label key={l} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-strong p-3 hover:bg-surface-2 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
+                  <label key={l} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-input p-3 hover:bg-surface-2 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
                     <input type="radio" name="level" value={l} defaultChecked={l === level} className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]" />
                     <span className="min-w-0">
                       <span className="block text-[15px] font-semibold">{VIEW_LEVEL_LABELS[l]}{l === NEW_PRACTICE_VIEW_LEVEL ? " (empfohlen für den Start)" : ""}</span>

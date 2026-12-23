@@ -143,13 +143,13 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
             <Table label="Patienten">
               <thead>
                 <tr>
-                  <th>Nr.</th>
-                  <th>Name</th>
-                  <th>Kontakt</th>
-                  <th>Ort</th>
-                  <th>Letzter Besuch</th>
-                  {showMoney ? <th>Offen</th> : null}
-                  <th>Status</th>
+                  <th scope="col">Nr.</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Kontakt</th>
+                  <th scope="col">Ort</th>
+                  <th scope="col">Letzter Besuch</th>
+                  {showMoney ? <th scope="col">Offen</th> : null}
+                  <th scope="col">Status</th>
                 </tr>
               </thead>
               <tbody>

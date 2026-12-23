@@ -29,6 +29,8 @@
   --surface-2: #eef5f4;
   --border: #e1ecea;
   --border-strong: #a9c2bf;
+  /* Rahmen von Eingaben und Auswahl-Knöpfen: mindestens 3:1 zur Fläche (WCAG 1.4.11) – --border ist nur Trennlinie */
+  --border-input: #6f8f8b;
   --text: #0f2a2e;
   --muted: #55706f;
   --primary: #0b7f73;
@@ -92,6 +94,7 @@
   --surface-2: #1a3135;
   --border: #23393d;
   --border-strong: #3c5a5e;
+  --border-input: #648a8f;
   --text: #e8f3f1;
   --muted: #a3bdba;
   --primary: #34d1bc;
@@ -153,6 +156,7 @@
   --color-surface-2: var(--surface-2);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
+  --color-border-input: var(--border-input);
   --color-text: var(--text);
   --color-muted: var(--muted);
   --color-primary: var(--primary);
@@ -210,6 +214,11 @@
       opacity: 0;
     }
   }
+}
+
+/* Sprungmarken und fokussierte Links liegen nicht unter der klebenden Kopfzeile (WCAG 2.4.11) */
+html {
+  scroll-padding-top: 5rem;
 }
 
 html,
@@ -291,6 +300,31 @@ body {
 }
 :root:has(.podo-form-actions) {
   --podo-toast-bottom: calc(var(--podo-sticky-bottom) + 4.5rem);
+}
+
+/*
+ * Starke Vergrößerung (400 % ≙ ca. 320 × 256 px): Kopfzeile und untere Leiste kleben nicht mehr, sonst bliebe kaum
+ * Platz für den Inhalt (WCAG 1.4.10). Der schwebende „+ Termin“-Knopf des Kalenders entfällt dort (Knopf im Seitenkopf bleibt).
+ */
+@media (max-height: 480px) and (max-width: 1023.98px) {
+  [data-app-header] {
+    position: static;
+  }
+  nav[aria-label="Schnellnavigation"] {
+    position: static;
+  }
+  [data-app-shell] {
+    flex-direction: column;
+  }
+  [data-app-main] {
+    padding-bottom: 1.5rem;
+  }
+  [data-floating-action] {
+    display: none;
+  }
+  :root {
+    --podo-sticky-bottom: 0.75rem;
+  }
 }
 
 /* Eingaben mit Einheit/Stepper (ui.tsx Input): Fokusring am ganzen Rahmen statt nur an der inneren Eingabe */

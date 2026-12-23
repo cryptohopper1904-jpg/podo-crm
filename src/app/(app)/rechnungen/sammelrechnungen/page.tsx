@@ -48,13 +48,13 @@ export default async function CollectiveOverviewPage(props: PageProps<"/rechnung
         <Table>
           <thead>
             <tr>
-              <th>Patient:in</th>
-              <th>Behandlungen</th>
-              <th>Zeitraum</th>
-              <th className="text-right">geschätzt</th>
-              <th className="text-right">Anzahlungen</th>
-              <th className="text-right">Quittungen</th>
-              <th />
+              <th scope="col">Patient:in</th>
+              <th scope="col">Behandlungen</th>
+              <th scope="col">Zeitraum</th>
+              <th scope="col" className="text-right">geschätzt</th>
+              <th scope="col" className="text-right">Anzahlungen</th>
+              <th scope="col" className="text-right">Quittungen</th>
+              <th scope="col" />
             </tr>
           </thead>
           <tbody>

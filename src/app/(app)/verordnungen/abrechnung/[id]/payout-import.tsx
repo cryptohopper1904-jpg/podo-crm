@@ -76,7 +76,7 @@ export function PayoutImport({ batchId, disabled }: { batchId: string; disabled:
             <>
               {p.andererLauf ? <p className="text-sm text-muted">{p.andererLauf} Zeile(n) gehören zu einem anderen Abrechnungslauf und werden hier übersprungen.</p> : null}
               <Table label="Zuordnung der Rückmeldung" minWidth={820}>
-                <thead><tr><th>Zeile</th><th>Person</th><th>VO vom</th><th>Kassenanteil (Soll)</th><th>Ausgezahlt</th><th>Gebühr</th><th>Absetzung</th><th>Hinweis</th></tr></thead>
+                <thead><tr><th scope="col">Zeile</th><th scope="col">Person</th><th scope="col">VO vom</th><th scope="col">Kassenanteil (Soll)</th><th scope="col">Ausgezahlt</th><th scope="col">Gebühr</th><th scope="col">Absetzung</th><th scope="col">Hinweis</th></tr></thead>
                 <tbody>
                   {p.zeilen.map((z) => (
                     <tr key={z.zeile}>

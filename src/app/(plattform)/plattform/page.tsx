@@ -120,7 +120,7 @@ export default async function PlatformPage({ searchParams }: PageProps<"/plattfo
       <Card className="mt-4 p-0">
         <Table>
           <thead>
-            <tr><th>Praxis</th><th>Tarif</th><th>Test bis</th><th>Plätze</th><th>Patient:innen</th><th>Termine 30 T.</th><th>Angelegt</th><th>Aktionen</th></tr>
+            <tr><th scope="col">Praxis</th><th scope="col">Tarif</th><th scope="col">Test bis</th><th scope="col">Plätze</th><th scope="col">Patient:innen</th><th scope="col">Termine 30 T.</th><th scope="col">Angelegt</th><th scope="col">Aktionen</th></tr>
           </thead>
           <tbody>
             {practices.map((p) => (

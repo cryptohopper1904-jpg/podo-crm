@@ -194,7 +194,7 @@ export function LeadTable({ leads, campaigns = [] }: { leads: LeadRow[]; campaig
       <Table>
         <thead>
           <tr>
-            <th>
+            <th scope="col">
               <input
                 type="checkbox"
                 aria-label="Alle sendbaren auswählen (mit E-Mail-Einwilligung)"
@@ -204,15 +204,15 @@ export function LeadTable({ leads, campaigns = [] }: { leads: LeadRow[]; campaig
                 disabled={!!preview}
               />
             </th>
-            <th>Praxis</th>
-            <th>E-Mail</th>
-            <th>Ort</th>
-            <th>Herkunft</th>
-            <th>km</th>
-            <th>Stufe</th>
-            <th>Status</th>
-            <th>Mails</th>
-            <th>Zuletzt</th>
+            <th scope="col">Praxis</th>
+            <th scope="col">E-Mail</th>
+            <th scope="col">Ort</th>
+            <th scope="col">Herkunft</th>
+            <th scope="col">km</th>
+            <th scope="col">Stufe</th>
+            <th scope="col">Status</th>
+            <th scope="col">Mails</th>
+            <th scope="col">Zuletzt</th>
           </tr>
         </thead>
         <tbody>

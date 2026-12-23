@@ -103,7 +103,7 @@ export default async function TelefonPage() {
         <Card>
           <CardTitle>Monatsbericht</CardTitle>
           <Table label="Monatsbericht" minWidth={460}>
-            <thead><tr><th>Monat</th><th>Anrufe</th><th>Gebucht</th><th>Rückrufe</th><th>Ø Dauer</th><th>Minuten</th></tr></thead>
+            <thead><tr><th scope="col">Monat</th><th scope="col">Anrufe</th><th scope="col">Gebucht</th><th scope="col">Rückrufe</th><th scope="col">Ø Dauer</th><th scope="col">Minuten</th></tr></thead>
             <tbody>
               {report.map((r) => (
                 <tr key={r.month}>
@@ -222,7 +222,7 @@ export default async function TelefonPage() {
           <Empty title="Noch keine Anrufe">Sobald der Assistent Anrufe annimmt, erscheinen sie hier.</Empty>
         ) : (
           <Table label="Anrufe">
-            <thead><tr><th>Zeit</th><th>Anrufer</th><th>Dauer</th><th>Ergebnis</th><th>Zusammenfassung</th><th>Termin</th></tr></thead>
+            <thead><tr><th scope="col">Zeit</th><th scope="col">Anrufer</th><th scope="col">Dauer</th><th scope="col">Ergebnis</th><th scope="col">Zusammenfassung</th><th scope="col">Termin</th></tr></thead>
             <tbody>
               {calls.map((c) => (
                 <tr key={c.id}>

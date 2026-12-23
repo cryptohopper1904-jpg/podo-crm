@@ -82,7 +82,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/verordnu
           <Empty variant="inline" title="Noch keine Abrechnungsläufe" />
         ) : (
           <Table>
-            <thead><tr><th>Erstellt</th><th>Partner</th><th>Verordnungen</th><th>Heilmittelkosten</th><th>Summe Zuzahlungen</th><th>Status</th><th>Ausgezahlt</th><th>Übergabe</th></tr></thead>
+            <thead><tr><th scope="col">Erstellt</th><th scope="col">Partner</th><th scope="col">Verordnungen</th><th scope="col">Heilmittelkosten</th><th scope="col">Summe Zuzahlungen</th><th scope="col">Status</th><th scope="col">Ausgezahlt</th><th scope="col">Übergabe</th></tr></thead>
             <tbody>
               {batches.map((b) => (
                 <tr key={b.id}>

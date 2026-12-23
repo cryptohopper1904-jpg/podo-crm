@@ -56,13 +56,13 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
         <Table>
           <thead>
             <tr>
-              <th>Code</th>
-              <th>Ausgestellt</th>
-              <th>Gültig bis</th>
-              <th>Art</th>
-              <th className="text-right">Wert</th>
-              <th className="text-right">Restguthaben</th>
-              <th>Status</th>
+              <th scope="col">Code</th>
+              <th scope="col">Ausgestellt</th>
+              <th scope="col">Gültig bis</th>
+              <th scope="col">Art</th>
+              <th scope="col" className="text-right">Wert</th>
+              <th scope="col" className="text-right">Restguthaben</th>
+              <th scope="col">Status</th>
             </tr>
           </thead>
           <tbody>

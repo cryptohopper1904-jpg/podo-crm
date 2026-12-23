@@ -1,3 +1,4 @@
+import { ScrollArea } from "@/components/scroll-area";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { type Block, type Inline, parseMarkdown } from "@/lib/markdown";
@@ -66,7 +67,7 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
         );
       case "table":
         return (
-          <div key={i} className="mb-6 overflow-x-auto rounded-[var(--radius-card)] border border-border bg-surface">
+          <ScrollArea key={i} label="Tabelle" className="mb-6 rounded-[var(--radius-card)] border border-border bg-surface">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr>{b.head.map((c, j) => <th key={j} scope="col" className="bg-surface-2 px-4 py-2.5 font-semibold">{renderInline(c)}</th>)}</tr>
@@ -77,7 +78,7 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollArea>
         );
       case "hr":
         return <hr key={i} className="my-8 border-border" />;

@@ -59,7 +59,10 @@ function ensureMounted() {
 
 export function toast(message: string, opts: ToastOptions = {}): number {
   const id = nextId++;
-  const item: ToastItem = { id, message, tone: opts.tone ?? "success", action: opts.action, duration: opts.duration ?? (opts.action ? 8000 : 5000) };
+  const tone = opts.tone ?? "success";
+  // Fehler laufen nicht ab (duration 0 = nur der Schließen-Knopf) – wer langsam liest oder vergrößert, verpasst sie sonst
+  // (WCAG 2.2.1); alle anderen Meldungen bleiben mindestens 8 s (Hover/Fokus pausiert zusätzlich).
+  const item: ToastItem = { id, message, tone, action: opts.action, duration: tone === "error" ? 0 : Math.max(8000, opts.duration ?? 8000) };
   // Frisch angelegte Live-Region: Meldung einen Moment später einfügen, sonst lesen Screenreader sie nicht vor
   const fresh = ensureMounted();
   const push = () => {
@@ -98,14 +101,14 @@ function ToastCard({ t }: { t: ToastItem }) {
   }, [holds.press]);
   const left = useRef(t.duration);
   useEffect(() => {
-    if (paused) return;
+    if (paused || t.duration <= 0) return;
     const start = Date.now();
     const timer = setTimeout(() => dismissToast(t.id), left.current);
     return () => {
       clearTimeout(timer);
       left.current -= Date.now() - start;
     };
-  }, [paused, t.id]);
+  }, [paused, t.id, t.duration]);
   const Icon = ICON[t.tone];
   return (
     <div

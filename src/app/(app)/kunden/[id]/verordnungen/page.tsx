@@ -169,7 +169,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                 <CardTitle
                   action={
                     <span className="flex items-center gap-2">
-                      <TrafficLight light={ev.light} />
+                      <TrafficLight light={ev.light} showLabel />
                       <Badge tone={vo.status === "billing_ready" ? "info" : vo.status === "active" || vo.status === "open" ? "primary" : "neutral"}>{STATUS_LABEL[vo.status as PrescriptionStatus] ?? vo.status}</Badge>
                     </span>
                   }

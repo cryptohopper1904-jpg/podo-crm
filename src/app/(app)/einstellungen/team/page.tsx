@@ -84,7 +84,7 @@ export default async function TeamSettings({ searchParams }: PageProps<"/einstel
       </ul>
       <div className="hidden md:block">
         <Table label="Team">
-          <thead><tr><th>Name</th><th>Rolle</th><th>2FA</th><th>Status</th><th><span className="sr-only">Aktion</span></th></tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">Rolle</th><th scope="col">2FA</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Aktion</span></th></tr></thead>
           <tbody>
             {team.map((t) => (
               <tr key={t.m.id}>

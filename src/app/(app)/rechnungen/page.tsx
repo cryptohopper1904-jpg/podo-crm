@@ -74,13 +74,13 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
         <Table label="Rechnungen">
           <thead>
             <tr>
-              <th>Nummer</th>
-              <th>Datum</th>
-              <th>Empfänger</th>
-              <th>Art</th>
-              <th className="text-right">Betrag</th>
-              <th className="text-right">Offen</th>
-              <th>Status</th>
+              <th scope="col">Nummer</th>
+              <th scope="col">Datum</th>
+              <th scope="col">Empfänger</th>
+              <th scope="col">Art</th>
+              <th scope="col" className="text-right">Betrag</th>
+              <th scope="col" className="text-right">Offen</th>
+              <th scope="col">Status</th>
             </tr>
           </thead>
           <tbody>

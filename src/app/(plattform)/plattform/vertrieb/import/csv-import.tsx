@@ -90,7 +90,7 @@ export function CsvImport({ today }: { today: string }) {
           </div>
           <Table>
             <thead>
-              <tr><th>Zeile</th><th>Praxis</th><th>E-Mail</th><th>Ort</th><th>Ergebnis</th></tr>
+              <tr><th scope="col">Zeile</th><th scope="col">Praxis</th><th scope="col">E-Mail</th><th scope="col">Ort</th><th scope="col">Ergebnis</th></tr>
             </thead>
             <tbody>
               {preview.decisions.map((d) => (

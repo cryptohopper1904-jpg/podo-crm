@@ -13,7 +13,7 @@ const dayLabel = (iso: string) => new Intl.DateTimeFormat("de-DE", { weekday: "s
 const dayLong = (iso: string) => new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
 
 /** Auswahl-Knopf: gewählt = getönte Fläche, kräftiger Rand und Häkchen (nicht nur Farbe), dazu aria-pressed */
-const choiceCls = (on: boolean) => cx("cursor-pointer rounded-xl font-semibold", on ? "bg-primary-soft text-primary-soft-text ring-2 ring-primary" : "border border-border-strong bg-surface hover:bg-surface-2");
+const choiceCls = (on: boolean) => cx("cursor-pointer rounded-xl font-semibold", on ? "bg-primary-soft text-primary-soft-text ring-2 ring-primary" : "border border-border-input bg-surface hover:bg-surface-2");
 
 /**
  * Öffentliche Terminanfrage in drei Schritten (Sie-Form, ältere Zielgruppe: Grundschrift 18 px, große Flächen).

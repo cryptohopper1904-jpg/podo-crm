@@ -228,7 +228,10 @@ function useKeyboardOpen(): boolean {
 const barItemCls = (active: boolean) =>
   cx(
     "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-2 text-xs font-semibold",
-    active ? "text-primary" : "text-muted",
+    // aktiv: nicht nur Farbe – Balken oben, fette Schrift und getönte Fläche hinter dem Symbol (WCAG 1.4.1)
+    active
+      ? "font-bold text-primary-soft-text before:absolute before:inset-x-3 before:top-0 before:h-1 before:rounded-b-full before:bg-primary [&>svg]:rounded-full [&>svg]:bg-primary-soft [&>svg]:px-3 [&>svg]:py-0.5 [&>svg]:box-content"
+      : "text-muted",
   );
 
 function MoreBadge({ n }: { n: number }) {

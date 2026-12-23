@@ -154,11 +154,11 @@ export default async function KassePage(props: PageProps<"/kasse">) {
             <Table label="Zahlungen seit dem letzten Abschluss" minWidth={520}>
               <thead>
                 <tr>
-                  <th>Zeit</th>
-                  <th>Rechnung</th>
-                  <th>Zahlart</th>
-                  <th className="hidden md:table-cell">TSE</th>
-                  <th className="text-right">Betrag</th>
+                  <th scope="col">Zeit</th>
+                  <th scope="col">Rechnung</th>
+                  <th scope="col">Zahlart</th>
+                  <th scope="col" className="hidden md:table-cell">TSE</th>
+                  <th scope="col" className="text-right">Betrag</th>
                 </tr>
               </thead>
               <tbody>
@@ -224,14 +224,14 @@ export default async function KassePage(props: PageProps<"/kasse">) {
         <Table>
           <thead>
             <tr>
-              <th>Z-Nr.</th>
-              <th>Buchungstag</th>
-              <th className="text-right">Bar</th>
-              <th className="text-right">Karte</th>
-              <th className="text-right">Gezählt</th>
-              <th className="text-right">Differenz</th>
-              <th>TSE</th>
-              <th />
+              <th scope="col">Z-Nr.</th>
+              <th scope="col">Buchungstag</th>
+              <th scope="col" className="text-right">Bar</th>
+              <th scope="col" className="text-right">Karte</th>
+              <th scope="col" className="text-right">Gezählt</th>
+              <th scope="col" className="text-right">Differenz</th>
+              <th scope="col">TSE</th>
+              <th scope="col" />
             </tr>
           </thead>
           <tbody>
@@ -340,11 +340,11 @@ async function ExternalRegisterSection({
             <Table>
               <thead>
                 <tr>
-                  <th>Tag</th>
+                  <th scope="col">Tag</th>
                   {VERMERK_METHODS.map(([, label]) => (
-                    <th key={label} className="text-right">{label}</th>
+                    <th scope="col" key={label} className="text-right">{label}</th>
                   ))}
-                  <th className="text-right">Summe</th>
+                  <th scope="col" className="text-right">Summe</th>
                 </tr>
               </thead>
               <tbody>
@@ -363,11 +363,11 @@ async function ExternalRegisterSection({
           <Table>
             <thead>
               <tr>
-                <th>Datum</th>
-                <th>Rechnung</th>
-                <th>Zahlart</th>
-                <th className="text-right">Betrag</th>
-                <th>Bon-Nr. Praxiskasse</th>
+                <th scope="col">Datum</th>
+                <th scope="col">Rechnung</th>
+                <th scope="col">Zahlart</th>
+                <th scope="col" className="text-right">Betrag</th>
+                <th scope="col">Bon-Nr. Praxiskasse</th>
               </tr>
             </thead>
             <tbody>

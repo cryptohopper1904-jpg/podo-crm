@@ -63,7 +63,7 @@ export default async function DeductionsPage(props: PageProps<"/verordnungen/abs
         ) : (
           <Table label="Absetzungen" minWidth={960}>
             <thead>
-              <tr><th>Datum</th><th>Person · Verordnung</th><th>Betrag</th><th>Code · Grund</th><th>Status</th>{canEdit ? <th>Bearbeiten</th> : <th>Notiz</th>}</tr>
+              <tr><th scope="col">Datum</th><th scope="col">Person · Verordnung</th><th scope="col">Betrag</th><th scope="col">Code · Grund</th><th scope="col">Status</th>{canEdit ? <th scope="col">Bearbeiten</th> : <th scope="col">Notiz</th>}</tr>
             </thead>
             <tbody>
               {rows.map((r) => (

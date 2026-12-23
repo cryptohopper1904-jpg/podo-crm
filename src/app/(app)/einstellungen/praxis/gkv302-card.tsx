@@ -43,7 +43,7 @@ export async function Gkv302Card({ org, readOnly, support }: { org: string; read
       </p>
       {s.kotr.length ? (
         <Table label="Hinterlegte Kostenträgerdateien" minWidth={720}>
-          <thead><tr><th>Kassenart</th><th>Datei</th><th>Gültig ab</th><th>Einträge</th><th>Hochgeladen</th><th><span className="sr-only">Aktion</span></th></tr></thead>
+          <thead><tr><th scope="col">Kassenart</th><th scope="col">Datei</th><th scope="col">Gültig ab</th><th scope="col">Einträge</th><th scope="col">Hochgeladen</th><th scope="col"><span className="sr-only">Aktion</span></th></tr></thead>
           <tbody>
             {s.kotr.map((k) => (
               <tr key={k.kassenart}>

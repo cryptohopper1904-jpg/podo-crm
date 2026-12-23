@@ -53,12 +53,12 @@ export default async function ReminderSettingsPage() {
           <Table label="Letzte Erinnerungen">
             <thead>
               <tr>
-                <th>Zeit</th>
-                <th>Art</th>
-                <th>Person</th>
-                <th>Kanal</th>
-                <th>Status</th>
-                <th>Detail</th>
+                <th scope="col">Zeit</th>
+                <th scope="col">Art</th>
+                <th scope="col">Person</th>
+                <th scope="col">Kanal</th>
+                <th scope="col">Status</th>
+                <th scope="col">Detail</th>
               </tr>
             </thead>
             <tbody>

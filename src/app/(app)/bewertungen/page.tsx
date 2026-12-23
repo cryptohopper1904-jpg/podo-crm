@@ -15,7 +15,7 @@ export const metadata = { title: "Bewertungen" };
 function Stars({ n }: { n: number | null }) {
   if (n === null) return <span className="text-muted">–</span>;
   return (
-    <span className="inline-flex" aria-label={`${n} von 5 Sternen`}>
+    <span className="inline-flex" role="img" aria-label={`${n} von 5 Sternen`}>
       {[1, 2, 3, 4, 5].map((i) => (
         <Star key={i} size={16} aria-hidden className={i <= n ? "fill-current text-warn-soft-text" : "text-border-strong"} />
       ))}
