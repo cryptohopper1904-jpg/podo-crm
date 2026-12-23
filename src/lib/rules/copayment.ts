@@ -4,8 +4,10 @@
  *
  * Grundlage ist der Preis-Snapshot (`priceSnapshot` in ./prescription.ts): je Zeile der 10-%-Anteil laut Spalte „davon
  * Zuzahlung (nachrichtlich)“ der Anlage 2 (`copayCents`, `null` = Position ohne Zuzahlung, z. B. 78530) und die
- * gedeckelte Pauschale von 10 € je Verordnung (`flatFeeCents`) – SGB V § 61 Satz 3, § 32 Abs. 2; Vertrag § 8 Abs. 1–2.
+ * gedeckelte Pauschale je Verordnung (`flatFeeCents`): 10 €, bei erstem Behandlungstag ab 01.01.2027 15 € – SGB V § 61
+ * Satz 3 (i. d. F. BGBl. 2026 I Nr. 228), § 32 Abs. 2; Vertrag § 8 Abs. 1–2 (Quellen: ./copayment-flat.ts).
  */
+import { COPAYMENT_FLAT_CENTS_UNTIL_2026 } from "./copayment-flat";
 import type { PriceSnapshot } from "./prescription";
 
 /** Zahlarten der Zuzahlung (sofort erhalten, kein Zahlungslink): Bar/Karte sind Kassenvorgänge (TSE bzw. Praxiskasse) */
@@ -18,6 +20,17 @@ export type CopaymentReceiptMethod = (typeof COPAYMENT_RECEIPT_METHODS)[number];
  */
 export const COPAYMENT_LEGAL_NOTE =
   "Gesetzliche Zuzahlung nach § 32 Abs. 2 i. V. m. § 61 SGB V (10 % der Kosten zzgl. 10 € je Verordnung); Quittung nach § 61 Satz 4 SGB V. Umsatzsteuerfrei nach § 4 Nr. 14 Buchst. a UStG.";
+
+/**
+ * Pflichthinweis mit der Pauschale DIESER Verordnung (10 € bzw. bei erstem Behandlungstag ab 01.01.2027 15 €,
+ * `copaymentFlatCents`). Der Wortlaut wird beim Ausstellen in der Momentaufnahme des Belegs festgeschrieben
+ * (invoices.issued_snapshot.copaymentNote) – Belege ohne diese Angabe (ausgestellt vor der Umstellung) behalten
+ * unverändert `COPAYMENT_LEGAL_NOTE` (10 €). Für 1000 Cent ist der Wortlaut identisch mit `COPAYMENT_LEGAL_NOTE`.
+ */
+export function copaymentLegalNote(flatNominalCents: number = COPAYMENT_FLAT_CENTS_UNTIL_2026): string {
+  const eurText = Number.isInteger(flatNominalCents / 100) ? String(flatNominalCents / 100) : (flatNominalCents / 100).toFixed(2).replace(".", ",");
+  return `Gesetzliche Zuzahlung nach § 32 Abs. 2 i. V. m. § 61 SGB V (10 % der Kosten zzgl. ${eurText} € je Verordnung); Quittung nach § 61 Satz 4 SGB V. Umsatzsteuerfrei nach § 4 Nr. 14 Buchst. a UStG.`;
+}
 
 export type CopaymentBreakdown = {
   /** 10-%-Anteil je Position (nur zuzahlungspflichtige Positionen mit Betrag > 0), Reihenfolge wie im Snapshot */

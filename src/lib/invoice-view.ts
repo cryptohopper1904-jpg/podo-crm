@@ -68,8 +68,9 @@ export const isCopaymentDoc = (inv: { kind: string }, cancelsKind?: string | nul
  * Steuer-/Rechtshinweise auf dem Beleg – PDF und Browser-Ansicht einheitlich: Zuzahlungsquittung (und ihr Storno) nur der
  * Zuzahlungshinweis (§ 32/§ 61 SGB V, § 4 Nr. 14 UStG – auch bei Kleinunternehmer:innen), sonst § 19 bzw. § 4 Nr. 14.
  */
-export function taxNotes(o: { smallBusiness: boolean }, inv: { kind: string }, lines: readonly { vatRate: number; inTreatment?: boolean | null }[], opts: { cancelsKind?: string | null; smallBusinessNote: string }): string[] {
-  if (isCopaymentDoc(inv, opts.cancelsKind)) return [COPAYMENT_LEGAL_NOTE];
+export function taxNotes(o: { smallBusiness: boolean }, inv: { kind: string }, lines: readonly { vatRate: number; inTreatment?: boolean | null }[], opts: { cancelsKind?: string | null; smallBusinessNote: string; copaymentNote?: string | null }): string[] {
+  // Wortlaut wie beim Ausstellen festgeschrieben (15 € ab erstem Behandlungstag 01.01.2027); frühere Belege: 10 €
+  if (isCopaymentDoc(inv, opts.cancelsKind)) return [opts.copaymentNote || COPAYMENT_LEGAL_NOTE];
   const out: string[] = [];
   if (o.smallBusiness) out.push(opts.smallBusinessNote);
   if (hasExemptNote(o, inv, lines)) out.push(vatExemptNote(lines));

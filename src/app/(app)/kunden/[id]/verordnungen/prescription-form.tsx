@@ -390,7 +390,7 @@ export function PrescriptionForm({
             </Button>
           </div>
           <p className="text-xs text-muted">
-            Preise aus der bundeseinheitlichen Vergütungsliste Podologie (Anlage 2, nach Behandlungsdatum). Zuzahlung: 10 % je Behandlungstag (ab 18, ohne gültige Befreiung) + 10 € je Verordnung; endgültig beim Setzen auf „abrechnungsreif“.
+            Preise aus der bundeseinheitlichen Vergütungsliste Podologie (Anlage 2, nach Behandlungsdatum). Zuzahlung: 10 % je Behandlungstag (ab 18, ohne gültige Befreiung) + 10 € je Verordnung (ab erstem Behandlungstag 01.01.2027: 15 €); endgültig beim Setzen auf „abrechnungsreif“.
           </p>
         </div>
       </Card>

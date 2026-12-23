@@ -23,6 +23,7 @@ Abschnitt im Code-Kommentar und in der Tabelle unten. Was nicht sicher belegt is
 | ANRV | Vereinbarung gemäß § 293 Abs. 4 und 7 SGB V über eine zentrale Arztnummernvergabe vom 17.10.2018 | https://www.kbv.de/documents/infothek/rechtsquellen/weitere-vertraege/praxen/arzt-und-betriebsstaettennummer/ANRV-Vereinbarung.pdf | § 4 |
 | TA1 | Technische Anlage zum Vertrag über den Datenaustausch (Anlage 6 BMV-Ä), Version 1.23 vom 03.06.2024 | https://www.gkv-datenaustausch.de/media/dokumente/leistungserbringer_1/aerzte/technische_anlagen___archiv/20240603_TA1_23.pdf | Abschnitt 4.4.1, Feld 6/6.2.1 |
 | SGB V | §§ 32 Abs. 2, 61 Satz 3, 62 SGB V | https://www.gesetze-im-internet.de/sgb_5/ | Wortlaut |
+| GKV-BStabG | GKV-Beitragssatzstabilisierungsgesetz vom 24.07.2026, BGBl. 2026 I Nr. 228 (ausgegeben 29.07.2026): Art. 1 Nr. 23 fasst § 61 SGB V neu („Bei Heilmitteln … beträgt die Zuzahlung 10 Prozent der Kosten sowie 15 Euro je Verordnung“), Art. 8 Abs. 2: in Kraft am 1. Januar 2027 | https://www.recht.bund.de/bgbl/1/2026/228/VO.html | Art. 1 Nr. 23, Art. 8 (PDF, gelesen am 23.12.2026) |
 | ICD-10-GM | BfArM ICD-10-GM 2026, Block E10–E14 | https://klassifikationen.bfarm.de/icd-10-gm/kode-suche/htmlgm2026/block-e10-e14.htm | 4. und 5. Stelle |
 
 Nicht lesbar war keines der vorgegebenen Dokumente. Nicht ausgewertet: ältere Fassungen der Anlage 2 (Preise vor dem
@@ -48,9 +49,9 @@ und die KBV-Richtlinie zur Vergabe der Betriebsstättennummer.
 | ICD-10 NF/QF | keine Schlüsselliste belegt → nur Format | – | – |
 | Positionen ↔ Diagnosegruppe | 78010–78040 nur DF/NF/QF; 78100–78620 nur UI; 78210–78400 nur VO bis 30.09.2025, 78610/78620 ab 01.10.2025 | Anlage 2 § 2 Abs. 2 Buchst. a–d | `positionFits` |
 | Hausbesuch | 79933/79934 nur mit „Hausbesuch: ja“ auf der VO | Anlage 3 Buchst. c; Anlage 2 § 2 Abs. 2 Buchst. e | `anlage3Findings` |
-| Zuzahlung | 10 % der Kosten + 10 € je Verordnung, höchstens die Kosten; die Gebühr wird dafür gedeckelt (Gebühr = min(10 €, Kosten − 10-%-Anteil)), sodass Zuzahlung = Anteil + Gebühr gilt (z. B. nur 78030 zu 3,47 €: 0,35 € + 3,12 €) | SGB V § 61 Satz 3, § 32 Abs. 2; Vertrag § 8 Abs. 1 | `priceSnapshot` |
+| Zuzahlung | 10 % der Kosten + Gebühr je Verordnung (10 €, **bei erstem Behandlungstag ab 01.01.2027 15 €**), höchstens die Kosten; die Gebühr wird dafür gedeckelt (Gebühr = min(10 € bzw. 15 €, Kosten − 10-%-Anteil)), sodass Zuzahlung = Anteil + Gebühr gilt (z. B. nur 78030 zu 3,47 €: 0,35 € + 3,12 €) | SGB V § 61 Satz 3 (ab 01.01.2027 i. d. F. GKV-BStabG), § 32 Abs. 2; Vertrag § 8 Abs. 1 | `priceSnapshot`, `copaymentFlatCents` |
 | 10-%-Anteil | nach dem Alter am **Behandlungstag** (ab Vollendung des 18. Lebensjahres) | Vertrag § 8 Abs. 2 Satz 1–2 | `priceSnapshot` |
-| 10 € Verordnungsblattgebühr | nach dem **ersten Behandlungstag**; nur, wenn für diesen Tag ein Preis hinterlegt ist | Vertrag § 8 Abs. 2 Satz 3 | `priceSnapshot` |
+| Verordnungsblattgebühr (10 € / 15 €) | nach dem **ersten Behandlungstag**: er entscheidet, ob sie anfällt (Alter, Befreiung) und wie hoch sie ist – bis 31.12.2026 10 €, ab 01.01.2027 15 €. Ausstellungsdatum der Verordnung und Erfassungszeitpunkt spielen keine Rolle; das Gesetz enthält für § 61 keine Übergangsregel. Nur, wenn für diesen Tag ein Preis hinterlegt ist. Details: Abschnitt „Zuzahlung ab 01.01.2027“ | Vertrag § 8 Abs. 2 Satz 3; GKV-BStabG Art. 1 Nr. 23, Art. 8 Abs. 2 | `priceSnapshot`, `copaymentFlatCents` (`src/lib/rules/copayment-flat.ts`) |
 | Zuzahlung je Snapshot-Zeile | `null` = Position ohne Zuzahlung laut Anlage 2 (78220, 78530); `0` = befreit bzw. unter 18 | Anlage 2 § 2/§ 3 (Spalte „davon Zuzahlung (nachrichtlich)“) | `SnapshotLine.copayCents` |
 | Doppelte Positionen | gleiche Positionsnummer mehrfach auf der VO → beim Speichern zusammengefasst (Einheiten addiert) | Review PR #111 Runde 2 | `mergePositions` |
 | „In Behandlung“ | bei mit PodoHero erfassten VOs nur durch die erste dokumentierte Einheit (`statusAfterUnit`), nicht per Statuswechsel; „anderswo begonnen“ gilt nur für Übernahmen/Altbestand | Beginnfrist HeilM-RL § 15; Review PR #111 Runde 2 S-1 | `canTransition`, `evaluatePrescription` |
@@ -262,6 +263,55 @@ Beim Planen: zuerst „gewählte Verordnung nicht mehr buchbar“, sonst Termin 
 Verordnung (GKV-Versicherte) → Hinweis (ohne `medical.read` ohne Datumsangaben); Termine über die Restmenge hinaus →
 Erinnerung an die Folgeverordnung.
 
+## Zuzahlung ab 01.01.2027: 15 € je Verordnung
+
+**Rechtslage (Primärquellen, gelesen am 23.12.2026):**
+
+- GKV-Beitragssatzstabilisierungsgesetz vom 24.07.2026, **BGBl. 2026 I Nr. 228** (https://www.recht.bund.de/bgbl/1/2026/228/VO.html), Art. 1 Nr. 23 – neuer
+  § 61 Satz 3 SGB V: „Bei Heilmitteln, häuslicher Krankenpflege und außerklinischer Intensivpflege […] beträgt die
+  Zuzahlung 10 Prozent der Kosten sowie 15 Euro je Verordnung.“ Art. 8 Abs. 2: Nr. 23 tritt am 1. Januar 2027 in Kraft.
+  Eine Übergangsregel für § 61 enthält das Gesetz nicht. § 62 (Belastungsgrenze) und § 32 Abs. 2 (unter 18) sind
+  unverändert; die Quittungspflicht bleibt § 61 Satz 4.
+- Vertrag Podologie § 8 Abs. 2 (Lesefassung 17.06.2025): „Für die Zuzahlungspflicht in Höhe von 10 % der Heilmittelkosten
+  ist der Zeitpunkt der Leistungserbringung ausschlaggebend. Für die Zahlung der Verordnungsblattgebühr ist der erste
+  Behandlungstag der Verordnung maßgebend.“ § 8 Abs. 1 verweist dynamisch auf § 61 Satz 3 SGB V.
+- Gleichlautend die Anlage 2 Physiotherapie ab 01.01.2027 (GKV-Spitzenverband, 25.11.2026): „Für den verordnungsbezogenen
+  Zuzahlungsbetrag (Verordnungsblattgebühr) nach § 61 Satz 3 SGB V ist der Tag der erstmaligen Inanspruchnahme der
+  verordneten Leistung maßgeblich. Ab dem 01.01.2027 beträgt die Zuzahlung 15 Euro je Verordnung sowie 10% der Kosten
+  der erbrachten Heilmittel.“
+
+**Umsetzung:**
+
+| Fall | Gebühr je Verordnung |
+|---|---|
+| Verordnung vom 22.12.2026, erste Behandlung 04.01.2027 | 15 € |
+| erste Behandlung 29.12.2026, weitere im Januar | 10 € |
+| erste Behandlung 31.12.2026 / 01.01.2027 | 10 € / 15 € |
+| Kosten unter Anteil + Gebühr (z. B. 4 × 78030 = 14,28 €, Anteil 1,44 €) | gedeckelt: 12,84 € (2026: 10 €) |
+| am ersten Behandlungstag unter 18 oder befreit | 0 € |
+
+- Eine Stelle für den Betrag: `copaymentFlatCents(ersterBehandlungstag)` in `src/lib/rules/copayment-flat.ts`
+  (Stichtag `COPAYMENT_FLAT_CHANGE_DATE = "2027-01-01"`). `priceSnapshot` und der § 302-Export (`pauschaleFuerFall`,
+  docs/GKV-302.md) verwenden sie. Regelwerk: `podo-2026-12-anlage3-2025-06-zz2027`. Keine Migration: gespeicherte
+  Snapshots (`flatFeeCents`) bleiben gültig.
+- **Schätzung vor der ersten Behandlung:** Sie nimmt „Beginn heute“ an. Liegt der späteste Behandlungsbeginn („Beginn
+  bis“) im neuen Jahr und ist heute noch 2026, zeigen Akte und Speichern-Meldung den Hinweis, dass bei Beginn ab
+  01.01.2027 15 € gelten (`copaymentFlatChangeNote`). Wurde vorab mit 10 € quittiert und beginnt die Behandlung erst
+  2027, bleiben 5 € offen (Restquittung).
+- **Zuzahlungsquittung:** Die Zeile „Zuzahlung je Verordnung (Verordnungsblattgebühr)“ trägt den Betrag der Verordnung.
+  Der Rechtshinweis („… 10 % der Kosten zzgl. 10 € bzw. 15 € je Verordnung …“) wird beim Ausstellen im Wortlaut in der
+  Momentaufnahme des Belegs festgeschrieben (`issued_snapshot.copaymentNote`); der Stornobeleg übernimmt den Wortlaut
+  des Originals. Belege ohne diese Angabe (vor der Umstellung ausgestellt) zeigen unverändert den bisherigen Wortlaut
+  mit 10 €.
+
+**Offen:**
+
+- Für die Podologie gibt es (Stand 23.12.2026) kein eigenes Dokument des GKV-Spitzenverbands mit dem Betrag 15 €; er
+  folgt aus dem Gesetz und § 8 des Vertrags. Die Aussage „es zählt der erste Behandlungstag, nicht das Datum auf der
+  Verordnung“ ist für die Podologie nur über den Vertragswortlaut belegt, für die Physiotherapie ausdrücklich.
+- Ob die Podologie-Preise (Anlage 2) zum 01.01.2027 steigen, ist nicht geprüft; hinterlegt ist der Stand ab 01.07.2026.
+- Technische Anlage 1 zu § 302: siehe docs/GKV-302.md, Abschnitt 2 „Auslegungen“.
+
 ## Offene Punkte (fachlich prüfen)
 
 1. **Werktage** in Vertrag § 7 Abs. 6: PodoHero zählt Montag–Samstag ohne Feiertage (eher streng). Ob Samstage und
@@ -283,7 +333,7 @@ Erinnerung an die Folgeverordnung.
 10. **UI-Begründungsfeld** (Lokalisation des Zehs, Anlage 3 Buchst. o2) ist noch nicht abgebildet. Das Bestätigungsfeld
     (Unterschrift je Behandlung, Buchst. o) ist seit Paket B umgesetzt.
 11. Kalender-Badge „VO“ am Termin: noch nicht umgesetzt (optional).
-12. **Pauschale bei 18. Geburtstag im Behandlungszeitraum**: Ist die 10-€-Verordnungsblattgebühr fällig, wenn die Person
+12. **Pauschale bei 18. Geburtstag im Behandlungszeitraum**: Ist die Verordnungsblattgebühr (10 € / 15 €) fällig, wenn die Person
     erst nach dem ersten Termin 18 wird? Aktuell ist der erste Behandlungstag maßgeblich (Vertrag § 8 Abs. 2 Satz 3).
 13. **Wiederaufnahme aus „Frist überschritten“**: PodoHero erlaubt sie mit Begründung (z. B. Beginn rechtzeitig, aber nicht
     erfasst) und zählt die 12-Wochen-Frist ab der Wiederaufnahme. Ob Kassen das so akzeptieren, ist nicht belegt – die

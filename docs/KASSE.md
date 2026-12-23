@@ -112,7 +112,7 @@ gesperrt (`FOR SHARE`), sodass nie eine PodoHero-Zahlung „zwischen“ Prüfung
    Praxiskasse eintragen.
 3. **Abends:** Z-Bon der Praxiskasse mit den Tagessummen unter „Kassenvermerke“ abgleichen.
 
-**Zuzahlung zur Heilmittelverordnung (GKV, ab Paket B):** Die Zuzahlung (10 % + 10 € je Verordnung) wird an der
+**Zuzahlung zur Heilmittelverordnung (GKV, ab Paket B):** Die Zuzahlung (10 % + 10 € je Verordnung, bei erstem Behandlungstag ab 01.01.2027 15 €) wird an der
 Verordnung als **Zuzahlungsquittung** (Beleg ZZ) erfasst – mit derselben Zahlungslogik wie jede Quittung: bei aktiver
 eigener Praxiskasse als Vermerk mit Bon-Nr. (erst in der Praxiskasse als Zahlung auf Beleg buchen, dann hier vermerken),
 sonst als PodoHero-Kassenvorgang mit TSE im nächsten Z-Bon. Kein USt-Ausweis (gesetzliche Zuzahlung, § 32 Abs. 2 /
