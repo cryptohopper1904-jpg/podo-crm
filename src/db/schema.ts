@@ -650,7 +650,7 @@ export const prescriptions = pgTable("prescriptions", {
   /** Behandlungseinheiten je Position (Anlage 2), z. B. [{ position: "78020", label: "Podologische Behandlung (groß)", units: 6 }] */
   positions: jsonb("positions").$type<{ position?: string; label: string; units: number }[]>().notNull().default([]),
   therapyReportRequested: boolean("therapy_report_requested").notNull().default(false),
-  /** Zuzahlung erhalten (10 € + 10 %) */
+  /** Zuzahlung der Verordnung in Cent (10 % + Pauschale je Verordnung: 10 €, ab erstem Behandlungstag 01.01.2027 15 €) */
   copaymentCents: integer("copayment_cents"),
   copaymentPaidAt: timestamp("copayment_paid_at", { withTimezone: true }),
   /** erhaltener Betrag und Zahlungsart (cash | card | transfer | other) – Vorbereitung Zuzahlungsquittung (Paket B) */

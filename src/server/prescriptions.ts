@@ -38,6 +38,7 @@ import {
   type PriceSnapshot,
 } from "@/lib/rules/prescription";
 import { INSURED_STATUS, normalizeId } from "@/lib/rules/gkv-ids";
+import { copaymentFlatChangeNote } from "@/lib/rules/copayment-flat";
 import { collectedCents, copaymentDue, copaymentReceiptsFor, legacyCopayment, type CopaymentReceiptRow } from "./copayments";
 import { missingSignatureCounts, signatureRequired } from "./signatures";
 import { reportOrdered, reportsFor, therapyReportDate } from "./therapy-reports";
@@ -448,6 +449,9 @@ export async function savePrescription(
     // Runde 4 nur einmal je Tag (priceSnapshot), gleiche Tage würden die Zuzahlung zu niedrig schätzen
     const estimate = priceSnapshot({ positions, treatmentDates: Array.from({ length: maxUnits }, (_, i) => addDaysIso(today, i)), birthDate: p.birthDate, exemptions: p.copaymentExemptions, computedOn: today, insurerIk: d.insurerIk });
     const warnings = [...check.warnings];
+    // Jahreswechsel 2026/2027: die Schätzung nimmt „Beginn heute“ an (10 € je Verordnung); beginnt die Behandlung erst
+    // ab 01.01.2027, sind es 15 € (erster Behandlungstag maßgeblich) – nur vor der ersten Behandlung (nicht bei Korrektur)
+    const flatChangeNote = estimate.flatFeeCents > 0 || !estimate.complete ? copaymentFlatChangeNote(today, startDeadline(d.issuedAt, d.urgent)) : null;
     if (!cost.complete) warnings.push("Für mindestens eine Position gibt es keinen Preis in der Vergütungsliste Podologie (Anlage 2) – Zuzahlung bitte prüfen.");
     const exemption = exemptOn(p.copaymentExemptions, today);
     if (d.copaymentExempt && !exemption) {
@@ -511,12 +515,14 @@ export async function savePrescription(
       }
       if (old.status !== "open" || used > 0) return { error: "Nach der ersten Behandlung ist die Verordnung nicht mehr änderbar." };
       await tx.update(prescriptions).set(values).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id)));
+      if (flatChangeNote) warnings.push(`Hinweis: ${flatChangeNote}`);
       return { id: d.id, warnings, created: false };
     }
     const [row] = await tx
       .insert(prescriptions)
       .values({ ...values, ...(opts.origin ?? {}), organizationId: org, patientId: d.patientId, status: "open", createdBy: auth.user.id })
       .returning({ id: prescriptions.id });
+    if (flatChangeNote) warnings.push(`Hinweis: ${flatChangeNote}`);
     return { id: row.id, warnings, created: true };
   };
   const result = opts.tx ? await run(opts.tx) : await withOrg(org, run);

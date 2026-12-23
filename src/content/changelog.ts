@@ -25,7 +25,7 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "2026-12-23-c",
+    id: "2026-12-23-d",
     date: "2026-12-23",
     title: "Praxis-Alltag: Folgetermin nach der Doku, eigene Textbausteine, Terminzettel, Aufgaben",
     items: [
@@ -33,6 +33,16 @@ export const CHANGELOG: ChangelogEntry[] = [
       { tag: "neu", text: "Eigene Textbausteine für die Doku: Lege deine Formulierungen unter Einstellungen → Textbausteine an. In der Behandlungsdokumentation tippst du in ein Feld und fügst den Baustein über „Textbaustein einfügen“ ein. PodoHero bringt keine fertigen medizinischen Texte mit.", href: "/einstellungen/textbausteine" },
       { tag: "neu", text: "Terminzettel zum Mitgeben: Am Termin und in der Akte (Kommende Termine) findest du „Terminzettel drucken“ und „Kalenderdatei (.ics)“. Darauf stehen nur Name, Datum, Uhrzeit und deine Praxis – keine Leistung." },
       { tag: "neu", text: "Aufgaben auf „Heute“: Aufgaben anlegen, mit Fälligkeit versehen und abhaken. Über „Aufgabe“ in der Akte bekommt die Aufgabe einen Link zur Akte. Bitte keine Gesundheitsangaben in den Titel schreiben.", href: "/heute#aufgaben" },
+    ],
+  },
+  {
+    id: "2026-12-23-b",
+    date: "2026-12-23",
+    title: "Zuzahlung ab 2027: 15 € je Verordnung",
+    items: [
+      { tag: "neu", text: "Ab 01.01.2027 beträgt die Zuzahlung je Verordnung 15 € statt 10 € (maßgeblich ist der erste Behandlungstag). PodoHero rechnet das automatisch." },
+      { tag: "neu", text: "Beginnt eine Verordnung vom Dezember erst im Januar, siehst du in der Akte einen Hinweis: Die Schätzung rechnet noch mit 10 €, bei Beginn ab 01.01.2027 sind es 15 €." },
+      { tag: "verbessert", text: "Die Zuzahlungsquittung nennt den Betrag, der für diese Verordnung gilt. Bereits ausgestellte Quittungen bleiben unverändert." },
     ],
   },
   {

@@ -68,19 +68,25 @@ describe("Frequenz", () => {
 });
 
 describe("Zuzahlung", () => {
-  it("10 € + 10 % der Kosten", () => {
+  it("10 € + 10 % der Kosten (erster Behandlungstag bis 31.12.2026)", () => {
     const cost = remedyCostCents([{ units: 6, priceCents: 4250 }, { units: 6, priceCents: 1000 }]);
     expect(cost).toEqual({ cents: 31500, complete: true });
-    expect(copaymentCents(cost.cents)).toBe(1000 + 3150);
+    expect(copaymentCents(cost.cents, "2026-12-31")).toBe(1000 + 3150);
+  });
+  it("15 € + 10 % der Kosten ab erstem Behandlungstag 01.01.2027 (BGBl. 2026 I Nr. 228)", () => {
+    expect(copaymentCents(31500, "2027-01-01")).toBe(1500 + 3150);
+    expect(copaymentCents(31500, "2027-06-15")).toBe(1500 + 3150);
   });
   it("rundet kaufmännisch", () => {
-    expect(copaymentCents(3333)).toBe(1000 + 333);
-    expect(copaymentCents(3335)).toBe(1000 + 334);
+    expect(copaymentCents(3333, "2026-11-17")).toBe(1000 + 333);
+    expect(copaymentCents(3335, "2026-11-17")).toBe(1000 + 334);
   });
   it("befreit: Flag oder unter 18", () => {
-    expect(copaymentCents(30000, { exempt: true })).toBe(0);
-    expect(copaymentCents(30000, { ageYears: 17 })).toBe(0);
-    expect(copaymentCents(30000, { ageYears: 18 })).toBe(4000);
+    expect(copaymentCents(30000, "2026-11-17", { exempt: true })).toBe(0);
+    expect(copaymentCents(30000, "2026-11-17", { ageYears: 17 })).toBe(0);
+    expect(copaymentCents(30000, "2026-11-17", { ageYears: 18 })).toBe(4000);
+    expect(copaymentCents(30000, "2027-01-04", { ageYears: 18 })).toBe(4500);
+    expect(copaymentCents(30000, "2027-01-04", { exempt: true })).toBe(0);
   });
   it("meldet fehlende Preise", () => {
     expect(remedyCostCents([{ units: 6, priceCents: null }]).complete).toBe(false);

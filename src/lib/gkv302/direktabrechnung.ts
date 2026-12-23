@@ -22,7 +22,7 @@ import { Gkv302ValidierungsFehler } from "./fehler";
 import { istGueltigesIk } from "./ik";
 import type { DeepReadonly } from "./kotr-cache";
 import { KostentraegerVerzeichnis, KotrFehler, pruefeKotrDateiname, type Kostentraegerdatei } from "./kostentraeger";
-import { erzeugeNutzdatendatei, pruefeNutzdatendatei, ZUZAHLUNG_PAUSCHALE_CENT, type NutzdateiErgebnis } from "./nutzdatei";
+import { erzeugeNutzdatendatei, pruefeNutzdatendatei, type NutzdateiErgebnis } from "./nutzdatei";
 import { VERORDNUNGSBESONDERHEIT, istGueltigesTarifkennzeichen, type Verordnungsart } from "./schluessel";
 import type { Abrechnungsfall, Gesamtrechnung, KostentraegerAbrechnung, Nutzdatendatei, Praxis, TaVersion } from "./typen";
 
@@ -291,7 +291,6 @@ function einzelDatei(praxis: Praxis, fall: Abrechnungsfall, kasseIk: string, ktI
     abrechnungsmonat: Number(datum.slice(5, 7)),
     rechnungsart: "1",
     zuzahlungProzent: ZUZAHLUNG_PROZENT,
-    zuzahlungPauschaleCent: ZUZAHLUNG_PAUSCHALE_CENT,
     leistungserbringer: [{ praxis, kostentraeger: [{ kostentraegerIk: ktIk, rechnungen: [{ kasseIk, rechnungsnummer: "PRUEF-1", rechnungsdatum: datum, verarbeitungskennzeichen: "01", faelle: [fall] }] }] }],
   };
 }
@@ -349,7 +348,6 @@ function bildeIntern(praxisDaten: DaPraxis, verordnungen: DaVerordnung[], kotr: 
       befreiungen: Array.isArray(v.patient.copaymentExemptions) ? (v.patient.copaymentExemptions as ErgaenzendeVerordnungsdaten["befreiungen"]) : [],
       verarbeitungskennzeichen: "01",
       zuzahlungProzent: ZUZAHLUNG_PROZENT,
-      zuzahlungPauschaleCent: ZUZAHLUNG_PAUSCHALE_CENT,
       // keine Umschlüsselung ZL → KH/KB: in der Erprobung nur Podolog:innen/Med. Fußpfleger:innen (ZL, 71/72, praxisModell)
     };
     const abb = bildeAbrechnungsfall("1", vo, pat, snapshot ?? [], ergaenzung);
@@ -389,7 +387,7 @@ function bildeIntern(praxisDaten: DaPraxis, verordnungen: DaVerordnung[], kotr: 
     const st: FallStatus = abweichungen.length ? "abweichung" : fehlend.length ? "fehlend" : "ok";
     let betraege: FallPruefung["betraege"] = null;
     if (st === "ok") {
-      const b = fallBetraege(abb.fall, ZUZAHLUNG_PROZENT, ZUZAHLUNG_PAUSCHALE_CENT, "01");
+      const b = fallBetraege(abb.fall, ZUZAHLUNG_PROZENT, undefined, "01");
       betraege = { bruttoCent: b.bruttoCent, zuzahlungCent: b.gesetzlicheZuzahlungCent, rechnungsbetragCent: b.bruttoCent - b.gesetzlicheZuzahlungCent - b.korrekturabzugCent };
     }
     return {
@@ -622,7 +620,6 @@ export function erzeugeTestpaket(
       abrechnungsmonat: monat,
       rechnungsart: "1",
       zuzahlungProzent: ZUZAHLUNG_PROZENT,
-      zuzahlungPauschaleCent: ZUZAHLUNG_PAUSCHALE_CENT,
       leistungserbringer: [{ praxis, kostentraeger }],
     };
     // doppelte Absicherung: Prüfstufen der Bibliothek über die ganze Datei

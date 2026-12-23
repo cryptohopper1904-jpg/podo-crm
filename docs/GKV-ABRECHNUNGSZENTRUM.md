@@ -140,7 +140,7 @@ Export kennt, muss sie ignorieren oder neu zuordnen. Spalten werden künftig nur
 | 45 | Personennummer | Ganzzahl | Patientennummer der Praxis |
 | 46 | Kassenanteil EUR | Betrag | Heilmittelkosten − Zuzahlung (leer ohne Heilmittelkosten) |
 | 47 | Zuzahlung 10 % EUR | Betrag | 10-%-Anteil laut Snapshot |
-| 48 | Verordnungsblattgebühr EUR | Betrag | 10 € bzw. gedeckelt (Vertrag § 8 Abs. 2) |
+| 48 | Verordnungsblattgebühr EUR | Betrag | 10 €, bei erstem Behandlungstag ab 01.01.2027 15 € (§ 61 Satz 3 SGB V i. d. F. BGBl. 2026 I Nr. 228; Vertrag § 8 Abs. 2 Satz 3), bzw. gedeckelt auf Heilmittelkosten − 10-%-Anteil |
 | 49 | Therapiebericht Datum | Datum | Berichtsdatum (78530), falls Bericht vorhanden |
 | 50 | Behandlungen ohne Unterschrift | Ganzzahl | Anzahl Behandlungseinträge ohne Unterschrift/Papier-Vermerk |
 | 51 | Leistungsnachweis (Datei) | Text | Pfad im ZIP, leer wenn nicht erzeugt |
