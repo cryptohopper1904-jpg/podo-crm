@@ -265,9 +265,9 @@ export default async function TodayPage(props: PageProps<"/heute">) {
               </p>
               <ul className="flex flex-col gap-2 text-sm">
                 {openCollective.slice(0, 5).map((r) => (
-                  <li key={r.patientId} className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate">{r.name}</span>
-                    <span className="text-muted tabular-nums">
+                  <li key={r.patientId} className="flex flex-wrap items-center gap-x-3 border-b border-border pb-1 last:border-0">
+                    <span className="w-full min-w-0 truncate pt-2 font-medium">{r.name}</span>
+                    <span className="min-w-0 flex-1 text-muted tabular-nums">
                       {[
                         r.items ? `${r.items} Behandlung${r.items > 1 ? "en" : ""}` : null,
                         r.receiptCount ? `${r.receiptCount} Quittung${r.receiptCount > 1 ? "en" : ""}` : null,
