@@ -106,7 +106,7 @@ export default async function TeamSettings({ searchParams }: PageProps<"/einstel
         <Card>
           <CardTitle>Offene Einladungen</CardTitle>
           <p className="mb-3 text-sm text-muted">
-            Noch nicht bestätigt: Die Person wird Teammitglied, sobald sie sich anmeldet (neues Konto mit Startpasswort) bzw. die Einladung nach ihrer
+            Noch nicht bestätigt: Die Person wird Teammitglied, sobald sie sich mit dem Startpasswort anmeldet und ein eigenes Passwort festlegt (neues Konto) bzw. die Einladung nach ihrer
             Anmeldung annimmt (bestehendes Konto). Bis dahin hat sie keinen Zugriff; der Platz ist reserviert.
           </p>
           <ul className="flex flex-col divide-y divide-border">

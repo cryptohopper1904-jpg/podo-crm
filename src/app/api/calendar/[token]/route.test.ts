@@ -1,6 +1,6 @@
 /**
  * Kalender-Abo-Link (Sicherheitsprüfung M3): gültig nur mit der aktuellen Zufallskomponente der Person; alter Link
- * (vor Migration 0074) und verworfene Links → 404; Fehlversuche je Anschluss gedrosselt.
+ * (vor Migration 0074) und verworfene Links → 404; nur ungültige Anfragen werden je Anschluss gedrosselt.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
@@ -61,11 +61,14 @@ describe("GET /api/calendar/[token]", () => {
     expect((await call(calendarToken(UID, st.nonce!))).status).toBe(404);
   });
 
-  it("Fehlversuche je Anschluss: nach 20 in 10 Minuten 429 – auch für einen gültigen Link von dort", async () => {
+  it("Fehlversuche je Anschluss: nach 20 in 10 Minuten 429 – ein gültiger Link von dort geht weiter", async () => {
     const ip = "203.0.113.77";
     for (let i = 0; i < 20; i++) expect((await call("kaputt", ip)).status).toBe(404);
     expect((await call("kaputt", ip)).status).toBe(429);
-    expect((await call(calendarToken(UID, st.nonce!), ip)).status).toBe(429);
+    // richtige Form, falsche Signatur: ebenfalls gedrosselt
+    expect((await call(calendarToken(UID, newCalendarNonce()), ip)).status).toBe(429);
+    // gültiger Link vom selben Anschluss (z. B. Abrufserver eines Kalender-Dienstes) – beliebig oft
+    for (let i = 0; i < 25; i++) expect((await call(calendarToken(UID, st.nonce!), ip)).status).toBe(200);
     // anderer Anschluss unberührt
     expect((await call(calendarToken(UID, st.nonce!), "203.0.113.78")).status).toBe(200);
   });

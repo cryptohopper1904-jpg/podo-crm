@@ -8,6 +8,7 @@ import type { StripeEvent } from "@/integrations/stripe/types";
 import { freeSwitchProblem, SEAT_FREE_ROLES } from "@/lib/plans";
 import { readonlyExpiry } from "@/lib/readonly-expiry";
 import { hasRunningSubscription } from "@/lib/subscription-cancel";
+import { removeUnusedInviteAccount } from "./invite-accounts";
 import { countedPatients } from "./patient-limit";
 import { stopAutoDeletion } from "./readonly-expiry";
 
@@ -274,7 +275,12 @@ async function freeSwitchTx(
     .where(and(eq(memberships.organizationId, organizationId), eq(memberships.active, true), ne(memberships.userId, keepUserId), ne(memberships.role, "accountant")))
     .returning({ userId: memberships.userId });
   // offene Einladungen entfallen (Kostenlos-Tarif: eine Person) – sonst käme mit dem Bestätigen eine zweite dazu
-  await tx.delete(memberships).where(and(eq(memberships.organizationId, organizationId), eq(memberships.invitePending, true)));
+  const dropped = await tx
+    .delete(memberships)
+    .where(and(eq(memberships.organizationId, organizationId), eq(memberships.invitePending, true)))
+    .returning({ userId: memberships.userId, auto: memberships.inviteAuto });
+  // … samt der nur dafür angelegten, nie genutzten Konten (feste Reihenfolge der Zeilensperren)
+  for (const d of dropped.sort((a, b) => a.userId.localeCompare(b.userId))) await removeUnusedInviteAccount(tx, d.userId, d.auto);
   // Kalender-Abo-Links der deaktivierten Personen verwerfen (wie beim Sperren im Team)
   if (off.length) await tx.update(users).set({ calendarFeedNonce: null }).where(inArray(users.id, off.map((x) => x.userId)));
   const nowSec = Math.floor(Date.now() / 1000);

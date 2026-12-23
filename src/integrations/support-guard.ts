@@ -1,23 +1,33 @@
 /**
  * Support-Zugang (Plattform-Admin mit Freigabe, Scope „write“) und Schnittstellen: Der Support darf Verbindungen prüfen
- * und Einstellungen korrigieren, aber NICHT bestimmen, wohin Daten der Praxis fließen bzw. wer Ereignisse einliefern darf
- * (AppSec, niedrig). Gesperrt sind daher im Support-Modus:
- *  - Ziel-Adressen (baseUrl, SMTP-/IMAP-/POP3-Server und -Ports),
- *  - das Webhook-Token (neu erzeugen).
- * Die Inhaber:in ändert beides selbst.
+ * und einzelne Einstellungen korrigieren, aber NICHT bestimmen, wohin Daten oder Geld der Praxis fließen bzw. wer
+ * Ereignisse einliefern darf (AppSec). Gesperrt sind daher im Support-Modus:
+ *  - alle Geheimnisse (API-Schlüssel, Access-Token, Passwörter, webhookSecret, appSecret, Telefon-Geheimnis) – neu, ändern, löschen,
+ *  - Ziel-Adressen und Ziel-Kennungen (Server, Basis-URL, Händlercode, Phone-Number-ID, Verify-Token, Konto-/Standort-ID …),
+ *  - das Webhook-Token (neu erzeugen, ansehen) und die Adressen der Kalender-Abos.
+ * Die Inhaber:in ändert das selbst.
  */
+
+/** Ziel-Adressen: Eine Änderung verwirft außerdem (für alle) die hinterlegten Zugangsdaten. */
 export const TARGET_CONFIG_KEYS = ["baseUrl", "smtpHost", "imapHost", "pop3Host", "smtpPort", "pop3Port"] as const;
 
+/** Das Einzige, was der Support in der Konfiguration ändern darf. Neue Felder sind damit automatisch gesperrt (fail closed). */
+export const SUPPORT_EDITABLE_CONFIG_KEYS: readonly string[] = ["model", "sender"];
+
 export const SUPPORT_TARGET_MESSAGE =
-  "Im Support-Zugang können Ziel-Adressen (Server, Basis-URL) und das Webhook-Token nicht geändert werden. Bitte die Inhaberin bzw. den Inhaber diese Änderung selbst vornehmen lassen.";
+  "Im Support-Zugang können Zugangsdaten, Ziel-Adressen und Kennungen (z. B. Server, API-Schlüssel, Händlercode, Webhook-Token) nicht geändert werden. Bitte die Inhaberin bzw. den Inhaber diese Änderung selbst vornehmen lassen.";
 
 export function targetChanged(oldConfig: Record<string, unknown>, config: Record<string, unknown>): boolean {
   return TARGET_CONFIG_KEYS.some((k) => (oldConfig[k] ?? null) !== (config[k] ?? null));
 }
 
-/** Meldung, wenn die Änderung im Support-Modus nicht erlaubt ist, sonst null. */
-export function supportTargetProblem(input: { support: boolean; oldConfig: Record<string, unknown>; config: Record<string, unknown>; rotateWebhookToken: boolean }): string | null {
+/** Meldung, wenn die Änderung im Support-Modus nicht erlaubt ist, sonst null. `secretChanged`: Geheimnis eingegeben oder gelöscht. */
+export function supportTargetProblem(input: { support: boolean; oldConfig: Record<string, unknown>; config: Record<string, unknown>; secretChanged: boolean; rotateWebhookToken: boolean }): string | null {
   if (!input.support) return null;
-  if (targetChanged(input.oldConfig, input.config) || input.rotateWebhookToken) return SUPPORT_TARGET_MESSAGE;
+  if (input.secretChanged || input.rotateWebhookToken) return SUPPORT_TARGET_MESSAGE;
+  const keys = new Set([...Object.keys(input.oldConfig), ...Object.keys(input.config)]);
+  for (const k of keys) {
+    if (!SUPPORT_EDITABLE_CONFIG_KEYS.includes(k) && JSON.stringify(input.oldConfig[k] ?? null) !== JSON.stringify(input.config[k] ?? null)) return SUPPORT_TARGET_MESSAGE;
+  }
   return null;
 }

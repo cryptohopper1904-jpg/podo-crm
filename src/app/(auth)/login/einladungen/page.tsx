@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogoutForm } from "@/components/pwa/logout-form";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
-import { getSession } from "@/lib/auth/session";
+import { getSession, OWN_PASSWORD_PATH } from "@/lib/auth/session";
 import { dateDe } from "@/lib/format";
 import { pendingInvites } from "@/server/invites";
 import { logoutAction, respondInviteAction } from "../../actions";
@@ -21,6 +21,7 @@ export default async function InvitesPage() {
   if (!row.session.verified) redirect("/login/2fa");
   const invites = await pendingInvites(row.user.id);
   const hasPractice = !!row.session.organizationId;
+  const startPassword = row.user.mustChangePassword;
   return (
     <>
       <h1 className="font-display text-2xl font-semibold">Einladungen</h1>
@@ -32,6 +33,11 @@ export default async function InvitesPage() {
             Eine Praxis möchte dich in ihr Team aufnehmen. Erst wenn du annimmst, erhältst du dort Zugriff – und die Praxis sieht dich als Teammitglied.
             Kennst du die Praxis nicht, lehne ab.
           </p>
+          {startPassword ? (
+            <p className="mb-4 rounded-xl bg-warn-soft p-3 text-sm text-warn-soft-text">
+              Du nutzt noch das Startpasswort der Praxis. Annehmen geht erst, wenn du ein eigenes Passwort festgelegt hast. Lehnst du die letzte Einladung ab, wird dein Konto gelöscht.
+            </p>
+          ) : null}
           <ul className="flex flex-col gap-3">
             {invites.map((i) => (
               <li key={i.id} className="rounded-xl border border-border p-4">
@@ -40,11 +46,15 @@ export default async function InvitesPage() {
                   Rolle: {ROLE_LABELS[i.role as Role] ?? i.role} · eingeladen am {dateDe(i.createdAt)}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <form action={respondInviteAction}>
-                    <input type="hidden" name="id" value={i.id} />
-                    <input type="hidden" name="answer" value="accept" />
-                    <button type="submit" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover">Annehmen</button>
-                  </form>
+                  {startPassword ? (
+                    <Link href={OWN_PASSWORD_PATH} className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover">Eigenes Passwort festlegen</Link>
+                  ) : (
+                    <form action={respondInviteAction}>
+                      <input type="hidden" name="id" value={i.id} />
+                      <input type="hidden" name="answer" value="accept" />
+                      <button type="submit" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover">Annehmen</button>
+                    </form>
+                  )}
                   <form action={respondInviteAction}>
                     <input type="hidden" name="id" value={i.id} />
                     <input type="hidden" name="answer" value="decline" />

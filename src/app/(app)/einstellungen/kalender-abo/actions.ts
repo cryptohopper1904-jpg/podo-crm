@@ -39,7 +39,7 @@ export async function createFeedAction(_: FeedState, form: FormData): Promise<Fe
   if (form.get("avv") !== "on") return { error: "Bitte bestätige den Datenschutz-Hinweis (AVV)." };
   let id: string;
   try {
-    await checkUrl(parsed.data.url);
+    if (!auth.support) await checkUrl(parsed.data.url); // Support-Zugang: createCalendarFeed lehnt ab – ohne vorher aufzulösen
     id = await createCalendarFeed(auth, parsed.data);
   } catch (e) {
     return fail(e);
@@ -56,7 +56,7 @@ export async function updateFeedAction(_: FeedState, form: FormData): Promise<Fe
   const parsed = base.extend({ url: z.string().trim().max(2000).optional() }).safeParse(Object.fromEntries(form));
   if (!id.success || !parsed.success) return { error: parsed.success ? "Ungültige Eingabe." : parsed.error.issues[0]?.message };
   try {
-    if (parsed.data.url) await checkUrl(parsed.data.url);
+    if (parsed.data.url && !auth.support) await checkUrl(parsed.data.url);
     await updateCalendarFeed(auth, id.data, { ...parsed.data, url: parsed.data.url || null, active: form.get("active") === "on" });
   } catch (e) {
     return fail(e);

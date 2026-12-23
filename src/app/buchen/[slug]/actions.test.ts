@@ -1,19 +1,22 @@
 /** Öffentliche Buchung: Drosselung je Anschluss (clientKey) und zusätzlich je Praxis (AppSec, Punkt 9). */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const st = vi.hoisted(() => ({ ip: "198.51.100.1" as string | null, ua: "UA", slotChecks: 0, slug: "praxis-a" }));
+const st = vi.hoisted(() => ({ ip: "198.51.100.1" as string | null, ua: "UA", slotChecks: 0, slug: "praxis-a", slotOk: false, booked: 0 }));
 vi.mock("@/lib/auth/session", () => ({ requestMeta: vi.fn(async () => ({ ip: st.ip, userAgent: st.ua })) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/db", () => ({
-  db: { select: () => ({ from: () => ({ where: async () => [{ id: st.slug === "praxis-a" ? "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" : "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", slug: st.slug }] }) }) },
-  withOrg: vi.fn(),
+  db: { select: () => ({ from: () => ({ where: async () => [{ id: ({ "praxis-a": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "praxis-b": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } as Record<string, string>)[st.slug] ?? "cccccccc-cccc-4ccc-8ccc-cccccccccccc", slug: st.slug }] }) }) },
+  // Terminprüfung bestanden → Buchung (hier ohne Datenbank: nur zählen)
+  withOrg: vi.fn(async () => {
+    st.booked++;
+    return { ok: true, appointmentId: "a1" };
+  }),
 }));
 vi.mock("@/server/portal-booking", () => ({
   publicBookingAvailable: vi.fn(async () => true),
-  // Anfrage hat beide Drosselungen passiert → hier endet der Test-Durchlauf
   checkPublicSlot: vi.fn(async () => {
     st.slotChecks++;
-    return { ok: false, error: "kein Termin" };
+    return st.slotOk ? { ok: true, service: { id: "s1", name: "Fußpflege", durationMin: 30 }, cfg: {} } : { ok: false, error: "kein Termin" };
   }),
   clashes: vi.fn(),
   lockBooking: vi.fn(),
@@ -31,6 +34,8 @@ const TOO_MANY = /Zu viele Anfragen/;
 describe("bookAction – Drosselung", () => {
   beforeEach(() => {
     st.slotChecks = 0;
+    st.slotOk = false;
+    st.booked = 0;
   });
 
   it("je Anschluss 5 pro Stunde; IPv6 zählt je /64; ohne IP eigener Eimer je User-Agent mit halbem Limit", async () => {
@@ -54,18 +59,32 @@ describe("bookAction – Drosselung", () => {
     expect((await bookAction(undefined, form()))?.error).toBe("kein Termin");
   });
 
-  it("je Praxis 30 pro Stunde über alle Anschlüsse; andere Praxis unberührt", async () => {
+  it("je Praxis 30 Buchungen pro Stunde über alle Anschlüsse; andere Praxis unberührt", async () => {
     st.slug = "praxis-b";
-    let passed = 0;
+    st.slotOk = true;
     for (let i = 0; i < 40; i++) {
       st.ip = `203.0.113.${i + 1}`;
-      if ((await bookAction(undefined, form()))?.error === "kein Termin") passed++;
+      await bookAction(undefined, form());
     }
-    expect(passed).toBe(30);
+    expect(st.booked).toBe(30);
+    // danach endet die Anfrage schon vor der Terminprüfung
+    st.slotChecks = 0;
     st.ip = "203.0.113.200";
     expect((await bookAction(undefined, form()))?.error).toMatch(TOO_MANY);
+    expect(st.slotChecks).toBe(0);
     st.slug = "praxis-a";
     st.ip = "203.0.113.201";
-    expect((await bookAction(undefined, form()))?.error).toBe("kein Termin");
+    expect((await bookAction(undefined, form()))?.ok).toBeTruthy();
+  });
+
+  it("abgelehnte Zeiten zählen nicht: 40 Anfragen mit erfundenen Terminen sperren die Praxis nicht", async () => {
+    st.slug = "praxis-c";
+    for (let i = 0; i < 40; i++) {
+      st.ip = `192.0.2.${i + 1}`;
+      expect((await bookAction(undefined, form()))?.error).toBe("kein Termin");
+    }
+    st.slotOk = true;
+    st.ip = "192.0.2.200";
+    expect((await bookAction(undefined, form()))?.ok).toBeTruthy();
   });
 });

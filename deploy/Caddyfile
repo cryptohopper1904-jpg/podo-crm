@@ -3,15 +3,23 @@
 	# Cron-Routen ruft nur der Container „cron“ intern auf (http://app:3000) – von außen nicht erreichbar
 	@cron path /api/cron /api/cron/*
 	respond @cron 404
-	# Größe von Anfragen begrenzen, bevor sie die App erreichen: allgemein 26 MB (größter Upload 25 MB + Formularrahmen),
-	# öffentliche Formulare ohne Datei-Upload (Anmeldung, Online-Buchung, Anamnese, Kundenportal) 256 KB.
-	# Beide Regeln gelten nebeneinander – es greift die kleinere Grenze.
+	# Größe von Anfragen begrenzen, bevor sie die App erreichen (binäre Einheiten wie in der App: 1 MiB = 1.048.576 Byte):
+	#  - öffentliche Formulare ohne Datei-Upload (Anmeldung, Online-Buchung, Anamnese, Kundenportal): 256 KiB
+	#  - nur die Wege mit Datei-Upload: 26 MiB (größter Upload 25 MiB + Formularrahmen)
+	#  - alles andere: 1 MiB
+	# Server-Actions senden an die Adresse der Seite, auf der das Formular steht. Neuer Upload-Weg → hier, in
+	# Caddyfile.ip und install-subdomain.sh ergänzen (Abgleich mit dem Code: src/lib/deploy-upload-paths.test.ts).
 	@formulare path /login /login/* /buchen /buchen/* /anamnese /anamnese/* /portal /portal/*
+	@upload path /api/media /api/ai/voice-report /einstellungen/import /einstellungen/praxis /verordnungen/import /verordnungen/abrechnung/* /plattform/vertrieb/import
+	@uebrige not path /login /login/* /buchen /buchen/* /anamnese /anamnese/* /portal /portal/* /api/media /api/ai/voice-report /einstellungen/import /einstellungen/praxis /verordnungen/import /verordnungen/abrechnung/* /plattform/vertrieb/import
 	request_body @formulare {
-		max_size 256KB
+		max_size 256KiB
 	}
-	request_body {
-		max_size 26MB
+	request_body @upload {
+		max_size 26MiB
+	}
+	request_body @uebrige {
+		max_size 1MiB
 	}
 	reverse_proxy app:3000
 	header {

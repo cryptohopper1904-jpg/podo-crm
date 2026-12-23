@@ -59,3 +59,20 @@ describe("Drosselung: IPv6 je /64", () => {
     expect(clientKey({ ip: "2001:db8:1:2::7" })).toBe(clientKey({ ip: "2001:db8:1:2:ffff::9" }));
   });
 });
+
+describe("Kontingent: take/clear", () => {
+  it("take zählt nur zugelassene Versuche – das Fenster läuft trotz weiterer Versuche ab", () => {
+    const l = createRateLimiter({ windowMs: 1000, max: 2 });
+    expect([l.take("a", 0), l.take("a", 10), l.take("a", 20)]).toEqual([true, true, false]);
+    // laufend weiter versuchen: mit limited() bliebe der Schlüssel gesperrt
+    for (let t = 100; t < 1000; t += 100) expect(l.take("a", t)).toBe(false);
+    expect(l.take("a", 1005)).toBe(true);
+  });
+  it("clear setzt nur den einen Schlüssel zurück", () => {
+    const l = createRateLimiter({ windowMs: 1000, max: 1 });
+    l.take("a", 0);
+    l.take("b", 0);
+    l.clear("a");
+    expect([l.take("a", 1), l.take("b", 1)]).toEqual([true, false]);
+  });
+});

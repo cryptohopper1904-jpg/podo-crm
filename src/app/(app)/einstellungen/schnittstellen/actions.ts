@@ -70,6 +70,11 @@ export async function saveIntegrationAction(_: IntegrationState, form: FormData)
     else delete config[f.name];
   }
 
+  // Support-Zugang: Geheimnisse, Ziele, Kennungen und Webhook-Token nicht ändern (src/integrations/support-guard.ts) –
+  // vor der Adressprüfung, damit im Support-Modus auch keine Namensauflösung fremder Ziele ausgelöst wird
+  const supportProblem = supportTargetProblem({ support: !!auth.support, oldConfig, config, secretChanged, rotateWebhookToken: form.get("rotateWebhookToken") === "on" });
+  if (supportProblem) return { error: supportProblem };
+
   // SSRF-Schutz: frei wählbare Ziele müssen öffentliche https-Adressen bzw. Hosts sein
   try {
     if (typeof config.baseUrl === "string") config.baseUrl = (await assertPublicUrl(config.baseUrl)).toString().replace(/\/$/, "");
@@ -79,9 +84,6 @@ export async function saveIntegrationAction(_: IntegrationState, form: FormData)
   }
   // Ziel geändert → bisher hinterlegte Zugangsdaten verwerfen (sonst könnte man sie an einen fremden Server umleiten)
   const targetChanged = configTargetChanged(oldConfig, config);
-  // Support-Zugang: Ziele und Webhook-Token nicht umstellen (src/integrations/support-guard.ts)
-  const supportProblem = supportTargetProblem({ support: !!auth.support, oldConfig, config, rotateWebhookToken: form.get("rotateWebhookToken") === "on" });
-  if (supportProblem) return { error: supportProblem };
   if (targetChanged && existing?.secretEnc) {
     const fresh: Record<string, string> = {};
     for (const f of info.secretFields) {
@@ -93,8 +95,8 @@ export async function saveIntegrationAction(_: IntegrationState, form: FormData)
     secretChanged = true;
   }
 
-  // Webhook-Token für Anbieter ohne eigene Signatur (lexoffice, SMS, Telefonagent)
-  if (TOKEN_WEBHOOK_PROVIDERS.includes(info.provider) && (!secret.webhookToken || form.get("rotateWebhookToken") === "on")) {
+  // Webhook-Token für Anbieter ohne eigene Signatur (lexoffice, SMS, Telefonagent) – nicht im Support-Zugang erzeugen
+  if (!auth.support && TOKEN_WEBHOOK_PROVIDERS.includes(info.provider) && (!secret.webhookToken || form.get("rotateWebhookToken") === "on")) {
     secret.webhookToken = randomBytes(32).toString("base64url");
     secretChanged = true;
   }

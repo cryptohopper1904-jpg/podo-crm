@@ -56,7 +56,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await inv.respondToInvite(existing, open[0].id, false)).toBeNull();
   });
 
-  it("neues Konto: gleiches Ergebnis für die Praxis (ausstehend), aktiv mit der ersten Anmeldung", async () => {
+  it("neues Konto: gleiches Ergebnis für die Praxis (ausstehend), aktiv erst mit eigenem Passwort", async () => {
     const org = await paidOrg();
     const email = `neu-${sfx()}@example.org`;
     const r = await inv.inviteMember(org, { name: "Neue Kollegin", email, role: "reception", password: PW });
@@ -64,8 +64,19 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     // für die Praxis nicht von einem bestehenden Konto zu unterscheiden: ausstehend, nicht aktiv
     expect(await membership(org, r.userId)).toMatchObject({ active: false, invite_pending: true });
     expect((await fx.pool.query("select name from users where id = $1", [r.userId])).rows[0].name).toBe("Neue Kollegin");
-    expect(await inv.acceptAutoInvites(r.userId)).toEqual([org]);
+    // solange das Startpasswort gilt, das die Praxis kennt: weder automatisch noch ausdrücklich annehmbar
+    expect(await inv.acceptAutoInvites(r.userId)).toEqual([]);
+    expect(await inv.respondToInvite(r.userId, (await membership(org, r.userId)).id, true)).toBeNull();
+    expect(await membership(org, r.userId)).toMatchObject({ active: false, invite_pending: true });
+    await fx.pool.query("insert into sessions (id, user_id, verified, expires_at) values ($1,$3,true,now() + interval '1 hour'), ($2,$3,true,now() + interval '1 hour')", [`a-${r.userId}`, `b-${r.userId}`, r.userId]);
+    expect(await inv.setOwnPassword(r.userId, "neuer-hash", `a-${r.userId}`)).toEqual({ joined: [org] });
     expect(await membership(org, r.userId)).toMatchObject({ active: true, invite_pending: false, invite_auto: false });
+    const u = (await fx.pool.query("select must_change_password, password_hash, last_login_at from users where id = $1", [r.userId])).rows[0];
+    expect(u).toMatchObject({ must_change_password: false, password_hash: "neuer-hash", last_login_at: expect.any(Date) });
+    // andere Sitzungen (mit dem Startpasswort geöffnet) sind beendet, die eigene bleibt
+    expect((await fx.pool.query("select id from sessions where user_id = $1", [r.userId])).rows).toEqual([{ id: `a-${r.userId}` }]);
+    // zweites Mal geht nicht (kein Weg, ein eigenes Passwort ohne das alte zu ersetzen)
+    expect(await inv.setOwnPassword(r.userId, "x", `a-${r.userId}`)).toBeNull();
   });
 
   it("ablehnen und zurückziehen löschen die ausstehende Mitgliedschaft; aktive Mitglieder sind davon nicht betroffen", async () => {
@@ -90,6 +101,58 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await inv.respondToInvite(active, (await membership(org, active)).id, false)).toBeNull();
     expect((await membership(org, active)).active).toBe(true);
   });
+
+  const userExists = async (id: string) => (await fx.pool.query("select 1 from users where id = $1", [id])).rowCount === 1;
+  const invite = async (org: string, email = `konto-${sfx()}@example.org`) => {
+    const r = await inv.inviteMember(org, { name: "x x", email, role: "reception", password: PW });
+    if (!("ok" in r)) throw new Error(r.error);
+    return { userId: r.userId, email, membershipId: (await membership(org, r.userId)).id as string };
+  };
+
+  it("zurückziehen und ablehnen löschen ein nur dafür angelegtes, nie genutztes Konto mit", async () => {
+    const org = await paidOrg();
+    const a = await invite(org);
+    expect(await inv.revokeInvite(org, a.membershipId)).toEqual({ userId: a.userId });
+    expect(await userExists(a.userId)).toBe(false);
+    const b = await invite(org);
+    expect(await inv.respondToInvite(b.userId, b.membershipId, false)).toMatchObject({ organizationId: org, accountDeleted: true });
+    expect(await userExists(b.userId)).toBe(false);
+  });
+
+  it("Konto bleibt: schon angemeldet, weitere Mitgliedschaft oder bestehendes Konto", async () => {
+    const org = await paidOrg();
+    const other = await paidOrg();
+    // schon angemeldet
+    const used = await invite(org);
+    await fx.pool.query("update users set last_login_at = now() where id = $1", [used.userId]);
+    await inv.revokeInvite(org, used.membershipId);
+    expect(await userExists(used.userId)).toBe(true);
+    // zweite Praxis hat dieselbe Adresse eingeladen: bleibt, bis auch diese Einladung weg ist
+    const shared = await invite(org);
+    const second = await invite(other, shared.email);
+    expect(second.userId).toBe(shared.userId);
+    await inv.revokeInvite(org, shared.membershipId);
+    expect(await userExists(shared.userId)).toBe(true);
+    await inv.revokeInvite(other, second.membershipId);
+    expect(await userExists(shared.userId)).toBe(false);
+    // bestehendes Konto (nie angemeldet, aber nicht für eine Einladung angelegt)
+    const existing = await fx.user();
+    const mail = (await fx.pool.query("select email from users where id = $1", [existing])).rows[0].email as string;
+    const e = await invite(org, mail);
+    await inv.revokeInvite(org, e.membershipId);
+    expect(await userExists(existing)).toBe(true);
+  });
+
+  it("Einladungen je Praxis gedrosselt: 20 je Stunde, andere Praxis unberührt", async () => {
+    const org = await paidOrg();
+    for (let i = 0; i < inv.INVITES_PER_HOUR; i++) {
+      const x = await invite(org);
+      // zurückziehen macht das Kontingent nicht wieder frei
+      await inv.revokeInvite(org, x.membershipId);
+    }
+    expect(await inv.inviteMember(org, { name: "x x", email: `zuviel-${sfx()}@example.org`, role: "reception", password: PW })).toEqual({ error: expect.stringMatching(/Zu viele Einladungen/) });
+    await invite(await paidOrg());
+  }, 60_000);
 
   it("doppelte Einladung und bereits im Team: Hinweis nur zur eigenen Teamliste", async () => {
     const org = await paidOrg();

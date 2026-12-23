@@ -77,13 +77,13 @@ export async function insertAppointment(patientId: string, startsAt: Date): Prom
   }
 }
 
+/** Verbindungsoption für Testdaten, die Tarif/Abo-Felder einer Praxis direkt setzen (wie src/server/__tests__/db-fixtures.ts) */
+const BILLING_WRITE = "-c app.billing_write=on";
+
 /**
  * Abo-Felder der Demo-Praxis setzen (direkt in der DB) und eine Funktion zum Wiederherstellen zurückgeben.
  * Für „Abo kündigen“: eine Pseudo-Abo-ID „sub_mock_…“ läuft gegen StripeMock (ohne STRIPE_SECRET_KEY), nie gegen Stripe.
  */
-/** Verbindungsoption für Testdaten, die Tarif/Abo-Felder einer Praxis direkt setzen (wie src/server/__tests__/db-fixtures.ts) */
-const BILLING_WRITE = "-c app.billing_write=on";
-
 export async function setDemoBilling(patch: { plan: string; subscriptionStatus: string; stripeSubscriptionId: string | null }): Promise<() => Promise<void>> {
   // Testdaten: Abo-Felder sind geschützt (Trigger podo_org_billing_guard, Migration 0074) – nur mit app.billing_write
   const pool = new Pool({ connectionString: dbUrl(), max: 1, options: BILLING_WRITE });

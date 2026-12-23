@@ -213,11 +213,11 @@ main() {
   local started=1
   if [ "$DRY_RUN" = 1 ]; then
     run "${COMPOSE[@]}" up -d "${SERVICES[@]}"
-    run "${COMPOSE[@]}" up -d --force-recreate --no-deps backup cron
+    run "${COMPOSE[@]}" up -d --force-recreate --no-deps "${RECREATE[@]}"
   else
     "${COMPOSE[@]}" up -d "${SERVICES[@]}" || started=0
-    # backup/cron neu erstellen: eingebundene Skripte (backup.sh) sonst evtl. noch alte Fassung
-    [ "$started" = 1 ] && { "${COMPOSE[@]}" up -d --force-recreate --no-deps backup cron >/dev/null || started=0; }
+    # backup/cron (und eigener caddy) neu erstellen: eingebundene Dateien (backup.sh, Caddyfile) sonst evtl. noch alte Fassung
+    [ "$started" = 1 ] && { "${COMPOSE[@]}" up -d --force-recreate --no-deps "${RECREATE[@]}" >/dev/null || started=0; }
   fi
   # Container-Logs höchstens 7 Tage (Datenschutzhinweise der Praxis-Websites): nach dem Neustart, weil logrotate die
   # Log-Dateien der (neu erstellten) eigenen Container einzeln einträgt; idempotent, Fehler nicht fatal
@@ -247,7 +247,7 @@ main() {
   rollback_code
   GIT_SHA=$(git rev-parse --short HEAD); export GIT_SHA
   local rb_ok=0
-  if "${COMPOSE[@]}" up -d --build "${SERVICES[@]}" && "${COMPOSE[@]}" up -d --force-recreate --no-deps backup cron >/dev/null && wait_healthy "$TIMEOUT"; then
+  if "${COMPOSE[@]}" up -d --build "${SERVICES[@]}" && "${COMPOSE[@]}" up -d --force-recreate --no-deps "${RECREATE[@]}" >/dev/null && wait_healthy "$TIMEOUT"; then
     rb_ok=1
   fi
   # neu erstellte Container → Log-Aufbewahrung neu eintragen (nicht fatal)

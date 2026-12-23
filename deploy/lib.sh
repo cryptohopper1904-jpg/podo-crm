@@ -19,7 +19,9 @@ else
   die()  { printf '\n\033[1;31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
 fi
 
-# Setzt APP_DIR, ENV_FILE, PODO_MODE, COMPOSE (Array) und SERVICES (Array).
+# Setzt APP_DIR, ENV_FILE, PODO_MODE, COMPOSE, SERVICES und RECREATE (Arrays).
+# RECREATE: Dienste, die update.sh immer neu erstellt, weil sie Dateien aus dem Checkout einbinden (backup.sh, Caddyfile).
+# git ersetzt diese Dateien; ein laufender Container sähe sonst weiter die alte Fassung.
 # shellcheck disable=SC2034  # Variablen werden von den aufrufenden Skripten genutzt
 podo_detect() {
   APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,9 +34,11 @@ podo_detect() {
     PODO_MODE=subdomain
     COMPOSE+=(-f "$APP_DIR/deploy/docker-compose.subdomain.yml")
     SERVICES=(db migrate app backup cron)
+    RECREATE=(backup cron)
   else
     PODO_MODE=standalone
     SERVICES=(db migrate app caddy backup cron)
+    RECREATE=(backup cron caddy)
   fi
   COMPOSE+=(--env-file "$ENV_FILE")
 }

@@ -162,12 +162,17 @@ export async function prepareMail(org: string, ctx: MailContext, opts: { branded
     await logSync(org, "email_imap", { direction: "out", ok: false, message: `E-Mail (${ctx.purpose}): ${message}`, entity: ctx.entity, entityId: ctx.entityId }).catch(() => undefined);
     return err;
   };
-  if (limiter.limited(org)) throw await fail(new MailRateLimitError());
+  // Nur zugelassene Mails zählen (take) – sonst würden abgelehnte Versuche (z. B. Cron) das Fenster immer weiter füllen
+  // und die Praxis bliebe dauerhaft gesperrt
+  if (limiter.exceeded(org)) throw await fail(new MailRateLimitError());
   let port: MailPort;
   try {
     const r = await mailPortWithPractice(org);
     port = r.port;
-    if (!port.isMock && port.source === "platform" && relayRestricted(r.practice) && relayLimiter.limited(org)) throw new MailRelayLimitError();
+    // ab hier synchron: Stundengrenze (ggf. inzwischen durch parallele Mails erreicht) vor der Tagesgrenze, erst dann zählen
+    if (limiter.exceeded(org)) throw new MailRateLimitError();
+    if (!port.isMock && port.source === "platform" && relayRestricted(r.practice) && !relayLimiter.take(org)) throw new MailRelayLimitError();
+    limiter.take(org);
   } catch (e) {
     throw await fail(e instanceof MailNotConfiguredError || e instanceof MailSendError ? e : toMailError(e));
   }

@@ -5,18 +5,18 @@
  * - Support-Freigaben nur noch personengebunden (Plattform-Admin mit 2FA)
  */
 import { createHash, randomBytes } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 const jar = vi.hoisted(() => new Map<string, string>());
-const hdrs = vi.hoisted(() => ({ method: "POST", path: "/test" }));
+const hdrs = vi.hoisted(() => ({ method: "POST", path: "/test", ip: null as string | null }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (n: string) => (jar.has(n) ? { name: n, value: jar.get(n)! } : undefined),
     set: (n: string, v: string, o?: { maxAge?: number }) => (o?.maxAge === 0 || v === "" ? jar.delete(n) : jar.set(n, v)),
     delete: (n: string) => jar.delete(n),
   }),
-  headers: async () => new Headers({ "x-podo-method": hdrs.method, "x-podo-path": hdrs.path, "user-agent": "vitest" }),
+  headers: async () => new Headers({ "x-podo-method": hdrs.method, "x-podo-path": hdrs.path, "user-agent": "vitest", ...(hdrs.ip ? { "x-forwarded-for": hdrs.ip } : {}) }),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -270,6 +270,56 @@ const redirectOf = async (p: Promise<unknown>) => {
       expect(new Date(locked).getTime()).toBeGreaterThan(Date.now());
     });
 
+    describe("Anmeldesperre bei Fehlversuchen", () => {
+      const PW = "Richtig-Lang-Passwort-2026";
+      const account = async () => {
+        const org = await activeOrg();
+        const u = await f.user();
+        await member(org, u, "therapist");
+        await f.pool.query("update users set password_hash = $2 where id = $1", [u, await password.hashPassword(PW)]);
+        return { u, email: (await f.pool.query("select email from users where id = $1", [u])).rows[0].email as string };
+      };
+      const login = (email: string, pw: string, ip: string) => {
+        hdrs.ip = ip;
+        const form = new FormData();
+        form.set("email", email);
+        form.set("password", pw);
+        return authActions.loginAction(undefined, form);
+      };
+      afterEach(() => {
+        hdrs.ip = null;
+      });
+
+      it("acht Fehlversuche eines Dritten sperren nur dessen Anschluss – die echte Person meldet sich weiter an", async () => {
+        const { u, email } = await account();
+        for (let i = 0; i < 8; i++) expect((await login(email, "falsch", "198.51.100.7"))?.error).toBeTruthy();
+        // derselbe Anschluss: auch mit richtigem Passwort gesperrt
+        expect((await login(email, PW, "198.51.100.7"))?.error).toMatch(/kurz gesperrt/);
+        const s = (await f.pool.query("select locked_until, failed_logins from users where id = $1", [u])).rows[0];
+        expect(s).toEqual({ locked_until: null, failed_logins: 8 });
+        expect(await redirectOf(login(email, PW, "203.0.113.50"))).toBe("/heute");
+        expect((await f.pool.query("select failed_logins from users where id = $1", [u])).rows[0].failed_logins).toBe(0);
+      });
+
+      it("erfolgreiche Anmeldung setzt den Zähler des Anschlusses zurück", async () => {
+        const { email } = await account();
+        for (let round = 0; round < 2; round++) {
+          for (let i = 0; i < 7; i++) await login(email, "falsch", "198.51.100.8");
+          expect(await redirectOf(login(email, PW, "198.51.100.8"))).toBe("/heute");
+        }
+      });
+
+      it("verteiltes Raten: nach 50 Fehlversuchen über viele Anschlüsse ist das ganze Konto 15 Minuten gesperrt", async () => {
+        const { u, email } = await account();
+        for (let i = 0; i < 49; i++) await login(email, "falsch", `192.0.2.${1 + (i % 7)}`);
+        expect((await f.pool.query("select locked_until from users where id = $1", [u])).rows[0].locked_until).toBeNull();
+        await login(email, "falsch", "192.0.2.99");
+        const until = new Date((await f.pool.query("select locked_until from users where id = $1", [u])).rows[0].locked_until).getTime();
+        expect(until).toBeGreaterThan(Date.now() + 14 * 60_000);
+        expect((await login(email, PW, "203.0.113.51"))?.error).toMatch(/kurz gesperrt/);
+      }, 60_000);
+    });
+
     it("Passwort-Fehlversuche sperren nur neue Anmeldungen – bestehende Sitzung bleibt (kein DoS)", async () => {
       const org = await activeOrg();
       const u = await f.user();
@@ -283,8 +333,6 @@ const redirectOf = async (p: Promise<unknown>) => {
         form.set("password", "falsch");
         await authActions.loginAction(undefined, form);
       }
-      const locked = (await f.pool.query("select locked_until from users where id = $1", [u])).rows[0].locked_until;
-      expect(locked && new Date(locked).getTime()).toBeGreaterThan(Date.now());
       useToken(t);
       expect((await session.getSession())?.user.id).toBe(u);
     });

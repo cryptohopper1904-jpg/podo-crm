@@ -157,6 +157,35 @@ describe("server/mail", () => {
     expect(relayRestricted({ plan: "plus", subscriptionStatus: "trialing" })).toBe(true);
   });
 
+  it("Tagesgrenze des Plattform-Servers ist keine Dauersperre: 25 Versuche je Tag über zwei Tage → an jedem Tag 20 zugestellt", async () => {
+    let sent = 0;
+    _setTransportFactory(() => ({
+      sendMail: async () => {
+        sent++;
+        return { messageId: "<r@x>" };
+      },
+      verify: async () => true,
+    }));
+    process.env.SMTP_URL = "smtps://u:p@mail.example:465";
+    process.env.SMTP_FROM = "noreply@example.org";
+    state.billing = { plan: "trial", subscriptionStatus: "trialing" };
+    const start = Date.parse("2027-01-11T06:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const day of [0, 1]) {
+        sent = 0;
+        // stündliche Versuche wie beim Erinnerungs-Cron, auch nachdem die Grenze erreicht ist
+        for (let i = 0; i < 25; i++) {
+          vi.setSystemTime(start + day * 24 * 3600_000 + i * 30 * 60_000);
+          await sendMail("org-zwei-tage", msg, { purpose: "reminder" }).catch(() => undefined);
+        }
+        expect(sent, `Tag ${day + 1}`).toBe(MAIL_RELAY_TRIAL_PER_DAY);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("MessagingPort-Hülle für Rechnungen/Erinnerungen behält die alte Schnittstelle", async () => {
     const sent: unknown[] = [];
     state.conn = connected();

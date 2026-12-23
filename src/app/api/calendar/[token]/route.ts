@@ -8,14 +8,18 @@ import { clientKey, createRateLimiter } from "@/lib/rate-limit";
 import { buildIcs, initials, type IcsEvent } from "@/lib/ical";
 
 /**
- * Persönlicher iCal-Feed (Termine der letzten 30 und nächsten 120 Tage).
- * Datenschutz: KEINE Patientennamen – nur Initialen, Zeit und Leistungskürzel; kein Praxisname,
- * keine Hausbesuchs-Kennzeichnung, keine Notizen. Nicht cachen (no-store).
+ * Ungültige Anfragen je Anschluss: 20 in 10 Minuten, danach 429 statt 404. Gültige Links werden dadurch NIE gesperrt –
+ * Kalender-Dienste (Google, Apple) rufen viele Abos über dieselben Adressen ab, dort reichte sonst ein fremder kaputter
+ * Link, um alle anderen zu blockieren.
  */
-/** Fehlversuche je Anschluss: 20 in 10 Minuten, danach 429 (auch für gültige Links von dort, bis das Fenster abläuft) */
 const failLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 20 });
 
 /**
+ * Persönlicher iCal-Feed (Termine der letzten 30 und nächsten 120 Tage).
+ * Datenschutz: KEINE Patientennamen – nur Initialen, Zeit und Leistungskürzel; kein Praxisname,
+ * keine Hausbesuchs-Kennzeichnung, keine Notizen. Nicht cachen (no-store).
+ *
+ * Reihenfolge: zuerst die Signatur prüfen (HMAC, zeitkonstant), erst dann drosseln – und nur ungültige Anfragen.
  * Gültig ist ein Link nur mit der aktuellen Zufallskomponente der Person (users.calendar_feed_nonce): „Link neu
  * erzeugen“ macht den alten sofort ungültig; verworfen wird sie beim Sperren der Person und beim Passwortwechsel.
  * Jede Ablehnung antwortet gleich (404) – kein Hinweis, ob es die Person gibt.
@@ -23,13 +27,11 @@ const failLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 20 });
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/calendar/[token]">) {
   const { token } = await ctx.params;
   const ip = clientKey({ ip: clientIpFrom(req.headers.get("x-forwarded-for"), req.headers.get("x-real-ip")), userAgent: req.headers.get("user-agent") });
-  if (failLimiter.exceeded(ip)) return new NextResponse("Too many requests", { status: 429, headers: { "Retry-After": "600", "Cache-Control": "no-store" } });
-  const notFound = () => {
-    failLimiter.limited(ip);
-    return new NextResponse("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
-  };
+  const notFound = () => new NextResponse("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+  const invalid = () =>
+    failLimiter.take(ip) ? notFound() : new NextResponse("Too many requests", { status: 429, headers: { "Retry-After": "600", "Cache-Control": "no-store" } });
   const parsed = parseCalendarToken(token);
-  if (!parsed) return notFound();
+  if (!parsed) return invalid();
   let valid = false;
   try {
     const [u] = await db.select({ nonce: users.calendarFeedNonce }).from(users).where(eq(users.id, parsed.userId)).limit(1);
@@ -37,7 +39,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/calendar/[to
   } catch {
     valid = false;
   }
-  if (!valid) return notFound();
+  if (!valid) return invalid();
   const userId = parsed.userId;
 
   const orgs = await db

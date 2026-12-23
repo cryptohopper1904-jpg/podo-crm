@@ -98,7 +98,9 @@ export default async function IntegrationsSettings() {
               <div className="mb-3 text-[13px] text-muted">
                 Webhook-Adresse:{" "}
                 {TOKEN_WEBHOOK_PROVIDERS.includes(info.provider) ? (
-                  secretValues.webhookToken ? (
+                  auth.support ? (
+                    <span>im Support-Zugang nicht sichtbar (enthält ein geheimes Token)</span>
+                  ) : secretValues.webhookToken ? (
                     <code className="break-all">{`${origin}/api/webhooks/${info.provider}?org=${org}&token=${secretValues.webhookToken}`}</code>
                   ) : (
                     <span>wird beim ersten Speichern erzeugt</span>

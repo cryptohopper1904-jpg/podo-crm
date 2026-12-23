@@ -82,7 +82,10 @@ describe("Datenbank-Rolle und Testmodus (Sicherheitsprüfung M4/N3)", () => {
     const { evaluateDbRole } = await import("@/lib/ops-health");
     expect(evaluateDbRole({ rolsuper: true, rolbypassrls: false }).status).toBe("fail");
     expect(evaluateDbRole({ rolsuper: false, rolbypassrls: true }).status).toBe("fail");
-    expect(evaluateDbRole({ rolsuper: false, rolbypassrls: false })).toMatchObject({ status: "ok" });
+    expect(evaluateDbRole({ rolsuper: false, rolbypassrls: false, ownsorganizations: false })).toMatchObject({ status: "ok" });
+    // Eigentümerin der Tabellen (oder Mitglied davon): könnte RLS/Trigger abschalten; unbekannt → fail
+    expect(evaluateDbRole({ rolsuper: false, rolbypassrls: false, ownsorganizations: true })).toMatchObject({ status: "fail", tableOwner: true });
+    expect(evaluateDbRole({ rolsuper: false, rolbypassrls: false }).status).toBe("fail");
     expect(evaluateDbRole(undefined).status).toBe("fail");
   });
 
@@ -91,7 +94,7 @@ describe("Datenbank-Rolle und Testmodus (Sicherheitsprüfung M4/N3)", () => {
     const { checkDbRole } = await import("./ops-status");
     dbm.db.execute = async () => ({ rows: [{ rolsuper: true, rolbypassrls: true }] });
     expect(await checkDbRole()).toMatchObject({ status: "fail", superuser: true, bypassRls: true });
-    dbm.db.execute = async () => ({ rows: [{ rolsuper: false, rolbypassrls: false }] });
+    dbm.db.execute = async () => ({ rows: [{ rolsuper: false, rolbypassrls: false, ownsorganizations: false }] });
     expect((await checkDbRole()).status).toBe("ok");
     dbm.db.execute = async () => {
       throw new Error("weg");

@@ -11,7 +11,7 @@ vi.mock("@/db", () => ({
   db: { select: () => ({ from: () => ({ where: async () => [{ settings: { aiReplies: { enabled: true } } }] }) }) },
 }));
 vi.mock("@/lib/ai-replies", () => ({ aiReplySettings: () => ({ enabled: true }) }));
-vi.mock("@/server/ai-consent", () => ({ AI_CONSENT_REFUSED_MESSAGE: "abgelehnt", aiProcessingConsent: vi.fn(async () => st.consent) }));
+vi.mock("@/server/ai-consent", () => ({ AI_CONSENT_REFUSED_MESSAGE: "abgelehnt", AI_NO_PATIENT_MESSAGE: "zuerst zuordnen", aiProcessingConsent: vi.fn(async () => st.consent) }));
 vi.mock("@/server/reply-suggestion", () => ({ replySuggestionInput: vi.fn(async () => ({ text: "Hallo", knownNames: [] })) }));
 vi.mock("@/server/reply-context", () => ({ replyFacts: vi.fn(async () => ({ facts: [], practiceName: "Praxis" })) }));
 vi.mock("@/server/integrations", () => ({
@@ -53,10 +53,10 @@ describe("suggestReplyAction – Einwilligung KI-Unterstützung", () => {
     }
     expect(st.llmCalls).toBe(2);
   });
-  it("Nachricht ohne zugeordnete Person: keine Einwilligung prüfbar → wie bisher", async () => {
-    st.consent = "refused";
+  it("Nachricht ohne zugeordnete Person: Ablehnung nicht erkennbar → verständliche Meldung, kein KI-Aufruf", async () => {
+    st.consent = "granted";
     st.patientId = null;
-    expect((await suggestReplyAction(undefined, form()))?.ok).toBeTruthy();
-    expect(st.llmCalls).toBe(1);
+    expect(await suggestReplyAction(undefined, form())).toEqual({ error: "zuerst zuordnen" });
+    expect(st.llmCalls).toBe(0);
   });
 });

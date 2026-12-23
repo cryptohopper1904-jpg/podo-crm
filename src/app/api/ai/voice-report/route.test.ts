@@ -51,12 +51,20 @@ describe("POST /api/ai/voice-report – Einwilligung und Drosselung", () => {
     expect(st.adapters).toBe(4);
   });
 
+  it("ohne Person → 400 mit verständlicher Meldung, kein KI-Dienst (Ablehnung wäre nicht erkennbar)", async () => {
+    st.consent = "none";
+    const res = await req(false);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/Person auswählen/);
+    expect(st.adapters).toBe(0);
+  });
+
   it("Drosselung je Benutzer: 10 in 10 Minuten, andere Benutzer unberührt", async () => {
     st.consent = "none";
     st.user = "viel";
-    for (let i = 0; i < 10; i++) expect((await req(false)).status).toBe(200);
-    expect((await req(false)).status).toBe(429);
+    for (let i = 0; i < 10; i++) expect((await req()).status).toBe(200);
+    expect((await req()).status).toBe(429);
     st.user = "anders";
-    expect((await req(false)).status).toBe(200);
+    expect((await req()).status).toBe(200);
   });
 });

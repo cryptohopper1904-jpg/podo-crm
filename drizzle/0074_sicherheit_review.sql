@@ -9,7 +9,7 @@ ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "calendar_feed_nonce" text;
 
 -- 2) Einladungen ins Team: Eine Mitgliedschaft ist „ausstehend“ (invite_pending), bis die Person sie bestätigt –
 --    bestehende Konten ausdrücklich nach der Anmeldung, für die Einladung neu angelegte Konten (invite_auto) mit der
---    ersten Anmeldung. Ausstehend heißt immer: nicht aktiv (kein Zugriff, kein Praxis-Wechsel, kein Kalender-Feed).
+--    ersten Anmeldung und dem eigenen Passwort. Ausstehend heißt immer: nicht aktiv (kein Zugriff, kein Praxis-Wechsel, kein Kalender-Feed).
 ALTER TABLE "memberships" ADD COLUMN IF NOT EXISTS "invite_pending" boolean NOT NULL DEFAULT false;
 --> statement-breakpoint
 ALTER TABLE "memberships" ADD COLUMN IF NOT EXISTS "invite_auto" boolean NOT NULL DEFAULT false;
@@ -17,6 +17,12 @@ ALTER TABLE "memberships" ADD COLUMN IF NOT EXISTS "invite_auto" boolean NOT NUL
 ALTER TABLE "memberships" DROP CONSTRAINT IF EXISTS "memberships_invite_not_active";
 --> statement-breakpoint
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_invite_not_active" CHECK (NOT ("invite_pending" AND "active"));
+--> statement-breakpoint
+
+--    Startpasswort: Ein für die Einladung neu angelegtes Konto hat zunächst ein Passwort, das die einladende Praxis kennt.
+--    Solange must_change_password gesetzt ist, gibt es keinen Praxiszugriff und keine Einladung kann angenommen werden –
+--    die Person legt zuerst ein eigenes Passwort fest. Bestehende Konten sind nicht betroffen (Standard false).
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "must_change_password" boolean NOT NULL DEFAULT false;
 --> statement-breakpoint
 
 -- 3) Abo-/Tariffelder der Praxis schützen: Die App-Rolle darf die eigene Zeile in organizations ändern (Stammdaten,

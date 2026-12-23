@@ -120,7 +120,7 @@ Was das Skript macht (gleich für eigenen Server und Subdomain-Modus):
 2. **`git fetch`**, Ziel auflösen, neue Commits anzeigen. Bricht ab, wenn versionierte Dateien lokal geändert wurden (`--force` überschreibt sie). Warnt bei einem Downgrade.
 3. **Datenbank-Sicherung** `db-preupdate-<zeit>.dump.gpg` im Volume `backups` – gleich verschlüsselt wie das tägliche Backup. Schlägt sie fehl, wird nichts geändert. (`--skip-backup` nur im Notfall.)
 4. **Auschecken und bauen**, während die alte Version weiterläuft. Build-Fehler → Code zurück, die alte Version läuft unverändert.
-5. **Neustart**: `migrate` spielt neue Datenbank-Migrationen ein, dann startet `app`; `backup` und `cron` werden neu erstellt.
+5. **Neustart**: `migrate` spielt neue Datenbank-Migrationen ein, dann startet `app`; `backup`, `cron` und – mit eigenem Caddy – `caddy` werden neu erstellt (sie binden Dateien aus dem Checkout ein).
 6. **Health-Check**: wartet bis zu 240 s (`--timeout`) auf `/api/health`.
 
 Wird die neue Version nicht gesund, setzt das Skript den Code auf den vorherigen Commit zurück, baut und startet neu und gibt aus, wie die Sicherung von vor dem Update eingespielt wird. Das ist nötig, wenn Migrationen schon gelaufen sind und die alte Version nicht mit dem neuen Schema startet:
@@ -133,10 +133,20 @@ Das Skript lässt sich gefahrlos mehrfach ausführen; ein zweites Update gleichz
 
 ### Hinweise zum Update mit Migration 0074 (Sicherheitsprüfung)
 - **Kalender-Abo-Links (ausgehender iCal-Feed):** Früher erzeugte Links gelten nicht mehr (sie ließen sich nicht widerrufen). Jede Person erzeugt unter *Einstellungen → Schnittstellen → Kalender-Feed* einmal einen neuen Link und trägt ihn in ihrer Kalender-App ein. „Link neu erzeugen“ macht den alten sofort ungültig; beim Sperren des Zugangs und beim Ändern/Zurücksetzen des Passworts wird er verworfen.
-- **Team-Einladungen:** Neue Teammitglieder erscheinen zuerst unter „Offene Einladungen“. Ein neues Konto wird mit der ersten Anmeldung aktiv; ein bestehendes Konto bestätigt die Einladung nach der Anmeldung selbst. Bestehende Mitgliedschaften bleiben unverändert.
+- **Team-Einladungen:** Neue Teammitglieder erscheinen zuerst unter „Offene Einladungen“. Ein neues Konto meldet sich mit dem Startpasswort an und legt zuerst ein eigenes Passwort fest – erst dann ist die Praxis zugänglich (`users.must_change_password`; bestehende Konten sind nicht betroffen); ein bestehendes Konto bestätigt die Einladung nach der Anmeldung selbst. Bestehende Mitgliedschaften bleiben unverändert. Zurückgezogen oder abgelehnt: ein nur dafür angelegtes, nie genutztes Konto wird mitgelöscht. Höchstens 20 Einladungen je Praxis und Stunde.
 - **E-Mail über den Plattform-Server:** Praxen in der Testphase und im Kostenlos-Tarif ohne eigenen SMTP-Zugang senden höchstens 20 E-Mails je Tag (`MAIL_RELAY_TRIAL_PER_DAY`); der Anzeigename lautet fest „PodoHero im Auftrag von <Praxis>“.
 - **Tarif-/Abo-Felder:** Direkte SQL-Änderungen an `organizations.plan`, `subscription_status`, `seats` usw. mit der App-Rolle lehnt die Datenbank ab (Trigger `podo_org_billing_guard`). Als Eigentümer-Rolle gehen sie weiterhin; sonst in derselben Transaktion `select set_config('app.billing_write', 'on', true)`.
-- **Caddy:** `deploy/Caddyfile` begrenzt jetzt die Größe von Anfragen und beantwortet `/api/cron/*` von außen mit 404 (der Container `cron` ruft intern `http://app:3000` auf). Im **Subdomain-Modus** (vorhandener Caddy auf dem Host) trägt `install-subdomain.sh` die Regeln nur bei einer Neuinstallation ein – bei bestehenden Installationen den Block in der Host-Caddyfile von Hand ergänzen (Vorlage: `deploy/Caddyfile`). Wer die Cron-Routen von außen aufruft (z. B. Vercel-Cron), lässt die `@cron`-Regel weg.
+- **Caddy:** `deploy/Caddyfile` begrenzt jetzt die Größe von Anfragen (Standard 1 MiB, öffentliche Formulare 256 KiB, nur die Upload-Wege 26 MiB) und beantwortet `/api/cron/*` von außen mit 404 (der Container `cron` ruft intern `http://app:3000` auf). Im **Subdomain-Modus** (vorhandener Caddy auf dem Host) trägt `install-subdomain.sh` die Regeln nur bei einer Neuinstallation ein – bei bestehenden Installationen den Block in der Host-Caddyfile von Hand ergänzen (Vorlage: `deploy/Caddyfile`). Wer die Cron-Routen von außen aufruft (z. B. Vercel-Cron), lässt die `@cron`-Regel weg.
+- **Einmalig nach diesem Update (eigener Caddy, nicht im Subdomain-Modus):** Das Update läuft noch mit dem alten `update.sh`, das den Caddy-Container nicht neu erstellt – er behält die alte `Caddyfile`. Danach einmal ausführen (kurze Unterbrechung von wenigen Sekunden); spätere Updates erledigen das selbst:
+  ```bash
+  cd /opt/podo-crm
+  docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --force-recreate --no-deps caddy
+  ```
+- **Rollback auf einen Stand vor 0074 (ohne die Datenbank zurückzuspielen):** Der alte Code setzt `app.billing_write` nicht, der Trigger würde Tarif- und Abo-Änderungen (Stripe, Aktionscodes, Kündigung) ablehnen. Deshalb als Eigentümer-Rolle entfernen:
+  ```bash
+  docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec db psql -U podo_owner -d podo -c "DROP TRIGGER organizations_billing_guard ON organizations;"
+  ```
+  Vor dem nächsten Update auf einen Stand mit 0074 den Trigger wieder anlegen (letzte Anweisung in `drizzle/0074_sicherheit_review.sql`) – `migrate` spielt eine schon verbuchte Migration nicht erneut ein. Die neuen Spalten stören den alten Code nicht. Offene Einladungen vorher zurückziehen: Der alte Code kennt „ausstehend“ nicht.
 - **Migration:** Ist `DB_APP_ROLE` gesetzt und die Rolle fehlt, bricht `migrate` jetzt mit Fehler ab (statt die Rechtevergabe still zu überspringen); ebenso, wenn die App-Rolle `SUPERUSER` oder `BYPASSRLS` hat.
 
 ---

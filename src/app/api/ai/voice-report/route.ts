@@ -49,35 +49,32 @@ export async function POST(req: NextRequest) {
   if (!(audio instanceof Blob) || audio.size === 0) return fail(400, "Audio fehlt.");
   if (audio.size > MAX_BYTES) return fail(413, "Aufnahme zu groß (max. 25 MB).");
 
-  // Person serverseitig laden (Mandant geprüft) – ihre Namen werden vor dem KI-Versand entfernt
-  const rawPatientId = form.get("patientId");
-  let patientId: string | undefined;
-  const knownNames: string[] = [];
-  if (typeof rawPatientId === "string" && rawPatientId) {
-    if (!isUuid(rawPatientId)) return fail(400, "Ungültige Anfrage.");
-    const [p] = await withOrg(org, (tx) =>
-      tx
-        .select({ firstName: patients.firstName, lastName: patients.lastName, extra: patients.extra })
-        .from(patients)
-        .where(and(eq(patients.organizationId, org), eq(patients.id, rawPatientId))),
-    );
-    if (!p) return fail(404, "Person nicht gefunden.");
-    patientId = rawPatientId;
-    // Ausdrückliche Ablehnung bzw. Widerruf der KI-Unterstützung: nichts an Transkription/KI senden (auch nicht im Testmodus)
-    if ((await aiProcessingConsent(org, rawPatientId)) === "refused") {
-      await audit({ organizationId: org, userId: auth.user.id, action: "ai.voice_report_blocked", entity: "patient", entityId: rawPatientId, meta: { reason: "consent_refused" } });
-      return fail(409, AI_CONSENT_REFUSED_MESSAGE);
-    }
-    const maiden = typeof (p.extra as Record<string, unknown>)?.maidenName === "string" ? ((p.extra as Record<string, unknown>).maidenName as string) : null;
-    knownNames.push(...[[p.firstName, p.lastName].filter(Boolean).join(" "), p.firstName, p.lastName, maiden].filter((x): x is string => !!x));
+  // Person serverseitig laden (Mandant geprüft) – ihre Namen werden vor dem KI-Versand entfernt. Pflicht: Ohne Person
+  // ließe sich eine Ablehnung der KI-Unterstützung nicht erkennen
+  const patientId = form.get("patientId");
+  if (typeof patientId !== "string" || !patientId) return fail(400, "Bitte zuerst die Person auswählen – ohne Zuordnung wird der Sprachbericht nicht verarbeitet.");
+  if (!isUuid(patientId)) return fail(400, "Ungültige Anfrage.");
+  const [p] = await withOrg(org, (tx) =>
+    tx
+      .select({ firstName: patients.firstName, lastName: patients.lastName, extra: patients.extra })
+      .from(patients)
+      .where(and(eq(patients.organizationId, org), eq(patients.id, patientId))),
+  );
+  if (!p) return fail(404, "Person nicht gefunden.");
+  // Ausdrückliche Ablehnung bzw. Widerruf der KI-Unterstützung: nichts an Transkription/KI senden (auch nicht im Testmodus)
+  if ((await aiProcessingConsent(org, patientId)) === "refused") {
+    await audit({ organizationId: org, userId: auth.user.id, action: "ai.voice_report_blocked", entity: "patient", entityId: patientId, meta: { reason: "consent_refused" } });
+    return fail(409, AI_CONSENT_REFUSED_MESSAGE);
   }
+  const maiden = typeof (p.extra as Record<string, unknown>)?.maidenName === "string" ? ((p.extra as Record<string, unknown>).maidenName as string) : null;
+  const knownNames = [[p.firstName, p.lastName].filter(Boolean).join(" "), p.firstName, p.lastName, maiden].filter((x): x is string => !!x);
 
   try {
     const transcriber = await adapterFor(org, "transcription");
     const llm = await adapterFor(org, "llm");
     const mock = transcriber.isMock || llm.isMock;
     if (mock) {
-      await audit({ organizationId: org, userId: auth.user.id, action: "ai.voice_report", entity: patientId ? "patient" : undefined, entityId: patientId, meta: { bytes: audio.size, mock: true } });
+      await audit({ organizationId: org, userId: auth.user.id, action: "ai.voice_report", entity: "patient", entityId: patientId, meta: { bytes: audio.size, mock: true } });
       return NextResponse.json({ transcript: MOCK_TRANSCRIPT, fields: {}, mock: true, aiAssisted: false }, { headers: { "Cache-Control": "no-store" } });
     }
     if (!(await processingApproved(org, "transcription")) || !(await processingApproved(org, "llm"))) {
@@ -94,7 +91,7 @@ export async function POST(req: NextRequest) {
       reaction: restore(r.reaction, map),
       recommendation: restore(r.recommendation, map),
     };
-    await audit({ organizationId: org, userId: auth.user.id, action: "ai.voice_report", entity: patientId ? "patient" : undefined, entityId: patientId, meta: { bytes: audio.size, mock: false } });
+    await audit({ organizationId: org, userId: auth.user.id, action: "ai.voice_report", entity: "patient", entityId: patientId, meta: { bytes: audio.size, mock: false } });
     return NextResponse.json({ transcript, fields, mock: false, aiAssisted: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     await logSync(org, "llm", { direction: "out", ok: false, message: `Sprachbericht: ${describeError(e)}` }).catch(() => undefined);

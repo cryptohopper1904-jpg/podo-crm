@@ -58,6 +58,21 @@ jobs:
           # Merge-Commits haben in git log -p keinen Diff: Endstand zusätzlich prüfen.
           "$GL" dir --config "$CFG" --gitleaks-ignore-path "$IGN" --redact --no-banner --verbose .
 
+  # Eigener Job: Eine neu gemeldete Lücke färbt nur diese Prüfung rot, statt Tests und Build gar nicht erst laufen zu lassen.
+  # Blockierend ab „high“ für Produktions-Abhängigkeiten. Abhilfe: Paket aktualisieren oder gezielt per pnpm.overrides
+  # anheben; mittlere Befunde (derzeit glob/minimatch über archiver, uuid) bleiben sichtbar, blockieren aber nicht.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # liest nur package.json/pnpm-lock.yaml, keine Installation nötig
+      - name: Abhängigkeiten prüfen (blockierend ab „high“, siehe docs/compliance/PENTEST-CHECKLISTE.md)
+        run: pnpm audit --prod --audit-level high
+
   test:
     runs-on: ubuntu-latest
     services:
@@ -84,11 +99,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # Blockierend ab „high“: bekannte hohe/kritische Lücken in Produktions-Abhängigkeiten färben die CI rot.
-      # Abhilfe: Paket aktualisieren oder gezielt per pnpm.overrides (package.json) anheben; mittlere Befunde
-      # (derzeit glob/minimatch über archiver, uuid) bleiben sichtbar, blockieren aber nicht.
-      - name: Abhängigkeiten prüfen (blockierend ab „high“, siehe docs/compliance/PENTEST-CHECKLISTE.md)
-        run: pnpm audit --prod --audit-level high
       - name: App-Rolle anlegen
         run: PGPASSWORD=podo_owner psql -h localhost -U podo_owner -d podo_test -c "create role podo_app login password 'podo_app' nosuperuser nobypassrls"
       - run: pnpm db:migrate

@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { locations, memberships, organizations, sessions, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/password";
-import { createSession, destroySession, getSession, markSessionVerified, requestMeta, revokeUserSessions, rotateSession } from "@/lib/auth/session";
+import { createSession, destroySession, getSession, markSessionVerified, OWN_PASSWORD_PATH, requestMeta, revokeUserSessions, rotateSession } from "@/lib/auth/session";
 import { legalAcceptance } from "@/lib/legal";
 import { setupTokenRejected } from "@/lib/setup-token";
 import { PLANS, TRIAL_DAYS } from "@/lib/plans";
@@ -20,19 +20,31 @@ import { seedOrganizationDefaults } from "@/lib/org-defaults";
 import { isDemoPractice } from "@/lib/demo-practice";
 import { PLATFORM_TARGET } from "@/lib/org-switcher";
 import { PROMO_INVALID } from "@/lib/promo-codes";
-import { acceptAutoInvites, pendingInvites, respondToInvite } from "@/server/invites";
+import { acceptAutoInvites, pendingInvites, respondToInvite, setOwnPassword } from "@/server/invites";
 import { lookupPromoCode, PromoCodeError, promoFailLimiter, redeemPromoCodeTx } from "@/server/promo-codes";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
-const LOCK_AFTER = 8;
 const LOCK_MINUTES = 15;
+/**
+ * Fehlversuche je Konto UND Anschluss: ab 8 in 15 Minuten ist die Anmeldung an diesem Konto nur von diesem Anschluss aus
+ * gesperrt. So kann ein Dritter, der nur die E-Mail-Adresse kennt, die echte Person nicht mit acht Versuchen aussperren.
+ */
+const LOCK_AFTER = 8;
+const accountLimiter = createRateLimiter({ windowMs: LOCK_MINUTES * 60_000, max: LOCK_AFTER });
+/**
+ * Kontoweite Sperre (Datenbank, über alle Anschlüsse) gegen verteiltes Raten: erst bei deutlich mehr Fehlversuchen seit der
+ * letzten erfolgreichen Anmeldung. Bereits je Anschluss gesperrte Versuche zählen nicht mit – dafür braucht es also
+ * mindestens sieben verschiedene Anschlüsse.
+ */
+const ACCOUNT_LOCK_AFTER = 50;
 
 /** Gegen Password-Spraying über viele Konten: Anmeldeversuche je Anschluss begrenzen (zusätzlich zur Kontosperre). */
 const loginLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 30 });
 
 export async function loginAction(_: FormState, form: FormData): Promise<FormState> {
-  if (loginLimiter.limited(clientKey(await requestMeta()))) {
+  const connection = clientKey(await requestMeta());
+  if (loginLimiter.limited(connection)) {
     return { error: "Zu viele Anmeldeversuche von diesem Anschluss. Bitte in 15 Minuten erneut versuchen." };
   }
   const email = String(form.get("email") ?? "").trim().toLowerCase();
@@ -47,19 +59,27 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
     await hashPassword(password); // gleiche Laufzeit
     return { error: generic }; // kein Hinweis, dass das Konto existiert
   }
+  // vor der Passwortprüfung zählen (parallele Versuche kommen sonst an der Grenze vorbei); Erfolg löscht den Zähler
+  const accountKey = `${user.id}|${connection}`;
+  if (!accountLimiter.take(accountKey)) {
+    await hashPassword(password); // gleiche Laufzeit
+    return { error: generic };
+  }
   if (!(await verifyPassword(user.passwordHash, password))) {
     // atomar hochzählen (keine Race Condition bei parallelen Versuchen)
     await db
       .update(users)
       .set({
-        failedLogins: sql`case when ${users.failedLogins} + 1 >= ${LOCK_AFTER} then 0 else ${users.failedLogins} + 1 end`,
-        lockedUntil: sql`case when ${users.failedLogins} + 1 >= ${LOCK_AFTER} then now() + make_interval(mins => ${LOCK_MINUTES}) else ${users.lockedUntil} end`,
+        failedLogins: sql`case when ${users.failedLogins} + 1 >= ${ACCOUNT_LOCK_AFTER} then 0 else ${users.failedLogins} + 1 end`,
+        lockedUntil: sql`case when ${users.failedLogins} + 1 >= ${ACCOUNT_LOCK_AFTER} then now() + make_interval(mins => ${LOCK_MINUTES}) else ${users.lockedUntil} end`,
       })
       .where(eq(users.id, user.id));
     await audit({ userId: user.id, action: "login.failed" });
     return { error: generic };
   }
-  // Einladungen an ein dafür neu angelegtes Konto werden mit der Anmeldung aktiv (src/server/invites.ts)
+  accountLimiter.clear(accountKey);
+  // Einladungen an ein dafür neu angelegtes Konto werden mit der Anmeldung aktiv (src/server/invites.ts) – nicht, solange
+  // die Person noch das Startpasswort der Praxis nutzt (dann erst nach /login/passwort-festlegen)
   const joined = await acceptAutoInvites(user.id);
   for (const organizationId of joined) await audit({ organizationId, userId: user.id, action: "member.invite_accepted", meta: { via: "first_login" } });
   const all = await db
@@ -77,10 +97,13 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
   // (annehmen/ablehnen) ist damit erreichbar, getAuthState gibt ohne Praxis keinen Zugriff
   const invitesOnly = !m && !user.isPlatformAdmin && (await pendingInvites(user.id)).length > 0;
   if (!m && !user.isPlatformAdmin && !invitesOnly) return { error: generic };
-  await db.update(users).set({ failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(users.id, user.id));
+  // Mit dem Startpasswort zählt die Anmeldung noch nicht als Nutzung des Kontos (last_login_at bleibt leer): Zieht die
+  // Praxis die Einladung zurück oder lehnt die Person ab, wird das Konto gelöscht (src/server/invite-accounts.ts)
+  await db.update(users).set({ failedLogins: 0, lockedUntil: null, ...(user.mustChangePassword ? {} : { lastLoginAt: new Date() }) }).where(eq(users.id, user.id));
   await createSession(user.id, m?.organizationId ?? null, !user.totpEnabled);
   await audit({ organizationId: m?.organizationId ?? null, userId: user.id, action: "login.success", meta: m ? undefined : invitesOnly ? { invitesOnly: true } : { platformOnly: true } });
   if (user.totpEnabled) redirect("/login/2fa");
+  if (user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
   if (invitesOnly) redirect(INVITES_PATH);
   // Pflicht-2FA (Inhaber:in, Plattform-Admin, ggf. alle Rollen der Praxis): Anmeldung erlaubt, aber erst nach
   // Einrichtung Zugriff auf die Praxis (Gesamt-Review H1, src/lib/auth/two-factor.ts)
@@ -90,6 +113,30 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
 }
 
 const INVITES_PATH = "/login/einladungen";
+
+/**
+ * Eigenes Passwort statt des Startpassworts festlegen (/login/passwort-festlegen). Erst damit wird die Einladung aktiv und
+ * die Praxis zugänglich; alle anderen Sitzungen des Kontos enden, die eigene bekommt ein neues Token.
+ */
+export async function setOwnPasswordAction(_: FormState, form: FormData): Promise<FormState> {
+  const row = await getSession();
+  if (!row) redirect("/login");
+  if (!row.session.verified) redirect("/login/2fa");
+  if (!row.user.mustChangePassword) redirect(homeFor(row.session, row.user));
+  const next = String(form.get("password") ?? "");
+  if (next !== String(form.get("confirm") ?? "")) return { error: "Die beiden Passwörter stimmen nicht überein." };
+  const problem = passwordProblem(next);
+  if (problem) return { error: problem };
+  if (await verifyPassword(row.user.passwordHash, next)) return { error: "Bitte ein anderes Passwort wählen – das Startpasswort kennt die Praxis." };
+  const r = await setOwnPassword(row.user.id, await hashPassword(next), row.session.id);
+  if (!r) redirect("/login");
+  await audit({ userId: row.user.id, action: "password.changed", meta: { via: "start_password" } });
+  for (const organizationId of r.joined) await audit({ organizationId, userId: row.user.id, action: "member.invite_accepted", meta: { via: "first_login" } });
+  const organizationId = row.session.organizationId ?? r.joined[0] ?? null;
+  if (!(await rotateSession(row.session.id, row.user.id, organizationId))) redirect("/login");
+  // Pflicht-2FA (Inhaber:in, ggf. alle Rollen der Praxis) prüft requireAuth auf /heute
+  redirect(homeFor({ organizationId }, row.user));
+}
 
 /**
  * Startseite nach der Anmeldung: Praxis-Sitzung → /heute, Plattform-Sitzung ohne Praxis → /plattform,
@@ -145,6 +192,7 @@ export async function verifyTotpAction(_: FormState, form: FormData): Promise<Fo
 export async function startOwnTotpAction(): Promise<{ secret?: string; error?: string }> {
   const row = await getSession();
   if (!row || !row.session.verified) redirect("/login");
+  if (row.user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
   if (row.user.totpEnabled) return { error: "2FA ist bereits aktiv." };
   const secret = generateTotpSecret();
   await db.update(users).set({ totpSecretEnc: encryptSecret(secret), totpEnabled: false }).where(and(eq(users.id, row.user.id), eq(users.totpEnabled, false)));
@@ -154,6 +202,7 @@ export async function startOwnTotpAction(): Promise<{ secret?: string; error?: s
 export async function confirmOwnTotpAction(_: FormState, form: FormData): Promise<FormState> {
   const row = await getSession();
   if (!row || !row.session.verified) redirect("/login");
+  if (row.user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
   if (row.user.totpEnabled) redirect(homeFor(row.session, row.user));
   const [u] = await db.select().from(users).where(eq(users.id, row.user.id));
   if (!u?.totpSecretEnc) return { error: "Bitte zuerst einrichten." };
@@ -311,7 +360,8 @@ export async function switchOrganizationAction(form: FormData) {
 
 /**
  * Einladung in eine Praxis annehmen oder ablehnen (/login/einladungen) – nur die eigene, nur mit bestätigter Sitzung
- * (Passwort und ggf. 2FA). Nach dem Annehmen einer Sitzung ohne Praxis wird die Praxis zur aktiven (neues Token).
+ * (Passwort und ggf. 2FA). Annehmen nur mit eigenem Passwort, ablehnen auch mit dem Startpasswort – dabei wird ein nur
+ * für die Einladung angelegtes Konto gelöscht. Nach dem Annehmen einer Sitzung ohne Praxis wird die Praxis zur aktiven (neues Token).
  */
 export async function respondInviteAction(form: FormData) {
   const row = await getSession();
@@ -320,8 +370,13 @@ export async function respondInviteAction(form: FormData) {
   const id = String(form.get("id") ?? "");
   const accept = form.get("answer") === "accept";
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) redirect(INVITES_PATH);
+  if (accept && row.user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
   const r = await respondToInvite(row.user.id, id, accept);
   if (r) await audit({ organizationId: r.organizationId, userId: row.user.id, action: accept ? "member.invite_accepted" : "member.invite_declined", meta: { role: r.role } });
+  if (r?.accountDeleted) {
+    await destroySession();
+    redirect("/login?einladung=abgelehnt");
+  }
   if (r && accept && !row.session.organizationId) {
     if (!(await rotateSession(row.session.id, row.user.id, r.organizationId))) redirect("/login");
     redirect("/heute");

@@ -125,6 +125,21 @@ const CANCELLED_NEW = vevent("c@google.com", "20261113T080000", "20261113T083000
     expect((await rows(org)).every((x) => x.status === "planned")).toBe(true);
   });
 
+  it("Support-Zugang: Adresse weder eintragen noch ändern (umbenennen geht); die Praxis selbst darf", async () => {
+    const { org, therapist, id } = await setup();
+    const auth = (support: boolean) =>
+      ({ organization: { id: org }, user: { id: therapist }, role: "owner", support: support ? { scope: "write" } : null, billing: { writable: true }, can: () => true }) as unknown as Parameters<typeof feeds.createCalendarFeed>[0];
+    const enc = async () => (await f.asOrg(org, (c) => c.query("select url_enc, label from calendar_feeds where id = $1", [id]))).rows[0];
+    const before = await enc();
+    await expect(feeds.createCalendarFeed(auth(true), { url: URL_, label: "x", therapistId: null, source: "doctolib" })).rejects.toThrow(/Support-Zugang/);
+    await expect(feeds.updateCalendarFeed(auth(true), id, { url: URL_, label: "x", therapistId: null, source: "doctolib", active: true })).rejects.toThrow(/Support-Zugang/);
+    expect(await enc()).toEqual(before);
+    await feeds.updateCalendarFeed(auth(true), id, { label: "Neu", therapistId: null, source: "doctolib", active: true });
+    expect(await enc()).toEqual({ url_enc: before.url_enc, label: "Neu" });
+    await feeds.updateCalendarFeed(auth(false), id, { url: URL_, label: "Neu", therapistId: null, source: "doctolib", active: true });
+    expect((await enc()).url_enc).not.toBe(before.url_enc);
+  });
+
   it("in PodoHero geänderte Termine werden nicht überschrieben und nicht abgesagt (Konfliktkennzeichen); Zuordnung und „erledigt“ sind kein Konflikt", async () => {
     const { org, id } = await setup();
     const state = { body: cal(A(), B()) };

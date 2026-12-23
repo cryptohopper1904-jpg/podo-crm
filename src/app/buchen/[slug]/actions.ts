@@ -17,7 +17,9 @@ export type BookingState = { error?: string; ok?: string } | undefined;
 /**
  * Drosselung (öffentliche Aktion ohne Anmeldung): je Anschluss 5 Anfragen pro Stunde (clientKey: IPv6 je /64, ohne
  * verlässliche IP eigener, strengerer Eimer je User-Agent – kein gemeinsamer „unbekannt“-Eimer) und je Praxis
- * 30 Anfragen pro Stunde über alle Anschlüsse (verteilte Flut auf Posteingang und Kalender einer Praxis).
+ * 30 Buchungen pro Stunde über alle Anschlüsse (verteilte Flut auf Posteingang und Kalender einer Praxis). Das
+ * Praxislimit zählt erst nach bestandener Terminprüfung – sonst könnten Anfragen mit erfundenen Zeiten die
+ * Online-Buchung einer Praxis für alle sperren.
  */
 const ipLimiter = createRateLimiter({ windowMs: 3600_000, max: 5 });
 const orgLimiter = createRateLimiter({ windowMs: 3600_000, max: 30 });
@@ -46,12 +48,13 @@ export async function bookAction(_: BookingState, form: FormData): Promise<Booki
   const [org] = await db.select().from(organizations).where(eq(organizations.slug, d.slug));
   // Unbekannt, Löschantrag, Online-Buchung aus oder Nur-Lesen: nach außen nicht unterscheidbar (wie die 404 der Seite)
   if (!org || !(await publicBookingAvailable(org.id))) return { error: "Praxis nicht gefunden." };
-  if (orgLimiter.limited(org.id)) return { error: TOO_MANY };
+  if (orgLimiter.exceeded(org.id)) return { error: TOO_MANY };
   const start = berlinToUtc(d.date, d.time);
   // Serverseitig dieselbe Verfügbarkeit wie Portal/Telefon: Freigabe, Leistungsliste, Arbeitszeiten, Abwesenheiten,
   // Feiertage, Vorlauf und Buchungsfenster – nur exakt angebotene Startzeiten (Gesamt-Review M1)
   const check = await checkPublicSlot(org.id, d.serviceId, start);
   if (!check.ok) return { error: check.error };
+  if (!orgLimiter.take(org.id)) return { error: TOO_MANY };
   const svc = check.service;
   const end = new Date(start.getTime() + svc.durationMin * 60_000);
 

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { LogoutForm } from "@/components/pwa/logout-form";
-import { getAuthState, getSession } from "@/lib/auth/session";
+import { getAuthState, getSession, OWN_PASSWORD_PATH } from "@/lib/auth/session";
 import { TotpSetup } from "@/app/(app)/einstellungen/sicherheit/totp-setup";
 import { confirmOwnTotpAction, logoutAction, startOwnTotpAction } from "../../actions";
 
@@ -15,6 +15,7 @@ export default async function TotpEnrollPage() {
   const row = await getSession();
   if (!row) redirect("/login");
   if (!row.session.verified) redirect("/login/2fa");
+  if (row.user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
   if (row.user.totpEnabled) redirect(row.session.organizationId ? "/heute" : row.user.isPlatformAdmin ? "/plattform" : "/login/einladungen");
   const { twoFactorSetupRequired } = await getAuthState();
   return (

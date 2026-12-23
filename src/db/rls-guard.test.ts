@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { evaluateDbRole } from "@/lib/ops-health";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -27,6 +28,19 @@ const POLICY_EXCEPTIONS: Record<string, string> = {
   "audit_log.audit_insert": "nur INSERT: Zugriffsprotokoll wird auch ohne Praxis-Kontext geschrieben (Anmeldung, Plattform); Lesen bleibt je Praxis",
   "calendar_feeds.owner_read": "nur SELECT für den Tabellen-Eigentümer (SECURITY-DEFINER-Funktionen des Kalender-Abo-Crons), nicht für die App-Rolle",
 };
+
+/**
+ * Teile einer Policy ohne Bezug auf den Praxis-Kontext, USING und WITH CHECK getrennt: Eine Policy mit gebundenem USING, aber
+ * offenem WITH CHECK ließe Zeilen in fremde Praxen schreiben (und umgekehrt lesen). cmd wie pg_policy.polcmd:
+ * r = SELECT, a = INSERT, w = UPDATE, d = DELETE, * = ALL. Fehlt WITH CHECK bei w/*, verwendet PostgreSQL USING.
+ */
+function looseParts(p: { cmd: string; using: string | null; chk: string | null }): string[] {
+  const bound = (e: string | null) => /app\.org_id|podo_/.test(e ?? "");
+  const out: string[] = [];
+  if (p.cmd !== "a" && !bound(p.using)) out.push("USING");
+  if (p.cmd === "a" ? !bound(p.chk) : (p.cmd === "w" || p.cmd === "*") && p.chk !== null && !bound(p.chk)) out.push("WITH CHECK");
+  return out;
+}
 
 (url ? describe : describe.skip)("RLS-Wächter: alle Tabellen mit organization_id", () => {
   let pool: Pool;
@@ -57,19 +71,44 @@ const POLICY_EXCEPTIONS: Record<string, string> = {
     expect(stale, `Ausnahme nicht mehr nötig (Tabelle fehlt oder hat inzwischen RLS): ${stale.join(", ")}`).toEqual([]);
   });
 
-  it("jede Policy einer Praxis-Tabelle bezieht sich auf den Praxis-Kontext (app.org_id)", async () => {
-    const { rows } = await pool.query<{ tbl: string; pol: string; using: string | null; chk: string | null }>(
-      `select c.relname as tbl, p.polname as pol, pg_get_expr(p.polqual, p.polrelid) as using, pg_get_expr(p.polwithcheck, p.polrelid) as chk
+  it("jede Policy einer Praxis-Tabelle bindet Lesen (USING) UND Schreiben (WITH CHECK) an den Praxis-Kontext (app.org_id)", async () => {
+    const { rows } = await pool.query<{ tbl: string; pol: string; cmd: string; permissive: boolean; using: string | null; chk: string | null }>(
+      `select c.relname as tbl, p.polname as pol, p.polcmd as cmd, p.polpermissive as permissive,
+              pg_get_expr(p.polqual, p.polrelid) as using, pg_get_expr(p.polwithcheck, p.polrelid) as chk
          from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'public'
+        where n.nspname = 'public' and p.polpermissive
           and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped)`,
     );
-    const loose = rows.filter((r) => !/app\.org_id|podo_/.test(`${r.using ?? ""} ${r.chk ?? ""}`)).map((r) => `${r.tbl}.${r.pol}`).filter((n) => !(n in POLICY_EXCEPTIONS));
-    expect(loose, `Policies ohne Bezug auf app.org_id: ${loose.join(", ")}`).toEqual([]);
+    expect(rows.length).toBeGreaterThan(40);
+    const loose = rows.flatMap((r) => looseParts(r).map((part) => ({ name: `${r.tbl}.${r.pol}`, part }))).filter((x) => !(x.name in POLICY_EXCEPTIONS));
+    expect(loose, `Policies ohne Bezug auf app.org_id: ${loose.map((x) => `${x.name} (${x.part})`).join(", ")}`).toEqual([]);
+  });
+
+  it("die Prüfung erkennt eine Policy, die nur auf einer Seite gebunden ist", () => {
+    const org = "(organization_id = (current_setting('app.org_id'::text, true))::uuid)";
+    expect(looseParts({ cmd: "*", using: org, chk: "true" })).toEqual(["WITH CHECK"]);
+    expect(looseParts({ cmd: "*", using: "true", chk: org })).toEqual(["USING"]);
+    // ohne WITH CHECK gilt bei ALL/UPDATE der USING-Ausdruck auch für neue Zeilen
+    expect(looseParts({ cmd: "*", using: org, chk: null })).toEqual([]);
+    expect(looseParts({ cmd: "a", using: null, chk: "true" })).toEqual(["WITH CHECK"]);
+    expect(looseParts({ cmd: "r", using: org, chk: null })).toEqual([]);
   });
 
   it("die App-Rolle ist weder Superuser noch BYPASSRLS", async () => {
     const { rows } = await pool.query("select rolsuper, rolbypassrls from pg_roles where rolname = current_user");
     expect(rows[0]).toEqual({ rolsuper: false, rolbypassrls: false });
+  });
+
+  it("die App-Rolle ist nicht Eigentümerin von organizations; die Eigentümer-Rolle würde im Systemstatus gemeldet (evaluateDbRole)", async () => {
+    const q = `select r.rolsuper, r.rolbypassrls, pg_has_role(current_user, c.relowner, 'USAGE') as ownsorganizations
+                 from pg_roles r cross join pg_class c where r.rolname = current_user and c.oid = 'public.organizations'::regclass`;
+    expect(evaluateDbRole((await pool.query(q)).rows[0]).status).toBe("ok");
+    if (!process.env.TEST_OWNER_DATABASE_URL) return;
+    const owner = new Pool({ connectionString: process.env.TEST_OWNER_DATABASE_URL, max: 1 });
+    try {
+      expect(evaluateDbRole((await owner.query(q)).rows[0]).status).toBe("fail");
+    } finally {
+      await owner.end();
+    }
   });
 });

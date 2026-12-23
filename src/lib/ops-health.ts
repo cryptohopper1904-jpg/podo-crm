@@ -96,13 +96,18 @@ export function evaluateCalendarFeeds(h: { active: number; stale: number; failin
  * Datenbank-Rolle der App (Sicherheitsprüfung M4): Ein Superuser bzw. eine Rolle mit BYPASSRLS umgeht die
  * Row-Level-Security – die Mandantentrennung in der Datenbank wäre dann still abgeschaltet (z. B. DATABASE_URL
  * versehentlich mit der Eigentümer-Rolle). → fail.
+ * Ebenso, wenn die Rolle Eigentümerin von `organizations` ist (oder deren Rechte geerbt hat): Sie könnte RLS und Trigger
+ * abschalten, und der Tarif-Schutz (podo_org_billing_guard, Migration 0074) nimmt den Eigentümer aus. → fail.
  */
-export function evaluateDbRole(role: { rolsuper?: unknown; rolbypassrls?: unknown } | null | undefined): CheckResult {
+export function evaluateDbRole(role: { rolsuper?: unknown; rolbypassrls?: unknown; ownsorganizations?: unknown } | null | undefined): CheckResult {
   if (!role) return { status: "fail", hint: "Datenbank-Rolle nicht lesbar" };
   if (role.rolsuper === true || role.rolbypassrls === true) {
     return { status: "fail", superuser: role.rolsuper === true, bypassRls: role.rolbypassrls === true, hint: "App verbindet sich mit einer Rolle, die Row-Level-Security umgeht – DATABASE_URL auf die App-Rolle (ohne SUPERUSER/BYPASSRLS) stellen" };
   }
-  return { status: "ok", superuser: false, bypassRls: false };
+  if (role.ownsorganizations !== false) {
+    return { status: "fail", superuser: false, bypassRls: false, tableOwner: true, hint: "App verbindet sich mit der Eigentümer-Rolle der Tabellen (oder einem Mitglied davon) – DATABASE_URL auf die App-Rolle stellen" };
+  }
+  return { status: "ok", superuser: false, bypassRls: false, tableOwner: false };
 }
 
 /**

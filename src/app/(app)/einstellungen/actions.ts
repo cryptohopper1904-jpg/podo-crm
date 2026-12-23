@@ -448,7 +448,7 @@ export async function changePasswordAction(_: SettingsState, form: FormData): Pr
   const p = passwordProblem(next);
   if (p) return { error: p };
   // Kalender-Abo-Link verwerfen (calendarFeedNonce): wer das Passwort ändert, will alte Zugänge schließen
-  await db.update(users).set({ passwordHash: await hashPassword(next), calendarFeedNonce: null }).where(eq(users.id, auth.user.id));
+  await db.update(users).set({ passwordHash: await hashPassword(next), mustChangePassword: false, calendarFeedNonce: null }).where(eq(users.id, auth.user.id));
   // Alle anderen Sitzungen beenden (z. B. auf einem verlorenen Gerät); die aktuelle bleibt bestehen
   const revokedSessions = await revokeUserSessions(auth.user.id, { exceptSessionId: auth.sessionId });
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "password.changed", meta: { revokedSessions } });

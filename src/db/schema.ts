@@ -270,6 +270,11 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   passwordHash: text("password_hash").notNull(),
+  /**
+   * Konto hat noch das Startpasswort, das die einladende Praxis gesetzt hat und kennt (Migration 0074): kein Praxiszugriff
+   * und keine Einladung annehmbar, bis die Person ein eigenes Passwort festgelegt hat (/login/passwort-festlegen).
+   */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   totpSecretEnc: text("totp_secret_enc"),
   totpEnabled: boolean("totp_enabled").notNull().default(false),
   /** zuletzt akzeptierter TOTP-Zeitschritt – verhindert Wiederverwendung (Replay) */
@@ -336,7 +341,8 @@ export const memberships = pgTable(
     active: boolean("active").notNull().default(true),
     /**
      * Einladung noch nicht bestätigt (Migration 0074): dann immer `active = false` (CHECK). Bestehende Konten bestätigen
-     * nach der Anmeldung (/login/einladungen); für die Einladung neu angelegte Konten (`inviteAuto`) mit der ersten Anmeldung.
+     * nach der Anmeldung (/login/einladungen); für die Einladung neu angelegte Konten (`inviteAuto`), sobald die
+     * Person nach der ersten Anmeldung ein eigenes Passwort festgelegt hat (`users.mustChangePassword`).
      */
     invitePending: boolean("invite_pending").notNull().default(false),
     inviteAuto: boolean("invite_auto").notNull().default(false),

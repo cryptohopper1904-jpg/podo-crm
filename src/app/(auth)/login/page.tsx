@@ -3,7 +3,7 @@ import { count } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { getAuthState, getSession } from "@/lib/auth/session";
+import { getAuthState, getSession, OWN_PASSWORD_PATH } from "@/lib/auth/session";
 import { TWO_FACTOR_SETUP_PATH } from "@/lib/auth/two-factor";
 import { LoginForm } from "./login-form";
 import { TRIAL_REQUEST_LABEL, signupOpen, trialRequestHref } from "@/app/(public)/_content/site";
@@ -16,6 +16,8 @@ export default async function LoginPage(props: PageProps<"/login">) {
   if (state.auth) redirect("/heute");
   // Übergabe-Modus: gesperrte Sitzung → nur über /entsperren zurück
   if (state.locked) redirect("/entsperren");
+  // Startpasswort der einladenden Praxis: zuerst ein eigenes festlegen
+  if (state.ownPasswordRequired) redirect(OWN_PASSWORD_PATH);
   // Pflicht-2FA noch nicht eingerichtet (Inhaber:in, Plattform-Admin, ggf. alle Rollen): zur Einrichtung
   if (state.twoFactorSetupRequired) redirect(TWO_FACTOR_SETUP_PATH);
   // Plattform-Admin ohne Praxis: bestätigte Sitzung ohne Praxis-Kontext → Konsole bzw. 2FA-Einrichtung
@@ -34,6 +36,9 @@ export default async function LoginPage(props: PageProps<"/login">) {
       ) : null}
       {sp.passwort === "neu" ? (
         <p role="status" className="mt-4 rounded-xl bg-primary-soft p-3 text-sm">Dein Passwort wurde geändert und alle Sitzungen wurden beendet. Bitte melde dich neu an.</p>
+      ) : null}
+      {sp.einladung === "abgelehnt" ? (
+        <p role="status" className="mt-4 rounded-xl bg-primary-soft p-3 text-sm">Einladung abgelehnt. Das dafür angelegte Konto wurde gelöscht.</p>
       ) : null}
       <LoginForm />
       {signupOpen() ? (
