@@ -37,7 +37,7 @@
 | Bereich | Umgesetzt |
 |---|---|
 | **Verordnungen (GKV)** | Erfassung inkl. Positionen, Foto der Papierverordnung, Ampeln für Behandlungsbeginn/Frist, Frequenz und verbrauchte Einheiten, Zuzahlung, Statusfluss bis „abrechnungsreif“, Verknüpfung mit der Behandlungsdoku, **Abrechnungslauf mit CSV-Export für ein Abrechnungszentrum** (die § 302-Übermittlung selbst macht der Partner). Regeln versioniert in `src/lib/rules/prescription.ts` – **vor Echtbetrieb fachlich prüfen** |
-| **Anamnese** | Strukturierter Bogen (indikationsabhängig), IWGDF-Risikoklasse, Versionen (unveränderbar), **Online-Anamnese per Einmal-Link** (7 Tage, nur Vorname sichtbar, Einwilligungen werden mit erfasst) |
+| **Anamnese** | Strukturierter Bogen (indikationsabhängig), IWGDF-Risikoklasse (Eingabe durch die Fachkraft, kein Vorschlag der Software; Leitlinie zum Nachschlagen), Versionen (unveränderbar), **Online-Anamnese per Einmal-Link** (7 Tage, nur Vorname sichtbar, Einwilligungen werden mit erfasst) |
 | **Pflegeheime** | Heime verwalten, Bewohner zuordnen, Besuchstag mit Schnell-Doku, Sammelrechnung je Monat |
 | **Erinnerungen** | Automatisch 24 h vorher, Rückholung bei Überfälligkeit, Spangen-Kontrolle – nur mit Einwilligung, ohne medizinische Inhalte, ohne Doppelversand; Cron-Container im Docker-Setup |
 | **Rechnungen** | PDF-Erzeugung, Versand per E-Mail, SumUp-Terminal und Zahlungslink direkt aus der Rechnung (Webhook bucht automatisch), TSE-Schnittstelle vorbereitet (fiskaly) |

@@ -25,7 +25,7 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "2026-12-23",
+    id: "2026-12-23-b",
     date: "2026-12-23",
     title: "Behandlungsdatum wählbar, Erinnerung nach dem Verschieben",
     items: [
@@ -35,6 +35,15 @@ export const CHANGELOG: ChangelogEntry[] = [
       { tag: "behoben", text: "Die Rückholung zählt auch Behandlungen ohne Kalendertermin als letzten Besuch – niemand wird kurz nach einer Behandlung erinnert." },
       { tag: "verbessert", text: "Termine aus Doctolib oder dem Kalender-Abo sowie abgerechnete Termine und Termine mit Anzahlung lassen sich im Patientenportal nicht mehr absagen oder verschieben. Die Patient:in wird gebeten, in der Praxis anzurufen." },
       { tag: "verbessert", text: "Der Doctolib-Import erkennt vorhandene Patient:innen jetzt auch am Namen mit Geburtsdatum und legt sie nicht doppelt an.", href: "/einstellungen/import" },
+    ],
+  },
+  {
+    id: "2026-12-23",
+    date: "2026-12-23",
+    title: "Anamnese: IWGDF-Risikoklasse trägst du selbst ein",
+    items: [
+      { tag: "verbessert", text: "Die IWGDF-Risikoklasse trägst du jetzt selbst ein; die Kriterien der Leitlinie stehen zum Nachschlagen daneben. Einen Vorschlag der Software gibt es nicht mehr." },
+      { tag: "verbessert", text: "Das Merkmal „Neuropathie“ in der Patientenakte wird nur noch gesetzt, wenn du es in der Anamnese ankreuzt – nicht mehr automatisch aus Monofilament- oder Stimmgabelwerten oder aus dem Online-Bogen. Bereits gespeicherte Merkmale und Klassen bleiben erhalten; ein in der Akte gesetztes Merkmal ist beim Aktualisieren der Anamnese vorangekreuzt." },
     ],
   },
   {

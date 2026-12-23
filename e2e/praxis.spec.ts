@@ -507,6 +507,40 @@ test("Schnittstellen: externer KI-Anbieter nur mit Datenschutz-Bestätigung der 
   await expect(page.getByText(/KI-Funktionen pausiert/)).toHaveCount(0);
 });
 
+test("Anamnese: IWGDF-Klasse ist reines Eingabefeld, kein Vorschlag, Messwerte setzen kein Merkmal „Neuropathie“", async () => {
+  await page.goto(`${patientUrl}/anamnese`);
+  if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
+  await page.getByLabel("Diabetes mellitus", { exact: false }).first().check();
+  const klasse = page.getByLabel("Einstufung durch die Fachkraft");
+  await expect(klasse).toBeVisible();
+  // auffällige Angaben, aus denen früher Klasse 3 und „Neuropathie“ errechnet wurden
+  await page.getByLabel(/pAVK/).first().check();
+  await page.getByLabel(/Ulkus/).first().check();
+  await page.getByLabel(/Heute getestet/).check();
+  await page.getByLabel("Monofilament links").selectOption("absent");
+  await page.getByLabel("Stimmgabel rechts (0–8)").fill("1");
+  await expect(klasse).toHaveValue("");
+  await expect(klasse.locator("option")).toHaveText(["– nicht eingestuft –", "0 – sehr geringes Risiko", "1 – geringes Risiko", "2 – mittleres Risiko", "3 – hohes Risiko"]);
+  await expect(page.locator("form", { hasText: "Als neue Version speichern" })).not.toContainText("Vorschlag");
+  // Nachschlagetabelle: zugeklappt, statisch, mit Quelle
+  const tabelle = page.locator("details", { hasText: "IWGDF-Risikoklassen laut Leitlinie (zum Nachschlagen)" });
+  await expect(tabelle.getByRole("table")).toBeHidden();
+  await tabelle.locator("summary").click();
+  await expect(tabelle.getByRole("row")).toHaveCount(5);
+  await expect(tabelle).toContainText("Die Software bewertet nicht; die Einstufung nimmst du vor.");
+  await expect(tabelle).toContainText("Quelle: IWGDF-Leitlinie 2023");
+  await page.getByRole("button", { name: "Als neue Version speichern" }).click();
+  await expect(page).toHaveURL(/\/anamnese\?gespeichert=1/);
+  const aktuell = page.locator("dl").first();
+  await expect(aktuell).toContainText("Monofilament li aufgehoben");
+  await expect(aktuell).not.toContainText("IWGDF-Risikoklasse");
+  // Akte: Diabetes und pAVK übernommen (angekreuzt), „Neuropathie“ nicht (nur Messwerte)
+  await page.goto(patientUrl);
+  if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
+  await expect(page.getByText("pAVK", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Neuropathie", { exact: true })).toHaveCount(0);
+});
+
 test("Abmelden", async () => {
   await page.goto("/heute");
   await page.getByRole("button", { name: "Abmelden" }).click();
