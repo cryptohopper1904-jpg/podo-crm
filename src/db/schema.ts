@@ -1941,17 +1941,41 @@ export const fixedCosts = pgTable("fixed_costs", {
   active: boolean("active").notNull().default(true),
 });
 
-export const tasks = pgTable("tasks", {
-  id: id(),
-  organizationId: orgId(),
-  title: text("title").notNull(),
-  kind: text("kind").notNull().default("manual"),
-  patientId: uuid("patient_id").references(() => patients.id, { onDelete: "cascade" }),
-  assigneeId: uuid("assignee_id").references(() => users.id),
-  dueAt: date("due_at"),
-  doneAt: timestamp("done_at", { withTimezone: true }),
-  createdAt: createdAt(),
-});
+/** Aufgaben der Praxis (Karte „Aufgaben“ auf „Heute“, src/server/tasks.ts). Titel ohne Gesundheitsangaben. */
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: id(),
+    organizationId: orgId(),
+    title: text("title").notNull(),
+    kind: text("kind").notNull().default("manual"),
+    /** optionaler Link zur Akte */
+    patientId: uuid("patient_id").references(() => patients.id, { onDelete: "cascade" }),
+    assigneeId: uuid("assignee_id").references(() => users.id),
+    dueAt: date("due_at"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("tasks_org_open").on(t.organizationId, t.dueAt).where(sql`${t.doneAt} is null`)],
+);
+
+/**
+ * Eigene Textbausteine der Praxis für die Behandlungsdokumentation (Migration 0071). PodoHero liefert keine
+ * medizinischen Texte mit. `field`: bevorzugtes Zielfeld der Doku (null = jedes Feld), siehe src/lib/doc-snippets.ts.
+ */
+export const docSnippets = pgTable(
+  "doc_snippets",
+  {
+    id: id(),
+    organizationId: orgId(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    field: text("field"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("doc_snippets_org_title").on(t.organizationId, t.title)],
+);
 
 export const newsItems = pgTable(
   "news_items",

@@ -1,13 +1,16 @@
 import { patientFollowUpHint } from "@/server/follow-ups";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarPlus, ChevronDown, ClipboardCheck, ClipboardList, Download, FileText, MapPin, MessageCircle, Pencil, Phone, Receipt, Stethoscope } from "lucide-react";
+import { CalendarDays, CalendarPlus, ChevronDown, ClipboardCheck, ClipboardList, Download, FileText, ListTodo, MapPin, MessageCircle, Pencil, Phone, Printer, Receipt, Stethoscope } from "lucide-react";
 import { Badge, Card, CardTitle, Empty, LinkButton, Stat, pageTitleBox, pageTitleCls, BackLink, cx } from "@/components/ui";
 import { RiskBadges } from "@/components/risk-badges";
 import { PortalLinkButton } from "@/components/portal-link-button";
 import { requireAuth } from "@/lib/auth/session";
+import { downloadAllowed } from "@/lib/auth/access";
+import { isUpcomingAppointment } from "@/lib/appointment-slip";
+import { canManageTasks } from "@/server/tasks";
 import { feature } from "@/lib/features";
-import { ageYears, dateDe, dateTimeDe, fullName, money } from "@/lib/format";
+import { ageYears, dateDe, dateTimeDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/patient-status";
 import { CONSENT_LABELS } from "@/lib/consents";
 import { currentConsents, getPatient } from "@/server/patients";
@@ -74,6 +77,9 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
   const deceased = data.deceased;
   const deceasedCard = auth.can("patients.write") ? await deceasedStatus(auth, p.id) : null;
 
+  // Kommende Termine (geplant/bestätigt) – für Terminzettel und Kalenderdatei (getPatient liefert die letzten 50 Termine)
+  const upcoming = auth.can("appointments.read") ? data.appointments.filter((a) => isUpcomingAppointment(a)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()) : [];
+
   const timeline: Item[] = [
     ...data.appointments.map((a) => ({ at: a.startsAt, kind: "Termin", title: `${a.title ?? "Termin"} · ${APPT_STATUS[a.status]}`, detail: a.notes ?? undefined, href: `/kalender/termin/${a.id}` })),
     ...data.records.map((r) => ({ at: r.treatedAt, kind: "Doku", title: r.servicesText ?? "Behandlung dokumentiert", detail: r.findings ?? undefined, href: `/kunden/${p.id}/doku/${r.id}` })),
@@ -99,6 +105,9 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
               <LinkButton href={`/rechnungen/anzahlung?patient=${p.id}`} variant="secondary" className={cls}><Receipt size={18} aria-hidden className="shrink-0" /> Anzahlung (Vorauszahlung)</LinkButton>
             ) : null}
           </>
+        ) : null}
+        {canManageTasks(auth) ? (
+          <LinkButton href={`/heute?aufgabe=${p.id}#aufgaben`} variant="secondary" className={cls} title="Aufgabe auf „Heute“ mit Link zu dieser Akte"><ListTodo size={18} aria-hidden className="shrink-0" /> Aufgabe</LinkButton>
         ) : null}
         {auth.can("patients.write") ? (
           kind === "tile" ? (
@@ -215,6 +224,37 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
         </div>
 
         <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-6">
+          {upcoming.length ? (
+            <Card>
+              <CardTitle>Kommende Termine</CardTitle>
+              <ul className="flex flex-col text-[15px]">
+                {upcoming.slice(0, 6).map((a) => (
+                  <li key={a.id} className="border-t border-border first:border-t-0">
+                    <Link href={`/kalender/termin/${a.id}`} className="-mx-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-lg px-2 py-2 hover:bg-surface-2">
+                      <span className="font-semibold">{weekdayLong(a.startsAt)}</span>
+                      <span className="tabular-nums text-muted">{timeDe(a.startsAt)} Uhr</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {upcoming.length > 6 ? <p className="mt-1 text-[13px] leading-5 text-muted">und {upcoming.length - 6} weitere</p> : null}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <LinkButton variant="secondary" href={`/kunden/${p.id}/terminzettel`} className="px-3" title="Nur Name, Datum, Uhrzeit und Praxis – ohne Leistung">
+                  <Printer size={18} aria-hidden /> Terminzettel drucken
+                </LinkButton>
+                {downloadAllowed(auth, "appointment_ics") ? (
+                  <a
+                    href={`/api/patients/${p.id}/termine`}
+                    download
+                    title="Kalenderdatei zum Weitergeben – neutraler Titel, ohne Leistung"
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-3 text-[15px] font-semibold whitespace-nowrap text-text hover:bg-surface-2"
+                  >
+                    <CalendarDays size={18} aria-hidden /> Kalenderdatei (.ics)
+                  </a>
+                ) : null}
+              </div>
+            </Card>
+          ) : null}
           <Card>
             <CardTitle>Kontakt</CardTitle>
             <div className="flex flex-col gap-3 text-[15px]">
