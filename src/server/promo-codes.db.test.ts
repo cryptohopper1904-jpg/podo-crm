@@ -64,6 +64,16 @@ const soon = new Date(Date.now() + 30 * day);
     await (db.db.$client as { end: () => Promise<void> }).end();
   });
 
+  it("Einlösen nach beendetem Abo mit Zahlungsverzug: der Verzug zählt nicht weiter", async () => {
+    const org = await f.org();
+    const user = await f.user(org);
+    await f.pool.query("update organizations set plan = 'starter', subscription_status = 'canceled', current_period_end = now() - interval '30 days', past_due_since = now() - interval '50 days' where id = $1", [org]);
+    await code("VERZUG");
+    await p.redeemPromoCodeForOrganization(org, user, C("VERZUG"));
+    const o = (await f.pool.query("select subscription_status, past_due_since from organizations where id = $1", [org])).rows[0];
+    expect(o).toEqual({ subscription_status: "trialing", past_due_since: null });
+  });
+
   it("Anlegen normalisiert den Code und lehnt Dubletten/ungültige Eingaben ab", async () => {
     const id = await p.createPromoCode(admin, { code: ` t${sfx.toLowerCase()}-herbst `, label: "Herbst", trialDays: 90, grantPlan: null, maxRedemptions: null, validUntil: soon, campaignId: null });
     expect((await f.pool.query("select code from promo_codes where id = $1", [id])).rows[0].code).toBe(C("HERBST"));

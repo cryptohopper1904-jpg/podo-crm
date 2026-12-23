@@ -12,6 +12,7 @@ import { DIAGNOSIS_GROUPS, RULES_VERSION, STATUS_LABEL, copaymentOverpaid, hasAn
 import { ocrStatus } from "@/server/ocr";
 import { externalRegisterEnabled } from "@/server/kasse";
 import { PAYMENT_METHOD_LABEL } from "@/lib/invoice-labels";
+import { overpaidText } from "@/server/copayments";
 import { COPAYMENT_METHODS, listPatientPrescriptions } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
@@ -213,6 +214,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                           <Badge tone="warn">{collected} · offen {money(vo.copaymentDue.openCents)}</Badge>
                         ) : <Badge tone="warn">offen</Badge>
                       ) : null}
+                      {overpaidText(vo.copaymentDue) ? <span className="w-full text-xs font-medium text-warn-soft-text">{overpaidText(vo.copaymentDue)}</span> : null}
                       {legacy(vo) ? <span className="text-xs text-muted">Vermerk aus der Zeit vor der Zuzahlungsquittung – gilt als erhalten, wurde nie in der Kasse gebucht (Nacherfassung mit der Steuerberatung klären).</span> : null}
                       {legacy(vo) && copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents) ? <span className="text-xs font-medium text-warn-soft-text">{copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents)}</span> : null}
                       {vo.copaymentReceipts.length ? (

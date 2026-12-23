@@ -3,6 +3,7 @@ import { PrintButton } from "@/components/print-button";
 import { SheetHeader } from "@/components/sheet-header";
 import { requireAuth } from "@/lib/auth/session";
 import { dateDe, dateTimeDe, fullName } from "@/lib/format";
+import { backdatedLabel } from "@/lib/treatment-date";
 import { getPatient } from "@/server/patients";
 import { BackLink } from "@/components/ui";
 
@@ -38,7 +39,7 @@ export default async function PrintRecordPage(props: PageProps<"/kunden/[id]/akt
       <section className="mt-6 flex flex-col gap-4">
         {[...data.records].reverse().map((r) => (
           <div key={r.id} className="break-inside-avoid border-t border-border pt-3">
-            <p className="font-semibold">{dateTimeDe(r.treatedAt)}</p>
+            <p className="font-semibold">{dateTimeDe(r.treatedAt)}{backdatedLabel(r.structured) ? <span className="font-normal"> ({backdatedLabel(r.structured)})</span> : null}</p>
             {r.servicesText ? <p><strong>Behandlung:</strong> {r.servicesText}</p> : null}
             {r.findings ? <p><strong>Befund:</strong> {r.findings}</p> : null}
             {r.footPoints.length ? <p><strong>Stellen:</strong> {r.footPoints.map((f) => `${f.side === "left" ? "li" : "re"} ${f.label ?? f.point}${f.note ? ` (${f.note})` : ""}`).join("; ")}</p> : null}

@@ -453,3 +453,17 @@ html.podo-dragging * {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Website auf dem Smartphone: fester Testknopf unten (src/app/(public)/_content/mobile-trial-bar.tsx) verdeckt weder Fokus noch Sprungziele */
+@media (max-width: 639px) and (min-height: 481px) {
+  html:has([data-trial-bar]) {
+    scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Startseite: Leiste erst, wenn der Testknopf im Kopfbereich nach oben aus dem Bild ist (hero-trial.tsx); ohne JavaScript immer */
+@media (scripting: enabled) and (min-height: 481px) {
+  html:has([data-hero-trial="visible"]) [data-trial-bar]:not(:focus-within) {
+    display: none;
+  }
+}

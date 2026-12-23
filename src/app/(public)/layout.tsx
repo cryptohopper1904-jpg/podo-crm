@@ -5,6 +5,8 @@ import { Menu } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LinkButton } from "@/components/ui";
+import { FEATURE_PAGES } from "./_content/feature-pages";
+import { MobileTrialBar } from "./_content/mobile-trial-bar";
 import { publicSiteMetadata, TRIAL_REQUEST_LABEL, trialRequestHref } from "./_content/site";
 import { trialOpen } from "./_content/trial-cta";
 
@@ -21,18 +23,22 @@ export async function generateMetadata(): Promise<Metadata> {
 const NAV = [
   ["/funktionen", "Funktionen"],
   ["/preise", "Preise"],
-  ["/vergleich", "Vergleich"],
   ["/wechseln", "Wechseln"],
+  ["/vergleich", "Vergleich"],
   ["/wissen", "Wissen"],
+] as const;
+
+/** Nur im Seitenfuß */
+const MORE = [
   ["/sicherheit", "Sicherheit"],
+  ["/app", "PodoHero als App"],
+  ["/was-ist-neu", "Was ist neu"],
 ] as const;
 
 const RESOURCES = [
-  ["/vergleich", "Podologie-Software im Vergleich"],
-  ["/wissen", "Wissen für Podologie-Praxen"],
+  ...FEATURE_PAGES.map((f) => [`/funktionen/${f.slug}`, f.nav] as const),
   ["/wissen/sammelrechnung-und-quittung-podologie", "Sammelrechnung & Quittung"],
   ["/wissen/hygieneplan-podologie-checkliste", "Hygieneplan-Checkliste"],
-  ["/app", "PodoHero als App"],
   ["/kontakt", "Kontakt"],
 ] as const;
 
@@ -93,8 +99,8 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
       <main id="inhalt" className="flex-1">{children}</main>
 
       <footer className="border-t border-border bg-surface">
-        <div className={`mx-auto grid max-w-6xl grid-cols-1 gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1.3fr_1fr] ${SAFE_X}`}>
-          <div>
+        <div className={`mx-auto grid max-w-6xl grid-cols-2 gap-8 py-10 lg:grid-cols-[2fr_1fr_1.3fr_1fr] ${SAFE_X}`}>
+          <div className="max-sm:col-span-2">
             <Logo />
             <p className="mt-3 max-w-sm text-sm text-muted">
               Praxissoftware, gebaut nur für Podologie. Entwickelt in Deutschland, die Cloud läuft bei Hetzner in Deutschland.
@@ -102,7 +108,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
           </div>
           <nav aria-label="Produkt" className="flex flex-col gap-2 text-sm">
             <p className="font-semibold">Produkt</p>
-            {NAV.map(([href, label]) => (
+            {[...NAV, ...MORE].map(([href, label]) => (
               <Link key={href} href={href} className="text-muted hover:text-text">{label}</Link>
             ))}
             <Link href={trialHref} className="text-muted hover:text-text">{trialLabel}</Link>
@@ -125,6 +131,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
           Alle Preise zzgl. USt., Preise vorläufig. PodoHero befindet sich in der Pilotphase: Testzugänge sind für erfundene Testdaten gedacht. Der Echtbetrieb mit Patientendaten beginnt erst mit den anwaltlich geprüften Fassungen von AGB und AVV.
         </p>
       </footer>
+      <MobileTrialBar href={trialHref} label={trialLabel} />
     </div>
   );
 }

@@ -73,7 +73,7 @@ export default async function PortalPage() {
                     <CancelAppointmentButton appointmentId={a.id} label={`${dateDe(a.startsAt)}, ${timeDe(a.startsAt)} Uhr`} />
                   </div>
                 ) : (
-                  <p className="max-w-56 text-sm text-muted">Absage/Verschieben nur noch telefonisch{practice.phone ? `: ${practice.phone}` : ""}</p>
+                  <p className="max-w-56 text-sm text-muted">Absage/Verschieben nur telefonisch{practice.phone ? `: ${practice.phone}` : ""}</p>
                 )}
               </li>
             ))}

@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { Check, Clock, FlaskConical } from "lucide-react";
-import { Badge, LinkButton } from "@/components/ui";
-import { FEATURE_GROUPS, STATUS_LABEL, type FeatureStatus } from "../_content/features";
+import { ArrowRight, Check, Clock, FlaskConical } from "lucide-react";
+import { LinkButton } from "@/components/ui";
+import { Breadcrumbs } from "../_content/faq-list";
+import { featurePageBySlug, GROUP_PAGES } from "../_content/feature-pages";
+import { FEATURE_GROUPS, STATUS_LABEL, VISIBLE_ITEMS, type FeatureGroup, type FeatureStatus } from "../_content/features";
 import { breadcrumbLd, JsonLd } from "../_content/json-ld";
 import { DemoDataNote, ScreenshotFrame } from "../_content/screenshot-frame";
 import { FEATURE_SHOTS } from "../_content/screenshots";
@@ -21,71 +23,120 @@ function StatusIcon({ status = "live" }: { status?: FeatureStatus }) {
   return <Check size={18} aria-hidden className="mt-0.5 shrink-0 text-primary" />;
 }
 
-export default function FeaturesPage() {
+/** Reihenfolge wie im Praxisalltag: Termin, Behandlung, Akte, Verordnung, Rechnung */
+const ORDER = ["termine", "doku", "akte", "verordnungen", "rechnungen", "kommunikation", "praxis"];
+const GROUPS = [...FEATURE_GROUPS].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+
+/** Passende Ratgeber je Bereich */
+const BACKGROUND: Record<string, readonly (readonly [string, string])[]> = {
+  verordnungen: [["/wissen/verordnung-df-nf-qf-praxissoftware", "Verordnung DF, NF, QF: was Software prüfen sollte"]],
+  rechnungen: [
+    ["/wissen/umsatzsteuer-podologie-paragraf-4-nr-14-ustg", "Umsatzsteuer in der Podologie"],
+    ["/wissen/sammelrechnung-und-quittung-podologie", "Sammelrechnung und Quittung"],
+  ],
+  praxis: [
+    ["/wissen/hygieneplan-podologie-checkliste", "Hygieneplan: Checkliste"],
+    ["/wissen/hausbesuche-und-pflegeheime-organisieren", "Hausbesuche organisieren"],
+  ],
+};
+
+function Items({ items }: { items: FeatureGroup["items"] }) {
   return (
-    <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
-      <JsonLd data={breadcrumbLd([{ name: "Funktionen", path: "/funktionen" }])} />
-      <header className="max-w-3xl">
-        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Funktionen: Terminplanung, Doku, Rechnungen und GKV-Verordnungen für die Podologie</h1>
+    <ul className="flex flex-col gap-3">
+      {items.map((it) => (
+        <li key={it.text} className="flex gap-2.5 text-[15px]">
+          <StatusIcon status={it.status} />
+          <span>
+            {it.text}
+            {it.status && it.status !== "live" ? <span className="sr-only"> ({STATUS_LABEL[it.status]})</span> : null}
+            {it.status === "planned" ? <span className="ml-2 text-xs font-semibold text-muted" aria-hidden>in Vorbereitung</span> : null}
+            {it.status === "test" ? <span className="ml-2 text-xs font-semibold text-info-soft-text" aria-hidden>Testmodus</span> : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Sofort sichtbar: die ersten Punkte und alles, was noch in Vorbereitung ist (Einschränkungen nie nur im Aufklapper) */
+function split(items: FeatureGroup["items"]) {
+  const visible = items.filter((it, i) => i < VISIBLE_ITEMS || it.status === "planned");
+  return { visible, more: items.filter((it) => !visible.includes(it)) };
+}
+
+export default function FeaturesPage() {
+  const trail = [{ name: "Funktionen", path: "/funktionen" }];
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+      <JsonLd data={breadcrumbLd(trail)} />
+      <Breadcrumbs trail={trail} />
+      <header className="mt-6 max-w-3xl">
+        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Funktionen</h1>
         <p className="mt-4 text-lg text-muted">
-          Alles, was eine Podologie-Praxis im Alltag braucht – vom Behandlungsstuhl bis zur Abrechnung. Wir kennzeichnen ehrlich, was im
-          Testmodus läuft und was noch in Vorbereitung ist. Häufige Fragen zur GKV-Abrechnung beantworten wir auf der{" "}
-          <Link href="/#faq" className="font-semibold text-primary hover:underline">Startseite</Link>, die Tarife stehen unter{" "}
-          <Link href="/preise" className="font-semibold text-primary hover:underline">Preise</Link>.
+          Was PodoHero heute kann, mit Bildschirmfotos. Was im Testmodus läuft oder noch in Vorbereitung ist, steht dabei.
         </p>
-        <ul className="mt-6 flex flex-wrap gap-2 text-sm" aria-label="Legende">
-          <li><Badge tone="primary"><Check size={14} aria-hidden className="mr-1" /> {STATUS_LABEL.live}</Badge></li>
-          <li><Badge tone="info"><FlaskConical size={14} aria-hidden className="mr-1" /> {STATUS_LABEL.test}</Badge></li>
-          <li><Badge tone="neutral"><Clock size={14} aria-hidden className="mr-1" /> {STATUS_LABEL.planned}</Badge></li>
-        </ul>
       </header>
 
-      <nav aria-label="Bereiche" className="mt-10 flex flex-wrap gap-2">
-        {FEATURE_GROUPS.map((g) => (
-          <a key={g.id} href={`#${g.id}`} className="rounded-full border border-border bg-surface px-4 py-2 text-sm font-semibold hover:border-primary">
+      <nav aria-label="Bereiche" className="mt-8 flex flex-wrap gap-2">
+        {GROUPS.map((g) => (
+          <a key={g.id} href={`#${g.id}`} className="inline-flex min-h-11 items-center rounded-full border border-border bg-surface px-4 text-sm font-semibold hover:border-primary">
             {g.title}
           </a>
         ))}
       </nav>
+      <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted" aria-label="Legende">
+        <li className="flex gap-1.5"><StatusIcon /> {STATUS_LABEL.live}</li>
+        <li className="flex gap-1.5"><StatusIcon status="test" /> {STATUS_LABEL.test}</li>
+        <li className="flex gap-1.5"><StatusIcon status="planned" /> {STATUS_LABEL.planned}</li>
+      </ul>
 
-      <div className="mt-10 flex flex-col gap-8">
-        {FEATURE_GROUPS.map((g, gi) => {
-          const shots = FEATURE_SHOTS[g.id] ?? [];
+      <div className="mt-4 divide-y divide-border">
+        {GROUPS.map((g, gi) => {
+          const [first, ...rest] = FEATURE_SHOTS[g.id] ?? [];
+          const { visible, more } = split(g.items);
+          const pages = (GROUP_PAGES[g.id] ?? []).map(featurePageBySlug).filter((p) => !!p);
           return (
-            <section
-              key={g.id}
-              id={g.id}
-              aria-labelledby={`${g.id}-t`}
-              className="scroll-mt-24 rounded-[var(--radius-card)] border border-border bg-surface p-6 sm:p-8"
-            >
-              <div className={`grid items-start gap-8 ${shots.length ? "lg:grid-cols-[1fr_1.25fr]" : ""}`}>
-                <div className={gi % 2 && shots.length ? "lg:order-2" : ""}>
-                  <h2 id={`${g.id}-t`} className="font-display text-2xl font-semibold">{g.title}</h2>
-                  <p className="mt-1 text-muted">{g.lead}</p>
-                  <ul className="mt-5 flex flex-col gap-3">
-                    {g.items.map((it) => (
-                      <li key={it.text} className="flex gap-2.5 text-[15px]">
-                        <StatusIcon status={it.status} />
-                        <span>
-                          {it.text}
-                          {it.status && it.status !== "live" ? <span className="sr-only"> ({STATUS_LABEL[it.status]})</span> : null}
-                          {it.status === "planned" ? <span className="ml-2 text-xs font-semibold uppercase tracking-wide text-muted" aria-hidden>in Vorbereitung</span> : null}
-                          {it.status === "test" ? <span className="ml-2 text-xs font-semibold uppercase tracking-wide text-info-soft-text" aria-hidden>Testmodus</span> : null}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+            <section key={g.id} id={g.id} aria-labelledby={`${g.id}-t`} className="py-12">
+              <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2 lg:gap-12">
+                <div className={gi % 2 ? "lg:order-2" : ""}>
+                  <h2 id={`${g.id}-t`} className="font-display text-2xl font-semibold sm:text-3xl">{g.title}</h2>
+                  <p className="mt-2 text-muted">{g.lead}</p>
+                  <div className="mt-5"><Items items={visible} /></div>
+                  {more.length ? (
+                    <details className="group mt-3">
+                      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center font-semibold text-primary hover:underline [&::-webkit-details-marker]:hidden">
+                        <span aria-hidden className="mr-2 inline-block transition-transform group-open:rotate-90">›</span>
+                        {more.length === 1 ? "1 weiterer Punkt" : `${more.length} weitere Punkte`}<span className="sr-only"> zu {g.title}</span>
+                      </summary>
+                      <div className="mt-2"><Items items={more} /></div>
+                    </details>
+                  ) : null}
+                  {pages.map((p) => (
+                    <p key={p.slug} className="mt-1">
+                      <Link href={`/funktionen/${p.slug}`} className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary hover:underline">{p.nav} im Detail <ArrowRight size={16} aria-hidden /></Link>
+                    </p>
+                  ))}
+                  {BACKGROUND[g.id] ? (
+                    <p className="mt-2 text-sm text-muted">
+                      Hintergrund:{" "}
+                      {BACKGROUND[g.id].map(([href, label], i) => (
+                        <span key={href}>{i ? " · " : ""}<Link href={href} className="font-medium text-primary underline-offset-2 hover:underline">{label}</Link></span>
+                      ))}
+                    </p>
+                  ) : null}
                 </div>
-                {shots.length ? (
-                  <div className={`grid gap-6 ${shots.length > 1 ? "sm:grid-cols-2" : ""} ${gi % 2 ? "lg:order-1" : ""}`}>
-                    {shots.map((shot, i) => (
-                      <ScreenshotFrame
-                        key={shot.src}
-                        shot={shot}
-                        className={shots.length > 1 && i === 0 && shot.device !== "phone" ? "sm:col-span-2" : ""}
-                        sizes={shots.length > 1 && i > 0 ? "(min-width: 1024px) 300px, (min-width: 640px) 50vw, 100vw" : "(min-width: 1024px) 620px, 100vw"}
-                      />
-                    ))}
+                {first ? (
+                  <div className={gi % 2 ? "lg:order-1" : ""}>
+                    <ScreenshotFrame shot={first} sizes="(min-width: 1024px) 540px, 100vw" />
+                    {rest.length ? (
+                      <div className="mt-6 grid grid-cols-2 items-start gap-4">
+                        {rest.map((shot) => {
+                          // einzelnes oder sehr breites Bild über beide Spalten, sonst unlesbar klein
+                          const full = rest.length === 1 || shot.width / shot.height > 3;
+                          return <ScreenshotFrame key={shot.src} shot={shot} className={full ? "col-span-2" : undefined} sizes={full ? "(min-width: 1024px) 540px, 100vw" : "(min-width: 1024px) 260px, 50vw"} />;
+                        })}
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </div>

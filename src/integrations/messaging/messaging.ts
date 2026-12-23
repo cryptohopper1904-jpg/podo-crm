@@ -4,10 +4,13 @@
  * Datenschutz: WhatsApp nur für Organisatorisches (Termine), keine medizinischen Inhalte,
  * ausdrückliche Einwilligung (consent "whatsapp") mit Risikohinweis. Standard: SMS/E-Mail.
  */
-import { IntegrationNotConfiguredError } from "../errors";
+import { DeliveryUnclearError, IntegrationNotConfiguredError } from "../errors";
 import { requestJson } from "../http";
 import { mockId } from "../mock-util";
 import type { FetchLike, InboundMessage, MessagingPort, MessagingProvider, OutboundMessage } from "../types";
+
+/** Nachrichten sind nicht idempotent: bei 502/504 kann die Nachricht schon angenommen sein → nicht wiederholen (delivery.ts) */
+const SEND_RETRY_ON = [429, 503] as const;
 
 // ───────────── E-Mail (Gerüst) ─────────────
 /**
@@ -84,6 +87,7 @@ export class WhatsAppAdapter implements MessagingPort {
     const res = await requestJson<{ messages?: { id: string }[] }>({
       provider: "whatsapp",
       fetch: this.fetchFn,
+      retryOn: SEND_RETRY_ON,
       baseUrl: this.opts.baseUrl ?? "https://graph.facebook.com/v21.0",
       method: "POST",
       path: `/${encodeURIComponent(this.opts.phoneNumberId!)}/messages`,
@@ -91,7 +95,7 @@ export class WhatsAppAdapter implements MessagingPort {
       body,
     });
     const id = res?.messages?.[0]?.id;
-    if (!id) throw new Error("WhatsApp: Antwort ohne Nachrichten-ID.");
+    if (!id) throw new DeliveryUnclearError("WhatsApp: Antwort ohne Nachrichten-ID.");
     return { externalId: id };
   }
 
@@ -145,6 +149,7 @@ export class SmsAdapter implements MessagingPort {
     const res = await requestJson<{ success?: string; messages?: { id?: string | number }[] }>({
       provider: "sms",
       fetch: this.fetchFn,
+      retryOn: SEND_RETRY_ON,
       baseUrl: "https://gateway.seven.io/api",
       method: "POST",
       path: "/sms",

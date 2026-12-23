@@ -18,7 +18,7 @@ vi.mock("@/lib/audit", async (orig) => {
 import { berlinToUtc } from "@/lib/format";
 import { addDaysIso } from "@/lib/calendar-grid";
 import { RULES_VERSION } from "@/lib/rules/prescription";
-import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
+import { fixtures, TEST_DB, useTestClock } from "./__tests__/db-fixtures";
 import { testPngDataUrl } from "@/lib/__tests__/png-fixture";
 
 /** gültige Unterschrift (900×300 RGBA) als data:-URL */
@@ -656,5 +656,39 @@ const png = () => testPngDataUrl();
     expect(list!.prescriptions.find((x) => x.id === open)!.copaymentDue.flatChangeNote).toBe(copaymentFlatChangeNote(today, addDaysIso(today, 25)));
     // Behandlung begonnen → der erste Behandlungstag steht fest, kein Hinweis
     expect(list!.prescriptions.find((x) => x.id === begun)!.copaymentDue.flatChangeNote).toBeNull();
+  });
+
+  // ───────────── Überzahlte Zuzahlung ─────────────
+
+  describe("Überzahlung nach nachgetragener Behandlung (feste Daten: heute 04.01.2027)", () => {
+    beforeAll(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-04T09:00:00Z") });
+    });
+    afterAll(() => {
+      vi.useRealTimers();
+      useTestClock();
+    });
+
+    it("mit 15 € Pauschale quittiert, Behandlung vom 30.12.2026 nachgetragen → 5,00 € überzahlt, in der Verordnung und beim Setzen auf „abrechnungsreif“", async () => {
+      const w = await world();
+      const id = await w.vo(1);
+      await w.q("update prescriptions set issued_at = '2026-12-21', start_by = '2027-01-18' where id = $1", [id]);
+      const load = async () => (await presc.listPatientPrescriptions(w.auth, w.patient))!.prescriptions.find((x) => x.id === id)!;
+      const expected = (await load()).copaymentDue.expectedCents!;
+      expect(await copay.createCopaymentReceipt(w.auth, { prescriptionId: id, patientId: w.patient, amountCents: null, method: "transfer", confirmOverpay: false } as never)).toMatchObject({ amountCents: expected });
+      expect((await load()).copaymentDue.overpaidCents).toBe(0);
+      const rec = await dbm.withOrg(w.org, (tx) =>
+        records.insertTreatmentRecord(tx, { org: w.org, userId: w.user, role: "owner" }, { patientId: w.patient, prescriptionId: id, treatedOn: "2026-12-30", findings: "o. B.", servicesText: "Behandlung" }),
+      );
+      const text = "Überzahlt: 5,00 € – Quittung stornieren, erstatten und neu quittieren.";
+      expect((await load()).copaymentDue).toMatchObject({ expectedCents: expected - 500, openCents: 0, overpaidCents: 500 });
+      expect(copay.overpaidText((await load()).copaymentDue)).toBe(text);
+      // nach dem Speichern der Doku
+      expect(await dbm.withOrg(w.org, (tx) => copay.copaymentOverpaidHint(tx, w.org, id))).toBe(text);
+      // beim Setzen auf „abrechnungsreif“
+      await sigs.addSignature(w.auth, { recordId: rec.id, patientId: w.patient, paperSigned: true });
+      expect(await presc.changePrescriptionStatus(w.auth, { id, patientId: w.patient, to: "billing_ready" })).toEqual({ ok: true, warning: text });
+      expect((await load()).copaymentDue).toMatchObject({ estimated: false, overpaidCents: 500 });
+    });
   });
 });

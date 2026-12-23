@@ -26,7 +26,7 @@ export function HashDetails({ title, hint, children, id, className = "" }: { tit
     return () => window.removeEventListener("hashchange", reveal);
   }, []);
   return (
-    <details ref={ref} id={id} className={`group min-w-0 scroll-mt-24 rounded-[var(--radius-card)] border border-border bg-surface ${className}`}>
+    <details ref={ref} id={id} className={`group min-w-0 rounded-[var(--radius-card)] border border-border bg-surface ${className}`}>
       <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-0.5 px-5 py-2 font-display text-lg font-semibold [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">{title}</span>
         {hint ? <span className="min-w-0 font-sans text-sm font-normal text-muted">{hint}</span> : null}

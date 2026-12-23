@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { patients } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { archivePatient } from "@/server/patient-archive";
 import { requireAuth } from "@/lib/auth/session";
 import { recordConsent } from "@/server/consents";
 import { deletePatient, erasePatientContact, PatientDeletionError } from "@/server/patient-deletion";
@@ -67,13 +68,13 @@ export async function recordConsentAction(form: FormData) {
   revalidatePath(`/kunden/${patientId}`);
 }
 
-export async function archivePatientAction(form: FormData) {
+export async function archivePatientAction(form: FormData): Promise<DeletionState> {
   const auth = await requireAuth("patients.write");
-  const org = auth.organization.id;
-  const id = String(form.get("id"));
-  // Archivieren statt Löschen: Aufbewahrungspflicht 10 Jahre (§ 630f BGB)
-  await withOrg(org, (tx) => tx.update(patients).set({ archivedAt: new Date() }).where(and(eq(patients.organizationId, org), eq(patients.id, id))));
-  await audit({ organizationId: org, userId: auth.user.id, action: "patient.archive", entity: "patient", entityId: id });
+  // Archivieren statt Löschen: Aufbewahrungspflicht 10 Jahre (§ 630f BGB). Gesperrt, solange künftige Termine
+  // bestehen – die Meldung nennt sie (src/server/patient-archive.ts).
+  // Als Rückgabe, nicht als Ausnahme: geworfene Meldungen zeigt Next in Produktion nur als allgemeine Fehlerseite.
+  const res = await archivePatient(auth, String(form.get("id")));
+  if (!res.ok) return { error: res.error };
   redirect("/kunden");
 }
 

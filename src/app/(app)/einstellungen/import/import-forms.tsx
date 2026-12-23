@@ -112,7 +112,7 @@ export function DoctolibImportForm({ action }: { action: (s: DoctolibImportState
       </div>
       {p ? (
         <div className="text-sm">
-          <p>{p.total} Einträge gefunden, davon {p.existing} bereits vorhanden (gleiche Doctolib-ID). Neu: {p.total - p.existing}.</p>
+          <p>{p.total} Einträge gefunden, davon {p.existing} bereits vorhanden (gleiche Doctolib-ID oder gleicher Name mit Geburtsdatum). Neu: {p.total - p.existing}.</p>
           {p.sample.length ? <p className="mt-1 text-muted">z. B. {p.sample.join(", ")}</p> : null}
           {p.issues.length ? <ul className="mt-2 list-disc pl-5">{p.issues.map((i, k) => <li key={k}>Zeile {i.row}: {i.message}</li>)}</ul> : null}
         </div>

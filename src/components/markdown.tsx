@@ -44,10 +44,10 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
     switch (b.type) {
       case "heading": {
         const content = renderInline(b.children);
-        if (b.level === 1) return <h1 key={i} id={b.id} className="mb-4 scroll-mt-24 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{content}</h1>;
-        if (b.level === 2) return <h2 key={i} id={b.id} className="mb-3 mt-10 scroll-mt-24 font-display text-2xl font-semibold">{content}</h2>;
-        if (b.level === 3) return <h3 key={i} id={b.id} className="mb-2 mt-6 scroll-mt-24 text-lg font-semibold">{content}</h3>;
-        return <h4 key={i} id={b.id} className="mb-2 mt-4 scroll-mt-24 font-semibold">{content}</h4>;
+        if (b.level === 1) return <h1 key={i} id={b.id} className="mb-4 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{content}</h1>;
+        if (b.level === 2) return <h2 key={i} id={b.id} className="mb-3 mt-10 font-display text-2xl font-semibold">{content}</h2>;
+        if (b.level === 3) return <h3 key={i} id={b.id} className="mb-2 mt-6 text-lg font-semibold">{content}</h3>;
+        return <h4 key={i} id={b.id} className="mb-2 mt-4 font-semibold">{content}</h4>;
       }
       case "paragraph":
         return <p key={i} className="mb-4 leading-relaxed">{renderInline(b.children)}</p>;

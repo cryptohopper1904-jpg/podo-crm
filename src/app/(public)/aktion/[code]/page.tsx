@@ -73,7 +73,7 @@ export default async function PromoLandingPage({ params }: PageProps<"/aktion/[c
         <LinkButton href="/funktionen" variant="secondary">Funktionen ansehen</LinkButton>
         <LinkButton href="/preise" variant="ghost">Preise</LinkButton>
       </div>
-      <section id="bedingungen" aria-labelledby="bedingungen-titel" className="mt-10 scroll-mt-24 rounded-[var(--radius-card)] border border-border bg-surface p-5 text-sm">
+      <section id="bedingungen" aria-labelledby="bedingungen-titel" className="mt-10 rounded-[var(--radius-card)] border border-border bg-surface p-5 text-sm">
         <h2 id="bedingungen-titel" className="font-display text-lg font-semibold">Aktionsbedingungen</h2>
         <p className="mt-2 text-muted">{promoTermsText({ validUntil: offer.validUntil, limited: offer.limited }).replace(/^Aktionsbedingungen: /, "")}</p>
         <p className="mt-2 text-muted">

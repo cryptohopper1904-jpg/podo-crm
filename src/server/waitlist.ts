@@ -77,10 +77,10 @@ export type OfferDeps = {
 export const OFFER_LIMIT_PER_SLOT = 2;
 export const OFFER_LIMIT_WINDOW_MS = 24 * 3600_000;
 
-/** Praxis, wenn sie Angebote verschicken darf – null bei beantragter Löschung oder im Nur-Lesen-Modus (Abo/Testphase abgelaufen) */
+/** Praxis, wenn sie Angebote verschicken darf (pastDueSince gehört dazu: Kulanz im Zahlungsverzug) – null bei beantragter Löschung oder im Nur-Lesen-Modus (Abo/Testphase abgelaufen) */
 async function offeringOrg(org: string, now: Date) {
   const [o] = await db
-    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, seats: organizations.seats })
+    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, pastDueSince: organizations.pastDueSince, seats: organizations.seats })
     .from(organizations)
     .where(eq(organizations.id, org));
   return !o || o.deletionRequestedAt || entitlements(o, now).readOnly ? null : o;
@@ -384,7 +384,7 @@ async function findOffer(token: string, now: Date) {
     .limit(1);
   if (!l || l.purpose !== OFFER_PURPOSE || !l.appointmentId) return null;
   const [row] = await db
-    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, seats: organizations.seats })
+    .select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus, trialEndsAt: organizations.trialEndsAt, currentPeriodEnd: organizations.currentPeriodEnd, pastDueSince: organizations.pastDueSince, seats: organizations.seats })
     .from(organizations)
     .where(eq(organizations.id, l.organizationId));
   if (!row) return null;

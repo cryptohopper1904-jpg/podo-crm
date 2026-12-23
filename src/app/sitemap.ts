@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { ARTICLES } from "./(public)/_content/articles";
 import { COMPETITORS } from "./(public)/_content/competitors";
+import { FEATURE_PAGES } from "./(public)/_content/feature-pages";
 import { absoluteUrl } from "./(public)/_content/site";
 
 /** PUBLIC_URL wird zur Laufzeit gelesen (im Docker-Build ist sie nicht gesetzt). */
@@ -20,6 +21,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ["/wissen", "weekly", 0.7],
     ["/sicherheit", "monthly", 0.7],
     ["/app", "monthly", 0.5],
+    ["/was-ist-neu", "monthly", 0.4],
     ["/kontakt", "yearly", 0.5],
     ["/impressum", "yearly", 0.2],
     ["/datenschutz", "yearly", 0.2],
@@ -29,6 +31,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   ];
   return [
     ...pages.map(([path, changeFrequency, priority]) => ({ url: absoluteUrl(path), changeFrequency, priority })),
+    ...FEATURE_PAGES.map((f) => ({ url: absoluteUrl(`/funktionen/${f.slug}`), changeFrequency: "monthly" as const, priority: 0.8 })),
     ...COMPETITORS.map((c) => ({ url: absoluteUrl(`/vergleich/${c.slug}`), changeFrequency: "monthly" as const, priority: 0.7 })),
     ...ARTICLES.map((a) => ({ url: absoluteUrl(`/wissen/${a.slug}`), lastModified: new Date(`${a.modified}T12:00:00Z`), changeFrequency: "monthly" as const, priority: 0.6 })),
   ];

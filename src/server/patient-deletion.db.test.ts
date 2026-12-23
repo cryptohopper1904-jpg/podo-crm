@@ -104,4 +104,35 @@ import type { AuthContext } from "@/lib/auth/session";
     await expect(del.deletePatient(ownerAuth(org, user, { role: "reception" } as Partial<AuthContext>), p)).rejects.toThrow(/Inhaber/);
     await expect(del.erasePatientContact(ownerAuth(org, user, { support: { grantId: "g", scope: "write", expiresAt: new Date() } }), p)).rejects.toThrow(/Inhaber/);
   });
+
+  it("Archivieren nur ohne künftige Termine: Meldung nennt sie; offene Wartelisten-Einträge werden erledigt (L-10)", async () => {
+    const arch = await import("./patient-archive");
+    const org = await f.org();
+    const user = await f.user(org);
+    const p = await f.patient(org, { lastName: "Termin", phoneMobile: "0151 2" });
+    const start = new Date(Date.now() + 5 * 86400_000);
+    const appt = (await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned') returning id", [org, p, start, new Date(start.getTime() + 30 * 60_000)]))).rows[0].id;
+    await f.asOrg(org, (c) => c.query("insert into waitlist (organization_id, patient_id) values ($1,$2)", [org, p]));
+    const state = async () =>
+      (await f.asOrg(org, (c) => c.query("select archived_at, phone_mobile, (select count(*)::int from waitlist w where w.patient_id = p.id and w.resolved_at is null) as wl from patients p where id = $1", [p]))).rows[0];
+    const { dateDe, timeDe } = await import("@/lib/format");
+
+    const blocked = await arch.archivePatient(ownerAuth(org, user), p);
+    expect(blocked).toEqual({ ok: false, error: expect.stringContaining(`${dateDe(start)}, ${timeDe(start)} Uhr`) });
+    expect(blocked.ok === false && blocked.error).toMatch(/noch 1 geplanter Termin.*zuerst absagen oder verschieben/);
+    // „Kontaktdaten löschen“ archiviert ebenfalls → gleiche Sperre, nichts geändert
+    await expect(del.erasePatientContact(ownerAuth(org, user), p)).rejects.toThrow(/noch 1 geplanter Termin/);
+    expect(await state()).toMatchObject({ archived_at: null, phone_mobile: "0151 2", wl: 1 });
+
+    // Termin abgesagt → Archivieren geht, Wartelisten-Eintrag ist erledigt, Termin unverändert
+    await f.asOrg(org, (c) => c.query("update appointments set status = 'cancelled' where id = $1", [appt]));
+    expect(await arch.archivePatient(ownerAuth(org, user), p)).toEqual({ ok: true });
+    const after = await state();
+    expect(after.archived_at).not.toBeNull();
+    expect(after.wl).toBe(0);
+    const audit = await f.asOrg(org, (c) => c.query("select meta from audit_log where action = 'patient.archive' and entity_id = $1", [p]));
+    expect(audit.rows[0].meta).toMatchObject({ waitlistResolved: 1 });
+    // ohne Recht: Fehler
+    await expect(arch.archivePatient(ownerAuth(org, user, { can: () => false } as Partial<AuthContext>), p)).rejects.toThrow(/Berechtigung/);
+  });
 });

@@ -5,8 +5,11 @@ import { appointments, braceEpisodes, integrationConnections, patients, services
 import { RiskBadges } from "@/components/risk-badges";
 import { requireAuth } from "@/lib/auth/session";
 import { feature } from "@/lib/features";
-import { fullName } from "@/lib/format";
-import { bookablePrescriptions } from "@/server/prescriptions";
+import { berlinDateIso, fullName, timeDe } from "@/lib/format";
+import { appointmentLinkable, earliestTreatmentDay } from "@/lib/treatment-date";
+import { invoicedAppointmentIdsInTx } from "@/server/appointment-invoiced";
+import { backdatablePrescriptions } from "@/server/prescriptions";
+import { undocumentedAppointments } from "@/server/records";
 import { canEditSnippets, listDocSnippets } from "@/server/doc-snippets";
 import { DokuForm } from "../doku-form";
 import { BackLink, pageTitleCls } from "@/components/ui";
@@ -25,13 +28,21 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
     const svc = await tx.select({ id: services.id, code: services.code, name: services.name }).from(services).where(and(eq(services.organizationId, org), eq(services.active, true))).orderBy(asc(services.code));
     const [brace] = await tx.select().from(braceEpisodes).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.patientId, id), eq(braceEpisodes.status, "active"))).limit(1);
     const [voice] = await tx.select().from(integrationConnections).where(and(eq(integrationConnections.organizationId, org), eq(integrationConnections.provider, "transcription")));
-    const vos = feature(auth.organization, "verordnungen") ? await bookablePrescriptions(tx, org, id, { medical: true }) : [];
+    const vos = feature(auth.organization, "verordnungen") ? await backdatablePrescriptions(tx, org, id) : [];
     const [appt] = appointmentId && /^[0-9a-f-]{36}$/.test(appointmentId)
-      ? await tx.select({ prescriptionId: appointments.prescriptionId }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId), eq(appointments.patientId, id)))
+      ? await tx.select({ id: appointments.id, prescriptionId: appointments.prescriptionId, status: appointments.status, startsAt: appointments.startsAt }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId), eq(appointments.patientId, id)))
       : [];
-    return { p, svc, brace, voiceEnabled: !!voice && voice.status !== "disconnected", vos, defaultVo: appt?.prescriptionId ?? null };
+    const openAppointments = await undocumentedAppointments(tx, org, id);
+    const invoiced = appt ? (await invoicedAppointmentIdsInTx(tx, org, [appt.id], { deposits: true })).has(appt.id) : false;
+    return { openAppointments, invoiced, p, svc, brace, voiceEnabled: !!voice && voice.status !== "disconnected", vos, defaultVo: appt?.prescriptionId ?? null, appt: appt ?? null };
   });
   if (!data) notFound();
+  // Behandlungsdatum: Tag des Termins, wenn er sich verknüpfen lässt. Liegt er länger zurück als nachgetragen werden darf,
+  // bleibt das Feld leer (mit Hinweis) – „heute“ wäre ein falsches Behandlungsdatum. Ohne Termin: heute.
+  const today = berlinDateIso();
+  const earliest = earliestTreatmentDay();
+  const apptDay = data.appt && appointmentLinkable(data.appt) ? berlinDateIso(data.appt.startsAt) : null;
+  const defaultTreatedOn = !apptDay ? today : apptDay >= earliest ? apptDay : "";
   const snippets = await listDocSnippets(auth);
   return (
     <div className="mx-auto max-w-4xl">
@@ -42,12 +53,14 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
       </header>
       <DokuForm
         patientId={id}
-        appointmentId={appointmentId}
+        appointment={data.appt ? { id: data.appt.id, day: berlinDateIso(data.appt.startsAt), time: timeDe(data.appt.startsAt), linkable: !!apptDay, invoiced: data.invoiced } : null}
+        openAppointments={data.openAppointments}
         services={data.svc}
         activeBrace={data.brace ? { id: data.brace.id, side: data.brace.side, toe: data.brace.toe, braceType: data.brace.braceType, stage: data.brace.stage } : null}
         voiceEnabled={data.voiceEnabled}
         prescriptions={data.vos}
         defaultPrescriptionId={data.defaultVo}
+        treatedOn={{ value: defaultTreatedOn, min: earliest, max: today }}
         patientName={[data.p.firstName, data.p.lastName].filter(Boolean).join(" ")}
         snippets={snippets}
         canEditSnippets={canEditSnippets(auth) && !auth.readOnly}

@@ -42,6 +42,7 @@ export const INTENDED_PUBLIC: Record<string, string> = {
   "/vergleich": "Website: Software-Vergleich (statisch)",
   "/wechseln": "Website: Wechsel-Ratgeber (statisch)",
   "/wissen": "Website: Wissensartikel (statisch)",
+  "/was-ist-neu": "Website: Neuerungen (statisch, von Hand ausgewählt)",
   "/kontakt": "Website: Kontaktformular (Anfrage → Lead im Vertriebstool; zod, Honeypot, Mindest-Ausfüllzeit, Drosselung je IP und gesamt, Sperrliste)",
   "/llms.txt": "llms.txt (Kurzbeschreibung der Website für KI-Systeme, nur öffentliche Inhalte; 404 solange nicht indexierbar)",
   "/robots.txt": "robots.txt (keine Daten)",

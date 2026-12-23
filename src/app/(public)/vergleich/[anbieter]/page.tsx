@@ -161,7 +161,7 @@ export default async function CompetitorPage({ params }: PageProps<"/vergleich/[
         <h2 id="quellen" className="font-display text-xl font-semibold">Quellen</h2>
         <ol className="mt-3 space-y-1.5 text-sm">
           {c.sources.map((s, i) => (
-            <li key={s.url} id={`quelle-${i + 1}`} className="scroll-mt-24">
+            <li key={s.url} id={`quelle-${i + 1}`}>
               [{i + 1}]{" "}
               <a href={s.url} rel="nofollow noopener noreferrer" target="_blank" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                 {s.label} <ExternalLink size={14} aria-hidden />

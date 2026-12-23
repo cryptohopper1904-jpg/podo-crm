@@ -5,6 +5,7 @@
  *  - Portal-Buchung hängt an die Akte der Person, parallele Buchungen derselben Zeit → genau eine
  *  - Verschieben bis 24 h vorher (alter Termin abgesagt, neuer angelegt)
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { hashPortalToken, newPortalToken } from "@/lib/portal";
@@ -276,6 +277,40 @@ function futureWeekday(minDays: number) {
     expect((await pb.reschedulePortalAppointment(l, { appointmentId: foreign, startsAt: target })).ok).toBe(false);
   });
 
+  it("Portal beachtet die Sperren der Praxis: Doctolib/Kalender-Abo, abgerechnet, Anzahlung → nicht verschieben (L-7)", async () => {
+    const org = await f.org();
+    const pk = await service(org, "PK", 40);
+    const me = await f.patient(org);
+    const l = await portalLink(org, me);
+    const mk = async (dayOffset: number, source: string | null) => {
+      const id = await appt(org, me, berlinToUtc(futureWeekday(dayOffset), "09:00"), 40, "confirmed", pk);
+      if (source) await f.asOrg(org, (c) => c.query("update appointments set source = $2 where id = $1", [id, source]));
+      return id;
+    };
+    const doctolib = await mk(6, "doctolib");
+    const extern = await mk(7, "extern");
+    const deposit = await mk(8, null);
+    await f.asOrg(org, async (c) => {
+      const inv = (await c.query("insert into invoices (organization_id, patient_id, status, kind) values ($1,$2,'draft','deposit') returning id", [org, me])).rows[0].id;
+      await c.query("insert into invoice_lines (organization_id, invoice_id, appointment_id, description, unit_price_cents, total_cents, vat_rate, position) values ($1,$2,$3,'Anzahlung',2000,2000,0,1)", [org, inv, deposit]);
+      await c.query("update invoices set status='issued', number=$2, issued_at=current_date, due_at=current_date, total_cents=2000, net_cents=2000 where id=$1", [inv, `AZ${Math.random().toString(36).slice(2, 8)}`]);
+    });
+    const free = await mk(9, null);
+    const target = (await pb.portalBookingOptions(l, { rescheduleId: free }))!.days.flatMap((d) => d.slots[40]).find((s) => new Date(s).getTime() > berlinToUtc(futureWeekday(12), "00:00").getTime())!;
+    expect(target).toBeTruthy();
+    for (const id of [doctolib, extern, deposit]) {
+      const opts = (await pb.portalBookingOptions(l, { rescheduleId: id }))!;
+      expect(opts.blocked).toMatch(/Bitte rufen Sie die Praxis an: 030 1234567/);
+      expect(opts.days).toEqual([]);
+      const r = await pb.reschedulePortalAppointment(l, { appointmentId: id, startsAt: target });
+      expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/kann online nicht .* Bitte rufen Sie die Praxis an/), phone: "030 1234567" });
+    }
+    const rows = (await f.asOrg(org, (c) => c.query("select status from appointments where organization_id=$1", [org]))).rows;
+    expect(rows.map((x) => x.status)).toEqual(["confirmed", "confirmed", "confirmed", "confirmed"]);
+    // Gegenprobe: gewöhnlicher Termin lässt sich weiter verschieben
+    expect((await pb.reschedulePortalAppointment(l, { appointmentId: free, startsAt: target })).ok).toBe(true);
+  });
+
   it("Verschieben: Behandler:in bleibt nur, wenn sie aktiv im Kalender der Praxis ist (Altdaten: Person außerhalb der Praxis)", async (ctx) => {
     const org = await f.org();
     const pk = await service(org, "PK", 40);
@@ -434,6 +469,23 @@ function futureWeekday(minDays: number) {
       const before = sent.length;
       expect(await wl.offerFreedSlot(org, id, deps)).toEqual({ offered: 0, manual: 0, skipped: "org" });
       expect(sent.length).toBe(before);
+    }
+  });
+
+  it("Zahlungsverzug (#133): nach Ablauf der 14-Tage-Frist keine Angebote und keine Ankündigung, davor schon", async () => {
+    for (const [days, offered] of [[15, 0], [13, 1]] as const) {
+      const org = await f.org();
+      const p = await f.patient(org, { email: `pd-${org}@example.org`, preferredChannel: "email" });
+      await f.consent(org, p, "email_reminders");
+      await waitFor(org, p, null, 1);
+      const id = await appt(org, null, berlinToUtc(futureWeekday(5), "15:00"), 30, "cancelled");
+      // Stripe setzt den neuen Zeitraum schon beim fehlgeschlagenen Einzug: maßgeblich ist past_due_since, nicht das Periodenende
+      await f.pool.query("update organizations set plan = 'praxis', subscription_status = 'past_due', current_period_end = now() + interval '15 days', past_due_since = now() - ($2 || ' days')::interval where id = $1", [org, String(days)]);
+      const before = sent.length;
+      const preview = await wl.previewFreedSlot({ organization: { id: org }, user: { id: randomUUID() }, can: () => true } as never, id, { baseUrl: deps.baseUrl });
+      expect(preview?.offers ?? 0, `${days} Tage`).toBe(offered);
+      expect((await wl.offerFreedSlot(org, id, deps)).offered, `${days} Tage`).toBe(offered);
+      expect(sent.length - before).toBe(offered);
     }
   });
 
