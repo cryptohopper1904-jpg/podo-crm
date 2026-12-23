@@ -65,6 +65,11 @@ GIT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo unknown) docker compose
 bash deploy/log-retention.sh || echo "WARNUNG: Log-Aufbewahrung (logrotate) nicht eingerichtet – docs/BETRIEB.md 4.4."
 echo
 echo "PodoCRM läuft: https://$TARGET"
-if grep -q "^SEED_DEMO=true" "$ENV"; then echo "Demo-Login: demo@podocrm.local / demo-passwort-123"; fi
+# Demo-Passwort: auf öffentlich erreichbaren Adressen (Domain oder öffentliche IP) ein Zufallspasswort, das der Seed
+# genau einmal ins migrate-Log schreibt (src/lib/demo-seed.ts) – hier wird kein Passwort ausgegeben.
+if grep -q "^SEED_DEMO=true" "$ENV"; then
+  echo "Demo-Login: demo@podocrm.local – Passwort (einmalig im Log):"
+  echo "  docker compose -f deploy/docker-compose.yml --env-file $ENV logs migrate | grep Demo-Praxis"
+fi
 echo "Eigene Praxis anlegen: https://$TARGET/einrichtung  ·  Einrichtungs-Code: $(grep ^SETUP_TOKEN "$ENV" | cut -d= -f2)"
 echo "Update später: bash $APP_DIR/deploy/update.sh   ·  Backup-Test (quartalsweise): bash $APP_DIR/deploy/restore-test.sh"

@@ -1,7 +1,7 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import { and, count, desc, eq, gt, gte, isNull, sql } from "drizzle-orm";
-import { db, withOrg } from "@/db";
+import { db, withBillingWrite, withOrg } from "@/db";
 import { appointments, auditLog, memberships, organizations, patients, supportGrants, users } from "@/db/schema";
 import { getSession, requestMeta } from "@/lib/auth/session";
 import { isPlanId, PLANS, seatCounts, voiceAddonActive, type PlanId } from "@/lib/plans";
@@ -147,7 +147,7 @@ export async function setPracticePlan(adminUserId: string, organizationId: strin
   if (!before) throw new Error("Praxis nicht gefunden");
   // Kostenlos: kein Abo (sonst blockiert „aktiv“ später den Checkout für ein Upgrade)
   const status = plan === "trial" ? "trialing" : plan === "free" ? "none" : "active";
-  await db.update(organizations).set({ plan, seats: s, subscriptionStatus: status }).where(eq(organizations.id, organizationId));
+  await withBillingWrite(db, (bw) => bw.update(organizations).set({ plan, seats: s, subscriptionStatus: status }).where(eq(organizations.id, organizationId)));
   await platformAudit(organizationId, adminUserId, "platform.plan_changed", {
     from: { plan: before.plan, seats: before.seats, status: before.subscriptionStatus },
     to: { plan, seats: s, status },
@@ -161,7 +161,7 @@ export async function extendTrial(adminUserId: string, organizationId: string, d
   if (!o) throw new Error("Praxis nicht gefunden");
   const base = Math.max(Date.now(), o.trialEndsAt?.getTime() ?? 0);
   const trialEndsAt = new Date(base + days * 86_400_000);
-  await db.update(organizations).set({ trialEndsAt, plan: "trial", subscriptionStatus: "trialing" }).where(eq(organizations.id, organizationId));
+  await withBillingWrite(db, (bw) => bw.update(organizations).set({ trialEndsAt, plan: "trial", subscriptionStatus: "trialing" }).where(eq(organizations.id, organizationId)));
   await platformAudit(organizationId, adminUserId, "platform.trial_extended", { days, from: o.trialEndsAt?.toISOString() ?? null, to: trialEndsAt.toISOString() });
   await stopAutoDeletion(db, organizationId, { trigger: "platform.trial_extended", userId: adminUserId });
 }
@@ -170,10 +170,10 @@ export async function extendTrial(adminUserId: string, organizationId: string, d
 export async function setVoiceAddon(adminUserId: string, organizationId: string, on: boolean) {
   const [o] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, organizationId));
   if (!o) throw new Error("Praxis nicht gefunden");
-  await db
+  await withBillingWrite(db, (bw) => bw
     .update(organizations)
     .set({ settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) || jsonb_build_object('voiceAddon', ${on}::boolean)` })
-    .where(eq(organizations.id, organizationId));
+    .where(eq(organizations.id, organizationId)));
   await platformAudit(organizationId, adminUserId, "platform.voice_addon", { from: voiceAddonActive(o.settings), to: on });
 }
 
@@ -181,9 +181,9 @@ export async function setVoiceAddon(adminUserId: string, organizationId: string,
 export async function setWebsiteAddon(adminUserId: string, organizationId: string, on: boolean) {
   const [o] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, organizationId));
   if (!o) throw new Error("Praxis nicht gefunden");
-  await db
+  await withBillingWrite(db, (bw) => bw
     .update(organizations)
     .set({ settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) || jsonb_build_object('websiteAddon', ${on}::boolean)` })
-    .where(eq(organizations.id, organizationId));
+    .where(eq(organizations.id, organizationId)));
   await platformAudit(organizationId, adminUserId, "platform.website_addon", { from: websiteAddonActive(o.settings), to: on });
 }

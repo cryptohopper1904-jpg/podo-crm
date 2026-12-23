@@ -9,7 +9,7 @@
  * Hinweis (PLAN 14.4): Langfristig gehört der Schlüssel in ein KMS/Vault mit Rotation.
  * Das Versionspräfix `v1` erlaubt eine spätere Schlüssel-/Verfahrensrotation.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 const VERSION = "v1";
 const IV_LENGTH = 12;
@@ -76,4 +76,15 @@ export function decryptJson<T = unknown>(payload: string, opts?: { key?: Buffer;
 
 export function isEncrypted(value: string | null | undefined): boolean {
   return typeof value === "string" && value.startsWith(`${VERSION}:`) && value.split(":").length === 4;
+}
+
+/**
+ * Eigener Schlüssel je Zweck (HKDF-SHA-256 aus APP_ENCRYPTION_KEY, Zweck als „info“): Der Rohschlüssel dient nur der
+ * Verschlüsselung (AES-GCM); HMAC-Token (Kalender-Link, Import-Vorschau, Portal-Sitzung) bekommen je einen abgeleiteten
+ * Schlüssel – ein Token eines Zwecks ist in keinem anderen gültig, und die Zwecke lassen sich getrennt umstellen
+ * (Version im Zweck-Namen, z. B. „podo:calendar-feed:v2“). Sicherheitsprüfung N4.
+ */
+export function purposeKey(purpose: string, key: Buffer = loadKey()): Buffer {
+  if (!purpose) throw new Error("purposeKey: Zweck fehlt");
+  return Buffer.from(hkdfSync("sha256", key, Buffer.alloc(0), Buffer.from(purpose, "utf8"), 32));
 }

@@ -83,10 +83,10 @@ Standard ist Testbetrieb mit Demo-Praxis (`SEED_DEMO=true`, Login `demo@podocrm.
 | Situation | Passwort der Demo-Inhaber:in |
 |---|---|
 | `SEED_DEMO_PASSWORD` in `deploy/.env` gesetzt (mind. 12 Zeichen) | dieses Passwort |
-| `PUBLIC_URL` ist eine echte Domain, kein `SEED_DEMO_PASSWORD` | **Zufallspasswort**, wird genau einmal im migrate-Log ausgegeben: `docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs migrate \| grep Demo-Praxis` |
-| IP-Adresse oder `localhost` (Test, Entwicklung, E2E) | bekanntes `demo-passwort-123` |
+| `PUBLIC_URL` ist eine echte Domain oder eine öffentliche IP-Adresse, kein `SEED_DEMO_PASSWORD` | **Zufallspasswort**, wird genau einmal im migrate-Log ausgegeben: `docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs migrate \| grep Demo-Praxis` |
+| ohne `PUBLIC_URL`, `localhost` oder private Adresse (10.x, 172.16–31.x, 192.168.x; Test, Entwicklung, E2E) | bekanntes `demo-passwort-123` |
 
-Auf einer öffentlichen Domain wird das bekannte Passwort nie verwendet (auch nicht über `SEED_DEMO_PASSWORD`). Beim ersten Login muss die Demo-Inhaber:in 2FA einrichten (Pflicht für Inhaber:innen). Ist eine Instanz früher mit dem bekannten Passwort angelegt worden: Passwort sofort ändern oder die Demo-Praxis löschen.
+Auf einer öffentlichen Domain oder öffentlichen IP-Adresse wird das bekannte Passwort nie verwendet (auch nicht über `SEED_DEMO_PASSWORD`). Beim ersten Login muss die Demo-Inhaber:in 2FA einrichten (Pflicht für Inhaber:innen). Ist eine Instanz früher mit dem bekannten Passwort angelegt worden: Passwort sofort ändern oder die Demo-Praxis löschen.
 
 ### Wichtige Einstellungen in `deploy/.env`
 | Variable | Bedeutung |
@@ -130,6 +130,14 @@ bash /opt/podo-crm/deploy/restore.sh --db db-preupdate-<zeit>.dump.gpg
 Achtung: Alles, was seit dieser Sicherung eingegeben wurde, geht dabei verloren. Deshalb Updates außerhalb der Sprechzeiten durchführen.
 
 Das Skript lässt sich gefahrlos mehrfach ausführen; ein zweites Update gleichzeitig verhindert eine Sperre (`deploy/.update.lock` im Installationsverzeichnis, nicht im allgemein beschreibbaren `/tmp`).
+
+### Hinweise zum Update mit Migration 0074 (Sicherheitsprüfung)
+- **Kalender-Abo-Links (ausgehender iCal-Feed):** Früher erzeugte Links gelten nicht mehr (sie ließen sich nicht widerrufen). Jede Person erzeugt unter *Einstellungen → Schnittstellen → Kalender-Feed* einmal einen neuen Link und trägt ihn in ihrer Kalender-App ein. „Link neu erzeugen“ macht den alten sofort ungültig; beim Sperren des Zugangs und beim Ändern/Zurücksetzen des Passworts wird er verworfen.
+- **Team-Einladungen:** Neue Teammitglieder erscheinen zuerst unter „Offene Einladungen“. Ein neues Konto wird mit der ersten Anmeldung aktiv; ein bestehendes Konto bestätigt die Einladung nach der Anmeldung selbst. Bestehende Mitgliedschaften bleiben unverändert.
+- **E-Mail über den Plattform-Server:** Praxen in der Testphase und im Kostenlos-Tarif ohne eigenen SMTP-Zugang senden höchstens 20 E-Mails je Tag (`MAIL_RELAY_TRIAL_PER_DAY`); der Anzeigename lautet fest „PodoHero im Auftrag von <Praxis>“.
+- **Tarif-/Abo-Felder:** Direkte SQL-Änderungen an `organizations.plan`, `subscription_status`, `seats` usw. mit der App-Rolle lehnt die Datenbank ab (Trigger `podo_org_billing_guard`). Als Eigentümer-Rolle gehen sie weiterhin; sonst in derselben Transaktion `select set_config('app.billing_write', 'on', true)`.
+- **Caddy:** `deploy/Caddyfile` begrenzt jetzt die Größe von Anfragen und beantwortet `/api/cron/*` von außen mit 404 (der Container `cron` ruft intern `http://app:3000` auf). Im **Subdomain-Modus** (vorhandener Caddy auf dem Host) trägt `install-subdomain.sh` die Regeln nur bei einer Neuinstallation ein – bei bestehenden Installationen den Block in der Host-Caddyfile von Hand ergänzen (Vorlage: `deploy/Caddyfile`). Wer die Cron-Routen von außen aufruft (z. B. Vercel-Cron), lässt die `@cron`-Regel weg.
+- **Migration:** Ist `DB_APP_ROLE` gesetzt und die Rolle fehlt, bricht `migrate` jetzt mit Fehler ab (statt die Rechtevergabe still zu überspringen); ebenso, wenn die App-Rolle `SUPERUSER` oder `BYPASSRLS` hat.
 
 ---
 
@@ -215,6 +223,8 @@ Token: `HEALTH_TOKEN` aus `deploy/.env` (wird von `install.sh` erzeugt). Fehlt e
 | `cronReminders`, `cronKim` | letzter erfolgreicher Lauf ≤ 45 min | noch keiner erfasst (z. B. ohne `CRON_SECRET`) | älter |
 | `cronAufbewahrung` | letzter vollständiger Löschlauf Online-Anfragen ≤ 26 h | noch keiner erfasst, aber der cron-Container läuft seit weniger als 26 h (`cron-aufbewahrung.first`) | älter, oder seit dem ersten Start des cron-Containers über 26 h kein erfolgreicher Lauf (auch, wenn der Lauf für eine Praxis fehlschlägt: dann HTTP 500, kein Zeitstempel, Logzeile `retention.online_requests.failed`) |
 | `webhooks` | keine Webhook-Ereignisse älter als 1 h offen | endgültig aufgegebene Ereignisse (`dead`, Hinweis im Posteingang der Praxis) | Ereignisse seit über 1 h unverarbeitet |
+| `db_rolle` | App-Rolle ohne `SUPERUSER`/`BYPASSRLS` | – | App verbindet sich mit einer Rolle, die Row-Level-Security umgeht (z. B. `DATABASE_URL` mit der Eigentümer-Rolle) – die Mandantentrennung in der Datenbank wäre wirkungslos |
+| `testmodus` | Schnittstellen im Echtbetrieb | `INTEGRATIONS_MODE=mock` in Produktion: Erinnerungen, Nachrichten und Zahlungen laufen nur als Test (so starten die Installationsskripte) – vor dem Echtbetrieb umstellen | – |
 
 Antwort: `{ ok, status: "ok"|"warn"|"fail", checkedAt, checks: { … } }` mit Zeiten und Zählern, ohne Personendaten. HTTP 200 bei `ok`/`warn`, **503 bei `fail`** – so kann jeder Uptime-Dienst (z. B. Uptime Kuma, selbst gehostet) einfach den Statuscode überwachen: HTTP-Monitor, Intervall 5 min, Header `Authorization: Bearer …`. Die Zeitstempel schreiben `backup` und `cron` in das Volume `ops_status`, die App liest es nur.
 

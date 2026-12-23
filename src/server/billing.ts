@@ -1,7 +1,7 @@
 import "server-only";
-import { and, count, eq, ne, notInArray, or, sql } from "drizzle-orm";
-import { db, withOrg, type Db, type Tx } from "@/db";
-import { auditLog, billingEvents, memberships, organizations, promoRedemptions } from "@/db/schema";
+import { and, count, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { db, withBillingWrite, withOrg, type Db, type Tx } from "@/db";
+import { auditLog, billingEvents, memberships, organizations, promoRedemptions, users } from "@/db/schema";
 import { billingUpdateFromEvent, type OrgBillingPatch } from "@/integrations/stripe/events";
 import { priceIdsFromEnv, type PriceIds } from "@/integrations/stripe/stripe";
 import type { StripeEvent } from "@/integrations/stripe/types";
@@ -138,10 +138,10 @@ async function applyPatch(
   if (cancel.cancelAtPeriodEnd !== undefined) settings = sql`${settings} || jsonb_build_object('billingCancelAtPeriodEnd', ${cancel.cancelAtPeriodEnd}::boolean)`;
   if (lastEventAt !== undefined) settings = sql`${settings} || jsonb_build_object('billingLastEventAt', ${lastEventAt}::bigint)`;
   const touchesSettings = lastEventAt !== undefined || cancel.cancelAtPeriodEnd !== undefined || cancel.reset;
-  await tx
+  await withBillingWrite(tx, (bw) => bw
     .update(organizations)
     .set({ ...patch, ...(touchesSettings ? { settings } : {}) })
-    .where(eq(organizations.id, organizationId));
+    .where(eq(organizations.id, organizationId)));
 }
 
 /** Datensparsam: keine Namen/E-Mails/Adressen der Stripe-Kunden plattformweit speichern (billing_events hat kein RLS). */
@@ -189,7 +189,8 @@ export async function usedSeats(organizationId: string, exec: Db | Tx = db): Pro
     .where(
       and(
         eq(memberships.organizationId, organizationId),
-        eq(memberships.active, true),
+        // ausstehende Einladungen (Migration 0074) reservieren ihren Platz schon – sonst wäre er beim Bestätigen vergeben
+        or(eq(memberships.active, true), eq(memberships.invitePending, true)),
         seatCountsSql,
       ),
     );
@@ -272,8 +273,12 @@ async function freeSwitchTx(
     .set({ active: false })
     .where(and(eq(memberships.organizationId, organizationId), eq(memberships.active, true), ne(memberships.userId, keepUserId), ne(memberships.role, "accountant")))
     .returning({ userId: memberships.userId });
+  // offene Einladungen entfallen (Kostenlos-Tarif: eine Person) – sonst käme mit dem Bestätigen eine zweite dazu
+  await tx.delete(memberships).where(and(eq(memberships.organizationId, organizationId), eq(memberships.invitePending, true)));
+  // Kalender-Abo-Links der deaktivierten Personen verwerfen (wie beim Sperren im Team)
+  if (off.length) await tx.update(users).set({ calendarFeedNonce: null }).where(inArray(users.id, off.map((x) => x.userId)));
   const nowSec = Math.floor(Date.now() / 1000);
-  await tx
+  await withBillingWrite(tx, (bw) => bw
     .update(organizations)
     .set({
       plan: "free",
@@ -282,7 +287,7 @@ async function freeSwitchTx(
       stripeSubscriptionId: null,
       settings: sql`(coalesce(${organizations.settings}, '{}'::jsonb) - 'promoReturnFree') || jsonb_build_object('billingLastEventAt', greatest(coalesce((${organizations.settings}->>'billingLastEventAt')::bigint, 0), ${nowSec}::bigint))`,
     })
-    .where(eq(organizations.id, organizationId));
+    .where(eq(organizations.id, organizationId)));
   await tx.insert(auditLog).values({
     organizationId,
     userId: opts.auditUserId,
@@ -331,10 +336,10 @@ export async function returnPromoTrialToFree(organizationId: string, now = new D
     if ("ok" in r) return { status: "switched" as const, deactivated: r.deactivated };
     if (notDue) return { status: "not_due" as const, deactivated: [] };
     // Bedingungen nicht erfüllt (z. B. mehr als 20 Patient:innen): Merker entfernen, Praxis bleibt nur lesbar
-    await tx
+    await withBillingWrite(tx, (bw) => bw
       .update(organizations)
       .set({ settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) - 'promoReturnFree'` })
-      .where(eq(organizations.id, organizationId));
+      .where(eq(organizations.id, organizationId)));
     await tx.insert(auditLog).values({ organizationId, userId: null, action: "promo.return_free_skipped", meta: { reason: r.error.slice(0, 200) } });
     return { status: "kept" as const, deactivated: [] };
   });

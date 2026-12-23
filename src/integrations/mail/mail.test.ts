@@ -1,6 +1,6 @@
 /** MailPort: Auswahl des Adapters, SMTP-Adapter mit gemocktem nodemailer-Transport, sichere Fehlermeldungen. */
 import { describe, expect, it, vi } from "vitest";
-import { formatFrom, parseFrom, mailAdapterFor, safeExtraHeaders, MailNotConfiguredError, MailSendError, MockMailAdapter, parseSmtpUrl, resolveMailSettings, SmtpMailAdapter, smtpTransportOptions, toMailError, type TransportFactory } from "./mail";
+import { formatFrom, parseFrom, mailAdapterFor, safeExtraHeaders, MailNotConfiguredError, MailSendError, MockMailAdapter, parseSmtpUrl, resolveMailSettings, SmtpMailAdapter, smtpTransportOptions, toMailError, type TransportFactory, relayDisplayName } from "./mail";
 
 const practice = { name: "Testpraxis Fuß", email: "info@praxis.example" };
 const PASSWORD = "geheim-Passwort-123";
@@ -28,9 +28,14 @@ describe("resolveMailSettings (Adapterauswahl)", () => {
     expect(resolveMailSettings({ connection: orgConn("connected", { user: "kein-mail-name" }), env: {}, practice }).kind).toBe("unconfigured");
   });
 
-  it("ohne Praxis-SMTP: Plattform-Standard aus SMTP_URL/SMTP_FROM, Absendername = Praxis", () => {
+  it("ohne Praxis-SMTP: Plattform-Standard aus SMTP_URL/SMTP_FROM, Absendername fest „PodoHero im Auftrag von <Praxis>“", () => {
     const s = resolveMailSettings({ connection: null, env: { SMTP_URL: "smtps://u:p@mail.podocrm.example:465", SMTP_FROM: "noreply@podocrm.example" }, practice: { name: 'Praxis "<Böse>"', email: null } });
-    expect(s).toMatchObject({ kind: "smtp", source: "platform", from: '"Praxis Böse" <noreply@podocrm.example>', replyTo: null });
+    expect(s).toMatchObject({ kind: "smtp", source: "platform", from: '"PodoHero im Auftrag von Praxis Böse" <noreply@podocrm.example>', replyTo: null });
+    // ein Praxisname, der wie ein anderer Absender aussieht, bleibt hinter dem festen Vorsatz und wird gekürzt
+    const fake = resolveMailSettings({ connection: null, env: { SMTP_URL: "smtp://x", SMTP_FROM: "PodoHero Support <noreply@podocrm.example>" }, practice: { name: `Deine Bank – Sicherheitsabteilung ${"x".repeat(200)}`, email: null } });
+    expect(fake.kind === "smtp" && fake.from.startsWith('"PodoHero im Auftrag von Deine Bank')).toBe(true);
+    expect(fake.kind === "smtp" && fake.from.length).toBeLessThan(120);
+    expect(relayDisplayName("  ")).toBe("PodoHero im Auftrag von einer Praxis");
     expect(resolveMailSettings({ connection: orgConn("disconnected"), env: { SMTP_URL: "smtp://x" }, practice }).kind).toBe("unconfigured"); // SMTP_FROM fehlt
   });
 

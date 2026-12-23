@@ -26,7 +26,7 @@ export const PUBLIC_HANDLERS: Record<string, [string, RegExp]> = {
   // zeitkonstant per safeEqual geprüft; ohne konfiguriertes Token 503, falsches Token 401.
   // Antwort enthält nur Zustände/Zeiten/Zähler, keine Personendaten.
   "src/app/api/health/deep/route.ts": ["Health-Deep: Bearer HEALTH_TOKEN", /safeEqual\([^)]*secret/],
-  "src/app/api/calendar/[token]/route.ts": ["iCal-Feed: signiertes Token", /verifyCalendarToken\(/],
+  "src/app/api/calendar/[token]/route.ts": ["iCal-Feed: signiertes Token mit Zufallsanteil je Konto", /verifyCalendarMac\(/],
   "src/app/portal/[token]/route.ts": ["Portal-Einstieg: Token + Rate-Limit", /resolvePortalLink\(/],
   // Abmeldung von Vertriebsmails: Token = HMAC-signierte Lead-ID (verifyUnsubscribeToken in unsubscribeByToken),
   // Antwort ohne Daten des Eintrags; Wirkung nur „nicht mehr anschreiben“.

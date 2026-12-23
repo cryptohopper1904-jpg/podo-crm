@@ -6,6 +6,8 @@ import { redact, restore } from "@/integrations/llm/redact";
 import { describeError } from "@/integrations/test-connection";
 import { audit } from "@/lib/audit";
 import { getAuth } from "@/lib/auth/session";
+import { AI_CONSENT_REFUSED_MESSAGE, aiProcessingConsent } from "@/server/ai-consent";
+import { createRateLimiter } from "@/lib/rate-limit";
 import { adapterFor, logSync, processingApproved } from "@/server/integrations";
 import { isUuid } from "@/server/webhooks";
 
@@ -19,21 +21,8 @@ import { isUuid } from "@/server/webhooks";
 const MAX_BYTES = 25 * 1024 * 1024;
 const LIMIT = 10;
 const WINDOW_MS = 10 * 60_000;
-const hits = new Map<string, number[]>();
-
-/** Einfaches Rate-Limit je Benutzer (prozesslokal, Größe begrenzt). */
-function limited(key: string): boolean {
-  const now = Date.now();
-  if (hits.size > 5000) hits.clear();
-  const list = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (list.length >= LIMIT) {
-    hits.set(key, list);
-    return true;
-  }
-  list.push(now);
-  hits.set(key, list);
-  return false;
-}
+/** Drosselung je Benutzer (prozesslokal, LRU-begrenzt – nie komplettes Leeren, siehe src/lib/rate-limit.ts) */
+const limiter = createRateLimiter({ windowMs: WINDOW_MS, max: LIMIT });
 
 const MOCK_TRANSCRIPT =
   "[TESTMODUS – Beispieltext] Befund: Nagel D1 rechts lateral eingewachsen, leichte Rötung, keine Entzündungszeichen. Hornhaut plantar unter MFK 2 und 3, Clavus an D5 links. " +
@@ -46,7 +35,7 @@ export async function POST(req: NextRequest) {
   const auth = await getAuth();
   if (!auth || !auth.can("medical.write")) return fail(403, "Kein Zugriff");
   const org = auth.organization.id;
-  if (limited(auth.user.id)) return fail(429, "Zu viele Anfragen – bitte in einigen Minuten erneut versuchen.");
+  if (limiter.limited(auth.user.id)) return fail(429, "Zu viele Anfragen – bitte in einigen Minuten erneut versuchen.");
   const declared = Number(req.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > MAX_BYTES + 1024 * 1024) return fail(413, "Aufnahme zu groß (max. 25 MB).");
 
@@ -74,6 +63,11 @@ export async function POST(req: NextRequest) {
     );
     if (!p) return fail(404, "Person nicht gefunden.");
     patientId = rawPatientId;
+    // Ausdrückliche Ablehnung bzw. Widerruf der KI-Unterstützung: nichts an Transkription/KI senden (auch nicht im Testmodus)
+    if ((await aiProcessingConsent(org, rawPatientId)) === "refused") {
+      await audit({ organizationId: org, userId: auth.user.id, action: "ai.voice_report_blocked", entity: "patient", entityId: rawPatientId, meta: { reason: "consent_refused" } });
+      return fail(409, AI_CONSENT_REFUSED_MESSAGE);
+    }
     const maiden = typeof (p.extra as Record<string, unknown>)?.maidenName === "string" ? ((p.extra as Record<string, unknown>).maidenName as string) : null;
     knownNames.push(...[[p.firstName, p.lastName].filter(Boolean).join(" "), p.firstName, p.lastName, maiden].filter((x): x is string => !!x));
   }

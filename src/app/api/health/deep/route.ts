@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { safeEqual } from "@/lib/safe-equal";
 import { log } from "@/lib/log";
 import { evaluateCalendarFeeds, overallStatus, type CheckResult } from "@/lib/ops-health";
-import { checkMigrations, checkOverdueDeletions, checkPaymentRefIndex, checkStripeCustomerIndex, checkTimestamps, withTimeout } from "@/server/ops-status";
+import { checkDbRole, checkIntegrationsMode, checkMigrations, checkOverdueDeletions, checkPaymentRefIndex, checkStripeCustomerIndex, checkTimestamps, withTimeout } from "@/server/ops-status";
 import { webhookBacklog } from "@/server/webhooks";
 import { calendarFeedHealth } from "@/server/calendar-feeds";
 
@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  * - Prüfungen: Datenbank, Migrationsstand, Dateiablage beschreibbar, Alter des letzten Backups,
  *   letzte Cron-Läufe (Zeitstempel-Dateien in STATUS_DIR, geschrieben von backup-/cron-Container),
  *   Kalender-Abo (Alter des letzten erfolgreichen Abrufs, „kalender_abo“), eindeutiger SumUp-Index („zahlungen_index“),
- *   überfällige Löschanträge („loeschantraege“, nur Anzahl)
+ *   überfällige Löschanträge („loeschantraege“, nur Anzahl), Datenbank-Rolle der App („db_rolle“: Superuser/BYPASSRLS
+ *   → fail, RLS wäre wirkungslos), Testmodus der Schnittstellen in Produktion („testmodus“ → warn)
  * - Antwort: Zustand je Prüfung, nur Zeiten/Zähler, keine Personendaten, keine Fehlertexte der DB
  * - HTTP 200 bei ok/warn, 503 bei mindestens einem „fail“
  * Das öffentliche /api/health bleibt knapp ({ ok, version, migrations: ok/ausstehend/unbekannt }) für Container-Healthchecks.
@@ -79,7 +80,7 @@ export async function GET(req: NextRequest) {
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
   if (!safeEqual(token, secret)) return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
 
-  const [database, migrations, storage, stamps, webhooks, kalender_abo, zahlungen_index, stripe_kunde_index, loeschantraege] = await Promise.all([
+  const [database, migrations, storage, stamps, webhooks, kalender_abo, zahlungen_index, stripe_kunde_index, loeschantraege, db_rolle] = await Promise.all([
     checkDb(),
     checkMigrations(),
     checkStorage(),
@@ -89,8 +90,9 @@ export async function GET(req: NextRequest) {
     checkPaymentRefIndex(),
     checkStripeCustomerIndex(),
     checkOverdueDeletions(),
+    checkDbRole(),
   ]);
-  const checks: Record<string, CheckResult> = { database, migrations, storage, ...stamps, webhooks, kalender_abo, zahlungen_index, stripe_kunde_index, loeschantraege };
+  const checks: Record<string, CheckResult> = { database, migrations, storage, ...stamps, webhooks, kalender_abo, zahlungen_index, stripe_kunde_index, loeschantraege, db_rolle, testmodus: checkIntegrationsMode() };
   const status = overallStatus(checks);
   if (status !== "ok") {
     log.warn("health.deep", { status, failed: Object.entries(checks).filter(([, c]) => c.status === "fail").map(([k]) => k).join(",") || null });

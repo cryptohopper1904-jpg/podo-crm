@@ -144,7 +144,7 @@ export async function resetPassword(token: string, newPassword: string, now = ne
       .where(and(eq(passwordResets.tokenHash, sha256(token)), isNull(passwordResets.usedAt), gt(passwordResets.expiresAt, now)))
       .returning({ userId: passwordResets.userId });
     if (!r) return null;
-    await tx.update(users).set({ passwordHash, failedLogins: 0, lockedUntil: null }).where(eq(users.id, r.userId));
+    await tx.update(users).set({ passwordHash, failedLogins: 0, lockedUntil: null, calendarFeedNonce: null }).where(eq(users.id, r.userId));
     await tx.update(passwordResets).set({ usedAt: now }).where(and(eq(passwordResets.userId, r.userId), isNull(passwordResets.usedAt)));
     await tx.delete(sessions).where(eq(sessions.userId, r.userId));
     return r.userId;

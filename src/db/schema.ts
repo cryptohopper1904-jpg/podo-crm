@@ -281,6 +281,11 @@ export const users = pgTable("users", {
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   /** Entsperr-PIN für den Übergabe-Modus (Hash wie Passwörter), null = Entsperren nur mit Passwort */
   unlockPinHash: text("unlock_pin_hash"),
+  /**
+   * Zufallskomponente des Kalender-Abo-Links (ausgehender iCal-Feed, src/lib/calendar-token.ts): fließt in den HMAC
+   * des Links ein. null = kein Feed; neu erzeugen macht den alten Link ungültig (Migration 0074).
+   */
+  calendarFeedNonce: text("calendar_feed_nonce"),
   /** persönliche Einstellungen, z. B. zuletzt gesehene Neuigkeit (src/lib/changelog.ts) */
   prefs: jsonb("prefs").$type<UserPrefs>().notNull().default({}),
   createdAt: createdAt(),
@@ -329,6 +334,12 @@ export const memberships = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: roleEnum("role").notNull(),
     active: boolean("active").notNull().default(true),
+    /**
+     * Einladung noch nicht bestätigt (Migration 0074): dann immer `active = false` (CHECK). Bestehende Konten bestätigen
+     * nach der Anmeldung (/login/einladungen); für die Einladung neu angelegte Konten (`inviteAuto`) mit der ersten Anmeldung.
+     */
+    invitePending: boolean("invite_pending").notNull().default(false),
+    inviteAuto: boolean("invite_auto").notNull().default(false),
     color: text("color"),
     createdAt: createdAt(),
   },

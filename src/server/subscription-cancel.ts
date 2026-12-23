@@ -1,6 +1,6 @@
 import "server-only";
 import { eq, sql } from "drizzle-orm";
-import { db, withOrg } from "@/db";
+import { db, withBillingWrite, withOrg } from "@/db";
 import { messages, organizations } from "@/db/schema";
 import { BillingHttpError, BillingNotConfiguredError, getBillingPort, type BillingPort, type SubscriptionInfo } from "@/integrations/stripe";
 import { mapSubscriptionStatus } from "@/integrations/stripe/events";
@@ -86,28 +86,28 @@ async function writeCancelState(
         ? sql` - 'billingCancelMarks'`
         : sql` || jsonb_build_object('billingCancelMarks', coalesce((select jsonb_agg(m) from jsonb_array_elements(case when jsonb_typeof(${organizations.settings}->'billingCancelMarks') = 'array' then ${organizations.settings}->'billingCancelMarks' else '[]'::jsonb end) m where not (${ids}::jsonb @> coalesce(m->'id', 'null'::jsonb))), '[]'::jsonb) || ${JSON.stringify(s.marks)}::jsonb)`;
   const status = s.status ? mapSubscriptionStatus(s.status) : undefined;
-  await db
+  await withBillingWrite(db, (bw) => bw
     .update(organizations)
     .set({
       ...(s.periodEnd ? { currentPeriodEnd: s.periodEnd } : {}),
       ...(status ? { subscriptionStatus: status } : {}),
       settings: sql`((coalesce(${organizations.settings}, '{}'::jsonb) - 'billingCancelError')${reasonSql}${marksSql}) || jsonb_build_object('billingCancelAtPeriodEnd', ${s.cancelAtPeriodEnd}::boolean, 'billingLastEventAt', greatest(coalesce((${organizations.settings}->>'billingLastEventAt')::bigint, 0), ${nowSec()}::bigint))`,
     })
-    .where(eq(organizations.id, organizationId));
+    .where(eq(organizations.id, organizationId)));
 }
 
 async function markCancelError(organizationId: string, trigger: CancelReason | "resume") {
-  await db
+  await withBillingWrite(db, (bw) => bw
     .update(organizations)
     .set({ settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) || jsonb_build_object('billingCancelError', jsonb_build_object('at', ${new Date().toISOString()}::text, 'trigger', ${trigger}::text))` })
-    .where(eq(organizations.id, organizationId));
+    .where(eq(organizations.id, organizationId)));
 }
 
 async function clearCancelError(organizationId: string) {
-  await db
+  await withBillingWrite(db, (bw) => bw
     .update(organizations)
     .set({ settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) - 'billingCancelError'` })
-    .where(eq(organizations.id, organizationId));
+    .where(eq(organizations.id, organizationId)));
 }
 
 /**

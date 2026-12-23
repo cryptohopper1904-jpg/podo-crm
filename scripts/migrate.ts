@@ -2,6 +2,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
+import { appRoleProblem } from "../src/lib/app-role";
 
 /**
  * Migration 0048 legt den eindeutigen Index je SumUp-Transaktion nur an, wenn es keine doppelten Referenzen gibt.
@@ -61,7 +62,13 @@ async function main() {
   // App-Rolle (kein Superuser, unterliegt RLS) mit Rechten versorgen, falls vorhanden
   const appRole = process.env.DB_APP_ROLE ?? "podo_app";
   if (!/^[a-z_][a-z0-9_]*$/.test(appRole)) throw new Error("Ungültiger Rollenname");
-  const r = await pool.query("select 1 from pg_roles where rolname = $1", [appRole]);
+  const r = await pool.query("select rolsuper, rolbypassrls from pg_roles where rolname = $1", [appRole]);
+  // Ausdrücklich genannte App-Rolle (DB_APP_ROLE) muss es geben – sonst liefe die App später ohne Rechte oder, schlimmer,
+  // jemand trägt aus Verlegenheit die Eigentümer-Rolle in DATABASE_URL ein (RLS wirkungslos). Ohne DB_APP_ROLE bleibt
+  // das Überspringen erlaubt (Entwicklung/Tests mit nur einer Rolle) – dann aber laut.
+  const problem = appRoleProblem(appRole, r.rows[0] ?? null, process.env.DB_APP_ROLE !== undefined && process.env.DB_APP_ROLE !== "");
+  if (problem?.fatal) throw new Error(problem.message);
+  if (problem) console.warn(`[migrate] WARNUNG: ${problem.message}`);
   if (r.rowCount) {
     await pool.query(`grant usage on schema public to ${appRole}`);
     await pool.query(`grant select, insert, update, delete on all tables in schema public to ${appRole}`);

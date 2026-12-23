@@ -3,7 +3,7 @@
  * (SHA-256), Praxis, Benutzer und Importart; gültig 15 Minuten. Ohne gültiges Token kein Import.
  */
 import { createHmac } from "node:crypto";
-import { loadKey } from "./crypto";
+import { loadKey, purposeKey } from "./crypto";
 import { safeEqual } from "./safe-equal";
 
 export interface PreviewBinding {
@@ -15,8 +15,12 @@ export interface PreviewBinding {
 
 const TTL_MS = 15 * 60_000;
 
+/**
+ * Schlüssel je Zweck abgeleitet (nicht der Rohschlüssel, Sicherheitsprüfung N4). Vor der Umstellung ausgestellte
+ * Vorschau-Token (15 Minuten gültig) gelten danach nicht mehr – die Datei einmal erneut prüfen.
+ */
 function mac(b: PreviewBinding, exp: number, key: Buffer) {
-  return createHmac("sha256", key).update(`import-preview|${b.hash}|${b.organizationId}|${b.userId}|${b.type}|${exp}`).digest("base64url");
+  return createHmac("sha256", purposeKey("podo:import-preview:v2", key)).update(`import-preview|${b.hash}|${b.organizationId}|${b.userId}|${b.type}|${exp}`).digest("base64url");
 }
 
 export function signPreviewToken(b: PreviewBinding, now = Date.now(), key: Buffer = loadKey()): string {

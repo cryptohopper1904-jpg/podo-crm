@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
-import { evaluateMigrations, evaluateOverdueDeletions, evaluateReadonlyExpiryCron, evaluateTimestamp, MAX_AGE_SECONDS, parseEpoch, type CheckResult } from "@/lib/ops-health";
+import { evaluateDbRole, evaluateIntegrationsMode, evaluateMigrations, evaluateOverdueDeletions, evaluateReadonlyExpiryCron, evaluateTimestamp, MAX_AGE_SECONDS, parseEpoch, type CheckResult } from "@/lib/ops-health";
 import { overdueCutoff } from "@/lib/org-deletion";
 import { readonlyExpiryEnabled } from "@/lib/readonly-expiry";
 
@@ -67,6 +67,19 @@ export async function checkStripeCustomerIndex(): Promise<CheckResult> {
     return { status: "fail", hint: "Index-Status nicht lesbar" };
   }
 }
+
+/** Verbindet sich die App mit einer Rolle, die RLS umgeht (Superuser/BYPASSRLS)? Dann fail (Sicherheitsprüfung M4). */
+export async function checkDbRole(): Promise<CheckResult> {
+  try {
+    const r = await withTimeout(db.execute<{ rolsuper: boolean; rolbypassrls: boolean }>(sql`select rolsuper, rolbypassrls from pg_roles where rolname = current_user`));
+    return evaluateDbRole(r.rows[0]);
+  } catch {
+    return { status: "fail", hint: "Datenbank-Rolle nicht lesbar" };
+  }
+}
+
+/** Testmodus der Schnittstellen in Produktion → warn (Sicherheitsprüfung N3) */
+export const checkIntegrationsMode = (): CheckResult => evaluateIntegrationsMode(process.env.INTEGRATIONS_MODE, process.env.NODE_ENV);
 
 /**
  * Überfällige Löschanträge (Recht R-8): Antrag + 30 Tage Karenzzeit + 14 Tage („spätestens 14 Tage danach“, AGB § 9 Nr. 2)

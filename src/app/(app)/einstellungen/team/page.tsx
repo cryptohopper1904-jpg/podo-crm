@@ -8,7 +8,7 @@ import { requireAuth } from "@/lib/auth/session";
 import { hasOwnCalendar, ROLE_LABELS, ROLES, permissionsFor } from "@/lib/auth/permissions";
 import { SEAT_FREE_NOTE, seatCounts, seatLimit } from "@/lib/plans";
 import { usedSeats } from "@/server/billing";
-import { inviteMemberAction, updateMemberAction } from "../actions";
+import { inviteMemberAction, revokeInviteAction, updateMemberAction } from "../actions";
 import { TherapistColorForm } from "@/components/therapist-color-fieldset";
 import { assignTherapistColors, byJoined, dotStyle } from "@/lib/therapist-colors";
 import { therapists } from "@/server/appointments";
@@ -45,11 +45,15 @@ export default async function TeamSettings({ searchParams }: PageProps<"/einstel
   const { plaetze } = await searchParams;
   const used = await usedSeats(auth.organization.id);
   const limit = seatLimit(auth.billing);
-  const team = await db
+  const all = await db
     .select({ m: memberships, name: users.name, email: users.email, totp: users.totpEnabled, last: users.lastLoginAt })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(eq(memberships.organizationId, auth.organization.id));
+  const team = all.filter((t) => !t.m.invitePending);
+  // Ausstehende Einladungen: NUR E-Mail-Adresse und Rolle – Name, 2FA-Status und letzte Anmeldung eines (womöglich
+  // schon bestehenden) Kontos gehen die einladende Praxis nichts an, solange die Person nicht bestätigt hat
+  const invites = all.filter((t) => t.m.invitePending).map((t) => ({ id: t.m.id, email: t.email, role: t.m.role }));
   const calendarTeam = byJoined(await therapists(auth));
   const colors = assignTherapistColors(calendarTeam);
   return (
@@ -98,6 +102,29 @@ export default async function TeamSettings({ searchParams }: PageProps<"/einstel
           </tbody>
         </Table>
       </div>
+      {invites.length ? (
+        <Card>
+          <CardTitle>Offene Einladungen</CardTitle>
+          <p className="mb-3 text-sm text-muted">
+            Noch nicht bestätigt: Die Person wird Teammitglied, sobald sie sich anmeldet (neues Konto mit Startpasswort) bzw. die Einladung nach ihrer
+            Anmeldung annimmt (bestehendes Konto). Bis dahin hat sie keinen Zugriff; der Platz ist reserviert.
+          </p>
+          <ul className="flex flex-col divide-y divide-border">
+            {invites.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <p className="font-semibold [overflow-wrap:anywhere]">{i.email}</p>
+                  <p className="text-sm text-muted">{ROLE_LABELS[i.role]} · <Badge tone="warn">Einladung ausstehend</Badge></p>
+                </div>
+                <form action={revokeInviteAction}>
+                  <input type="hidden" name="id" value={i.id} />
+                  <button className="h-11 rounded-xl px-3 text-sm font-semibold text-primary hover:bg-surface-2">Einladung zurückziehen</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
       {calendarTeam.length ? (
         <Card>
           <CardTitle>Kalenderfarben</CardTitle>
@@ -117,12 +144,16 @@ export default async function TeamSettings({ searchParams }: PageProps<"/einstel
       ) : null}
       <Card>
         <CardTitle>Person hinzufügen</CardTitle>
-        <ActionForm action={inviteMemberAction} submit="Hinzufügen">
+        <p className="mb-3 text-sm text-muted">
+          Die Person wird eingeladen und erscheint zunächst unter „Offene Einladungen“. Hat sie schon ein PodoHero-Konto, bestätigt sie die Einladung
+          nach ihrer nächsten Anmeldung selbst.
+        </p>
+        <ActionForm action={inviteMemberAction} submit="Einladen">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Name"><Input name="name" required /></Field>
             <Field label="E-Mail"><Input name="email" type="email" required /></Field>
             <Field label="Rolle" hint={auth.billing.plan === "free" ? undefined : "Empfang und Steuerberatung belegen keinen Platz; nur Inhaber:in und Podolog:in haben eine eigene Kalenderspalte"}><Select name="role" defaultValue="therapist">{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</Select></Field>
-            <Field label="Startpasswort" hint="min. 12 Zeichen"><Input name="password" type="text" minLength={12} autoComplete="off" /></Field>
+            <Field label="Startpasswort" hint="min. 12 Zeichen – gilt nur für ein neues Konto"><Input name="password" type="text" minLength={12} autoComplete="off" required /></Field>
           </div>
         </ActionForm>
       </Card>

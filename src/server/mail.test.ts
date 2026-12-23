@@ -7,10 +7,11 @@ const state = vi.hoisted(() => ({
   audits: [] as { action: string; meta?: Record<string, unknown> }[],
   sync: [] as { ok: boolean; message?: string }[],
   resolved: [] as string[],
+  billing: {} as { plan?: string; subscriptionStatus?: string },
 }));
 
 vi.mock("@/db", () => ({
-  db: { select: () => ({ from: () => ({ where: async () => [{ name: "Testpraxis", email: "info@praxis.example" }] }) }) },
+  db: { select: () => ({ from: () => ({ where: async () => [{ name: "Testpraxis", email: "info@praxis.example", ...state.billing }] }) }) },
 }));
 vi.mock("./integrations", () => ({
   loadConnection: async () => (state.conn ? { provider: "email_imap", organizationId: "org-1", ...state.conn } : null),
@@ -34,7 +35,7 @@ vi.mock("@/integrations/net-guard", () => ({
 }));
 
 import { MailNotConfiguredError, MailSendError, MockMailAdapter, SmtpMailAdapter } from "@/integrations/mail/mail";
-import { _resetMailRateLimit, _setTransportFactory, MAIL_RATE_PER_HOUR, mailMessagingPort, mailPortFor, sendMail } from "./mail";
+import { _resetMailRateLimit, _setTransportFactory, MAIL_RATE_PER_HOUR, MAIL_RELAY_TRIAL_PER_DAY, mailMessagingPort, mailPortFor, relayRestricted, sendMail } from "./mail";
 
 const PASSWORD = "sehr-geheim-987";
 const connected = (host = "smtp.example.org") => ({ status: "connected", config: { smtpHost: host, user: "praxis@example.org" }, secretEnc: JSON.stringify({ password: PASSWORD }) });
@@ -46,6 +47,7 @@ describe("server/mail", () => {
     state.conn = null;
     state.audits = [];
     state.sync = [];
+    state.billing = {};
     _resetMailRateLimit();
     delete process.env.INTEGRATIONS_MODE;
     delete process.env.SMTP_URL;
@@ -123,6 +125,36 @@ describe("server/mail", () => {
     expect(state.audits.at(-1)).toMatchObject({ action: "mail.failed", meta: { code: "RATE_LIMIT" } });
     // andere Praxis ist nicht betroffen
     await expect(sendMail("org-2", msg, { purpose: "reminder" })).resolves.toMatchObject({ mock: true });
+  });
+
+  it(`Plattform-Server als Relay: Testphase/Kostenlos höchstens ${MAIL_RELAY_TRIAL_PER_DAY} Mails je Tag, Absender „PodoHero im Auftrag von …“`, async () => {
+    const sent: { from?: string }[] = [];
+    _setTransportFactory(() => ({
+      sendMail: async (m) => {
+        sent.push(m as { from?: string });
+        return { messageId: "<r@x>" };
+      },
+      verify: async () => true,
+    }));
+    process.env.SMTP_URL = "smtps://u:p@mail.example:465";
+    process.env.SMTP_FROM = "noreply@example.org";
+    state.billing = { plan: "trial", subscriptionStatus: "trialing" };
+    for (let i = 0; i < MAIL_RELAY_TRIAL_PER_DAY; i++) await sendMail("org-relay", msg, { purpose: "reminder" });
+    expect(sent[0].from).toBe('"PodoHero im Auftrag von Testpraxis" <noreply@example.org>');
+    await expect(sendMail("org-relay", msg, { purpose: "reminder" })).rejects.toThrow(/höchstens .* E-Mails je Tag/);
+    expect(state.audits.at(-1)).toMatchObject({ action: "mail.failed", meta: { code: "RELAY_LIMIT" } });
+    expect(sent).toHaveLength(MAIL_RELAY_TRIAL_PER_DAY);
+    // Kostenlos-Tarif genauso; bezahlter Tarif nicht
+    state.billing = { plan: "free", subscriptionStatus: "none" };
+    await expect(sendMail("org-relay", msg, { purpose: "reminder" })).rejects.toThrow(/je Tag/);
+    state.billing = { plan: "praxis", subscriptionStatus: "active" };
+    await expect(sendMail("org-relay", msg, { purpose: "reminder" })).resolves.toMatchObject({ mock: false });
+    // eigener SMTP-Zugang der Praxis: kein Relay, keine Tagesgrenze
+    state.billing = { plan: "trial", subscriptionStatus: "trialing" };
+    state.conn = connected();
+    await expect(sendMail("org-relay", msg, { purpose: "reminder" })).resolves.toMatchObject({ mock: false });
+    expect(sent.at(-1)!.from).toBe('"Testpraxis" <praxis@example.org>');
+    expect(relayRestricted({ plan: "plus", subscriptionStatus: "trialing" })).toBe(true);
   });
 
   it("MessagingPort-Hülle für Rechnungen/Erinnerungen behält die alte Schnittstelle", async () => {

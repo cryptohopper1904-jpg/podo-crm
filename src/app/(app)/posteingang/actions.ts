@@ -10,6 +10,7 @@ import { describeError } from "@/integrations/test-connection";
 import type { MessagingProvider } from "@/integrations/types";
 import { audit } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth/session";
+import { AI_CONSENT_REFUSED_MESSAGE, aiProcessingConsent } from "@/server/ai-consent";
 import { adapterFor, logSync } from "@/server/integrations";
 import { KIM_CONNECTION_PROVIDER } from "@/integrations/kim/provider";
 import { kimAdapterFor, syncKimInbox } from "@/server/kim";
@@ -80,6 +81,11 @@ export async function suggestReplyAction(_: InboxState, form: FormData): Promise
   const [o] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, org));
   if (!aiReplySettings(o?.settings).enabled) {
     return { error: "KI-Antwortvorschläge sind ausgeschaltet. Einschalten kann sie die Inhaberin bzw. der Inhaber unter Einstellungen → Praxis." };
+  }
+  // Ausdrückliche Ablehnung bzw. Widerruf der KI-Unterstützung durch die zugeordnete Person: kein Versand an den KI-Dienst
+  if (m.patientId && (await aiProcessingConsent(org, m.patientId)) === "refused") {
+    await audit({ organizationId: org, userId: auth.user.id, action: "ai.reply_suggestion_blocked", entity: "message", entityId: m.id, meta: { reason: "consent_refused" } });
+    return { error: AI_CONSENT_REFUSED_MESSAGE };
   }
   const input = await replySuggestionInput(org, m);
   if ("error" in input) return { error: input.error };

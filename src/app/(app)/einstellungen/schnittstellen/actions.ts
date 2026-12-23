@@ -4,11 +4,13 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { withOrg } from "@/db";
-import { integrationConnections } from "@/db/schema";
+import { db, withOrg } from "@/db";
+import { integrationConnections, users } from "@/db/schema";
+import { newCalendarNonce } from "@/lib/calendar-token";
 import { isAiProvider, nextAiApproval } from "@/integrations/ai-approval";
 import { PROVIDER_CATALOG, TOKEN_WEBHOOK_PROVIDERS } from "@/integrations/catalog";
 import { assertPublicHost, assertPublicUrl, UnsafeTargetError } from "@/integrations/net-guard";
+import { supportTargetProblem, targetChanged as configTargetChanged } from "@/integrations/support-guard";
 import { testConnection } from "@/integrations/test-connection";
 import { audit } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth/session";
@@ -76,7 +78,10 @@ export async function saveIntegrationAction(_: IntegrationState, form: FormData)
     return { error: e instanceof UnsafeTargetError ? e.message : "Ziel-Adresse nicht erlaubt." };
   }
   // Ziel geändert → bisher hinterlegte Zugangsdaten verwerfen (sonst könnte man sie an einen fremden Server umleiten)
-  const targetChanged = ["baseUrl", "smtpHost", "imapHost", "pop3Host", "smtpPort", "pop3Port"].some((k) => (oldConfig[k] ?? null) !== (config[k] ?? null));
+  const targetChanged = configTargetChanged(oldConfig, config);
+  // Support-Zugang: Ziele und Webhook-Token nicht umstellen (src/integrations/support-guard.ts)
+  const supportProblem = supportTargetProblem({ support: !!auth.support, oldConfig, config, rotateWebhookToken: form.get("rotateWebhookToken") === "on" });
+  if (supportProblem) return { error: supportProblem };
   if (targetChanged && existing?.secretEnc) {
     const fresh: Record<string, string> = {};
     for (const f of info.secretFields) {
@@ -171,4 +176,19 @@ export async function testIntegrationAction(_: IntegrationState, form: FormData)
   await audit({ organizationId: org, userId: auth.user.id, action: "integration.test", entity: "integration", entityId: p, meta: { ok: res.ok } });
   revalidatePath("/einstellungen/schnittstellen");
   return res.ok ? { ok: res.message } : { error: res.message };
+}
+
+/**
+ * Kalender-Abo-Link (ausgehender iCal-Feed) des eigenen Kontos erzeugen bzw. neu erzeugen: neue Zufallskomponente –
+ * ein bisheriger Link ist damit sofort ungültig. `intent=off` schaltet den Feed ab.
+ */
+export async function calendarFeedLinkAction(_: IntegrationState, form: FormData): Promise<IntegrationState> {
+  const auth = await requireAuth();
+  // im Support-Modus handelt ein Plattform-Admin – der Link gehört zur Person, nicht zur Praxis
+  if (auth.support) return { error: "Im Support-Modus nicht möglich." };
+  const off = form.get("intent") === "off";
+  await db.update(users).set({ calendarFeedNonce: off ? null : newCalendarNonce() }).where(eq(users.id, auth.user.id));
+  await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: off ? "calendar_feed.disabled" : "calendar_feed.link_created" });
+  revalidatePath("/einstellungen/schnittstellen");
+  return { ok: off ? "Kalender-Feed abgeschaltet – der bisherige Link funktioniert nicht mehr." : "Neuer Link erzeugt. Ein früherer Link funktioniert nicht mehr – bitte den neuen in der Kalender-App eintragen." };
 }

@@ -21,6 +21,8 @@ export default async function LoginPage(props: PageProps<"/login">) {
   // Plattform-Admin ohne Praxis: bestätigte Sitzung ohne Praxis-Kontext → Konsole bzw. 2FA-Einrichtung
   const row = await getSession();
   if (row?.session.verified && !row.session.organizationId && row.user.isPlatformAdmin) redirect(row.user.totpEnabled ? "/plattform" : "/login/2fa-einrichten");
+  // Konto ohne aktive Praxis, aber mit offener Einladung: Sitzung ohne Praxis → Einladungen
+  if (row?.session.verified && !row.session.organizationId && !row.user.isPlatformAdmin) redirect("/login/einladungen");
   const [{ n }] = await db.select({ n: count() }).from(users);
   if (n === 0) redirect("/einrichtung");
   return (

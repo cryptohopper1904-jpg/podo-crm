@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import { db, withOrg } from "@/db";
-import { appointments, appointmentServices, memberships, organizations, patients, services } from "@/db/schema";
-import { verifyCalendarToken } from "@/lib/calendar-token";
+import { appointments, appointmentServices, memberships, organizations, patients, services, users } from "@/db/schema";
+import { clientIpFrom } from "@/lib/auth/client-ip";
+import { parseCalendarToken, verifyCalendarMac } from "@/lib/calendar-token";
+import { clientKey, createRateLimiter } from "@/lib/rate-limit";
 import { buildIcs, initials, type IcsEvent } from "@/lib/ical";
 
 /**
@@ -10,22 +12,40 @@ import { buildIcs, initials, type IcsEvent } from "@/lib/ical";
  * Datenschutz: KEINE Patientennamen – nur Initialen, Zeit und Leistungskürzel; kein Praxisname,
  * keine Hausbesuchs-Kennzeichnung, keine Notizen. Nicht cachen (no-store).
  */
-export async function GET(_req: NextRequest, ctx: RouteContext<"/api/calendar/[token]">) {
+/** Fehlversuche je Anschluss: 20 in 10 Minuten, danach 429 (auch für gültige Links von dort, bis das Fenster abläuft) */
+const failLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 20 });
+
+/**
+ * Gültig ist ein Link nur mit der aktuellen Zufallskomponente der Person (users.calendar_feed_nonce): „Link neu
+ * erzeugen“ macht den alten sofort ungültig; verworfen wird sie beim Sperren der Person und beim Passwortwechsel.
+ * Jede Ablehnung antwortet gleich (404) – kein Hinweis, ob es die Person gibt.
+ */
+export async function GET(req: NextRequest, ctx: RouteContext<"/api/calendar/[token]">) {
   const { token } = await ctx.params;
-  let userId: string | null = null;
+  const ip = clientKey({ ip: clientIpFrom(req.headers.get("x-forwarded-for"), req.headers.get("x-real-ip")), userAgent: req.headers.get("user-agent") });
+  if (failLimiter.exceeded(ip)) return new NextResponse("Too many requests", { status: 429, headers: { "Retry-After": "600", "Cache-Control": "no-store" } });
+  const notFound = () => {
+    failLimiter.limited(ip);
+    return new NextResponse("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+  };
+  const parsed = parseCalendarToken(token);
+  if (!parsed) return notFound();
+  let valid = false;
   try {
-    userId = verifyCalendarToken(token);
+    const [u] = await db.select({ nonce: users.calendarFeedNonce }).from(users).where(eq(users.id, parsed.userId)).limit(1);
+    valid = verifyCalendarMac(parsed, u?.nonce);
   } catch {
-    userId = null;
+    valid = false;
   }
-  if (!userId) return new NextResponse("Not found", { status: 404 });
+  if (!valid) return notFound();
+  const userId = parsed.userId;
 
   const orgs = await db
     .select({ id: organizations.id })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.organizationId))
     .where(and(eq(memberships.userId, userId), eq(memberships.active, true)));
-  if (orgs.length === 0) return new NextResponse("Not found", { status: 404 });
+  if (orgs.length === 0) return notFound();
 
   const from = new Date(Date.now() - 30 * 86400_000);
   const to = new Date(Date.now() + 120 * 86400_000);

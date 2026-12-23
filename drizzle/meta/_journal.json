@@ -498,6 +498,13 @@
       "when": 1795075059152,
       "tag": "0070_vertrieb_dsgvo",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795089459152,
+      "tag": "0074_sicherheit_review",
+      "breakpoints": true
     }
   ]
 }

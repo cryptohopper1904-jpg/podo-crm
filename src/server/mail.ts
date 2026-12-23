@@ -45,8 +45,31 @@ export class MailRateLimitError extends MailSendError {
   }
 }
 
+/**
+ * Plattform-Server als Relay (Praxis ohne eigenen SMTP-Zugang): Praxen in der Testphase und im Kostenlos-Tarif dürfen
+ * darüber nur wenige E-Mails je Tag senden (Standard 20, MAIL_RELAY_TRIAL_PER_DAY) – sonst ließe sich mit einer frisch
+ * registrierten Praxis über die Plattform-Adresse Spam versenden (AppSec). Mit eigenem SMTP-Zugang oder bezahltem Tarif
+ * gilt nur die allgemeine Drosselung. Konto-Mails der Plattform (Passwort vergessen …) sind nicht betroffen.
+ */
+export const MAIL_RELAY_TRIAL_PER_DAY = Math.max(1, Number(process.env.MAIL_RELAY_TRIAL_PER_DAY) || 20);
+const relayLimiter = createRateLimiter({ windowMs: 24 * 3600_000, max: MAIL_RELAY_TRIAL_PER_DAY });
+export const relayRestricted = (o: { plan: string; subscriptionStatus: string }) => o.plan === "trial" || o.plan === "free" || o.subscriptionStatus === "trialing";
+
+export class MailRelayLimitError extends MailSendError {
+  constructor() {
+    super(
+      `In der Testphase und im Kostenlos-Tarif sind über den PodoHero-Mailserver höchstens ${MAIL_RELAY_TRIAL_PER_DAY} E-Mails je Tag möglich. Für mehr bitte einen eigenen E-Mail-Zugang hinterlegen (Einstellungen → Schnittstellen → E-Mail) oder einen Tarif buchen.`,
+      "RELAY_LIMIT",
+    );
+    this.name = "MailRelayLimitError";
+  }
+}
+
 /** nur für Tests */
-export const _resetMailRateLimit = () => limiter.reset();
+export const _resetMailRateLimit = () => {
+  limiter.reset();
+  relayLimiter.reset();
+};
 let factoryOverride: TransportFactory | undefined;
 /** nur für Tests: nodemailer-Transport ersetzen */
 export const _setTransportFactory = (f: TransportFactory | undefined) => {
@@ -54,12 +77,14 @@ export const _setTransportFactory = (f: TransportFactory | undefined) => {
 };
 
 async function practiceOf(org: string) {
-  const [o] = await db.select({ name: organizations.name, email: organizations.email }).from(organizations).where(eq(organizations.id, org));
-  return o ?? { name: "Praxis", email: null };
+  const [o] = await db
+    .select({ name: organizations.name, email: organizations.email, plan: organizations.plan, subscriptionStatus: organizations.subscriptionStatus })
+    .from(organizations)
+    .where(eq(organizations.id, org));
+  return o ?? { name: "Praxis", email: null, plan: "trial", subscriptionStatus: "trialing" };
 }
 
-/** Ermittelt die Versandart einer Praxis (ohne Zugangsdaten nach außen zu geben). */
-export async function mailSettingsFor(org: string): Promise<MailSettings> {
+async function resolveFor(org: string) {
   const conn = await loadConnection(org, "email_imap");
   let secret: Record<string, string> = {};
   if (conn?.secretEnc) {
@@ -69,11 +94,18 @@ export async function mailSettingsFor(org: string): Promise<MailSettings> {
       secret = {};
     }
   }
-  return resolveMailSettings({
+  const practice = await practiceOf(org);
+  const settings = resolveMailSettings({
     connection: conn ? { status: conn.status, config: (conn.config ?? {}) as Record<string, unknown>, secret } : null,
     env: process.env,
-    practice: await practiceOf(org),
+    practice,
   });
+  return { settings, practice };
+}
+
+/** Ermittelt die Versandart einer Praxis (ohne Zugangsdaten nach außen zu geben). */
+export async function mailSettingsFor(org: string): Promise<MailSettings> {
+  return (await resolveFor(org)).settings;
 }
 
 /**
@@ -82,7 +114,15 @@ export async function mailSettingsFor(org: string): Promise<MailSettings> {
  * DNS-Rebinding), das TLS-Zertifikat wird weiterhin gegen den Hostnamen geprüft.
  */
 export async function mailPortFor(org: string): Promise<MailPort> {
-  const settings = await mailSettingsFor(org);
+  return (await mailPortWithPractice(org)).port;
+}
+
+async function mailPortWithPractice(org: string): Promise<{ port: MailPort; practice: Awaited<ReturnType<typeof practiceOf>> }> {
+  const { settings, practice } = await resolveFor(org);
+  return { port: await portFor(settings), practice };
+}
+
+async function portFor(settings: MailSettings): Promise<MailPort> {
   if (settings.kind === "smtp" && settings.source === "org") {
     let connectAddress: string;
     try {
@@ -125,7 +165,9 @@ export async function prepareMail(org: string, ctx: MailContext, opts: { branded
   if (limiter.limited(org)) throw await fail(new MailRateLimitError());
   let port: MailPort;
   try {
-    port = await mailPortFor(org);
+    const r = await mailPortWithPractice(org);
+    port = r.port;
+    if (!port.isMock && port.source === "platform" && relayRestricted(r.practice) && relayLimiter.limited(org)) throw new MailRelayLimitError();
   } catch (e) {
     throw await fail(e instanceof MailNotConfiguredError || e instanceof MailSendError ? e : toMailError(e));
   }

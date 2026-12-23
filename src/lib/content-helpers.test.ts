@@ -1,6 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { calendarToken, verifyCalendarToken } from "./calendar-token";
+import { calendarToken, newCalendarNonce, parseCalendarToken, verifyCalendarMac } from "./calendar-token";
 import { buildIcs, initials } from "./ical";
 import { categorizeNews } from "./news-sources";
 import { neutralReviewReply, reviewReplyProblems } from "./review-guard";
@@ -40,14 +40,36 @@ describe("RSS/Atom", () => {
 });
 
 describe("iCal-Feed", () => {
-  it("Token prüfen", () => {
+  it("Token prüfen: gilt nur mit der aktuellen Zufallskomponente der Person", () => {
     const key = randomBytes(32);
     const uid = "11111111-2222-3333-4444-555555555555";
-    const t = calendarToken(uid, key);
-    expect(verifyCalendarToken(t, key)).toBe(uid);
-    expect(verifyCalendarToken(`${t}.ics`, key)).toBe(uid);
-    expect(verifyCalendarToken(t.slice(0, -2) + "xx", key)).toBeNull();
-    expect(verifyCalendarToken(t, randomBytes(32))).toBeNull();
+    const nonce = newCalendarNonce();
+    const t = calendarToken(uid, nonce, key);
+    const parsed = parseCalendarToken(t)!;
+    expect(parsed.userId).toBe(uid);
+    expect(parseCalendarToken(`${t}.ics`)).toEqual(parsed);
+    expect(verifyCalendarMac(parsed, nonce, key)).toBe(true);
+    // „Link neu erzeugen“: neue Zufallskomponente → alter Link ungültig
+    expect(verifyCalendarMac(parsed, newCalendarNonce(), key)).toBe(false);
+    // verworfen (gesperrt, Passwort geändert) → kein Feed
+    expect(verifyCalendarMac(parsed, null, key)).toBe(false);
+    expect(verifyCalendarMac(parsed, "", key)).toBe(false);
+    expect(verifyCalendarMac(parseCalendarToken(t.slice(0, -2) + "xx")!, nonce, key)).toBe(false);
+    expect(verifyCalendarMac(parsed, nonce, randomBytes(32))).toBe(false);
+    // Token einer anderen Person passt nicht
+    expect(verifyCalendarMac({ ...parsed, userId: "99999999-2222-3333-4444-555555555555" }, nonce, key)).toBe(false);
+  });
+  it("alte Links (HMAC nur über die Benutzer-ID mit dem Rohschlüssel) gelten nicht mehr", () => {
+    const key = randomBytes(32);
+    const uid = "11111111-2222-3333-4444-555555555555";
+    const legacy = `${uid}.${createHmac("sha256", key).update(`calendar:${uid}`).digest("base64url")}`;
+    const parsed = parseCalendarToken(legacy)!;
+    expect(parsed).not.toBeNull();
+    expect(verifyCalendarMac(parsed, null, key)).toBe(false);
+    expect(verifyCalendarMac(parsed, newCalendarNonce(), key)).toBe(false);
+  });
+  it("Form: nur <uuid>.<43 Zeichen>[.ics]", () => {
+    for (const bad of ["", "abc", "11111111-2222-3333-4444-555555555555", "11111111-2222-3333-4444-555555555555.kurz", `11111111-2222-3333-4444-555555555555.${"a".repeat(43)}.x`]) expect(parseCalendarToken(bad)).toBeNull();
   });
   it("erzeugt ICS ohne Namen", () => {
     expect(initials("Erika", "Beispiel")).toBe("E. B.");

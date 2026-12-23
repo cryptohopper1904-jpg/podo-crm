@@ -28,3 +28,23 @@ describe("Portal-Sitzung (signiertes Cookie)", () => {
     expect(verifyPortalSession(undefined, { now, key })).toBeNull();
   });
 });
+
+describe("Portal-Sitzung: Schlüssel je Zweck (Sicherheitsprüfung N4)", () => {
+  it("neue Sitzungen tragen nicht mehr den HMAC des Rohschlüssels; alte bleiben bis zum Ablauf gültig", async () => {
+    const { createHmac, randomBytes } = await import("node:crypto");
+    const { signPortalSession, verifyPortalSession } = await import("./portal-session");
+    const key = randomBytes(32);
+    const linkId = "11111111-2222-4333-8444-555555555555";
+    const now = Date.UTC(2026, 10, 1);
+    const s = signPortalSession(linkId, new Date(now + 86_400_000), { now, key });
+    const [, exp, sig] = s.value.split(".");
+    const raw = createHmac("sha256", key).update(`portal-session|${linkId}|${exp}`).digest("base64url");
+    expect(sig).not.toBe(raw);
+    expect(verifyPortalSession(s.value, { now, key })).toBe(linkId);
+    // vor der Umstellung ausgestellt (Rohschlüssel): bis zum Ablauf weiter gültig, danach nicht
+    const legacy = `${linkId}.${exp}.${raw}`;
+    expect(verifyPortalSession(legacy, { now, key })).toBe(linkId);
+    expect(verifyPortalSession(legacy, { now: Number(exp) * 1000 + 1, key })).toBeNull();
+    expect(verifyPortalSession(legacy, { now, key: randomBytes(32) })).toBeNull();
+  });
+});

@@ -3,8 +3,8 @@
  * Aufruf: pnpm db:seed   (nutzt DATABASE_URL = App-Rolle; RLS über app.org_id)
  * Login danach: demo@podocrm.local – Passwort siehe src/lib/demo-seed.ts (Gesamt-Review K1):
  *   - SEED_DEMO_PASSWORD gesetzt → dieses Passwort
- *   - PUBLIC_URL ist eine echte Domain → Zufallspasswort, wird EINMAL hier ausgegeben (migrate-Log)
- *   - sonst (localhost/IP) → demo-passwort-123
+ *   - PUBLIC_URL ist eine echte Domain oder öffentliche IP → Zufallspasswort, wird EINMAL hier ausgegeben (migrate-Log)
+ *   - sonst (ohne PUBLIC_URL, localhost, private Adresse) → demo-passwort-123
  * Die Inhaber:in muss beim ersten Login 2FA einrichten (Pflicht für Inhaber:innen, Gesamt-Review H1).
  */
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -37,7 +37,7 @@ async function main() {
     await seedDemoPracticeData(tx, org.id, user.id);
   });
   if (demo.source === "well-known") {
-    console.log(`Demo-Praxis angelegt: ${email} / ${demo.password}  (bekanntes Passwort – nur lokal/IP)`);
+    console.log(`Demo-Praxis angelegt: ${email} / ${demo.password}  (bekanntes Passwort – nur lokal/private Adresse)`);
   } else if (demo.source === "generated") {
     // Einziges Mal, dass dieses Passwort sichtbar ist (nicht gespeichert, nur als Hash in der DB)
     console.log(`Demo-Praxis angelegt: ${email} / ${demo.password}`);

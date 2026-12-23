@@ -9,6 +9,7 @@ import { audit } from "@/lib/audit";
 import { hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/password";
 import { createSession, destroySession, getSession, markSessionVerified, requestMeta, revokeUserSessions, rotateSession } from "@/lib/auth/session";
 import { legalAcceptance } from "@/lib/legal";
+import { setupTokenRejected } from "@/lib/setup-token";
 import { PLANS, TRIAL_DAYS } from "@/lib/plans";
 import { clientKey, createRateLimiter } from "@/lib/rate-limit";
 import { generateTotpSecret, matchTotpStep } from "@/lib/auth/totp";
@@ -19,6 +20,7 @@ import { seedOrganizationDefaults } from "@/lib/org-defaults";
 import { isDemoPractice } from "@/lib/demo-practice";
 import { PLATFORM_TARGET } from "@/lib/org-switcher";
 import { PROMO_INVALID } from "@/lib/promo-codes";
+import { acceptAutoInvites, pendingInvites, respondToInvite } from "@/server/invites";
 import { lookupPromoCode, PromoCodeError, promoFailLimiter, redeemPromoCodeTx } from "@/server/promo-codes";
 
 export type FormState = { error?: string; ok?: string } | undefined;
@@ -57,6 +59,9 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
     await audit({ userId: user.id, action: "login.failed" });
     return { error: generic };
   }
+  // Einladungen an ein dafür neu angelegtes Konto werden mit der Anmeldung aktiv (src/server/invites.ts)
+  const joined = await acceptAutoInvites(user.id);
+  for (const organizationId of joined) await audit({ organizationId, userId: user.id, action: "member.invite_accepted", meta: { via: "first_login" } });
   const all = await db
     .select({ organizationId: memberships.organizationId, role: memberships.role, settings: organizations.settings })
     .from(memberships)
@@ -68,11 +73,15 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
   const m = user.isPlatformAdmin ? all.find((x) => !isDemoPractice(x.settings)) : all[0];
   // Plattform-Admin ohne Praxis (z. B. per BOOTSTRAP_ADMIN_* angelegt): Sitzung ohne Praxis – nur Plattform-Konsole
   // (die ihrerseits aktive 2FA verlangt). Ohne 2FA geht es direkt zur Einrichtung der 2FA.
-  if (!m && !user.isPlatformAdmin) return { error: generic };
+  // Bestehendes Konto ohne aktive Praxis, aber mit offener Einladung: Sitzung OHNE Praxis – nur /login/einladungen
+  // (annehmen/ablehnen) ist damit erreichbar, getAuthState gibt ohne Praxis keinen Zugriff
+  const invitesOnly = !m && !user.isPlatformAdmin && (await pendingInvites(user.id)).length > 0;
+  if (!m && !user.isPlatformAdmin && !invitesOnly) return { error: generic };
   await db.update(users).set({ failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(users.id, user.id));
   await createSession(user.id, m?.organizationId ?? null, !user.totpEnabled);
-  await audit({ organizationId: m?.organizationId ?? null, userId: user.id, action: "login.success", meta: m ? undefined : { platformOnly: true } });
+  await audit({ organizationId: m?.organizationId ?? null, userId: user.id, action: "login.success", meta: m ? undefined : invitesOnly ? { invitesOnly: true } : { platformOnly: true } });
   if (user.totpEnabled) redirect("/login/2fa");
+  if (invitesOnly) redirect(INVITES_PATH);
   // Pflicht-2FA (Inhaber:in, Plattform-Admin, ggf. alle Rollen der Praxis): Anmeldung erlaubt, aber erst nach
   // Einrichtung Zugriff auf die Praxis (Gesamt-Review H1, src/lib/auth/two-factor.ts)
   const required = twoFactorRequired({ role: (m?.role as Role | undefined) ?? null, isPlatformAdmin: user.isPlatformAdmin, orgSettings: m?.settings });
@@ -80,9 +89,14 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
   redirect(required ? TWO_FACTOR_SETUP_PATH : "/heute");
 }
 
-/** Startseite nach der Anmeldung: Praxis-Sitzung → /heute, Plattform-Sitzung ohne Praxis → /plattform. */
-function homeFor(session: { organizationId: string | null }) {
-  return session.organizationId ? "/heute" : "/plattform";
+const INVITES_PATH = "/login/einladungen";
+
+/**
+ * Startseite nach der Anmeldung: Praxis-Sitzung → /heute, Plattform-Sitzung ohne Praxis → /plattform,
+ * Sitzung ohne Praxis eines normalen Kontos (nur offene Einladungen) → /login/einladungen.
+ */
+function homeFor(session: { organizationId: string | null }, user: { isPlatformAdmin: boolean }) {
+  return session.organizationId ? "/heute" : user.isPlatformAdmin ? "/plattform" : INVITES_PATH;
 }
 
 const MAX_TOTP_FAILURES = 5;
@@ -90,7 +104,7 @@ const MAX_TOTP_FAILURES = 5;
 export async function verifyTotpAction(_: FormState, form: FormData): Promise<FormState> {
   const row = await getSession();
   if (!row) redirect("/login");
-  if (row.session.verified) redirect(homeFor(row.session));
+  if (row.session.verified) redirect(homeFor(row.session, row.user));
   const code = String(form.get("code") ?? "");
   const secret = row.user.totpSecretEnc ? decryptSecret(row.user.totpSecretEnc) : null;
   const step = secret ? matchTotpStep(secret, code) : null;
@@ -121,7 +135,7 @@ export async function verifyTotpAction(_: FormState, form: FormData): Promise<Fo
     .returning({ id: users.id });
   if (!claimed) return { error: "Dieser Code wurde bereits verwendet. Bitte den nächsten Code abwarten." };
   await markSessionVerified();
-  redirect(homeFor(row.session));
+  redirect(homeFor(row.session, row.user));
 }
 
 /**
@@ -140,7 +154,7 @@ export async function startOwnTotpAction(): Promise<{ secret?: string; error?: s
 export async function confirmOwnTotpAction(_: FormState, form: FormData): Promise<FormState> {
   const row = await getSession();
   if (!row || !row.session.verified) redirect("/login");
-  if (row.user.totpEnabled) redirect(homeFor(row.session));
+  if (row.user.totpEnabled) redirect(homeFor(row.session, row.user));
   const [u] = await db.select().from(users).where(eq(users.id, row.user.id));
   if (!u?.totpSecretEnc) return { error: "Bitte zuerst einrichten." };
   const step = matchTotpStep(decryptSecret(u.totpSecretEnc), String(form.get("code") ?? ""));
@@ -149,7 +163,7 @@ export async function confirmOwnTotpAction(_: FormState, form: FormData): Promis
   await audit({ organizationId: row.session.organizationId, userId: row.user.id, action: "2fa.enabled" });
   // neue Sitzung (Session-Fixation), Bestätigungs-Status bleibt
   await markSessionVerified();
-  redirect(homeFor(row.session));
+  redirect(homeFor(row.session, row.user));
 }
 
 export async function logoutAction() {
@@ -216,8 +230,8 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
     if (n > 0 && process.env.ALLOW_SIGNUP !== "true") return null;
     // Ersteinrichtung nur mit Einmal-Token aus der Server-Konfiguration (sonst könnte jeder zuerst kommen)
     // In Produktion ist SETUP_TOKEN Pflicht (fail-closed); lokal in der Entwicklung optional.
-    const setupToken = process.env.SETUP_TOKEN;
-    if (n === 0 && (setupToken ? d.setupToken !== setupToken : process.env.NODE_ENV === "production")) return "token" as const;
+    // zeitkonstanter Vergleich (src/lib/setup-token.ts)
+    if (n === 0 && setupTokenRejected(d.setupToken, process.env.SETUP_TOKEN, process.env.NODE_ENV)) return "token" as const;
     // Selbstregistrierung (SaaS): AGB + AVV (versioniert) sind Pflicht
     if (n > 0 && !legalOk) return "legal" as const;
     // Erste Praxis = Betreiber-Praxis („intern“, ohne Abo); jede weitere startet mit 30 Tagen Testphase
@@ -293,4 +307,24 @@ export async function switchOrganizationAction(form: FormData) {
     await audit({ organizationId: orgId, userId: row.user.id, action: "organization.switched" });
   }
   redirect("/heute");
+}
+
+/**
+ * Einladung in eine Praxis annehmen oder ablehnen (/login/einladungen) – nur die eigene, nur mit bestätigter Sitzung
+ * (Passwort und ggf. 2FA). Nach dem Annehmen einer Sitzung ohne Praxis wird die Praxis zur aktiven (neues Token).
+ */
+export async function respondInviteAction(form: FormData) {
+  const row = await getSession();
+  if (!row) redirect("/login");
+  if (!row.session.verified) redirect("/login/2fa");
+  const id = String(form.get("id") ?? "");
+  const accept = form.get("answer") === "accept";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) redirect(INVITES_PATH);
+  const r = await respondToInvite(row.user.id, id, accept);
+  if (r) await audit({ organizationId: r.organizationId, userId: row.user.id, action: accept ? "member.invite_accepted" : "member.invite_declined", meta: { role: r.role } });
+  if (r && accept && !row.session.organizationId) {
+    if (!(await rotateSession(row.session.id, row.user.id, r.organizationId))) redirect("/login");
+    redirect("/heute");
+  }
+  redirect(INVITES_PATH);
 }

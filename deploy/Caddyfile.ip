@@ -6,6 +6,19 @@
 https://{$DOMAIN} {
 	tls internal
 	encode zstd gzip
+	# Cron-Routen ruft nur der Container „cron“ intern auf (http://app:3000) – von außen nicht erreichbar
+	@cron path /api/cron /api/cron/*
+	respond @cron 404
+	# Größe von Anfragen begrenzen, bevor sie die App erreichen: allgemein 26 MB (größter Upload 25 MB + Formularrahmen),
+	# öffentliche Formulare ohne Datei-Upload (Anmeldung, Online-Buchung, Anamnese, Kundenportal) 256 KB.
+	# Beide Regeln gelten nebeneinander – es greift die kleinere Grenze.
+	@formulare path /login /login/* /buchen /buchen/* /anamnese /anamnese/* /portal /portal/*
+	request_body @formulare {
+		max_size 256KB
+	}
+	request_body {
+		max_size 26MB
+	}
 	reverse_proxy app:3000
 	header -Server
 }

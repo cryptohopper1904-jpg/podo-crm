@@ -14,6 +14,7 @@ import { audit } from "@/lib/audit";
 import { signPreviewToken, verifyPreviewToken } from "@/lib/preview-token";
 import { requireAuth } from "@/lib/auth/session";
 import { parseWorkbook } from "@/lib/import/excel/parse";
+import { xlsxPrecheck } from "@/lib/import/uebernahme/detect";
 import { persistImport } from "@/lib/import/excel/persist";
 import type { ImportReport } from "@/lib/import/excel/types";
 
@@ -56,6 +57,9 @@ export async function excelImportAction(_: ExcelImportState, form: FormData): Pr
   const org = auth.organization.id;
   const up = await readUpload(form, [".xlsx"]);
   if ("error" in up) return { error: up.error };
+  // vor exceljs mit dem eigenen, begrenzten Entpacker prüfen (ZIP-Bombe, Makros) – wie im Übernahme-Assistenten
+  const rejected = xlsxPrecheck(up.data);
+  if (rejected) return { error: rejected };
   const result = await parseWorkbook(up.data);
   const intent = form.get("intent");
 

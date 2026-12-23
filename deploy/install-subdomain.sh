@@ -114,6 +114,16 @@ if ! grep -qF "$MARK" "$CADDYFILE"; then
 $MARK
 $DOMAIN {
 	encode zstd gzip
+	# wie deploy/Caddyfile: Cron-Routen nur intern, Größe von Anfragen begrenzen
+	@cron path /api/cron /api/cron/*
+	respond @cron 404
+	@formulare path /login /login/* /buchen /buchen/* /anamnese /anamnese/* /portal /portal/*
+	request_body @formulare {
+		max_size 256KB
+	}
+	request_body {
+		max_size 26MB
+	}
 	reverse_proxy $UPSTREAM:$PORT
 }
 CADDY

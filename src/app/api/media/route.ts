@@ -16,11 +16,25 @@ const meta = z.object({
   caption: z.string().max(300).optional().nullable(),
 });
 
+/** true, wenn der angekündigte Body größer ist als die größte erlaubte Datei plus Formularrahmen */
+const declaredTooLarge = (contentLength: string | null) => {
+  const n = Number(contentLength ?? "0");
+  return Number.isFinite(n) && n > MAX_UPLOAD_BYTES + 1024 * 1024;
+};
+
 /** Upload eines Fotos/Dokuments direkt aus der Behandlung (wird sofort verschlüsselt gespeichert). */
 export async function POST(req: NextRequest) {
   const auth = await getAuth();
   if (!auth || !auth.can("medical.write")) return NextResponse.json({ error: "Kein Zugriff" }, { status: 403 });
-  const form = await req.formData();
+  // Größe VOR dem Einlesen prüfen: formData() puffert den ganzen Body im Arbeitsspeicher (1 MB Spielraum für den
+  // Formularrahmen). Ohne Content-Length (chunked) begrenzt der Proxy (deploy/Caddyfile, request_body).
+  if (declaredTooLarge(req.headers.get("content-length"))) return NextResponse.json({ error: "Datei zu groß (max. 25 MB)" }, { status: 413 });
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return NextResponse.json({ error: "Bitte als multipart/form-data mit Feld „file“ senden." }, { status: 400 });
+  }
   const file = form.get("file");
   if (!(file instanceof File)) return NextResponse.json({ error: "Datei fehlt" }, { status: 400 });
   if (file.size > MAX_UPLOAD_BYTES) return NextResponse.json({ error: "Datei zu groß (max. 25 MB)" }, { status: 413 });
