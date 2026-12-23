@@ -1,12 +1,12 @@
 # Unterauftragnehmer und verbundene Dienste
 
-> **Entwurf – vor Verwendung anwaltlich prüfen lassen.** Grundlage ist die interne Übersicht `docs/compliance/UNTERAUFTRAGNEHMER.md`. Konkrete Anbieter, Verträge und Standorte sind vom Betreiber vor dem Echtbetrieb einzutragen und zu prüfen.
+> **Entwurf – vor Verwendung anwaltlich prüfen lassen.**
 >
-> Version 0.4 · Stand 16.11.2026
+> Version 0.5 · Stand 23.12.2026
 
 ## 1. Unterauftragnehmer des Betreibers
 
-Diese Dienstleister setzen wir selbst ein, um PodoHero zu betreiben. Sie verarbeiten Daten nur nach unserer Weisung, mit Auftragsverarbeitungsvertrag und Verpflichtung auf die Verschwiegenheit nach § 203 StGB (siehe [AVV](/avv) § 6).
+Diese Dienstleister setzen wir ein bzw. werden wir einsetzen. Vor der Verarbeitung von Praxisdaten schließen wir mit ihnen einen Auftragsverarbeitungsvertrag und eine Geheimhaltungsverpflichtung nach § 203 StGB; der Stand steht in der Spalte „Status“ (siehe auch [AVV](/avv) § 6).
 
 | Dienst | Zweck | Standort | Daten | Status |
 |---|---|---|---|---|
@@ -25,6 +25,10 @@ Für die Kontaktaufnahme mit Praxen (siehe [Datenschutzerklärung](/datenschutz#
 
 **Hinweis Zahlungsabwicklung:** Für die Abrechnung des Abonnements der Praxis nutzen wir Stripe Payments Europe Ltd., Dublin (Irland). Stripe verarbeitet nur Rechnungs- und Zahlungsdaten der Praxis, **keine Patientendaten**, und handelt dabei als eigenständig Verantwortlicher – das ist **keine Auftragsverarbeitung** (siehe [Datenschutzerklärung](/datenschutz), Abschnitt 5).
 
+### Adress-Vorschläge (vom Betreiber eingeschaltet)
+
+Für Adress-Vorschläge bei der Eingabe von Anschriften nutzt PodoHero den Dienst Photon (Komoot GmbH, OpenStreetMap-Daten, EU). Diese Funktion schaltet nicht die Praxis ein, sondern der Betreiber. Der Dienst wird nur genutzt, solange die Funktion eingeschaltet ist (Einstellung des Betreibers, derzeit standardmäßig an; der Betreiber kann sie abschalten oder eine selbst gehostete Instanz ohne Dritte verwenden). Übertragen wird nur der eingetippte Adresstext bzw. die PLZ – keine Namen, keine Gesundheitsdaten, keine Client-IP. Öffentlicher Dienst ohne AVV.
+
 ## 2. Dienste, die die Praxis selbst aktiviert
 
 Die folgenden Schnittstellen sind in PodoHero vorbereitet. Sie sind standardmäßig im **Testmodus** (es werden keine Daten übertragen). Für den Echtbetrieb schließt die Praxis einen eigenen Vertrag mit dem jeweiligen Anbieter; diese Anbieter sind dann **nicht** Unterauftragnehmer des Betreibers.
@@ -33,7 +37,7 @@ Die folgenden Schnittstellen sind in PodoHero vorbereitet. Sie sind standardmä�
 |---|---|---|---|
 | lexoffice / Lexware | Buchhaltung (Belege) | DE | keine Gesundheitsdaten übertragen |
 | SumUp | Kartenzahlung, Zahlungslinks | EU | nur Betrag und Referenz |
-| Doctolib | Online-Termine | EU/DE | CSV-Import; Partner-API beantragt |
+| Doctolib | Online-Termine | EU/DE | CSV-Import; keine Live-Schnittstelle |
 | Google Business Profile | Bewertungen lesen und beantworten | USA (Data Privacy Framework) | keine Gesundheitsdaten in Antworten |
 | WhatsApp Business (über einen Business Solution Provider) | organisatorische Nachrichten | EU/USA | nur mit Einwilligung, keine Befunde; AVV mit dem Anbieter |
 | SMS-Anbieter | Terminerinnerungen | DE | AVV mit dem Anbieter |
@@ -41,8 +45,6 @@ Die folgenden Schnittstellen sind in PodoHero vorbereitet. Sie sind standardmä�
 | Transkription | Sprachbericht | EU oder selbst gehostet | **nur mit AVV**; vorher technisch gesperrt |
 | KI-Telefon | Anrufannahme | je nach gewähltem Anbieter (vor Aktivierung prüfen) | Pilot; Hinweis auf KI zu Beginn des Gesprächs (AI Act) |
 | Abrechnungszentrum (GKV) | Übermittlung nach § 302 SGB V | DE | Export als CSV, Vertrag der Praxis mit dem Zentrum |
-
-**Adress-Vorschläge (Photon, Komoot GmbH, OpenStreetMap-Daten, EU – `photon.komoot.io`):** Wird nur genutzt, solange die Funktion eingeschaltet ist (Betreiber-Einstellung `ADDRESS_PROVIDER`, derzeit standardmäßig an; abschaltbar mit `ADDRESS_PROVIDER=off` oder durch eine selbst gehostete Instanz über `PHOTON_URL`, dann ohne Dritte). Übertragen wird nur der eingetippte Adresstext bzw. die PLZ – keine Namen, keine Gesundheitsdaten, keine Client-IP. Öffentlicher Dienst ohne AVV.
 
 ## 3. Änderungen
 

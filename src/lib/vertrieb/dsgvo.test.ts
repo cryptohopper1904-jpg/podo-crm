@@ -10,6 +10,7 @@ import {
   checkRetrievedDate,
   deleteAfterFor,
   deleteMonthsOf,
+  deletionSoon,
   emailConsentValid,
   fillPlaceholders,
   isConsentKind,
@@ -38,6 +39,15 @@ describe("Löschfrist", () => {
     expect(() => deleteAfterFor(c, 8.5)).toThrow(/Löschfrist/);
     expect(deleteMonthsOf(c, deleteAfterFor(c, 9))).toBe(9);
     expect(deleteMonthsOf(c, new Date("2028-11-15T10:00:00Z"))).toBeNull();
+  });
+
+  it("Hinweis in der Lead-Ansicht, wenn die Löschung weniger als 30 Tage entfernt ist (deutsche Kalendertage)", () => {
+    const now = new Date("2026-12-23T10:00:00Z");
+    expect(deletionSoon(new Date("2027-01-22T08:00:00Z"), now)).toBeNull(); // 30 Tage
+    expect(deletionSoon(new Date("2027-01-21T20:00:00Z"), now)).toBe(29);
+    expect(deletionSoon(new Date("2026-12-23T23:30:00Z"), now)).toBe(1); // in Berlin schon der 24.12.
+    expect(deletionSoon(new Date("2026-12-23T08:00:00Z"), now)).toBe(0);
+    expect(deletionSoon(new Date("2026-12-01T08:00:00Z"), now)).toBe(0);
   });
 
   it("beim Bearbeiten nur Fristen, deren Löschung mindestens 7 Tage in der Zukunft liegt", () => {
@@ -141,7 +151,7 @@ describe("Datenschutzhinweis nach Art. 14 DSGVO", () => {
       expect(t).toContain(part);
     }
     expect(t).not.toContain("Art. 20");
-    expect(t).toContain("bis 24 Monate nach Ihrer letzten Antwort oder Einwilligung");
+    expect(t).toContain("bis 24 Monate nach Ihrer letzten Antwort, Anfrage über das Kontaktformular oder Einwilligung");
     expect(t).not.toContain("verschlüsselten");
   });
 

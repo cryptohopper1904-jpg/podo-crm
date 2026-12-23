@@ -22,17 +22,18 @@ const NAV = [
   ["/funktionen", "Funktionen"],
   ["/preise", "Preise"],
   ["/vergleich", "Vergleich"],
+  ["/wechseln", "Wechseln"],
   ["/wissen", "Wissen"],
   ["/sicherheit", "Sicherheit"],
 ] as const;
 
 const RESOURCES = [
-  ["/wechseln", "Wechseln zu PodoHero"],
   ["/vergleich", "Podologie-Software im Vergleich"],
   ["/wissen", "Wissen für Podologie-Praxen"],
   ["/wissen/sammelrechnung-und-quittung-podologie", "Sammelrechnung & Quittung"],
   ["/wissen/hygieneplan-podologie-checkliste", "Hygieneplan-Checkliste"],
   ["/app", "PodoHero als App"],
+  ["/kontakt", "Kontakt"],
 ] as const;
 
 const LEGAL = [
@@ -80,7 +81,6 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
                 {NAV.map(([href, label]) => (
                   <Link key={href} href={href} className="rounded-lg px-3 py-2.5 font-medium hover:bg-surface-2">{label}</Link>
                 ))}
-                <Link href="/wechseln" className="rounded-lg px-3 py-2.5 font-medium hover:bg-surface-2">Wechseln zu PodoHero</Link>
                 <hr className="my-1 border-border" />
                 <Link href="/login" className="rounded-lg px-3 py-2.5 font-medium hover:bg-surface-2">Anmelden</Link>
                 <LinkButton href={trialHref} variant="accent">{trialLabel}</LinkButton>
@@ -122,7 +122,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
           </nav>
         </div>
         <p className={`mx-auto max-w-6xl pb-8 text-xs text-muted ${SAFE_X}`}>
-          Alle Preise zzgl. USt., Preise vorläufig. Rechtstexte sind Entwürfe und werden vor dem Start anwaltlich geprüft.
+          Alle Preise zzgl. USt., Preise vorläufig. PodoHero befindet sich in der Pilotphase: Testzugänge sind für erfundene Testdaten gedacht. Der Echtbetrieb mit Patientendaten beginnt erst mit den anwaltlich geprüften Fassungen von AGB und AVV.
         </p>
       </footer>
     </div>

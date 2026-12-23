@@ -32,6 +32,8 @@ export const PUBLIC_HANDLERS: Record<string, [string, RegExp]> = {
   // Antwort ohne Daten des Eintrags; Wirkung nur „nicht mehr anschreiben“.
   "src/app/abmelden/[token]/route.ts": ["Abmeldung Vertriebsmails: HMAC-signiertes Token", /unsubscribeByToken\(/],
   "src/app/portal/rechnung/[id]/route.ts": ["Portal-Rechnung: Portal-Sitzung (Cookie)", /currentPortalLink\(/],
+  // llms.txt: nur öffentliche Website-Inhalte (Artikel-/Vergleichslisten), 404 solange die Website nicht indexierbar ist
+  "src/app/llms.txt/route.ts": ["llms.txt: statische Website-Inhalte ohne Daten", /siteIndexable\(\)/],
   // Service Worker der Web-App: für alle gleicher, statischer Quelltext ohne Daten (Regeln: src/lib/pwa/sw-rules.ts)
   "src/app/sw.js/route.ts": ["Service Worker: statischer Quelltext ohne Daten", /buildServiceWorker\(process\.env\.PODO_APP_VERSION/],
 };

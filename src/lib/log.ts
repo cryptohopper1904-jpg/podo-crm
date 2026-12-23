@@ -43,7 +43,8 @@ export function scrubText(input: string, max = MAX_STRING): string {
 
 export function errorSummary(err: unknown): { errorName: string; errorMessage: string; digest?: string } {
   const name = err instanceof Error ? err.name : typeof err;
-  const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  // DrizzleQueryError: „Failed query: …\nparams: <Werte>“ – ab „params:“ stehen die übergebenen Werte (Personendaten)
+  const message = (err instanceof Error ? err.message : typeof err === "string" ? err : "").replace(/\r?\nparams:[\s\S]*$/, "");
   const digest = typeof err === "object" && err !== null && "digest" in err ? String((err as { digest: unknown }).digest).slice(0, 64) : undefined;
   return { errorName: scrubText(name, 60), errorMessage: scrubText(message, 200), ...(digest ? { digest } : {}) };
 }

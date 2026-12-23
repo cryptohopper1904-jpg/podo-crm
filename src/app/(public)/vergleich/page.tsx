@@ -11,7 +11,7 @@ import { TrialButton, TrialText } from "../_content/trial-cta";
 export const metadata = pageMeta({
   title: "Podologie-Software im Vergleich",
   description:
-    "Praxissoftware für Podologie vergleichen: PodoHero neben pododesk, tinana und buchnerFLOW – sachlich, mit Quellen von den Herstellerwebsites und Stand-Angabe.",
+    "Podologie-Software im Vergleich: PodoHero neben pododesk, tinana und buchnerFLOW – Kriterien, Tabellen und Quellen von den Herstellerwebsites, mit Stand.",
   path: "/vergleich",
 });
 

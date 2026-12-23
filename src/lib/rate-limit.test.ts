@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientKey, createRateLimiter, ipKey } from "./rate-limit";
+import { clientKey, createRateLimiter, ipKey, ipv6Net48 } from "./rate-limit";
 
 describe("Rate-Limit", () => {
   it("sperrt nach max Aufrufen im Fenster", () => {
@@ -45,6 +45,13 @@ describe("Rate-Limit: Speicher je Schlüssel begrenzt (Review-Runde 3)", () => {
 });
 
 describe("Drosselung: IPv6 je /64", () => {
+  it("ipv6Net48: gleiches /48 für verschiedene /64, null bei IPv4 und Ungültigem", () => {
+    expect(ipv6Net48("2001:0db8:0001:2::1")).toBe("2001:db8:1::/48");
+    expect(ipv6Net48("2001:db8:1:ffff::9")).toBe("2001:db8:1::/48");
+    expect(ipv6Net48("2001:db8:2::1")).toBe("2001:db8:2::/48");
+    for (const ip of [null, "203.0.113.5", "::ffff:203.0.113.5", "::ffff:cb00:7105", "kaputt:::x"]) expect(ipv6Net48(ip)).toBeNull();
+  });
+
   it("Adressen desselben /64 teilen einen Schlüssel, IPv4 bleibt", () => {
     expect(ipKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).toBe("2001:db8:1:2::/64");
     expect(ipKey("2001:0db8:0001:0002::1")).toBe("2001:db8:1:2::/64");
