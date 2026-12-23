@@ -25,6 +25,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-23-b",
+    date: "2026-12-23",
+    title: "Zuzahlung ab 2027: 15 € je Verordnung",
+    items: [
+      { tag: "neu", text: "Ab 01.01.2027 beträgt die Zuzahlung je Verordnung 15 € statt 10 € (maßgeblich ist der erste Behandlungstag). PodoHero rechnet das automatisch." },
+      { tag: "neu", text: "Beginnt eine Verordnung vom Dezember erst im Januar, siehst du in der Akte einen Hinweis: Die Schätzung rechnet noch mit 10 €, bei Beginn ab 01.01.2027 sind es 15 €." },
+      { tag: "verbessert", text: "Die Zuzahlungsquittung nennt den Betrag, der für diese Verordnung gilt. Bereits ausgestellte Quittungen bleiben unverändert." },
+    ],
+  },
+  {
     id: "2026-12-23",
     date: "2026-12-23",
     title: "Anamnese: IWGDF-Risikoklasse trägst du selbst ein",

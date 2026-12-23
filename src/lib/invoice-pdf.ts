@@ -151,6 +151,8 @@ export type InvoicePdfData = {
   generatedAt?: Date | string | null;
   /** Wortlaut des Kleinunternehmer-Hinweises wie beim Ausstellen (fehlt → bisheriger Wortlaut, Altbelege) */
   smallBusinessNote?: string;
+  /** Zuzahlungshinweis im Wortlaut beim Ausstellen (fehlt → bisheriger Wortlaut mit 10 €, frühere Belege) */
+  copaymentNote?: string | null;
 };
 
 const STAMP_RED = rgb(0.75, 0.05, 0.05);
@@ -476,7 +478,7 @@ export async function renderInvoicePdf(input: InvoicePdfData): Promise<Uint8Arra
   const giro = !data.cancellation && isValidIban(o.iban) ? invoicePaymentQr(inv, o) : null;
   const notes: { t: string; strong?: boolean }[] = [];
   // Steuer-/Rechtshinweise einheitlich mit der Browser-Ansicht (Zuzahlungsquittung und ihr Storno: § 32/§ 61 SGB V)
-  for (const t of taxNotes(o, inv, lines, { cancelsKind: data.cancels?.kind ?? null, smallBusinessNote: data.smallBusinessNote ?? NOTE_SMALL_BUSINESS_LEGACY })) notes.push({ t });
+  for (const t of taxNotes(o, inv, lines, { cancelsKind: data.cancels?.kind ?? null, smallBusinessNote: data.smallBusinessNote ?? NOTE_SMALL_BUSINESS_LEGACY, copaymentNote: data.copaymentNote })) notes.push({ t });
   if (inv.kind === "no_show_fee") notes.push({ t: NOTE_NO_SHOW });
   if (inv.kind === "deposit") notes.push({ t: NOTE_DEPOSIT });
   if (rb.rows.length) notes.push({ t: creditedReceiptsNote(serviceYear(data.serviceDates ?? [], inv.issuedAt)) });

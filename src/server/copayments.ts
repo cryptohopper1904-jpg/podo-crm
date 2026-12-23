@@ -12,7 +12,8 @@ import { berlinDateIso, dateDe } from "@/lib/format";
 import { computeTotals } from "@/lib/invoice-math";
 import { nextNumber } from "@/lib/numbering";
 import { PRAXISKASSE_BON_RE } from "@/lib/kasse/model";
-import { COPAYMENT_RECEIPT_METHODS, copaymentBreakdown, copaymentExpectedNote, copaymentReceiptLines, legacyCopayment, legacyCopaymentNote, type CopaymentBreakdown } from "@/lib/rules/copayment";
+import { COPAYMENT_RECEIPT_METHODS, copaymentBreakdown, copaymentExpectedNote, copaymentLegalNote, copaymentReceiptLines, legacyCopayment, legacyCopaymentNote, type CopaymentBreakdown } from "@/lib/rules/copayment";
+import { copaymentFlatChangeNote, copaymentFlatCents } from "@/lib/rules/copayment-flat";
 import { COPAYMENT_FREE_UNDER_AGE, addDaysIso, ageOn, copaymentPaidHint, exemptOn, priceSnapshot, type PriceSnapshot } from "@/lib/rules/prescription";
 import { positionInfo } from "@/lib/rules/podologie-verguetung";
 import { withArchiveCleanup } from "./document-archive";
@@ -82,9 +83,14 @@ export function expectedCopayment(
   patient: { birthDate: string | null; copaymentExemptions: typeof patients.$inferSelect.copaymentExemptions },
   dates: string[],
   today = berlinDateIso(),
-): { snapshot: PriceSnapshot; breakdown: CopaymentBreakdown; estimated: boolean } {
+): { snapshot: PriceSnapshot; breakdown: CopaymentBreakdown; estimated: boolean; flatNominalCents: number; firstDayAssumed: boolean } {
   const stored = vo.priceSnapshot as PriceSnapshot | null;
-  if (stored?.complete) return { snapshot: stored, breakdown: copaymentBreakdown(stored), estimated: false };
+  // Pauschale je Verordnung (ungedeckelt) nach dem ersten Behandlungstag: 10 €, ab 01.01.2027 15 € (copayment-flat.ts)
+  const flatNominal = (days: string[]) => copaymentFlatCents(days.length ? days.reduce((a, d) => (d < a ? d : a)) : today);
+  if (stored?.complete) {
+    // erster Behandlungstag = frühester Tag im Snapshot; der Therapiebericht (78530) liegt nie davor
+    return { snapshot: stored, breakdown: copaymentBreakdown(stored), estimated: false, flatNominalCents: flatNominal(stored.lines.map((l) => l.date)), firstDayAssumed: false };
+  }
   const maxUnits = Math.max(0, ...vo.positions.map((p) => p.units));
   const future: string[] = [];
   const days = new Set(dates);
@@ -93,7 +99,8 @@ export function expectedCopayment(
     if (!days.has(d)) future.push(d);
   }
   const snapshot = priceSnapshot({ positions: vo.positions, treatmentDates: [...dates, ...future], birthDate: patient.birthDate, exemptions: patient.copaymentExemptions, computedOn: today, insurerIk: vo.insurerIk });
-  return { snapshot, breakdown: copaymentBreakdown(snapshot), estimated: true };
+  // noch keine Behandlung erfasst: die Schätzung nimmt „Beginn heute“ an (`firstDayAssumed`)
+  return { snapshot, breakdown: copaymentBreakdown(snapshot), estimated: true, flatNominalCents: flatNominal([...dates, ...future]), firstDayAssumed: dates.length === 0 };
 }
 
 /** Altvermerk (vor Paket B) als bereits erhaltener Betrag – reine Funktion in @/lib/rules/copayment */
@@ -108,11 +115,16 @@ export type CopaymentDue = {
   openCents: number | null;
   /** Schätzung (noch kein vollständiger Preis-Snapshot) */
   estimated: boolean;
+  /**
+   * Hinweis zum Jahreswechsel 2026/2027: Behandlung noch nicht begonnen und der späteste Beginn liegt im neuen Jahr →
+   * die Schätzung rechnet mit 10 € je Verordnung, bei Beginn ab 01.01.2027 sind es 15 € (sonst null)
+   */
+  flatChangeNote: string | null;
 };
 
 /** Offene Zuzahlung für die Anzeige – dieselbe Berechnung wie beim Quittieren (Review R3-2) */
 export function copaymentDue(
-  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk" | "copaymentPaidAt" | "copaymentPaidCents" | "copaymentCents">,
+  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk" | "copaymentPaidAt" | "copaymentPaidCents" | "copaymentCents"> & { startBy?: string | null },
   patient: { birthDate: string | null; copaymentExemptions: typeof patients.$inferSelect.copaymentExemptions },
   dates: string[],
   receipts: CopaymentReceiptRow[] | undefined,
@@ -121,9 +133,11 @@ export function copaymentDue(
   const exp = expectedCopayment(vo, patient, dates, today);
   const legacy = legacyCopayment(vo);
   // ohne Preis: frei einzugebender Betrag – außer der Altvermerk gilt als vollständig erhalten (Paket-B-Nachzug)
-  if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full ? 0 : null, estimated: exp.estimated };
+  // ohne Preis (manuell) lässt sich nicht sagen, ob die Pauschale anfällt → Hinweis trotzdem zeigen
+  const flatChangeNote = exp.firstDayAssumed && (!exp.snapshot.complete || exp.snapshot.flatFeeCents > 0) ? copaymentFlatChangeNote(today, vo.startBy ?? null) : null;
+  if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full ? 0 : null, estimated: exp.estimated, flatChangeNote };
   const open = legacy?.full ? 0 : Math.max(0, exp.breakdown.totalCents - collectedCents(receipts) - (legacy?.cents ?? 0));
-  return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, estimated: exp.estimated };
+  return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, estimated: exp.estimated, flatChangeNote };
 }
 
 /** Zuzahlungsquittungen je Verordnung (inkl. Storno/Erstattung) – für Akte, Leistungsnachweis und Export */
@@ -277,7 +291,7 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
         const number = await nextNumber(tx, org, "copayment", Number(today.slice(0, 4)));
         await tx
           .update(invoices)
-          .set({ number, status: "issued", issuedAt: today, dueAt: today, netCents: totals.netCents, vatCents: totals.vatCents, totalCents: totals.totalCents, issuedSnapshot: await issuedSnapshot(tx, org, o, input.patientId, null) })
+          .set({ number, status: "issued", issuedAt: today, dueAt: today, netCents: totals.netCents, vatCents: totals.vatCents, totalCents: totals.totalCents, issuedSnapshot: { ...(await issuedSnapshot(tx, org, o, input.patientId, null)), copaymentNote: copaymentLegalNote(exp.flatNominalCents) } })
           .where(and(eq(invoices.organizationId, org), eq(invoices.id, draft.id)));
         await applyPayments(
           tx,
