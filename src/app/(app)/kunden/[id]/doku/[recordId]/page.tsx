@@ -4,7 +4,7 @@ import { FootRecordView } from "@/components/foot3d";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { withOrg } from "@/db";
-import { media, patients, recordAddenda, treatmentRecords, users } from "@/db/schema";
+import { appointments, media, patients, recordAddenda, treatmentRecords, users } from "@/db/schema";
 import { Badge, Button, Card, Field, FormSuccess, Input, LinkButton, Textarea, BackLink } from "@/components/ui";
 import { audit } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth/session";
@@ -14,7 +14,9 @@ import { followUpReason } from "@/lib/follow-up-date";
 import { followUpProposal } from "@/server/follow-up-proposal";
 import { BRACE_ACTION_LABEL, MEDIA_PURPOSE_LABEL } from "@/lib/labels";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE, RECEIPT_COLLECTIVE_HINT } from "@/lib/invoice-labels";
+import { backdatedLabel } from "@/lib/treatment-date";
 import { billingFromSource } from "@/server/appointment-billing";
+import { copaymentOverpaidHint } from "@/server/copayments";
 import { addAddendumAction } from "../actions";
 
 export const metadata = { title: "Behandlungseintrag" };
@@ -34,7 +36,12 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
     const [p] = await tx.select().from(patients).where(eq(patients.id, id));
     const add = await tx.select({ a: recordAddenda, author: users.name }).from(recordAddenda).innerJoin(users, eq(users.id, recordAddenda.authorId)).where(and(eq(recordAddenda.organizationId, org), eq(recordAddenda.recordId, recordId))).orderBy(asc(recordAddenda.createdAt));
     const photos = await tx.select().from(media).where(and(eq(media.organizationId, org), eq(media.recordId, recordId)));
-    return { ...r, p, add, photos };
+    // direkt nach dem Speichern: Termin, der nicht verknüpft wurde (nur aus dieser Akte), und überzahlte Zuzahlung
+    const [unlinked] = sp.gespeichert && typeof sp.ohneTermin === "string" && /^[0-9a-f-]{36}$/.test(sp.ohneTermin) && sp.ohneTermin !== r.r.appointmentId
+      ? await tx.select({ startsAt: appointments.startsAt }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, sp.ohneTermin), eq(appointments.patientId, id)))
+      : [];
+    const overpaid = sp.gespeichert && r.r.prescriptionId && feature(auth.organization, "copayment") ? await copaymentOverpaidHint(tx, org, r.r.prescriptionId) : null;
+    return { ...r, p, add, photos, unlinked, overpaid };
   });
   if (!data) notFound();
   await audit({ organizationId: org, userId: auth.user.id, action: "record.read", entity: "treatment_record", entityId: recordId });
@@ -66,11 +73,14 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
       <h1 className="font-display text-3xl font-semibold wrap-break-word">Behandlung vom {dateTimeDe(r.treatedAt)}</h1>
       <p className="mt-1 flex flex-wrap gap-2 text-sm text-muted">
         dokumentiert von {data.author}
+        {backdatedLabel(r.structured) ? <Badge tone="warn">{backdatedLabel(r.structured)}</Badge> : null}
         {r.aiAssisted ? <Badge tone="info">KI-unterstützt, geprüft</Badge> : null}
         {needsCountersign ? <Badge tone="warn">Gegenzeichnung offen</Badge> : null}
         <Badge>unveränderbar · {r.hash.slice(0, 10)}…</Badge>
       </p>
       {sp.gespeichert ? <div className="mt-4"><FormSuccess message="Gespeichert. Der Eintrag ist jetzt unveränderbar, Ergänzungen gehen als Nachtrag." /></div> : null}
+      {data.unlinked ? <p role="status" className="mt-3 rounded-xl bg-warn-soft p-3 text-sm font-medium text-warn-soft-text">Die Doku wurde nicht mit dem Termin vom {dateDe(data.unlinked.startsAt)} verknüpft – der Status des Termins bleibt unverändert.</p> : null}
+      {data.overpaid ? <p role="status" className="mt-3 rounded-xl bg-warn-soft p-3 text-sm font-medium text-warn-soft-text">Zuzahlung: {data.overpaid} <Link href={`/kunden/${id}/verordnungen`} className="underline">Zu den Verordnungen</Link></p> : null}
       {followUp ? (
         <Card className="mt-6 border-primary/40" aria-labelledby="folgetermin">
           <h2 id="folgetermin" className="mb-1 font-display text-lg font-semibold">Nächsten Termin vergeben</h2>

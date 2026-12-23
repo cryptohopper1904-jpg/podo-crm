@@ -196,6 +196,7 @@ const billingOf = (o: typeof organizations.$inferSelect): OrgBilling => ({
   subscriptionStatus: o.subscriptionStatus,
   trialEndsAt: o.trialEndsAt,
   currentPeriodEnd: o.currentPeriodEnd,
+  pastDueSince: o.pastDueSince,
   seats: o.seats,
 });
 

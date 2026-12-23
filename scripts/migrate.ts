@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { appRoleProblem } from "../src/lib/app-role";
+import { appliedMigrations, missing, readJournal, skippedError, willBeSkipped } from "../src/db/migration-check";
 
 /**
  * Migration 0048 legt den eindeutigen Index je SumUp-Transaktion nur an, wenn es keine doppelten Referenzen gibt.
@@ -55,10 +56,16 @@ async function main() {
       console.warn(`[migrate] NOTICE: ${n.message}`);
     });
   });
+  // drizzle überspringt Migrationen mit zu kleinem `when` still → vorher prüfen (noch nichts geändert) und danach abgleichen
+  const journal = readJournal("./drizzle");
+  const skipped = willBeSkipped(journal, await appliedMigrations(pool));
+  if (skipped.length) throw skippedError(skipped, "before");
   await pool.query("create extension if not exists pgcrypto");
   // Trigramm-Suche (Patientensuche „Meinten Sie“, Migration 0044) – auch dort idempotent angelegt
   await pool.query("create extension if not exists pg_trgm");
   await migrate(drizzle(pool), { migrationsFolder: "./drizzle" });
+  const absent = missing(journal, await appliedMigrations(pool));
+  if (absent.length) throw skippedError(absent, "after");
   // App-Rolle (kein Superuser, unterliegt RLS) mit Rechten versorgen, falls vorhanden
   const appRole = process.env.DB_APP_ROLE ?? "podo_app";
   if (!/^[a-z_][a-z0-9_]*$/.test(appRole)) throw new Error("Ungültiger Rollenname");

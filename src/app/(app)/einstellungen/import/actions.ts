@@ -5,14 +5,15 @@ import { stripControl } from "@/lib/import/uebernahme/text";
 import { assertPatientCapacity, PatientLimitError } from "@/server/patient-limit";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { and, eq, max, sql } from "drizzle-orm";
-import { withOrg } from "@/db";
+import { eq, max, sql } from "drizzle-orm";
+import { withOrg, type Tx } from "@/db";
 import { patients } from "@/db/schema";
 import { parseDoctolibPatientsCsv } from "@/integrations/doctolib/csv";
 import { doctolibPatientValues } from "@/integrations/doctolib/patient-values";
 import { audit } from "@/lib/audit";
 import { signPreviewToken, verifyPreviewToken } from "@/lib/preview-token";
 import { requireAuth } from "@/lib/auth/session";
+import { selectNewDoctolibPatients, type KnownPatient } from "@/lib/import/doctolib-dedupe";
 import { parseWorkbook } from "@/lib/import/excel/parse";
 import { xlsxPrecheck } from "@/lib/import/uebernahme/detect";
 import { persistImport } from "@/lib/import/excel/persist";
@@ -133,14 +134,18 @@ function decodeCsv(data: Uint8Array): string {
   return stripControl(utf8.includes("�") ? new TextDecoder("windows-1252").decode(data) : utf8);
 }
 
-async function existingDoctolibIds(org: string): Promise<Set<string>> {
-  const rows = await withOrg(org, (tx) =>
-    tx
-      .select({ id: sql<string | null>`${patients.externalIds}->>'doctolib'` })
-      .from(patients)
-      .where(and(eq(patients.organizationId, org), sql`${patients.externalIds} ? 'doctolib'`)),
-  );
-  return new Set(rows.map((r) => r.id).filter((x): x is string => !!x));
+/** Bestand für den Abgleich: Doctolib-ID, Name, Geburtsdatum, „Kontaktdaten gelöscht“ (src/lib/import/doctolib-dedupe.ts) */
+function knownPatients(tx: Tx, org: string): Promise<KnownPatient[]> {
+  return tx
+    .select({
+      doctolibId: sql<string | null>`${patients.externalIds}->>'doctolib'`,
+      firstName: patients.firstName,
+      lastName: patients.lastName,
+      birthDate: patients.birthDate,
+      erased: sql<boolean>`${patients.contactErasedAt} is not null`,
+    })
+    .from(patients)
+    .where(eq(patients.organizationId, org));
 }
 
 export async function doctolibImportAction(_: DoctolibImportState, form: FormData): Promise<DoctolibImportState> {
@@ -149,8 +154,8 @@ export async function doctolibImportAction(_: DoctolibImportState, form: FormDat
   const up = await readUpload(form, [".csv", ".txt"]);
   if ("error" in up) return { error: up.error };
   const { patients: drafts, issues } = parseDoctolibPatientsCsv(decodeCsv(up.data));
-  const existing = await existingDoctolibIds(org);
-  const fresh = drafts.filter((d) => !d.externalId || !existing.has(d.externalId));
+  // Abgleich mit dem Bestand: Doctolib-ID, sonst Name + Geburtsdatum wie im Excel-Weg (Logik-Review L-5)
+  const { fresh } = selectNewDoctolibPatients(drafts, await withOrg(org, (tx) => knownPatients(tx, org)));
 
   if (form.get("intent") !== "run") {
     await audit({ organizationId: org, userId: auth.user.id, action: "import.doctolib.preview", meta: { sha256: up.hash, total: drafts.length } });
@@ -173,19 +178,8 @@ export async function doctolibImportAction(_: DoctolibImportState, form: FormDat
     created = await withOrg(org, async (tx) => {
       // Patientennummern konkurrenzsicher vergeben (gleicher Lock wie bei Neuanlage/Online-Buchung)
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"pnum:" + org}))`);
-      // Unter dem Lock erneut prüfen, welche Doctolib-IDs schon existieren
-      const rows = await tx
-        .select({ id: sql<string | null>`${patients.externalIds}->>'doctolib'` })
-        .from(patients)
-        .where(and(eq(patients.organizationId, org), sql`${patients.externalIds} ? 'doctolib'`));
-      const known = new Set(rows.map((r) => r.id).filter((x): x is string => !!x));
-      const seen = new Set<string>();
-      const todo = drafts.filter((d) => {
-        if (!d.externalId) return true;
-        if (known.has(d.externalId) || seen.has(d.externalId)) return false;
-        seen.add(d.externalId);
-        return true;
-      });
+      // Unter dem Lock erneut gegen den Bestand prüfen (Doctolib-ID, Name + Geburtsdatum)
+      const todo = selectNewDoctolibPatients(drafts, await knownPatients(tx, org)).fresh;
       await assertPatientCapacity(tx, org, todo.length);
       const [r] = await tx.select({ n: max(patients.number) }).from(patients).where(eq(patients.organizationId, org));
       let next = (r?.n ?? 0) + 1;

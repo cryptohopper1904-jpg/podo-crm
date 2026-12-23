@@ -6,6 +6,7 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool, type PoolClient } from "pg";
@@ -249,6 +250,39 @@ const MIGRATION = readdirSync(path.join(__dirname, "../../drizzle")).find((f) =>
     await exemptions.removeCopaymentExemption(auth, { patientId: patient, id: list[0].id });
     const after = await fx.asOrg(org, async (c) => (await c.query("select copayment_exemptions from patients where id = $1", [patient])).rows[0].copayment_exemptions);
     expect(after).toEqual([]);
+  });
+
+  it("Doku und „abrechnungsreif“ gleichzeitig: Snapshot enthält jede gebuchte Einheit, danach keine weitere", async () => {
+    const ctx = { org, userId: user, role: "owner" as const };
+    const own = await fx.patient(org, { lastName: "Parallel" });
+    await fx.asOrg(org, (c) => c.query("update patients set birth_date = '1950-03-01', insurance_type = 'gkv' where id = $1", [own]));
+    const book = (id: string, treatedOn: string, hold?: Promise<void>, booked?: () => void) =>
+      dbm.withOrg(org, async (tx) => {
+        const rec = await records.insertTreatmentRecord(tx, ctx, { patientId: own, prescriptionId: id, treatedOn, findings: "o. B.", servicesText: "x", frequencyDeviationNote: "Absprache mit der Praxis am Telefon" });
+        await tx.execute(sql`insert into treatment_signatures (organization_id, record_id, patient_id, prescription_id, kind, created_by) values (${org}, ${rec.id}, ${own}, ${id}, 'paper', ${user})`);
+        booked?.();
+        await hold;
+      });
+    const id = await vo({ issuedAt: addDaysIso(today, -3), units: 3 });
+    await fx.asOrg(org, (c) => c.query("update prescriptions set patient_id = $2, interruption_note = 'Abbruch auf Wunsch' where id = $1", [id, own]));
+    await book(id, addDaysIso(today, -1));
+    // zweite Einheit gebucht, aber noch nicht abgeschlossen (Transaktion offen) → der Statuswechsel wartet und zählt sie mit
+    let release!: () => void;
+    let booked!: () => void;
+    const inserted = new Promise<void>((r) => (booked = r));
+    const saving = book(id, today, new Promise<void>((r) => (release = r)), booked);
+    await Promise.race([inserted, saving]);
+    let done = false;
+    const change = presc.changePrescriptionStatus(auth, { id, patientId: own, to: "billing_ready", interruptionNote: "Abbruch auf Wunsch" }).finally(() => (done = true));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(done).toBe(false);
+    release();
+    await saving;
+    expect(await change).toMatchObject({ ok: true });
+    const [row] = await fx.asOrg(org, async (c) => (await c.query("select status, price_snapshot from prescriptions where id = $1", [id])).rows);
+    expect(row.status).toBe("billing_ready");
+    expect(row.price_snapshot.lines.map((l: { date: string }) => l.date)).toEqual([addDaysIso(today, -1), today]);
+    await expect(book(id, today)).rejects.toThrow(/keine weitere Einheit/);
   });
 
   it("Abrechnungsreife gesperrt, solange Pflichtangaben fehlen (Anlage 3)", async () => {

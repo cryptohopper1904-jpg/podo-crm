@@ -217,11 +217,12 @@ export function InvoiceForm({
   const depositsAllowed = kind === "invoice" || kind === "collective";
   const patientDeposits = depositsAllowed && patientId ? openDeposits.filter((d) => d.patientId === patientId) : [];
   // „Trotzdem erstellen“ gilt nur für genau den angezeigten Dubletten-Beleg: zeigt der nächste Hinweis auf einen anderen,
-  // ist der Haken automatisch wieder aus (Bestätigung an die ID gebunden statt per Effekt zurückgesetzt)
-  const [duplicateAckFor, setDuplicateAckFor] = useState<string | null>(null);
+  // ist der Haken automatisch wieder aus (Bestätigung an die ID gebunden statt per Effekt zurückgesetzt). Schon bestätigte
+  // Belege gehen weiter mit – bei mehreren Belegen am selben Tag wird einer nach dem anderen bestätigt.
+  const [duplicateAcks, setDuplicateAcks] = useState<string[]>([]);
   const duplicateId = state?.duplicate?.id ?? null;
-  const confirmDuplicate = !!duplicateId && duplicateAckFor === duplicateId;
-  const setConfirmDuplicate = (on: boolean) => setDuplicateAckFor(on ? duplicateId : null);
+  const confirmDuplicate = !!duplicateId && duplicateAcks.includes(duplicateId);
+  const setConfirmDuplicate = (on: boolean) => setDuplicateAcks((l) => [...l.filter((x) => x !== duplicateId), ...(on && duplicateId ? [duplicateId] : [])]);
   const depositOn = (id: string) => {
     const d = patientDeposits.find((x) => x.id === id)!;
     return !depositBlocked(d) && (depositSel[id] ?? depositDefault(kind, d));
@@ -461,8 +462,8 @@ export function InvoiceForm({
             <Link href={`/rechnungen/${state.duplicate.id}`} className="underline" target="_blank">{state.duplicate.number} ansehen</Link>
           </p>
           <Checkbox checked={confirmDuplicate} onChange={(e) => setConfirmDuplicate(e.target.checked)} label="Trotzdem erstellen (wird protokolliert)" />
-          {/* Bestätigung gilt nur für genau diesen Beleg */}
-          {confirmDuplicate ? <input type="hidden" name="duplicateAck" value={state.duplicate.id} /> : null}
+          {/* Bestätigung gilt nur für genau diesen Beleg (und zuvor einzeln bestätigte) */}
+          {confirmDuplicate ? <input type="hidden" name="duplicateAck" value={duplicateAcks.join(",")} /> : null}
         </div>
       ) : state?.link ? (
         <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">

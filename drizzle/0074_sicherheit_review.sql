@@ -54,6 +54,7 @@ BEGIN
      OR NEW.subscription_status IS DISTINCT FROM OLD.subscription_status
      OR NEW.trial_ends_at IS DISTINCT FROM OLD.trial_ends_at
      OR NEW.current_period_end IS DISTINCT FROM OLD.current_period_end
+     OR NEW.past_due_since IS DISTINCT FROM OLD.past_due_since
      OR NEW.seats IS DISTINCT FROM OLD.seats
      OR NEW.stripe_customer_id IS DISTINCT FROM OLD.stripe_customer_id
      OR NEW.stripe_subscription_id IS DISTINCT FROM OLD.stripe_subscription_id THEN

@@ -15,6 +15,31 @@ describe("Zugriffsmodus (Nur-Lesen)", () => {
     expect(accessMode(org({ plan: "praxis", subscriptionStatus: "active", currentPeriodEnd: new Date(0) }), now).mode).toBe("full");
     expect(accessMode(org({ plan: "internal", subscriptionStatus: "canceled" }), now).mode).toBe("full");
   });
+  it("Zahlungsverzug: 14 Tage Kulanz ab Beginn des Verzugs, nicht ab dem von Stripe schon verlängerten Periodenende (L-6)", () => {
+    // Verlängerung am 01.03. scheitert; Stripe meldet als Periodenende bereits den 01.04.
+    const pastDueSince = new Date("2026-03-01T10:00:00Z");
+    const o = org({ plan: "praxis", subscriptionStatus: "past_due", currentPeriodEnd: new Date("2026-04-01T09:00:00Z"), pastDueSince });
+    expect(accessMode(o, new Date("2026-03-14T12:00:00Z"))).toEqual({ mode: "full", graceEndsAt: new Date("2026-03-15T10:00:00Z") });
+    expect(accessMode(o, new Date("2026-03-16T12:00:00Z"))).toEqual({ mode: "readonly", reason: "payment_overdue" });
+    // konservativ: liegt das gespeicherte Periodenende vor dem Verzugsbeginn, zählt das frühere Datum
+    const early = org({ plan: "praxis", subscriptionStatus: "past_due", currentPeriodEnd: new Date("2026-02-27T09:00:00Z"), pastDueSince });
+    expect(accessMode(early, new Date("2026-03-14T12:00:00Z"))).toEqual({ mode: "readonly", reason: "payment_overdue" });
+  });
+  it("Kündigung bzw. Pause aus dem Verzug heraus: keine neue Kulanz – sie zählt weiter ab Verzugsbeginn", () => {
+    const pastDueSince = new Date("2026-03-01T10:00:00Z");
+    for (const subscriptionStatus of ["canceled", "paused"]) {
+      // Stripe beendet das Abo nach den Zahlungsversuchen am 22.03. (Periodenende = Tag der Beendigung)
+      const o = org({ plan: "praxis", subscriptionStatus, currentPeriodEnd: new Date("2026-03-22T09:00:00Z"), pastDueSince });
+      expect(accessMode(o, new Date("2026-03-14T12:00:00Z")).mode).toBe("full");
+      expect(accessMode(o, new Date("2026-03-23T12:00:00Z"))).toEqual({ mode: "readonly", reason: "canceled" });
+    }
+  });
+  it("Kündigung ohne Verzug: 14 Tage Kulanz ab Periodenende", () => {
+    const o = org({ plan: "praxis", subscriptionStatus: "canceled", currentPeriodEnd: new Date("2026-04-01T09:00:00Z"), pastDueSince: null });
+    expect(accessMode(o, new Date("2026-04-10T12:00:00Z")).mode).toBe("full");
+    expect(accessMode(o, new Date("2026-04-16T12:00:00Z")).mode).toBe("readonly");
+  });
+
   it("überfällig/gekündigt: 14 Tage Kulanz ab Periodenende, dann nur lesen", () => {
     const end = new Date(now.getTime() - 10 * day);
     const grace = accessMode(org({ plan: "praxis", subscriptionStatus: "past_due", currentPeriodEnd: end }), now);

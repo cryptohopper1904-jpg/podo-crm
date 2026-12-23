@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { ArrowRightLeft, CalendarSync, Check, FileSpreadsheet, ShieldCheck, Upload } from "lucide-react";
-import { Badge, LinkButton } from "@/components/ui";
+import { Check, ShieldCheck } from "lucide-react";
+import { ScrollArea } from "@/components/scroll-area";
+import { LinkButton } from "@/components/ui";
 import { Breadcrumbs, FaqList } from "../_content/faq-list";
 import { breadcrumbLd, faqLd, JsonLd } from "../_content/json-ld";
-import { pageMeta } from "../_content/site";
+import { PILOT_NOTE, pageMeta } from "../_content/site";
 import { DemoDataNote, ScreenshotFrame } from "../_content/screenshot-frame";
 import { SHOTS } from "../_content/screenshots";
 import { TrialButton, TrialText, trialOpen } from "../_content/trial-cta";
@@ -17,33 +18,18 @@ export const metadata = pageMeta({
   path: "/wechseln",
 });
 
-const PATHS = [
-  {
-    icon: ArrowRightLeft,
-    title: "Übernahme aus Pododesk und Tinana",
-    text: "Der Übernahme-Assistent liest den Export Ihrer bisherigen Software und zeigt vor dem Speichern eine Vorschau. Aus dem Pododesk-Gesamtexport kommen Patient:innen, private Leistungen und Termine; aus dem Tinana-Datenexport zusätzlich Verordnungen und Rechnungs-PDFs. Was ein Export nicht enthält, zeigt der Assistent vorher an.",
-  },
-  {
-    icon: FileSpreadsheet,
-    title: "Excel-Import mit Prüfbericht",
-    text: "Die Excel-Vorlage „Podologie Rechnungsmanager“ wird vollständig übernommen: Patient:innen, Leistungen, Gutscheine, Rechnungen und Fixkosten. Alte Rechnungen behalten ihre Nummer, die Nummernkreise laufen danach lückenlos weiter. Zuerst prüfen, dann importieren – bei einem Fehler wird alles zurückgenommen.",
-  },
-  {
-    icon: Upload,
-    title: "Doctolib-Patientenliste (CSV)",
-    text: "Den Patientenexport aus Doctolib als CSV hochladen. Bereits importierte Personen (gleiche Doctolib-ID) werden übersprungen. Umgekehrt gibt es einen Export im Doctolib-Importformat.",
-  },
-  {
-    icon: CalendarSync,
-    title: "Doctolib-Termine per Kalender-Abo",
-    text: "Eine öffentlich dokumentierte Schnittstelle von Doctolib für Drittanbieter ist uns nicht bekannt. Über einen Kalender-Synchronisationsdienst eines Drittanbieters landen Ihre Doctolib-Buchungen in einem Google-Kalender; PodoHero liest ihn über die private iCal-Adresse etwa alle 5 Minuten – nur lesend, Termine werden nie automatisch einer Akte zugeordnet. (Testmodus) Prüfen Sie vorher Auftragsverarbeitungsverträge mit dem Synchronisationsdienst und Google sowie die Übermittlung in Drittländer.",
-  },
+/** Quelle – was übernommen wird – was nicht (Stand: src/server/import, docs/STATUS.md) */
+const SOURCES = [
+  ["Pododesk", "Gesamtexport: Patient:innen, private Leistungen und Termine", "Alles, was der Export nicht enthält; der Assistent zeigt es vorher an"],
+  ["Tinana", "Datenexport: Patient:innen, Termine, Verordnungen und Rechnungs-PDFs", "Alles, was der Export nicht enthält; der Assistent zeigt es vorher an"],
+  ["Excel-Vorlage „Podologie Rechnungsmanager“", "Patient:innen, Leistungen, Gutscheine, Rechnungen und Fixkosten. Alte Rechnungen behalten ihre Nummer, die Nummernkreise laufen danach lückenlos weiter. Bei einem Fehler wird alles zurückgenommen.", "Termine und Behandlungsdokumentation"],
+  ["Doctolib-Patientenliste (CSV)", "Patient:innen. Bereits importierte Personen (gleiche Doctolib-ID) werden übersprungen. Umgekehrt gibt es einen Export im Doctolib-Importformat.", "Termine; dafür gibt es das Kalender-Abo unten"],
 ] as const;
 
 const STEPS = [
   ["Testzugang erhalten", "Testzugang anfragen bzw. – sobald die Registrierung offen ist – die Praxis selbst registrieren. Der Einrichtungsassistent führt durch Praxisdaten, Leistungen und Team."],
   ["Leistungskatalog prüfen", "Die Podologie-Vorlage übernehmen und Preise, Dauer und Steuersatz an Ihre Praxis anpassen."],
-  ["Daten importieren", "Excel-Vorlage oder Doctolib-CSV hochladen, den Prüfbericht lesen, dann importieren."],
+  ["Daten importieren", "Export aus Pododesk oder Tinana, Excel-Vorlage oder Doctolib-CSV hochladen, den Prüfbericht lesen, dann importieren."],
   ["Parallelbetrieb kurz halten", "Ab einem Stichtag neue Termine und Doku nur noch in PodoHero führen. Alte Software bis zum Ende Ihrer Aufbewahrungspflichten lesend behalten oder vollständig exportieren."],
   ["Team einladen", "Rollen vergeben (Inhaber:in, Podolog:in, Empfang, Azubi, Steuerberatung) und Zwei-Faktor-Anmeldung einrichten."],
   ["Schnittstellen nach Bedarf", "Kartenzahlung, SMS, Buchhaltung oder Kalender-Abo zunächst im Testmodus ausprobieren; Echtbetrieb mit Ihrem eigenen Vertrag beim Anbieter."],
@@ -76,37 +62,65 @@ export default async function SwitchPage() {
     <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
       <JsonLd data={[breadcrumbLd(trail), faqLd(FAQ)]} />
       <Breadcrumbs trail={trail} />
-      <div className="mt-6 grid grid-cols-1 items-center gap-10 lg:grid-cols-[1fr_1.1fr]">
+      <div className="mt-6 grid grid-cols-1 items-start gap-10 lg:grid-cols-[1fr_1.1fr]">
         <header>
-          <Badge tone="primary">Gebaut nur für Podologie</Badge>
-          <h1 className="mt-4 font-display text-4xl font-bold tracking-tight sm:text-5xl">Wechseln zu PodoHero</h1>
+          <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Wechseln zu PodoHero</h1>
           <p className="mt-4 text-lg text-muted">
-            Von Pododesk, Tinana, Excel-Listen oder Doctolib: Übernehmen Sie Ihre Patient:innen mit Vorschau und Prüfbericht, holen Sie
-            Doctolib-Termine per Kalender-Abo über einen Synchronisationsdienst (Testmodus) dazu und starten Sie unverbindlich.
+            Von Pododesk, Tinana, Excel oder Doctolib: Exportdatei hochladen, Vorschau prüfen, übernehmen. Gespeichert wird erst nach Ihrer Bestätigung.
           </p>
+          <p className="mt-4 rounded-xl bg-info-soft px-4 py-3 text-[15px] text-info-soft-text">{PILOT_NOTE}</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <TrialButton variant="accent" className="h-12 px-6 text-base" label="30 Tage kostenlos testen" />
-            <LinkButton href="/preise" variant="secondary" className="h-12 px-6 text-base">Kostenloser Tarif</LinkButton>
+            <TrialButton variant="accent" className="h-12 px-6 text-base" />
+            <LinkButton href="/preise" variant="secondary" className="h-12 px-6 text-base">Preise ansehen</LinkButton>
           </div>
           <p className="mt-3 text-sm text-muted"><TrialText open="Keine Zahlungsdaten nötig · endet automatisch · kostenpflichtige Tarife monatlich kündbar" /></p>
         </header>
         <div>
-          <ScreenshotFrame shot={SHOTS.akte} sizes="(min-width: 1024px) 560px, 100vw" eager />
+          <ScreenshotFrame shot={SHOTS.importVorschau} sizes="(min-width: 1024px) 560px, 100vw" eager />
           <DemoDataNote className="mt-2" />
         </div>
       </div>
 
       <section aria-labelledby="wege" className="mt-14">
-        <h2 id="wege" className="font-display text-2xl font-semibold">So kommen Ihre Daten zu PodoHero</h2>
-        <ul className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-          {PATHS.map(({ icon: Icon, title, text }) => (
-            <li key={title} className="rounded-[var(--radius-card)] border border-border bg-surface p-6">
-              <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary-soft text-primary-soft-text"><Icon size={20} aria-hidden /></span>
-              <h3 className="mt-3 font-semibold">{title}</h3>
-              <p className="mt-1 text-[15px] text-muted">{text}</p>
+        <h2 id="wege" className="font-display text-2xl font-semibold">Was übernommen wird</h2>
+        <ul className="mt-4 divide-y divide-border rounded-[var(--radius-card)] border border-border bg-surface md:hidden">
+          {SOURCES.map(([source, yes, no]) => (
+            <li key={source} className="p-5 text-[15px]">
+              <h3 className="font-semibold">{source}</h3>
+              <p className="mt-1"><span className="font-medium">Wird übernommen:</span> <span className="text-muted">{yes}</span></p>
+              <p className="mt-1"><span className="font-medium">Nicht:</span> <span className="text-muted">{no}</span></p>
             </li>
           ))}
         </ul>
+        <div className="mt-4 hidden md:block">
+          <ScrollArea label="Was übernommen wird" className="rounded-[var(--radius-card)] border border-border bg-surface">
+            <table className="w-full border-collapse text-left text-[15px]">
+              <thead>
+                <tr className="bg-surface-2 text-sm">
+                  <th scope="col" className="w-1/4 px-4 py-3 font-semibold">Quelle</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Wird übernommen</th>
+                  <th scope="col" className="w-1/4 px-4 py-3 font-semibold">Wird nicht übernommen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {SOURCES.map(([source, yes, no]) => (
+                  <tr key={source} className="border-t border-border align-top">
+                    <th scope="row" className="px-4 py-3 font-medium">{source}</th>
+                    <td className="px-4 py-3 text-muted">{yes}</td>
+                    <td className="px-4 py-3 text-muted">{no}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </ScrollArea>
+        </div>
+        <h3 className="mt-6 font-semibold">Doctolib-Termine per Kalender-Abo (Testmodus)</h3>
+        <p className="mt-1 max-w-4xl text-[15px] text-muted">
+          Eine öffentlich dokumentierte Schnittstelle von Doctolib für Drittanbieter ist uns nicht bekannt. Über einen Kalender-Synchronisationsdienst eines
+          Drittanbieters landen Ihre Doctolib-Buchungen in einem Google-Kalender; PodoHero liest ihn über die private iCal-Adresse etwa alle 5 Minuten – nur
+          lesend, Termine werden nie automatisch einer Akte zugeordnet. Prüfen Sie vorher Auftragsverarbeitungsverträge mit dem Synchronisationsdienst und
+          Google sowie die Übermittlung in Drittländer.
+        </p>
       </section>
 
       <section aria-labelledby="ablauf" className="mt-14">
@@ -143,17 +157,22 @@ export default async function SwitchPage() {
 
       <section className="mt-12 flex flex-col items-start gap-4 rounded-[24px] bg-primary px-6 py-8 text-on-primary sm:px-10 md:flex-row md:items-center">
         <div className="flex-1">
-          <h2 className="font-display text-2xl font-semibold">Jetzt unverbindlich wechseln</h2>
+          <h2 className="font-display text-2xl font-semibold">Wechsel in Ruhe vorbereiten</h2>
           <p className="mt-1">
             <TrialText open="30 Tage alle verfügbaren Funktionen zum Ausprobieren (Schnittstellen im Testmodus)." closed="Testzugang auf Anfrage – wir schalten Praxen schrittweise frei." /> Danach kostenlos weiter mit bis zu 20 Patient:innen (eingeschränkter Funktionsumfang,{" "}
             <Link href="/preise" className="underline">siehe Preise</Link>) oder Tarif wählen.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <TrialButton variant="accent" className="h-12 px-6 text-base" label="Kostenlos testen" />
+          <TrialButton variant="accent" className="h-12 px-6 text-base" />
           <LinkButton href="/vergleich" variant="secondary" className="h-12 px-6 text-base">Vergleich ansehen</LinkButton>
         </div>
       </section>
+
+      <p className="mt-8 text-xs text-muted">
+        Produkt- und Firmennamen wie Pododesk, Tinana, Doctolib, Microsoft Excel und Google werden nur zur Identifikation genannt und sind ggf. Marken
+        ihrer Inhaber. PodoHero steht in keiner Verbindung zu den genannten Anbietern.
+      </p>
     </div>
   );
 }

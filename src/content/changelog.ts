@@ -25,6 +25,22 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-23-e",
+    date: "2026-12-23",
+    title: "Behandlungsdatum wählbar, Erinnerung nach dem Verschieben",
+    items: [
+      { tag: "neu", text: "In der Doku wählst du jetzt das Behandlungsdatum. Vorbelegt ist der Tag des Termins, sonst heute. So kannst du eine Behandlung bis zu 14 Tage nachtragen – Fristen der Verordnung, Preise, Zuzahlung und das Leistungsdatum der Rechnung richten sich nach diesem Tag. In der Akte steht dann „nachgetragen am …“. Die Listen-Doku im Pflegeheim-Modus hat kein Datumsfeld: Sie gilt immer für heute." },
+      { tag: "verbessert", text: "War die Behandlung an einem anderen Tag als der Termin, bleibt die Doku trotzdem mit dem Termin verknüpft – so wird sie nicht versehentlich zweimal abgerechnet. Eine weitere Behandlung speicherst du mit „ohne Termin“. Bei einem zweiten Beleg für denselben Tag fragt PodoHero nach." },
+      { tag: "neu", text: "Wurde zu viel Zuzahlung quittiert, zeigt PodoHero den überzahlten Betrag an der Verordnung an – zum Beispiel, wenn du nach dem Quittieren eine Behandlung aus dem alten Jahr nachträgst." },
+      { tag: "verbessert", text: "Verschiebst du einen Termin auf einen anderen Tag, bekommt die Patient:in am Vortag eine neue Erinnerung mit der neuen Zeit." },
+      { tag: "behoben", text: "Konnte eine Erinnerung nicht verschickt werden (z. B. kurze Störung beim Anbieter), versucht PodoHero es jetzt bis zu dreimal." },
+      { tag: "behoben", text: "Die Rückholung zählt auch Behandlungen ohne Kalendertermin als letzten Besuch – niemand wird kurz nach einer Behandlung erinnert." },
+      { tag: "verbessert", text: "Termine aus Doctolib oder dem Kalender-Abo sowie abgerechnete Termine und Termine mit Anzahlung lassen sich im Patientenportal nicht mehr absagen oder verschieben. Die Patient:in wird gebeten, in der Praxis anzurufen." },
+      { tag: "verbessert", text: "Ist eine Zahlung für dein PodoHero-Abo offen, kannst du 14 Tage ab Beginn des Zahlungsverzugs normal weiterarbeiten. Danach ist deine Praxis nur noch lesbar, bis die Zahlung da ist. Dann verschickt PodoHero auch keine Erinnerungen an deine Patient:innen mehr.", href: "/einstellungen/abo" },
+      { tag: "verbessert", text: "Der Doctolib-Import erkennt vorhandene Patient:innen jetzt auch am Namen mit Geburtsdatum und legt sie nicht doppelt an.", href: "/einstellungen/import" },
+    ],
+  },
+  {
     id: "2026-12-23-d",
     date: "2026-12-23",
     title: "Praxis-Alltag: Folgetermin nach der Doku, eigene Textbausteine, Terminzettel, Aufgaben",

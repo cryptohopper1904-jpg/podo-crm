@@ -9,6 +9,7 @@ import { freeSwitchProblem, SEAT_FREE_ROLES } from "@/lib/plans";
 import { readonlyExpiry } from "@/lib/readonly-expiry";
 import { hasRunningSubscription } from "@/lib/subscription-cancel";
 import { removeUnusedInviteAccount } from "./invite-accounts";
+import { pastDueSinceSet } from "./past-due";
 import { countedPatients } from "./patient-limit";
 import { stopAutoDeletion } from "./readonly-expiry";
 
@@ -141,7 +142,7 @@ async function applyPatch(
   const touchesSettings = lastEventAt !== undefined || cancel.cancelAtPeriodEnd !== undefined || cancel.reset;
   await withBillingWrite(tx, (bw) => bw
     .update(organizations)
-    .set({ ...patch, ...(touchesSettings ? { settings } : {}) })
+    .set({ ...patch, ...pastDueSinceSet(patch.subscriptionStatus, lastEventAt !== undefined ? new Date(lastEventAt * 1000) : undefined), ...(touchesSettings ? { settings } : {}) })
     .where(eq(organizations.id, organizationId)));
 }
 
@@ -215,6 +216,7 @@ export async function loadOrgBilling(organizationId: string) {
       subscriptionStatus: organizations.subscriptionStatus,
       trialEndsAt: organizations.trialEndsAt,
       currentPeriodEnd: organizations.currentPeriodEnd,
+      pastDueSince: organizations.pastDueSince,
       seats: organizations.seats,
       stripeCustomerId: organizations.stripeCustomerId,
       stripeSubscriptionId: organizations.stripeSubscriptionId,
@@ -257,6 +259,7 @@ async function freeSwitchTx(
       subscriptionStatus: organizations.subscriptionStatus,
       trialEndsAt: organizations.trialEndsAt,
       currentPeriodEnd: organizations.currentPeriodEnd,
+      pastDueSince: organizations.pastDueSince,
       seats: organizations.seats,
       stripeSubscriptionId: organizations.stripeSubscriptionId,
       settings: organizations.settings,
@@ -290,6 +293,7 @@ async function freeSwitchTx(
       plan: "free",
       seats: 1,
       subscriptionStatus: "none",
+      pastDueSince: null,
       stripeSubscriptionId: null,
       settings: sql`(coalesce(${organizations.settings}, '{}'::jsonb) - 'promoReturnFree') || jsonb_build_object('billingLastEventAt', greatest(coalesce((${organizations.settings}->>'billingLastEventAt')::bigint, 0), ${nowSec}::bigint))`,
     })

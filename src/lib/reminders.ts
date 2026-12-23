@@ -109,6 +109,15 @@ export function recallText(practice: Practice, firstName: string | null) {
   };
 }
 
+/**
+ * Dedupe-Schlüssel der 24-h-Erinnerung: je Termin UND Tag des Termins (Berliner Datum). Wird der Termin auf einen
+ * anderen Tag verschoben, bekommt die Person am Vortag des neuen Termins eine neue Erinnerung mit der neuen Zeit;
+ * ändert sich nur die Uhrzeit am selben Tag, bleibt es bei der einen Erinnerung (Logik-Review L-4).
+ */
+export const r24Key = (appointmentId: string, startsAt: Date) => `r24:${appointmentId}:${berlinDateIso(startsAt)}`;
+/** Schlüssel bis zur Umstellung (ohne Tag) – nur noch zum Erkennen kurz zuvor versendeter Erinnerungen (claimReminder) */
+export const r24LegacyKey = (appointmentId: string) => `r24:${appointmentId}`;
+
 const monthKey = (d: Date) => berlinDateIso(d).slice(0, 7);
 
 export type ReminderCandidates = {
@@ -164,7 +173,7 @@ export function planReminders(c: ReminderCandidates): PlanResult {
       if (a.status !== "planned" && a.status !== "confirmed") continue;
       const h = (a.startsAt.getTime() - now) / 3600_000;
       if (h < R24_WINDOW.fromHours || h > R24_WINDOW.toHours) continue;
-      push({ kind: "reminder_24h", dedupeKey: `r24:${a.id}`, patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt) });
+      push({ kind: "reminder_24h", dedupeKey: r24Key(a.id, a.startsAt), patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt) });
     }
   }
 
@@ -172,13 +181,15 @@ export function planReminders(c: ReminderCandidates): PlanResult {
     const last = m.get(id);
     return !!last && now - last.getTime() < days * 86400_000;
   };
+  // Rückholung und Spangen-Kontrolle haben denselben Text (recallText): die eine zählt auch als Kontakt für die andere
+  const neutralContact = (id: string, days: number) => recentlyContacted(c.lastRecallAt, id, days) || recentlyContacted(c.lastBraceCheckAt, id, days);
 
   if (c.settings.recall) {
     for (const [pid, last] of c.lastVisit) {
       if (!last || c.hasUpcoming.has(pid)) continue;
       const status = patientStatus(last, c.visitIntervalWeeks.get(pid) ?? c.settings.recallAfterWeeks, c.now);
       if (status !== "overdue") continue;
-      if (recentlyContacted(c.lastRecallAt, pid, RECALL_MIN_DAYS)) continue;
+      if (neutralContact(pid, RECALL_MIN_DAYS)) continue;
       const p = c.patients.get(pid);
       push({ kind: "recall", dedupeKey: `recall:${pid}:${monthKey(c.now)}`, patientId: pid, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) });
     }
@@ -191,7 +202,7 @@ export function planReminders(c: ReminderCandidates): PlanResult {
       if (planned.some((x) => x.patientId === e.patientId && x.kind !== "reminder_24h")) continue;
       const ref = e.lastRecordAt?.getTime() ?? new Date(`${e.startedAt}T12:00:00Z`).getTime();
       if (now - ref <= BRACE_CHECK_DAYS * 86400_000) continue;
-      if (recentlyContacted(c.lastBraceCheckAt, e.patientId, BRACE_CHECK_DAYS)) continue;
+      if (neutralContact(e.patientId, BRACE_CHECK_DAYS)) continue;
       const p = c.patients.get(e.patientId);
       push({ kind: "brace_check", dedupeKey: `brace:${e.patientId}:${monthKey(c.now)}`, patientId: e.patientId, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) });
     }
@@ -212,6 +223,7 @@ export const REMINDER_STATUS_LABEL: Record<string, string> = {
   sent: "gesendet",
   skipped: "übersprungen",
   failed: "fehlgeschlagen",
+  unclear: "Versand unklar",
 };
 
 /** Deutsche Bezeichnungen der Kanäle (Erinnerungen, Posteingang, Heute) */

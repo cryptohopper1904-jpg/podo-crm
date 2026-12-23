@@ -147,7 +147,7 @@ export async function setPracticePlan(adminUserId: string, organizationId: strin
   if (!before) throw new Error("Praxis nicht gefunden");
   // Kostenlos: kein Abo (sonst blockiert „aktiv“ später den Checkout für ein Upgrade)
   const status = plan === "trial" ? "trialing" : plan === "free" ? "none" : "active";
-  await withBillingWrite(db, (bw) => bw.update(organizations).set({ plan, seats: s, subscriptionStatus: status }).where(eq(organizations.id, organizationId)));
+  await withBillingWrite(db, (bw) => bw.update(organizations).set({ plan, seats: s, subscriptionStatus: status, pastDueSince: null }).where(eq(organizations.id, organizationId)));
   await platformAudit(organizationId, adminUserId, "platform.plan_changed", {
     from: { plan: before.plan, seats: before.seats, status: before.subscriptionStatus },
     to: { plan, seats: s, status },
@@ -161,7 +161,7 @@ export async function extendTrial(adminUserId: string, organizationId: string, d
   if (!o) throw new Error("Praxis nicht gefunden");
   const base = Math.max(Date.now(), o.trialEndsAt?.getTime() ?? 0);
   const trialEndsAt = new Date(base + days * 86_400_000);
-  await withBillingWrite(db, (bw) => bw.update(organizations).set({ trialEndsAt, plan: "trial", subscriptionStatus: "trialing" }).where(eq(organizations.id, organizationId)));
+  await withBillingWrite(db, (bw) => bw.update(organizations).set({ trialEndsAt, plan: "trial", subscriptionStatus: "trialing", pastDueSince: null }).where(eq(organizations.id, organizationId)));
   await platformAudit(organizationId, adminUserId, "platform.trial_extended", { days, from: o.trialEndsAt?.toISOString() ?? null, to: trialEndsAt.toISOString() });
   await stopAutoDeletion(db, organizationId, { trigger: "platform.trial_extended", userId: adminUserId });
 }

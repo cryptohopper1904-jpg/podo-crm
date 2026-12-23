@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkBracePhotos } from "./brace";
+import { braceEndProblem, checkBracePhotos } from "./brace";
 
 describe("Spangen-Pflichtfotos", () => {
   it("verlangt Vorher-Foto beim Setzen", () => {
@@ -12,5 +12,13 @@ describe("Spangen-Pflichtfotos", () => {
   });
   it("Kontrolle braucht kein Pflichtfoto", () => {
     expect(checkBracePhotos("check", []).ok).toBe(true);
+  });
+});
+
+describe("Abschluss der Spange", () => {
+  it("nicht vor dem Tag des Setzens; am selben Tag erlaubt", () => {
+    expect(braceEndProblem("2026-12-18", "2026-12-17")).toMatch(/erst am 18\.12\.2026 gesetzt.*nicht am 17\.12\.2026/);
+    expect(braceEndProblem("2026-12-18", "2026-12-18")).toBeNull();
+    expect(braceEndProblem("2026-12-18", "2027-01-02")).toBeNull();
   });
 });

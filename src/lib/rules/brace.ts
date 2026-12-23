@@ -27,3 +27,10 @@ export function checkBracePhotos(action: BraceAction, uploadedPurposes: string[]
   if (missingReason && missingReason.trim().length >= 5) return { ok: true as const, missing: required };
   return { ok: false as const, missing: required };
 }
+
+/** Abschluss einer Spange nicht vor dem Tag, an dem sie gesetzt wurde (Datum JJJJ-MM-TT) – Fehlertext oder null. */
+export function braceEndProblem(startedAt: string, endedAt: string): string | null {
+  if (endedAt >= startedAt) return null;
+  const de = (iso: string) => iso.split("-").reverse().join(".");
+  return `Die Spange wurde erst am ${de(startedAt)} gesetzt – der Abschluss kann nicht am ${de(endedAt)} liegen. Bitte das Behandlungsdatum prüfen.`;
+}

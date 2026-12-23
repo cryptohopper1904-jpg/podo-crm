@@ -113,6 +113,12 @@ export type CopaymentDue = {
   expectedCents: number | null;
   /** noch offen nach Quittungen und Altvermerk (null bei manual; 0 auch bei manual, wenn ein voller Altvermerk vorliegt) */
   openCents: number | null;
+  /**
+   * zu viel erhalten: quittiert (+ Altvermerk) über der erwarteten Zuzahlung, z. B. wenn nach der Quittung eine frühere
+   * Behandlung nachgetragen wird und damit die niedrigere Pauschale gilt. 0 ohne Preis, ohne gültige Quittung und solange
+   * keine Behandlung erfasst ist (dann ist die Erwartung nur eine Annahme).
+   */
+  overpaidCents: number;
   /** Schätzung (noch kein vollständiger Preis-Snapshot) */
   estimated: boolean;
   /**
@@ -135,9 +141,30 @@ export function copaymentDue(
   // ohne Preis: frei einzugebender Betrag – außer der Altvermerk gilt als vollständig erhalten (Paket-B-Nachzug)
   // ohne Preis (manuell) lässt sich nicht sagen, ob die Pauschale anfällt → Hinweis trotzdem zeigen
   const flatChangeNote = exp.firstDayAssumed && (!exp.snapshot.complete || exp.snapshot.flatFeeCents > 0) ? copaymentFlatChangeNote(today, vo.startBy ?? null) : null;
-  if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full ? 0 : null, estimated: exp.estimated, flatChangeNote };
-  const open = legacy?.full ? 0 : Math.max(0, exp.breakdown.totalCents - collectedCents(receipts) - (legacy?.cents ?? 0));
-  return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, estimated: exp.estimated, flatChangeNote };
+  if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full ? 0 : null, overpaidCents: 0, estimated: exp.estimated, flatChangeNote };
+  const receipted = collectedCents(receipts);
+  const diff = exp.breakdown.totalCents - receipted - (legacy?.cents ?? 0);
+  const open = legacy?.full ? 0 : Math.max(0, diff);
+  const overpaid = receipted > 0 && !legacy?.full && !exp.firstDayAssumed ? Math.max(0, -diff) : 0;
+  return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, overpaidCents: overpaid, estimated: exp.estimated, flatChangeNote };
+}
+
+/** Hinweis bei zu viel erhaltener Zuzahlung (Weg: refundCopaymentReceipt, danach neu quittieren) – null, wenn nichts überzahlt ist */
+export function overpaidText(due: Pick<CopaymentDue, "overpaidCents" | "expectedCents">): string | null {
+  if (due.overpaidCents <= 0) return null;
+  return `Überzahlt: ${euro(due.overpaidCents)} – Quittung stornieren${(due.expectedCents ?? 0) > 0 ? ", erstatten und neu quittieren" : " und erstatten"}.`;
+}
+
+/** Überzahlungshinweis für eine Verordnung (Doku nach dem Speichern) */
+export async function copaymentOverpaidHint(tx: Tx, org: string, prescriptionId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ vo: prescriptions, birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions })
+    .from(prescriptions)
+    .innerJoin(patients, eq(patients.id, prescriptions.patientId))
+    .where(and(eq(prescriptions.organizationId, org), eq(patients.organizationId, org), eq(prescriptions.id, prescriptionId)));
+  if (!row) return null;
+  const receipts = (await copaymentReceiptsFor(tx, org, [prescriptionId])).get(prescriptionId);
+  return overpaidText(copaymentDue(row.vo, row, await treatmentDates(tx, org, prescriptionId), receipts));
 }
 
 /** Zuzahlungsquittungen je Verordnung (inkl. Storno/Erstattung) – für Akte, Leistungsnachweis und Export */

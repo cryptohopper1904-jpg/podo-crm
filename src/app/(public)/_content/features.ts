@@ -12,6 +12,9 @@ export type FeatureGroup = {
   items: { text: string; status?: FeatureStatus }[];
 };
 
+/** So viele Punkte zeigt /funktionen je Bereich sofort; die übrigen stehen unter „Alle Punkte anzeigen“ */
+export const VISIBLE_ITEMS = 5;
+
 export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   {
     id: "akte",
@@ -22,6 +25,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       { text: "Risiko-Hinweise: zeigt die von Ihnen erfassten Risikofaktoren (z. B. Diabetes, Blutverdünner, pAVK, Neuropathie, MRSA, Allergien) übersichtlich an" },
       { text: "Status Neu / Aktiv / Überfällig / Inaktiv nach Wunsch-Intervall" },
       { text: "Zeitleiste mit Terminen, Doku, Fotos und Rechnungen, Dubletten-Prüfung" },
+      { text: "Aufgaben mit Fälligkeit, auf Wunsch mit Link zur Akte; sie erscheinen auf „Heute“" },
       { text: "Versionierte Einwilligungen, Auskunft nach Art. 15 DSGVO als Datei" },
     ],
   },
@@ -32,6 +36,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     items: [
       { text: "Leistungen antippen, Fußschema mit Markierungen, Sterilgut-Charge per Barcode" },
       { text: "Befunde wahlweise im 2D-Schema oder am interaktiven 3D-Fußmodell markieren" },
+      { text: "Eigene Textbausteine: Formulierungen einmal anlegen und in der Doku einfügen – PodoHero bringt keine fertigen medizinischen Texte mit" },
       { text: "Fotos direkt aus der Kamera – verschlüsselt gespeichert, nie in der Mediathek" },
       { text: "Nagelspangen-Episoden mit Pflichtfoto-Assistent (fehlendes Foto nur mit Begründung)" },
       { text: "Unveränderbare Einträge (§ 630f BGB), Korrekturen als Nachtrag, Gegenzeichnung für Azubis" },
@@ -47,8 +52,10 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     items: [
       { text: "Tages- und Wochenansicht, Serientermine, Hausbesuche, Doppelbuchungsprüfung" },
       { text: "Feiertage je Bundesland, Warnung bei Terminen in Urlaub oder Krankheit" },
-      { text: "Eigene Buchungsseite für Selbstzahler-Termine und eigene Praxis-Website" },
-      { text: "Patientenportal: Patient:innen buchen selbst und verschieben bis 24 h vorher" },
+      { text: "Folgetermin-Vorschlag nach der Doku: aus Wunsch-Intervall oder Frequenz der Verordnung, sonst nach 6 Wochen" },
+      { text: "Terminzettel zum Drucken und Kalenderdatei (.ics) – nur mit Name, Datum, Uhrzeit und Praxis" },
+      { text: "Eigene Buchungsseite für Selbstzahler-Termine (Anfrage, Sie bestätigen) und eigene Praxis-Website" },
+      { text: "Patientenportal: Patient:innen buchen selbst und verschieben in der Regel bis 24 h vorher" },
       { text: "Warteliste: Bei einer Absage bekommen passende Personen einen Link – wer zuerst annimmt, rückt nach (nur mit Einwilligung)" },
       { text: "Kalender-Feed (iCal) ohne Patientennamen" },
       { text: "Doctolib: CSV-Import und Auswertung von Bestätigungsmails", status: "test" },
@@ -63,6 +70,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       { text: "Verordnungsprüfung nach Anlage 3 zum Podologie-Vertrag: Pflichtangaben, Fristen, Frequenz, Höchstmengen und Positionsnummern. Die Prüfung gibt Hinweise und ersetzt nicht Ihre eigene Kontrolle oder die des Abrechnungszentrums; für Absetzungen übernehmen wir keine Gewähr." },
       { text: "Ampeln für Behandlungsbeginn und Unterbrechung, verbrauchte Einheiten, Zuzahlung und Zuzahlungsbefreiung" },
       { text: "Unterschrift der versicherten Person je Behandlung am Tablet – oder bewusster Vermerk „Unterschrift auf der Papier-Verordnung“" },
+      { text: "Zuzahlung ab 01.01.2027 mit 15 € statt 10 € je Verordnung, maßgeblich ist der erste Behandlungstag" },
       { text: "Leistungsnachweis als PDF mit allen Behandlungen und Unterschriften einer Verordnung" },
       { text: "Zuzahlungsquittung mit eigener Belegnummer und Buchung in der Kasse – ohne TSE; für Bareinnahmen im Echtbetrieb erst mit TSE-Anbindung" },
       { text: "Therapiebericht als PDF und Hinweis „Folgeverordnung anfordern“ mit Vorlage für die Arztpraxis" },

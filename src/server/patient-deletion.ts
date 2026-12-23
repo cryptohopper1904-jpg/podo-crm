@@ -1,4 +1,6 @@
 import "server-only";
+import { futureAppointmentsBlock, resolveWaitlistEntries } from "./patient-archive";
+import { lockBooking } from "./portal-booking";
 import { and, count, desc, eq, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { anamneses, consents, gkvDeductions, invoices, media, patientLinks, patients, paymentReceipts, payments, prescriptionCorrections, prescriptions, therapyReports, treatmentRecords, waitlist } from "@/db/schema";
@@ -96,8 +98,14 @@ export async function erasePatientContact(auth: AuthContext, patientId: string):
   assertOwner(auth);
   const org = auth.organization.id;
   const res = await withOrg(org, async (tx) => {
+    // Buchungssperre zuerst (wie Archivieren/„Verstorben“): parallel angelegte künftige Termine werden gesehen
+    await lockBooking(tx, org);
     const [p] = await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, patientId))).for("update");
     if (!p) return null;
+    // archiviert die Person → gleiche Sperre wie beim Archivieren: erst künftige Termine absagen/verschieben (L-10)
+    const block = await futureAppointmentsBlock(tx, org, patientId);
+    if (block) throw new PatientDeletionError(block.replace(/^Archivieren nicht möglich/, "Kontaktdaten löschen nicht möglich"));
+    await resolveWaitlistEntries(tx, org, patientId);
     await tx
       .update(patients)
       .set({
