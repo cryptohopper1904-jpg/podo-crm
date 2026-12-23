@@ -54,24 +54,37 @@ export function createRateLimiter(opts: { windowMs: number; max: number; maxKeys
  * Adressen umgehen). IPv4-gemappte Adressen (::ffff:1.2.3.4) zählen als IPv4. Ungültiges bleibt unverändert.
  */
 export function ipKey(ip: string): string {
+  return ipParts(ip).key;
+}
+
+/** IPv6-/48 einer Adresse (größeres Netz eines Anschlusses oder Kunden), null bei IPv4, IPv4-gemappt oder Ungültigem */
+export function ipv6Net48(ip: string | null): string | null {
+  const groups = ip ? ipParts(ip).groups : null;
+  return groups ? `${groups.slice(0, 3).join(":")}::/48` : null;
+}
+
+/** Schlüssel (siehe ipKey) und bei echtem IPv6 die acht Gruppen ohne führende Nullen */
+function ipParts(ip: string): { key: string; groups: string[] | null } {
+  const only = (key: string) => ({ key, groups: null });
   const v = ip.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
-  if (!v.includes(":")) return v;
+  if (!v.includes(":")) return only(v);
   const mapped = /^(?:0{0,4}:){0,5}(?::|0{0,4}:)?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(v);
-  if (mapped) return mapped[1];
+  if (mapped) return only(mapped[1]);
   const parts = v.split("::");
-  if (parts.length > 2) return v;
+  if (parts.length > 2) return only(v);
   const head = parts[0] ? parts[0].split(":") : [];
   const tail = parts.length === 2 && parts[1] ? parts[1].split(":") : [];
-  if (tail.some((x) => x.includes("."))) return v; // eingebettetes IPv4 außerhalb ::ffff: – selten, unverändert
+  if (tail.some((x) => x.includes("."))) return only(v); // eingebettetes IPv4 außerhalb ::ffff: – selten, unverändert
   const fill = parts.length === 2 ? Array(Math.max(0, 8 - head.length - tail.length)).fill("0") : [];
   const groups = [...head, ...fill, ...tail];
-  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return v;
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return only(v);
   // IPv4-gemappt in Hex-Form (::ffff:c000:201) → 192.0.2.1
   if (groups.slice(0, 5).every((g) => /^0+$/.test(g)) && groups[5] === "ffff") {
     const n = groups.slice(6).map((g) => parseInt(g, 16));
-    return [n[0] >> 8, n[0] & 255, n[1] >> 8, n[1] & 255].join(".");
+    return only([n[0] >> 8, n[0] & 255, n[1] >> 8, n[1] & 255].join("."));
   }
-  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+  const short = groups.map((g) => g.replace(/^0+(?=.)/, ""));
+  return { key: `${short.slice(0, 4).join(":")}::/64`, groups: short };
 }
 
 /** Schlüssel für die Drosselung: IP (IPv6 je /64), sonst eigener (strengerer) Eimer je User-Agent. */

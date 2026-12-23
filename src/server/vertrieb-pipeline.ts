@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { memberships, organizations, promoCodes, promoRedemptions, salesCampaigns, salesLeadEvents, salesLeads, salesSends, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { SEQUENCE_STEPS, isLeadStatus, type LeadStatus, type Template } from "@/lib/vertrieb/constants";
-import { anyConsentValid, emailConsentValid } from "@/lib/vertrieb/dsgvo";
+import { anyConsentValid, emailConsentValid, isSelfSubmitted } from "@/lib/vertrieb/dsgvo";
 import { normalizeEmail } from "@/lib/vertrieb/eligibility";
 import { deriveStage, emailDomain, isFreemail, matchLeadsToOrgs, STAGES, websiteDomain, type MatchedOrg, type PipelineLead, type Stage } from "@/lib/vertrieb/pipeline";
 import { validateTemplate } from "@/lib/vertrieb/template";
@@ -30,6 +30,8 @@ export type PipelineItem = Lead & {
   campaignName: string | null;
   sendsOk: number;
   sendsFailed: number;
+  /** letzte Anfrage über das Kontaktformular der Website – auch bei Leads aus anderer Quelle */
+  lastInquiryAt: Date | null;
 };
 
 export type Campaign = typeof salesCampaigns.$inferSelect;
@@ -54,6 +56,12 @@ export async function loadPipeline(): Promise<PipelineItem[]> {
     else m.failed += Number(s.n);
     sendMap.set(s.leadId!, m);
   }
+  const inquiries = await db
+    .select({ leadId: salesLeadEvents.leadId, at: max(salesLeadEvents.createdAt) })
+    .from(salesLeadEvents)
+    .where(eq(salesLeadEvents.kind, "inquiry"))
+    .groupBy(salesLeadEvents.leadId);
+  const inquiryMap = new Map(inquiries.map((i) => [i.leadId, i.at]));
   const blocked = await blockedEmails(rows.flatMap((r) => (r.lead.email ? [r.lead.email] : [])));
   const isSup = (l: Lead) => !!l.email && blocked.has(normalizeEmail(l.email));
   const matches = await matchOrgs(rows.map((r) => ({ ...r.lead, suppressed: isSup(r.lead) })));
@@ -69,6 +77,7 @@ export async function loadPipeline(): Promise<PipelineItem[]> {
       campaignName,
       sendsOk: sendMap.get(lead.id)?.ok ?? 0,
       sendsFailed: sendMap.get(lead.id)?.failed ?? 0,
+      lastInquiryAt: inquiryMap.get(lead.id) ?? null,
     };
   });
 }
@@ -131,11 +140,17 @@ export type PipelineFilter = {
   maxKm?: number | null;
   /** Kampagnen-ID oder „ohne“ */
   campaign?: string | null;
+  /** nur Praxen mit Anfrage über das Kontaktformular, neueste Anfrage zuerst */
+  inquiry?: boolean;
 };
+
+/** Anfrage über das Kontaktformular: unabhängig von der Quelle des Leads (auch bei bestehenden Einträgen) */
+export const hasInquiry = (l: Pick<PipelineItem, "lastInquiryAt" | "source">) => !!l.lastInquiryAt || isSelfSubmitted(l);
 
 export function filterPipeline(items: PipelineItem[], f: PipelineFilter): PipelineItem[] {
   const q = f.q?.trim().toLowerCase().slice(0, 100);
-  return items.filter((l) => {
+  const hits = items.filter((l) => {
+    if (f.inquiry && !hasInquiry(l)) return false;
     if (f.stage && l.stage !== f.stage) return false;
     if (f.status && l.status !== f.status) return false;
     if (f.source && (l.source ?? "") !== f.source) return false;
@@ -149,6 +164,7 @@ export function filterPipeline(items: PipelineItem[], f: PipelineFilter): Pipeli
     if (q && ![l.name, l.email, l.city, l.zip, l.contactPerson].some((v) => v?.toLowerCase().includes(q))) return false;
     return true;
   });
+  return f.inquiry ? hits.sort((a, b) => (b.lastInquiryAt?.getTime() ?? 0) - (a.lastInquiryAt?.getTime() ?? 0)) : hits;
 }
 
 export function stageCounts(items: PipelineItem[]): Record<Stage, number> {
@@ -210,7 +226,7 @@ export const leadSources = (items: PipelineItem[]) => [...new Set(items.map((l) 
 
 export type TimelineEntry =
   | { at: Date; kind: "send"; step: number; ok: boolean; mock: boolean; error: string | null }
-  | { at: Date; kind: "note" | "status" | "reply" | "campaign" | "consent" | "letter"; text: string | null; meta: Record<string, unknown> | null }
+  | { at: Date; kind: "note" | "status" | "reply" | "campaign" | "consent" | "letter" | "inquiry"; text: string | null; meta: Record<string, unknown> | null }
   | { at: Date; kind: "created" };
 
 export async function leadTimeline(lead: Lead): Promise<TimelineEntry[]> {
@@ -221,7 +237,7 @@ export async function leadTimeline(lead: Lead): Promise<TimelineEntry[]> {
   const out: TimelineEntry[] = [
     { at: lead.createdAt, kind: "created" },
     ...sends.map((s) => ({ at: s.sentAt, kind: "send" as const, step: s.step, ok: s.ok, mock: s.mock, error: s.error })),
-    ...events.map((e) => ({ at: e.createdAt, kind: e.kind as "note" | "status" | "reply" | "campaign" | "consent" | "letter", text: e.text, meta: e.meta })),
+    ...events.map((e) => ({ at: e.createdAt, kind: e.kind as "note" | "status" | "reply" | "campaign" | "consent" | "letter" | "inquiry", text: e.text, meta: e.meta })),
   ];
   return out.sort((a, b) => b.at.getTime() - a.at.getTime());
 }

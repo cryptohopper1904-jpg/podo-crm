@@ -10,6 +10,11 @@
 | Kommunikation (Nachrichten) | 3 Jahre | Verjährung § 195 BGB | Löschlauf |
 | Audio der Sprachberichte | nicht gespeichert | Datensparsamkeit | nur flüchtig im Arbeitsspeicher |
 | Audit-Log | 2 Jahre (prüfen) | Art. 32 | Löschlauf |
+| Vertrieb: Praxen (Leads) samt Verlauf | 6–12 Monate ab Erhebung (Standard 12), gelöscht am Löschdatum; mit gültiger Einwilligung 24 Monate nach letzter Antwort, Formular-Anfrage oder Einwilligung; bei Widerspruch/Abmeldung sofort | Art. 5 Abs. 1 lit. e, Art. 21 Abs. 3 DSGVO | nächtlicher Löschlauf `purgeStaleLeads` (Cron `/api/cron/lead-search`); Bestandskunden ausgenommen |
+| Anfragen über das Kontaktformular (auch Telefonnummer, unbestätigtes Häkchen „Neuigkeiten“) | mit dem Lead, höchstens 12 Monate ab Anlage; eine neue Anfrage oder das Häkchen verlängert nicht | Art. 5 Abs. 1 lit. e DSGVO | Verlaufseintrag `inquiry`, wird mit dem Lead gelöscht; Hinweis in der Lead-Ansicht ab 30 Tagen vor der Löschung |
+| E-Mail mit Anfrage einer gesperrten Adresse (nur Postfach des Betreibers) | nach Erledigung, spätestens nach 12 Monaten | Art. 5 Abs. 1 lit. e DSGVO | **von Hand** im Postfach löschen (Hinweis steht in der E-Mail) |
+| Sperrliste des Vertriebs (HMAC-Prüfwerte) | solange Vertriebsschreiben versendet werden | Art. 6 Abs. 1 lit. f, Art. 21 Abs. 3 DSGVO | Tabelle `sales_blocklist`, Löschung von Hand nach Ende des Vertriebs |
+| Anwendungsprotokolle (Container-Logs) | höchstens 7 Tage, in Server-Sicherungen bis zum Überschreiben | Art. 32 | logrotate, `deploy/log-retention.sh` |
 | Backups | Server 14 Tage rollierend; zweiter Standort (sobald eingerichtet) höchstens 30 Tage | – | Backup-Container, `deploy/offsite-backup.example.sh` |
 
 **Löschbegehren (Art. 17)** während laufender Aufbewahrungspflicht: Sperrung statt Löschung (Art. 17 Abs. 3 lit. b), Patient wird informiert, Vorgang protokolliert.

@@ -11,9 +11,11 @@ import {
   CONSENT_KIND_LABEL,
   CONSENT_KINDS,
   deleteMonthsOf,
+  deletionSoon,
   emailConsentValid,
   isConsentKind,
   isExistingCustomerForRetention,
+  isSelfSubmitted,
   minDeleteMonths,
   NO_CONSENT_CONTACT_HINT,
   originLabel,
@@ -23,6 +25,7 @@ import {
   type ConsentChannel,
 } from "@/lib/vertrieb/dsgvo";
 import type { Lead } from "@/server/vertrieb";
+import { WERBUNG_UNBESTAETIGT } from "@/lib/kontakt/anfrage";
 import { isPlanId, PLANS } from "@/lib/plans";
 import { LEAD_STATUSES, SEQUENCE_STEPS, STATUS_LABEL, isLeadStatus } from "@/lib/vertrieb/constants";
 import { delayBefore } from "@/lib/vertrieb/eligibility";
@@ -56,8 +59,29 @@ function describe(e: TimelineEntry): { title: string; detail?: string | null; to
         ? { title: `Einwilligung ${e.meta.reason ? "entfernt" : "widerrufen"}${ch}`, detail: e.meta.reason ? String(e.meta.reason) : null }
         : { title: `Einwilligung dokumentiert${ch}`, detail: [e.meta?.kindLabel ? `Erteilungsweg: ${String(e.meta.kindLabel)}` : null, e.meta?.date ? `erteilt am ${dateDe(String(e.meta.date))}` : null, e.text].filter(Boolean).join(" · ") };
     }
+    case "inquiry": {
+      const m = e.meta ?? {};
+      const line = (label: string, v: unknown) => (typeof v === "string" && v ? `${label}: ${v}` : null);
+      return {
+        title: `Anfrage über das Kontaktformular${typeof m.wunschLabel === "string" ? `: ${m.wunschLabel}` : ""}`,
+        detail: [
+          line("Praxis laut Formular", m.praxis),
+          line("Ansprechperson", m.ansprechperson),
+          typeof m.telefon === "string" && m.telefon ? `${m.wunsch === "rueckruf" ? "Rückrufbitte unter" : "Telefon für Rückfragen zu dieser Anfrage"}: ${m.telefon} (keine Einwilligung in Werbeanrufe)` : null,
+          line("Behandler:innen", m.behandler),
+          line("Bisherige Software", m.software),
+          line("Kassenzulassung", m.kasse),
+          m.werbung ? WERBUNG_UNBESTAETIGT : null,
+          "Diese Anfrage ist keine Werbe-Einwilligung: nur beantworten (Art. 6 Abs. 1 lit. b DSGVO)",
+          e.text ? `Nachricht: ${e.text}` : null,
+        ].filter(Boolean).join("\n"),
+      };
+    }
     case "letter":
       return { title: "Erstbrief mit Datenschutzhinweis versendet", detail: e.meta?.date ? `am ${dateDe(`${String(e.meta.date)}T12:00:00Z`)}` : null };
+    default:
+      // unbekannte Art aus der Datenbank (z. B. von einer neueren Version geschrieben): Seite nicht abbrechen
+      return { title: "Weiterer Eintrag" };
   }
 }
 
@@ -77,6 +101,9 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
   const showPhone = phoneVisible({ ...lead, org });
   // Löschlauf schont jede zugeordnete Praxis (vorsichtig), die Telefon-Anzeige zählt nur sichere Treffer (streng)
   const customer = isExistingCustomerForRetention({ status: lead.status, stage });
+  // Löschung in weniger als 30 Tagen (nur, wenn sie wirklich ansteht): Eine neue Anfrage verlängert die Frist nicht
+  const deleteInDays = customer || anyConsentValid(lead) ? null : deletionSoon(lead.deleteAfter);
+  const inquired = timeline.some((e) => e.kind === "inquiry");
   const deadline = art14Deadline(lead.sourceRetrievedAt);
   const overdue = art14Overdue(lead, today);
   const { phone, ...leadWithoutPhone } = lead;
@@ -95,6 +122,12 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
           {!emailConsentValid(lead) || !phoneConsentValid(lead) ? (
             <p role="note" className="mb-4 rounded-xl border-2 border-accent bg-accent-soft px-4 py-3 text-sm font-semibold text-accent-soft-text">{NO_CONSENT_CONTACT_HINT}</p>
           ) : null}
+          {deleteInDays !== null ? (
+            <p role="note" className="mb-4 rounded-xl bg-warn-soft px-4 py-3 text-sm text-warn-soft-text">
+              <strong>Löschung steht an:</strong> Dieser Eintrag wird {deleteInDays === 0 ? "heute" : deleteInDays === 1 ? "morgen" : `in ${deleteInDays} Tagen`} ({dateDe(lead.deleteAfter)}) samt Verlauf automatisch gelöscht.
+              {inquired ? " Eine Anfrage über das Kontaktformular verlängert die Frist nicht – bitte vorher beantworten." : ""}
+            </p>
+          ) : null}
           <dl className="mb-4 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
             <dt className="text-muted">Herkunft</dt>
             <dd>{originLabel(lead.source, lead.sourceRetrievedAt)}</dd>
@@ -103,12 +136,14 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
               {customer
                 ? "entfällt (Bestandskunde)"
                 : anyConsentValid(lead)
-                  ? "entfällt, solange eine Einwilligung gilt (dann 24 Monate nach der letzten Antwort der Praxis)"
+                  ? "entfällt, solange eine Einwilligung gilt (dann 24 Monate nach der letzten Antwort oder Anfrage der Praxis)"
                   : `${dateDe(lead.deleteAfter)}${lead.deleteAfterLegacy ? " (Altbestand, Schonfrist)" : ""}`}
             </dd>
             <dt className="text-muted">Erstbrief</dt>
             <dd>
-              {lead.art14NoticeAt
+              {isSelfSubmitted(lead)
+                ? "entfällt (eigene Anfrage über das Kontaktformular, Datenschutzhinweis am Formular nach Art. 13 DSGVO)"
+                : lead.art14NoticeAt
                 ? `Datenschutzhinweis versendet am ${dateDe(`${lead.art14NoticeAt}T12:00:00Z`)}`
                 : deadline
                   ? <>Erstbrief bis {dateDe(`${deadline}T12:00:00Z`)}{overdue ? <> <Badge tone="warn">überfällig</Badge></> : null}</>

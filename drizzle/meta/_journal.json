@@ -507,6 +507,13 @@
       "breakpoints": true
     },
     {
+      "idx": 72,
+      "version": "7",
+      "when": 1795075179152,
+      "tag": "0072_kontakt_anfrage",
+      "breakpoints": true
+    },
+    {
       "idx": 73,
       "version": "7",
       "when": 1795076859152,

@@ -9,9 +9,9 @@ import { pageMeta } from "../_content/site";
 import { TrialButton } from "../_content/trial-cta";
 
 export const metadata = pageMeta({
-  title: "Funktionen: Terminplanung, Kasse und GKV",
+  title: "Funktionen: Terminplanung, Doku, Rechnungen, GKV-Verordnungen",
   description:
-    "Praxissoftware für Podologie mit Screenshots: Terminplanung mit Online-Buchung, Kasse mit Z-Bon, GKV-Verordnungen mit Prüfung, Doku am iPad, Hygiene.",
+    "Alle Funktionen von PodoHero mit Bildschirmfotos: Termine, Doku am iPad, GKV-Verordnungen, Rechnungen, Kassenbuch (TSE in Vorbereitung), Hygiene – mit Status.",
   path: "/funktionen",
 });
 
@@ -26,7 +26,7 @@ export default function FeaturesPage() {
     <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
       <JsonLd data={breadcrumbLd([{ name: "Funktionen", path: "/funktionen" }])} />
       <header className="max-w-3xl">
-        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Funktionen: Terminplanung, Kasse und GKV-Abrechnung für die Podologie</h1>
+        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Funktionen: Terminplanung, Doku, Rechnungen und GKV-Verordnungen für die Podologie</h1>
         <p className="mt-4 text-lg text-muted">
           Alles, was eine Podologie-Praxis im Alltag braucht – vom Behandlungsstuhl bis zur Abrechnung. Wir kennzeichnen ehrlich, was im
           Testmodus läuft und was noch in Vorbereitung ist. Häufige Fragen zur GKV-Abrechnung beantworten wir auf der{" "}

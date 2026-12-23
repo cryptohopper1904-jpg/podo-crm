@@ -57,7 +57,7 @@ export default async function PromoLandingPage({ params }: PageProps<"/aktion/[c
       <h1 className="mt-2 font-display text-4xl font-bold tracking-tight sm:text-5xl">PodoHero {span} kostenlos testen</h1>
       <p className="mt-4 text-lg text-muted">
         Mit dem Code <strong className="font-mono text-text">{offer.code}</strong> testen Sie die Praxissoftware für Podologie {span} lang
-        {offer.grantPlan ? ` im Umfang des Tarifs „${PLANS[offer.grantPlan].label}“` : " mit allen Funktionen"}
+        {offer.grantPlan ? ` im Umfang des Tarifs „${PLANS[offer.grantPlan].label}“` : " mit allen verfügbaren Funktionen zum Ausprobieren (Schnittstellen im Testmodus)"}
         {offer.trialDays > TRIAL_DAYS && !offer.grantPlan ? ` – statt der üblichen ${TRIAL_DAYS} Tage` : ""}.
       </p>
       <ul className="mt-8 flex flex-col gap-3">

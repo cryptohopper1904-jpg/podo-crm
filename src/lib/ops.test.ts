@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatLog, sanitizeFields, scrubText } from "./log";
+import { DrizzleQueryError } from "drizzle-orm";
+import { errorSummary, formatLog, sanitizeFields, scrubText } from "./log";
 import { buildErrorReport, parseSentryDsn, scrubRoute, sentryEnvelope } from "./error-report";
 import { evaluateMigrations, evaluateReadonlyExpiryCron, evaluateTimestamp, MAX_AGE_SECONDS, overallStatus, parseEpoch } from "./ops-health";
 
@@ -12,6 +13,13 @@ describe("Logs ohne Personendaten", () => {
   it("entfernt Postgres-Details und kürzt lange Meldungen", () => {
     expect(scrubText('Key (email)=(a@b.de) already exists')).toBe("Key (email)=([…]) already exists");
     expect(scrubText("x".repeat(1000)).length).toBeLessThanOrEqual(301);
+  });
+
+  it("Drizzle-Fehler: keine übergebenen Werte im Protokoll (alles ab „params:“ entfällt)", () => {
+    const e = new DrizzleQueryError("insert into sales_leads (name) values ($1, $2)", ["Podologie Muster", "Erika\nMuster"], new Error("duplicate key"));
+    expect(e.message).toContain("Podologie Muster"); // sonst prüft der Test nichts
+    expect(errorSummary(e).errorMessage).toBe("Failed query: insert into sales_leads (name) values ($1, $2)");
+    expect(formatLog("error", "kontakt.anfrage_fehlgeschlagen", { error: e })).not.toMatch(/Muster|Erika|params/);
   });
 
   it("schwärzt sensible Schlüssel, Objekte und reduziert Fehler", () => {

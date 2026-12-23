@@ -10,7 +10,7 @@ import { isStage, replyRate, STAGE_HINT, STAGE_LABEL, STAGES, stageLabel, type S
 import { requirePlatformAdmin } from "@/server/platform";
 import { getLeadSearch } from "@/server/lead-search";
 import { getSalesSettings, sendStats, settingsProblems } from "@/server/vertrieb";
-import { filterPipeline, leadSources, listCampaigns, loadPipeline, salesDashboard, stageCounts, type PipelineFilter, type PipelineItem } from "@/server/vertrieb-pipeline";
+import { filterPipeline, hasInquiry, leadSources, listCampaigns, loadPipeline, salesDashboard, stageCounts, type PipelineFilter, type PipelineItem } from "@/server/vertrieb-pipeline";
 import { runLeadSearchAction } from "./actions";
 import { LeadTable } from "./lead-table";
 
@@ -47,6 +47,7 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
     consent: sp.einwilligung === "mit" || sp.einwilligung === "ohne" ? sp.einwilligung : null,
     maxKm: /^\d{1,4}$/.test(str(sp.km)) ? Number(sp.km) : null,
     campaign: sp.kampagne === "ohne" || /^[0-9a-f-]{36}$/i.test(str(sp.kampagne)) ? str(sp.kampagne) : null,
+    inquiry: sp.anfragen === "1",
   };
   const board = sp.ansicht === "board";
   const [all, stats, settings, ls, campaigns] = await Promise.all([loadPipeline(), sendStats(), getSalesSettings(), getLeadSearch(), listCampaigns()]);
@@ -57,6 +58,8 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
   const leads = filter.stage ? withoutStage.filter((l) => l.stage === filter.stage) : withoutStage;
   const sources = leadSources(all);
   const rate = replyRate(dash.contacted, dash.replied);
+  // Anfragen über das Kontaktformular der Website (/kontakt): eigener Schnellfilter, auch für bestehende Leads anderer Quelle
+  const inquiries = all.filter(hasInquiry).length;
 
   const run = ls.lastRun;
   const searchLine = !ls.center
@@ -104,9 +107,23 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
         </span>
       </nav>
 
+      {inquiries ? (
+        <p className="text-sm">
+          <Link
+            href={hrefWith({}, { anfragen: filter.inquiry ? null : "1" })}
+            aria-current={filter.inquiry ? "page" : undefined}
+            className={cx("inline-flex min-h-10 items-center rounded-xl border px-3 py-2 font-semibold", filter.inquiry ? "border-primary bg-primary-soft text-primary-soft-text" : "border-border bg-surface hover:bg-surface-2")}
+          >
+            Anfragen über das Kontaktformular <span className="ml-1 tabular-nums">({inquiries})</span>
+          </Link>
+          <span className="ml-2 text-muted">Praxen, die sich über die Website gemeldet haben – auch bereits bekannte. Neueste Anfrage zuerst, der Wunsch steht im Verlauf des Eintrags.</span>
+        </p>
+      ) : null}
+
       <form className="flex flex-wrap items-end gap-2" role="search">
         {filter.stage ? <input type="hidden" name="stufe" value={filter.stage} /> : null}
         {board ? <input type="hidden" name="ansicht" value="board" /> : null}
+        {filter.inquiry ? <input type="hidden" name="anfragen" value="1" /> : null}
         <label className="flex flex-col gap-1 text-sm font-medium">
           Suche
           <input name="q" defaultValue={filter.q ?? ""} placeholder="Name, E-Mail, Ort, PLZ" className="h-10 w-56 rounded-xl border border-border bg-surface px-3 text-sm" />
@@ -201,6 +218,7 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
             stage: l.stage,
             stageLabel: stageLabel(l.stage, l.step),
             campaignName: l.campaignName,
+            inquiryAt: l.lastInquiryAt ? dateDe(l.lastInquiryAt) : null,
             consent: emailConsentValid(l),
             consentPhone: phoneConsentValid(l),
             art14OverdueSince: art14Overdue(l, today) ? dateDe(`${art14Deadline(l.sourceRetrievedAt)}T12:00:00Z`) : null,

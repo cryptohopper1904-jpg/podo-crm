@@ -20,8 +20,9 @@ export async function generateMetadata({ params }: PageProps<"/vergleich/[anbiet
   const c = competitorBySlug((await params).anbieter);
   if (!c) return {};
   return pageMeta({
-    title: `PodoHero und ${c.name} im Vergleich`,
-    description: `PodoHero und ${c.name} sachlich gegenübergestellt: Zielgruppe, Dokumentation, Abrechnung, TI, Kasse, Hygiene, Einstieg – mit Quellen von der Herstellerwebsite (Stand ${COMPARISON_STAND}).`,
+    title: `PodoHero oder ${c.name}? Vergleich mit Quellen`,
+    absolute: true,
+    description: `PodoHero und ${c.name} im Vergleich: Abrechnung, Dokumentation, TI, Kasse, Hygiene und Einstieg – mit Quellen der Herstellerwebsite, Stand ${COMPARISON_STAND}.`,
     path: `/vergleich/${c.slug}`,
   });
 }
@@ -48,6 +49,7 @@ export default async function CompetitorPage({ params }: PageProps<"/vergleich/[
     { name: `PodoHero und ${c.name}`, path: `/vergleich/${c.slug}` },
   ];
   const faq = faqFor(c);
+  const others = COMPETITORS.filter((o) => o.slug !== c.slug);
   return (
     <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
       <JsonLd data={[breadcrumbLd(trail), faqLd(faq)]} />
@@ -110,6 +112,9 @@ export default async function CompetitorPage({ params }: PageProps<"/vergleich/[
           <ul className="mt-3 list-disc space-y-2 pl-5 text-[15px]">
             {c.podoDifferent.map((s) => <li key={s}>{s}</li>)}
           </ul>
+          <p className="mt-3 text-sm text-muted">
+            Die Liste beschreibt PodoHero. Sie sagt nichts darüber aus, ob {c.name} diese Funktionen ebenfalls bietet.
+          </p>
           <Link href="/funktionen" className="mt-4 inline-block text-sm font-semibold text-primary hover:underline">Alle Funktionen mit Screenshots</Link>
         </section>
       </div>
@@ -131,6 +136,26 @@ export default async function CompetitorPage({ params }: PageProps<"/vergleich/[
           <LinkButton href="/wechseln" variant="secondary" className="h-12 px-6 text-base">So gelingt der Wechsel</LinkButton>
         </div>
       </section>
+
+      {others.length ? (
+        <nav aria-labelledby="weitere-vergleiche" className="mt-12">
+          <h2 id="weitere-vergleiche" className="font-display text-xl font-semibold">Weitere Vergleiche</h2>
+          <ul className="mt-3 flex flex-wrap gap-3">
+            {others.map((o) => (
+              <li key={o.slug}>
+                <Link href={`/vergleich/${o.slug}`} className="inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-4 font-semibold hover:border-primary hover:text-primary">
+                  PodoHero und {o.name}
+                </Link>
+              </li>
+            ))}
+            <li>
+              <Link href="/vergleich" className="inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-4 font-semibold hover:border-primary hover:text-primary">
+                Alle Vergleiche und Kriterien
+              </Link>
+            </li>
+          </ul>
+        </nav>
+      ) : null}
 
       <section aria-labelledby="quellen" className="mt-12">
         <h2 id="quellen" className="font-display text-xl font-semibold">Quellen</h2>

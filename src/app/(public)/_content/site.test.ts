@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absoluteUrl, pageMeta, publicSiteMetadata, signupOpen, siteIndexable, siteUrl, trialRequestHref } from "./site";
+import { absoluteUrl, contactEmail, pageMeta, publicSiteMetadata, signupOpen, siteIndexable, siteUrl, trialRequestHref } from "./site";
 
 /** Canonical/Open Graph/robots der öffentlichen Website kommen zur Laufzeit aus PUBLIC_URL und PUBLIC_SITE_INDEX. */
 describe("Website: Basis-URL und Indexierung", () => {
@@ -32,12 +32,15 @@ describe("Website: Testangebot nur bei offener Registrierung (Rechtsprüfung R1)
     expect(signupOpen({})).toBe(false);
     expect(signupOpen({ ALLOW_SIGNUP: "1" })).toBe(false);
   });
-  it("Testzugang anfragen: mailto nur mit gültiger PUBLIC_CONTACT_EMAIL, sonst Impressum", () => {
-    expect(trialRequestHref({ PUBLIC_CONTACT_EMAIL: "info@podo.example" })).toBe("mailto:info@podo.example?subject=Testzugang%20PodoHero");
-    expect(trialRequestHref({ PUBLIC_CONTACT_EMAIL: "kein mail" })).toBe("/impressum");
-    expect(trialRequestHref({})).toBe("/impressum");
-    // kein Einschleusen weiterer mailto-Header über einen Tippfehler in der Variable
-    expect(trialRequestHref({ PUBLIC_CONTACT_EMAIL: "info@podo.example?bcc=x@y.de" })).toBe("/impressum");
+  it("Testzugang anfragen führt auf das Kontaktformular (kein mailto, nicht mehr das Impressum)", () => {
+    expect(trialRequestHref()).toBe("/kontakt");
+  });
+  it("zusätzliche Kontaktadresse nur mit gültiger PUBLIC_CONTACT_EMAIL", () => {
+    expect(contactEmail({ PUBLIC_CONTACT_EMAIL: "info@podo.example" })).toBe("info@podo.example");
+    expect(contactEmail({ PUBLIC_CONTACT_EMAIL: "kein mail" })).toBeNull();
+    expect(contactEmail({})).toBeNull();
+    // kein Einschleusen weiterer mailto-Kopfzeilen über einen Tippfehler in der Variable
+    expect(contactEmail({ PUBLIC_CONTACT_EMAIL: "info@podo.example?bcc=x@y.de" })).toBeNull();
   });
 });
 

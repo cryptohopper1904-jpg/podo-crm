@@ -5,7 +5,8 @@ import { trademarkNotice } from "@/lib/pwa/app-meta";
 import { TrialButton } from "../_content/trial-cta";
 
 export const metadata = pageMeta({
-  title: "PodoHero als App",
+  title: "PodoHero als App installieren – iPad, iPhone, Android",
+  absolute: true,
   description: "PodoHero auf iPhone, iPad, Android-Tablet oder Computer als App installieren – ohne App Store, direkt aus dem Browser.",
   path: "/app",
 });
