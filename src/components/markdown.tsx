@@ -1,3 +1,4 @@
+import { ScrollArea } from "@/components/scroll-area";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { type Block, type Inline, parseMarkdown } from "@/lib/markdown";
@@ -43,10 +44,10 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
     switch (b.type) {
       case "heading": {
         const content = renderInline(b.children);
-        if (b.level === 1) return <h1 key={i} id={b.id} className="mb-4 scroll-mt-24 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{content}</h1>;
-        if (b.level === 2) return <h2 key={i} id={b.id} className="mb-3 mt-10 scroll-mt-24 font-display text-2xl font-semibold">{content}</h2>;
-        if (b.level === 3) return <h3 key={i} id={b.id} className="mb-2 mt-6 scroll-mt-24 text-lg font-semibold">{content}</h3>;
-        return <h4 key={i} id={b.id} className="mb-2 mt-4 scroll-mt-24 font-semibold">{content}</h4>;
+        if (b.level === 1) return <h1 key={i} id={b.id} className="mb-4 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{content}</h1>;
+        if (b.level === 2) return <h2 key={i} id={b.id} className="mb-3 mt-10 font-display text-2xl font-semibold">{content}</h2>;
+        if (b.level === 3) return <h3 key={i} id={b.id} className="mb-2 mt-6 text-lg font-semibold">{content}</h3>;
+        return <h4 key={i} id={b.id} className="mb-2 mt-4 font-semibold">{content}</h4>;
       }
       case "paragraph":
         return <p key={i} className="mb-4 leading-relaxed">{renderInline(b.children)}</p>;
@@ -66,7 +67,7 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
         );
       case "table":
         return (
-          <div key={i} className="mb-6 overflow-x-auto rounded-[var(--radius-card)] border border-border bg-surface">
+          <ScrollArea key={i} label="Tabelle" className="mb-6 rounded-[var(--radius-card)] border border-border bg-surface">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr>{b.head.map((c, j) => <th key={j} scope="col" className="bg-surface-2 px-4 py-2.5 font-semibold">{renderInline(c)}</th>)}</tr>
@@ -77,7 +78,7 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollArea>
         );
       case "hr":
         return <hr key={i} className="my-8 border-border" />;

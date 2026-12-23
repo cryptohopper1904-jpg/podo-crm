@@ -34,7 +34,7 @@ export default async function OrderListPage() {
             <section key={supplier} className="break-inside-avoid">
               <h3 className="mb-2 text-lg font-semibold">{supplier}</h3>
               <Table label="Bestellliste">
-                <thead><tr><th>Artikel</th><th className="text-right">Bestand</th><th className="text-right">Mindest</th><th className="text-right">Vorschlag</th><th>Bestell-Link</th></tr></thead>
+                <thead><tr><th scope="col">Artikel</th><th scope="col" className="text-right">Bestand</th><th scope="col" className="text-right">Mindest</th><th scope="col" className="text-right">Vorschlag</th><th scope="col">Bestell-Link</th></tr></thead>
                 <tbody>
                   {list.map((m) => {
                     const url = safeHttpUrl(m.orderUrl);

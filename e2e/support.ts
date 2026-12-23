@@ -1,12 +1,17 @@
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import type { Page } from "@playwright/test";
 import { totpCode } from "../src/lib/auth/totp";
 
 /** Demo-Zugang anmelden inkl. Pflicht-2FA-Einrichtung (setzt die 2FA vorher zurück). Endet auf /heute. */
 export async function loginDemoWithFreshTotp(page: Page): Promise<void> {
   await resetDemoTotp();
+  await loginAndSetupTotp(page, DEMO_EMAIL);
+}
+
+/** Anmelden (Demo-Passwort) mit Ersteinrichtung der 2FA; die Person darf noch keine 2FA haben. Endet auf /heute. */
+export async function loginAndSetupTotp(page: Page, email: string): Promise<void> {
   await page.goto("/login");
-  await page.getByLabel("E-Mail", { exact: true }).fill(DEMO_EMAIL);
+  await page.getByLabel("E-Mail", { exact: true }).fill(email);
   await page.getByLabel("Passwort", { exact: true }).fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Anmelden" }).click();
   await page.waitForURL(/\/login\/2fa-einrichten/);
@@ -37,6 +42,50 @@ export async function resetDemoTotp(): Promise<void> {
   } finally {
     await pool.end();
   }
+}
+
+export type OwnPractice = { org: string; user: string; email: string; asOrg: <T>(fn: (c: PoolClient) => Promise<T>) => Promise<T>; end: () => Promise<void> };
+
+/**
+ * Eigene, leere Praxis mit Inhaber:in (Stammdaten, Einwilligungen und Passwort wie die Demo-Praxis) – für Abläufe, die
+ * sich nicht zurücknehmen lassen (Tagesabschluss) oder feste Zahlen brauchen. Jeder Lauf legt eine neue an, damit
+ * Wiederholungen und andere Testdateien nichts voneinander sehen.
+ */
+export async function createOwnPractice(): Promise<OwnPractice> {
+  const pool = new Pool({ connectionString: dbUrl(), max: 2 });
+  const sfx = Math.random().toString(36).slice(2, 10);
+  const email = `e2e-${sfx}@example.org`;
+  const demo = "(select m.organization_id from memberships m join users u on u.id = m.user_id where u.email = $1 order by m.created_at limit 1)";
+  const org = (
+    await pool.query(
+      `insert into organizations (name, slug, legal_name, street, zip, city, phone, email, tax_number, iban, state, settings, plan, subscription_status, trial_ends_at)
+       select 'E2E Praxis', $2, legal_name, street, zip, city, phone, email, tax_number, iban, state, settings, 'trial', 'trialing', now() + interval '20 days' from organizations where id = ${demo} returning id`,
+      [DEMO_EMAIL, `e2e-${sfx}`],
+    )
+  ).rows[0].id as string;
+  const user = (await pool.query("insert into users (email, name, password_hash) select $2, 'Eva Test', password_hash from users where email = $1 returning id", [DEMO_EMAIL, email])).rows[0].id as string;
+  await pool.query("insert into memberships (organization_id, user_id, role) values ($1, $2, 'owner')", [org, user]);
+  return {
+    org,
+    user,
+    email,
+    async asOrg(fn) {
+      const c = await pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("select set_config('app.org_id', $1, true)", [org]);
+        const r = await fn(c);
+        await c.query("commit");
+        return r;
+      } catch (e) {
+        await c.query("rollback").catch(() => undefined);
+        throw e;
+      } finally {
+        c.release();
+      }
+    },
+    end: () => pool.end(),
+  };
 }
 
 /** Slug der Demo-Praxis (scripts/seed-demo.ts erzeugt ihn zufällig) – organizations hat keine RLS. */

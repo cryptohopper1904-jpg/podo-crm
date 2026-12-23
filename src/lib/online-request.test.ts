@@ -143,3 +143,14 @@ describe("AVV-Banner: Neuerungen je bisheriger Version (Recht R-1)", () => {
     expect(RETENTION_MIN_AVV).toBe("0.3");
   });
 });
+
+describe("Telefonnummer der Online-Anfrage (Mobil oder Festnetz)", () => {
+  it("lässt Festnetz, Mobil und internationale Schreibweisen zu", async () => {
+    const { isPlausiblePhone } = await import("./online-request");
+    for (const ok of ["030 1234567", "0151 7654321", "+49 30 123456-7", "(089) 12 34 56", "04321/9876", "0221.123456"]) expect(isPlausiblePhone(ok), ok).toBe(true);
+  });
+  it("lehnt Text, zu kurze und zu lange Nummern ab", async () => {
+    const { isPlausiblePhone } = await import("./online-request");
+    for (const bad of ["", "12345", "ruf mich an", "030 1234567 abends", "1234567890123456", "030 1234567\n0900 1234567", "030\t1234567", "030\r\n1234567", "030\u00a01234567", "++49 30 1234567"]) expect(isPlausiblePhone(bad), bad).toBe(false);
+  });
+});

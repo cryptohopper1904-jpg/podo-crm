@@ -156,6 +156,53 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await mod.runRemindersForOrg({ id: org, name: "Testpraxis Fuß", phone: null, settings }, new Date(), { getPort: async () => port() })).toMatchObject({ planned: 0, sent: 0 });
   });
 
+  it("zurückgestellte Erinnerung scheitert später an einem anderen Fehler: weitere Versuche bis 3 Stunden vor dem Termin, nie doppelt, „unklar“ nie", async () => {
+    const { MailRelayLimitError } = await import("./mail");
+    const settings = { reminders: { r24: true } };
+    const org = await f.org({ settings });
+    const p = await f.patient(org, { email: "spaet@example.org" });
+    await f.consent(org, p, "email_reminders");
+    const now = new Date();
+    const start = new Date(now.getTime() + 24 * 3600_000);
+    await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned')", [org, p, start, new Date(start.getTime() + 30 * 60_000)]));
+    const o = { id: org, name: "Testpraxis Fuß", phone: null, settings };
+    let tries = 0;
+    const run = (hoursBefore: number, error?: Error) =>
+      mod.runRemindersForOrg(o, new Date(start.getTime() - hoursBefore * 3600_000), {
+        getPort: async () => ({ ...port(), provider: "email_imap", send: async (m) => {
+          tries++;
+          if (error) throw error;
+          return port().send(m);
+        } }),
+      });
+    const row = async () => (await mod.reminderLogFor(org))[0].log;
+    const set = (sql: string) => f.asOrg(org, (c) => c.query(`update reminder_log set ${sql} where organization_id = $1`, [org]));
+    expect(await run(24, new MailRelayLimitError("appointment_reminder"))).toMatchObject({ deferred: 1 });
+    await backdate(org, 15);
+    expect(await run(10, new Error("Anmeldung abgelehnt"))).toMatchObject({ failed: 1 });
+    expect(await row()).toMatchObject({ status: "failed", attempts: 1 });
+    // Wartezeit gilt weiter; danach neuer Versuch, genau eine Nachricht
+    expect(await run(10)).toMatchObject({ sent: 0, duplicates: 1 });
+    await backdate(org, 15);
+    expect(await run(2)).toMatchObject({ planned: 0, sent: 0 });
+    expect(await run(9)).toMatchObject({ sent: 1 });
+    expect(await row()).toMatchObject({ status: "sent", attempts: 2 });
+    await backdate(org, 60);
+    expect(await run(8)).toMatchObject({ planned: 0, sent: 0 });
+    // Ausgang unklar bzw. Versuche aufgebraucht: kein weiterer Versuch
+    const before = tries;
+    await set("status = 'unclear', attempts = 1");
+    expect(await run(8)).toMatchObject({ planned: 0, sent: 0 });
+    await set("status = 'failed', attempts = 3");
+    expect(await run(8)).toMatchObject({ planned: 0, sent: 0 });
+    expect(tries).toBe(before);
+    // Absturz zwischen Reservierung und Übergabe: „in Versand“ wird erst nach 30 Minuten übernommen
+    await set("status = 'pending', attempts = 1, at = now() - interval '20 minutes'");
+    expect(await run(8)).toMatchObject({ sent: 0 });
+    await backdate(org, 20);
+    expect(await run(8)).toMatchObject({ sent: 1 });
+  });
+
   it("nach drei Fehlversuchen ist Schluss; hängengebliebenes „in Versand“ wird nach 30 Minuten übernommen (L-3)", async () => {
     const org = await f.org();
     const p = await f.patient(org, { phoneMobile: "+49 170 3333334" });

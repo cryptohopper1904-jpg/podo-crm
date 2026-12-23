@@ -32,7 +32,7 @@ export default async function StatsGkvPage(props: PageProps<"/auswertung/kasse">
   const ds = s.deductionSummary;
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader title="Auswertung" subtitle="Abrechnungsvolumen Kasse (GKV) vs. privat im Zeitraum" />
       <StatsTabs active="kasse" statsQuery={periodQuery(period)} year={yearOfPeriod(period)} />
       <StatsFilter action="/auswertung/kasse" period={period} />

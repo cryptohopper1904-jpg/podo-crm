@@ -13,7 +13,7 @@ export default async function CareHomesPage() {
   const auth = await requireAuth("patients.read");
   const homes = await listCareHomes(auth);
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <PageHeader title="Pflegeheime" subtitle="Viele Bewohner:innen an einem Ort – Besuchstag, Listen-Doku, Sammelrechnung" />
       <div className="flex flex-wrap gap-6">
         <div className="min-w-0 flex-[2_1_480px]">
@@ -21,7 +21,7 @@ export default async function CareHomesPage() {
             <Empty title="Noch keine Pflegeheime">Lege rechts eine Einrichtung an und ordne dann die Bewohner:innen zu.</Empty>
           ) : (
             <Table>
-              <thead><tr><th>Einrichtung</th><th>Ort</th><th>Bewohner:innen</th><th><span className="sr-only">Aktionen</span></th></tr></thead>
+              <thead><tr><th scope="col">Einrichtung</th><th scope="col">Ort</th><th scope="col">Bewohner:innen</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
               <tbody>
                 {homes.map((h) => (
                   <tr key={h.id}>

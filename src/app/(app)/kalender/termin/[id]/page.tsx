@@ -57,7 +57,7 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
   const showSlip = !!patient && auth.can("patients.read") && isUpcomingAppointment(a);
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="max-w-4xl">
       <header className="mb-6 flex flex-wrap items-end gap-3">
         <div className={pageTitleBox}>
           <BackLink {...termBack(backHref(`/kalender?datum=${date}`, von, TERM_PARENTS))} />
@@ -85,7 +85,7 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
           {showDoc && patient ? (
             <>
               <LinkButton href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`}>
-                <NotebookPen size={18} aria-hidden /> Doku
+                <NotebookPen size={18} aria-hidden /> Dokumentieren
               </LinkButton>
               <LinkButton variant="secondary" href={`/kunden/${patient.id}/anamnese/bogen?termin=${a.id}`} title="Anamnesebogen am iPad – Datum und Name sind vorausgefüllt">
                 <ClipboardList size={18} aria-hidden /> Anamnese

@@ -210,7 +210,7 @@ export default async function CalendarPage(props: PageProps<"/kalender">) {
 
   return (
     <NewAppointmentHost enabled={canWrite} fallbackDate={day}>
-      <div className="mx-auto max-w-6xl max-sm:pb-20">
+      <div className="max-w-7xl max-sm:pb-20">
         <CalendarHeader
           title={fullTitle}
           shortTitle={shortCalendarTitle(view, day)}
@@ -232,6 +232,7 @@ export default async function CalendarPage(props: PageProps<"/kalender">) {
               ? (place) => <RasterSelect slot={calendarSlotOf(session?.user.prefs)} editable back={`/kalender?ansicht=${view}&datum=${day}${optKeep}`} wide={place === "menu"} switchToFull />
               : null
           }
+          waitlistHref={auth.can("appointments.write") ? "/kalender/warteliste" : null}
           blockHref={canCreateBlocks(auth) ? `/kalender/sperrzeit/neu?datum=${day}` : null}
           newHref={canWrite ? `/kalender/neu?datum=${day}` : null}
         />
@@ -378,7 +379,7 @@ async function FullPage({
 
   return (
     <NewAppointmentHost enabled={canWrite} fallbackDate={day}>
-      <div className="mx-auto max-w-7xl max-sm:pb-20">
+      <div className="max-w-7xl max-sm:pb-20">
         <ViewportDefault narrow={narrow} explicitView={typeof sp.ansicht === "string"} />
         <CalendarHeader
           title={title}
@@ -394,6 +395,7 @@ async function FullPage({
           modeSwitch={(place) => <ModeSwitch mode="full" day={day} ansicht={view} persist={persist} optKeep={optKeep} wide={place === "menu"} />}
           panel={(place) => panel(view, place)}
           raster={view === "monat" ? null : (place) => <RasterSelect slot={slot} editable={canSetCalendarSlot(auth)} back={calHref({})} wide={place === "menu"} />}
+          waitlistHref={auth.can("appointments.write") ? "/kalender/warteliste" : null}
           blockHref={canCreateBlocks(auth) ? `/kalender/sperrzeit/neu?datum=${day}` : null}
           newHref={canWrite ? `/kalender/neu?datum=${day}` : null}
         />

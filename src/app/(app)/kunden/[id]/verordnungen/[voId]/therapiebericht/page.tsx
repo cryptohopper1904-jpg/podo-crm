@@ -32,7 +32,7 @@ export default async function TherapyReportPage(props: PageProps<"/kunden/[id]/v
     ["Weitere Angaben", r?.notes],
   ];
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href={`/kunden/${id}/verordnungen`} label={`Verordnungen ${fullName(data.p)}`} />

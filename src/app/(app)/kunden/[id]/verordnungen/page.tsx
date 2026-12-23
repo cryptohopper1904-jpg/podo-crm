@@ -25,6 +25,7 @@ import { FollowUpRequestForm } from "./follow-up-form";
 import { followUpExpectedAction } from "./actions";
 import { downloadAllowed } from "@/lib/auth/access";
 import { GkvBillingSection } from "./gkv-billing-section";
+import { PrescriptionSteps } from "@/components/prescription-steps";
 
 export const metadata = { title: "Verordnungen" };
 
@@ -109,7 +110,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
   const hints = typeof sp.hinweise === "string" ? sp.hinweise.split("\n").filter(Boolean).slice(0, 5) : [];
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href={`/kunden/${id}`} label={`Akte ${fullName(data.patient)}`} />
@@ -141,7 +142,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
         <section className="mb-8">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-display text-xl font-semibold">{editing ? "Verordnung bearbeiten" : "Neue Verordnung"}</h2>
-            <Link href={`/kunden/${id}/verordnungen`} className="text-sm font-semibold text-primary">Abbrechen</Link>
+            <Link href={`/kunden/${id}/verordnungen`} className="touch-target text-sm font-semibold text-primary">Abbrechen</Link>
           </div>
           <PrescriptionForm
             patientId={id}
@@ -169,13 +170,14 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                 <CardTitle
                   action={
                     <span className="flex items-center gap-2">
-                      <TrafficLight light={ev.light} />
+                      <TrafficLight light={ev.light} showLabel />
                       <Badge tone={vo.status === "billing_ready" ? "info" : vo.status === "active" || vo.status === "open" ? "primary" : "neutral"}>{STATUS_LABEL[vo.status as PrescriptionStatus] ?? vo.status}</Badge>
                     </span>
                   }
                 >
                   {group?.label ?? vo.diagnosisGroup} · {dateDe(vo.issuedAt)}
                 </CardTitle>
+                <PrescriptionSteps status={vo.status} detail={vo.status === "active" ? `${ev.unitsUsed} von ${vo.units}` : undefined} className="mb-4 max-w-xs" />
                 <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                   <div><dt className="text-muted">Einheiten</dt><dd className="font-semibold tabular-nums">{ev.unitsUsed} von {vo.units} erbracht · {ev.unitsRemaining} offen</dd></div>
                   <div><dt className="text-muted">Beginn spätestens</dt><dd className="font-semibold">{dateDe(ev.startBy)}{vo.urgent ? " (dringlich)" : ""}</dd></div>
@@ -308,7 +310,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
           })}
         </div>
       )}
-      <p className="mt-6 text-xs text-muted">Regelwerk {RULES_VERSION} (Quellen und Stand: docs/GKV.md). Einheiten werden über die Behandlungsdoku gezählt (Feld „Verordnung“).</p>
+      <p className="mt-6 text-xs text-muted">Fristen und Pflichtangaben werden nach dem hinterlegten Regelwerk geprüft (Version {RULES_VERSION}). Einheiten werden über die Behandlungsdoku gezählt (Feld „Verordnung“).</p>
     </div>
   );
 }

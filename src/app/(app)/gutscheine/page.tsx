@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { Badge, Empty, LinkButton, PageHeader, Stat, Table } from "@/components/ui";
+import { Badge, Empty, LinkButton, PageHeader, SearchInput, Stat, Table } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { dateDe, money } from "@/lib/format";
 import { listVouchers } from "@/server/vouchers";
@@ -16,7 +16,7 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
   const { rows, totals } = await listVouchers(auth, { q, filter });
   const from = returnPath("/gutscheine", { q, filter: filter === "active" ? "" : filter }); // Rücksprung aus dem Gutschein
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Gutscheine"
         subtitle={`${totals.count} ausgestellt`}
@@ -28,14 +28,9 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
       </div>
       <form className="mb-4 flex flex-wrap items-center gap-2">
         <input type="hidden" name="filter" value={filter} />
-        <label className="sr-only" htmlFor="search">Code suchen</label>
-        <input
-          id="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Code, z. B. G2026-0001"
-          className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-surface px-3.5 text-[15px] placeholder:text-muted focus:border-primary focus:outline-none sm:max-w-sm"
-        />
+        <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
+          <SearchInput name="q" defaultValue={q} label="Code suchen" placeholder="Code, z. B. G2026-0001" />
+        </div>
         {[
           { key: "active", label: "Mit Guthaben" },
           { key: "all", label: "Alle" },
@@ -56,13 +51,13 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
         <Table>
           <thead>
             <tr>
-              <th>Code</th>
-              <th>Ausgestellt</th>
-              <th>Gültig bis</th>
-              <th>Art</th>
-              <th className="text-right">Wert</th>
-              <th className="text-right">Restguthaben</th>
-              <th>Status</th>
+              <th scope="col">Code</th>
+              <th scope="col">Ausgestellt</th>
+              <th scope="col">Gültig bis</th>
+              <th scope="col">Art</th>
+              <th scope="col" className="text-right">Wert</th>
+              <th scope="col" className="text-right">Restguthaben</th>
+              <th scope="col">Status</th>
             </tr>
           </thead>
           <tbody>

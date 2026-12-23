@@ -5,11 +5,15 @@ import type { NavKey } from "./nav";
  * Sie blendet nur aus, was in der linken Navigation und auf der Startseite „Heute“ angezeigt wird:
  * Rechte und Tarif-/Praxis-Schalter bleiben unberührt, ausgeblendete Bereiche sind weiter per Link
  * („Mehr“ unten in der Navigation, /bereiche) und per URL erreichbar.
- * Standard ist „Komplex“ = alles wie bisher.
+ * Konten ohne gespeicherte Wahl (alle bisherigen) sehen „Komplex“ = alles wie bisher (DEFAULT_VIEW_LEVEL).
+ * Neu registrierte Praxen starten mit „Einfach“ (NEW_PRACTICE_VIEW_LEVEL, wird bei der Registrierung gespeichert) und
+ * wählen im Einrichtungsassistenten, wie viel sie sehen möchten.
  */
 export const VIEW_LEVELS = ["einfach", "kompakt", "komplex"] as const;
 export type ViewLevel = (typeof VIEW_LEVELS)[number];
 export const DEFAULT_VIEW_LEVEL: ViewLevel = "komplex";
+/** Start-Ansicht der Inhaber:in einer neu registrierten Praxis */
+export const NEW_PRACTICE_VIEW_LEVEL: ViewLevel = "einfach";
 
 export const VIEW_LEVEL_LABELS: Record<ViewLevel, string> = {
   einfach: "Einfach",

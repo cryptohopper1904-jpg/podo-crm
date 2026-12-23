@@ -2,7 +2,7 @@
 
 import { keepValues } from "@/lib/forms";
 import { useActionState } from "react";
-import { Badge, Button, FormError, FormSuccess, Table } from "@/components/ui";
+import { Badge, Button, FormError, FormSuccess, Table, Field } from "@/components/ui";
 import { money } from "@/lib/format";
 import type { DoctolibImportState, ExcelImportState } from "./actions";
 
@@ -22,13 +22,15 @@ export function ExcelImportForm({ action }: { action: (s: ExcelImportState, f: F
     <form onSubmit={keepValues(run)} className="flex flex-col gap-4">
       <FormError message={state?.error} revealKey={state} />
       <FormSuccess message={state?.ok} />
-      <input
-        type="file"
-        name="file"
-        required
-        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        className="text-sm file:mr-3 file:h-11 file:rounded-xl file:border file:border-border file:bg-surface file:px-4 file:font-semibold"
-      />
+      <Field label="Excel-Datei (.xlsx)">
+        <input
+          type="file"
+          name="file"
+          required
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          className="text-sm file:mr-3 file:h-11 file:rounded-xl file:border file:border-border-input file:bg-surface file:px-4 file:font-semibold"
+        />
+      </Field>
       {state?.previewToken ? <input type="hidden" name="previewToken" value={state.previewToken} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" name="intent" value="preview" variant="secondary" disabled={pending}>{pending ? "…" : "Prüfen (Vorschau)"}</Button>
@@ -39,7 +41,7 @@ export function ExcelImportForm({ action }: { action: (s: ExcelImportState, f: F
         <div className="flex flex-col gap-4">
           <p className="text-sm text-muted">Vorschau für <strong>{state?.fileName}</strong> – noch nichts gespeichert. Summe aller Rechnungen: {money(p.invoicesTotalCents)}.</p>
           <Table label="Import-Vorschau">
-            <thead><tr><th>Blatt</th><th>Zeilen</th><th>Übernommen</th><th>Leer</th><th>Fehlerhaft</th></tr></thead>
+            <thead><tr><th scope="col">Blatt</th><th scope="col">Zeilen</th><th scope="col">Übernommen</th><th scope="col">Leer</th><th scope="col">Fehlerhaft</th></tr></thead>
             <tbody>
               {Object.entries(p.counts).map(([sheet, c]) => (
                 <tr key={sheet}>
@@ -100,7 +102,9 @@ export function DoctolibImportForm({ action }: { action: (s: DoctolibImportState
     <form onSubmit={keepValues(run)} className="flex flex-col gap-4">
       <FormError message={state?.error} revealKey={state} />
       <FormSuccess message={state?.ok} />
-      <input type="file" name="file" required accept=".csv,text/csv" className="text-sm file:mr-3 file:h-11 file:rounded-xl file:border file:border-border file:bg-surface file:px-4 file:font-semibold" />
+      <Field label="CSV-Datei (Doctolib-Export)">
+        <input type="file" name="file" required accept=".csv,text/csv" className="text-sm file:mr-3 file:h-11 file:rounded-xl file:border file:border-border-input file:bg-surface file:px-4 file:font-semibold" />
+      </Field>
       {state?.previewToken ? <input type="hidden" name="previewToken" value={state.previewToken} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" name="intent" value="preview" variant="secondary" disabled={pending}>{pending ? "…" : "Prüfen (Vorschau)"}</Button>

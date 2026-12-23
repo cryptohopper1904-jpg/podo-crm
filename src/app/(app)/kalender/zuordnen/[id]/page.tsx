@@ -34,7 +34,7 @@ export default async function AssignFeedAppointmentPage(props: PageProps<"/kalen
   if (!data) notFound();
   const { a } = data;
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader title="Patient:in zuordnen" subtitle={`aus Kalender-Abo „${data.feedLabel}“`} back={{ href: `/kalender?datum=${berlinDateIso(a.startsAt)}`, label: "Kalender" }} />
       <Card className="mb-4">
         <CardTitle>{a.title ?? "(ohne Titel)"}</CardTitle>

@@ -26,7 +26,7 @@ export default async function StockPage() {
         <Empty title="Noch keine Produkte mit Bestandsführung">Beim Produkt „Bestand führen“ anhaken oder einen Wareneingang buchen.</Empty>
       ) : (
         <Table>
-          <thead><tr><th>Produkt</th><th className="text-right">Bestand</th><th className="text-right">Mindest</th><th>Lieferant</th><th></th></tr></thead>
+          <thead><tr><th scope="col">Produkt</th><th scope="col" className="text-right">Bestand</th><th scope="col" className="text-right">Mindest</th><th scope="col">Lieferant</th><th scope="col"></th></tr></thead>
           <tbody>
             {rows.map((p) => (
               <tr key={p.id}>
@@ -39,7 +39,7 @@ export default async function StockPage() {
                 <td className="text-sm">{p.supplierName ?? "–"}</td>
                 <td>
                   {isBelowMinimum(p) ? <Badge tone="warn">nachbestellen</Badge> : null}{" "}
-                  <Link href={`/produkte/${p.id}`} className="text-sm font-semibold text-primary">Details</Link>
+                  <Link href={`/produkte/${p.id}`} className="touch-target text-sm font-semibold text-primary">Details</Link>
                 </td>
               </tr>
             ))}

@@ -21,7 +21,7 @@ export default async function CareHomePage(props: PageProps<"/pflegeheime/[id]">
   const { home, residents, candidates } = data;
   const canWrite = auth.can("patients.write");
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href="/pflegeheime" label="Pflegeheime" />
@@ -42,7 +42,7 @@ export default async function CareHomePage(props: PageProps<"/pflegeheime/[id]">
               <Empty title="Noch niemand zugeordnet" />
             ) : (
               <Table>
-                <thead><tr><th>Name</th><th>Geburtsdatum</th><th>Risiken</th><th>Rechnung an</th>{canWrite ? <th><span className="sr-only">Aktionen</span></th> : null}</tr></thead>
+                <thead><tr><th scope="col">Name</th><th scope="col">Geburtsdatum</th><th scope="col">Risiken</th><th scope="col">Rechnung an</th>{canWrite ? <th scope="col"><span className="sr-only">Aktionen</span></th> : null}</tr></thead>
                 <tbody>
                   {residents.map((p) => (
                     <tr key={p.id}>

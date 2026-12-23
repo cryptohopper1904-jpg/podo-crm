@@ -2,7 +2,7 @@
 
 import { keepValues } from "@/lib/forms";
 import { useActionState, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { Button, Card, Checkbox, Field, FieldSlot, FormActions, FormError, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import type { PickerPatient } from "@/lib/calendar-patient-search";
 import { createAppointmentAction, createAppointmentInDialogAction, type DialogApptState } from "../actions";
@@ -61,6 +61,8 @@ export function AppointmentForm({
   const [durOverride, setDurOverride] = useState<{ forDuration: number; value: number } | null>(null);
   const slotDuration = durOverride?.forDuration === duration ? durOverride.value : duration;
   const error = pending ? null : state?.error;
+  // Meldungen am Feld (vom Server, src/app/(app)/kalender/actions.ts) – zusätzlich zur Sammelmeldung oben
+  const fe = (pending ? undefined : state?.fieldErrors) ?? {};
   const [plan, setPlan] = useState<PlannerQuery>({ patientId: defaults.patientId, date: defaults.date, repeatWeeks: 0, repeatCount: 1 });
   const pickPatient = useCallback((id: string) => setPlan((p) => (p.patientId === id ? p : { ...p, patientId: id })), []);
   const readPlan = (f: HTMLFormElement, patientId?: string) => {
@@ -124,6 +126,7 @@ export function AppointmentForm({
               name="patientId"
               canCreate={canCreatePatients}
               onChange={pickPatient}
+              error={fe.patientId}
               hint={blocksTab ? "Pause, Schulung o. Ä. ohne Patient:in: Reiter „Sperrzeit“ oben." : "Ohne Patient:in: unter „Weitere Optionen“ einen Titel angeben."}
             />
           </div>
@@ -134,18 +137,23 @@ export function AppointmentForm({
             {services.map((s) => (
               <label
                 key={s.id}
-                className={`flex h-11 cursor-pointer items-center gap-2 rounded-xl px-3.5 text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary ${picked.includes(s.id) ? "bg-primary text-on-primary" : "border border-border bg-surface"}`}
+                title={`Kürzel ${s.code}`}
+                className={`flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-xl px-3.5 py-1.5 text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary ${picked.includes(s.id) ? "bg-primary-soft text-primary-soft-text ring-2 ring-primary" : "border border-border-input bg-surface"}`}
               >
                 <input type="checkbox" name="serviceId" value={s.id} className="sr-only" defaultChecked={defaults.serviceIds.includes(s.id)} onChange={(e) => setPicked((x) => (e.target.checked ? [...x, s.id] : x.filter((y) => y !== s.id)))} />
-                {s.code} · {s.durationMin} Min
+                {/* Name ausgeschrieben (Kürzel kennt am Empfang nicht jede:r); Leistungen ohne eigene Dauer sind Zuschläge */}
+                {picked.includes(s.id) ? <Check size={16} aria-hidden className="shrink-0" /> : null}
+                <span className="min-w-0 wrap-break-word">
+                  {s.name} <span className="font-normal whitespace-nowrap">· {s.durationMin > 0 ? `${s.durationMin} Min` : "Zuschlag"}</span>
+                </span>
               </label>
             ))}
           </div>
           <div className={`mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 ${dialog ? "" : "lg:grid-cols-4"}`}>
-            <Field label="Datum"><Input type="date" name="date" defaultValue={defaults.date} required /></Field>
-            <Field label="Uhrzeit"><Input type="time" name="time" step={300} defaultValue={defaults.time} required /></Field>
-            <Field label="Dauer"><Input suffix="Min" type="number" name="durationMin" key={duration} defaultValue={duration} min={5} max={480} /></Field>
-            <Field label="Behandler:in">
+            <Field label="Datum" error={fe.date}><Input type="date" name="date" defaultValue={defaults.date} required /></Field>
+            <Field label="Uhrzeit" error={fe.time}><Input type="time" name="time" step={300} defaultValue={defaults.time} required /></Field>
+            <Field label="Dauer" error={fe.durationMin}><Input suffix="Min" type="number" name="durationMin" key={duration} defaultValue={duration} min={5} max={480} /></Field>
+            <Field label="Behandler:in" error={fe.therapistId}>
               <Select name="therapistId" defaultValue={defaults.therapistId}>{team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
             </Field>
             <Field label="Quelle">
@@ -157,18 +165,18 @@ export function AppointmentForm({
           <div className="mt-4"><SlotWarning query={{ ...slot, durationMin: slotDuration }} /></div>
           {gkv ? <div className="mt-4"><PrescriptionPlanner query={plan} /></div> : null}
         </Card>
-        <details className="group rounded-[var(--radius-card)] border border-border bg-surface">
+        <details open={fe.title || fe.repeatWeeks || fe.repeatCount || fe.notes ? true : undefined} className="group rounded-[var(--radius-card)] border border-border bg-surface">
           <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-5 font-semibold [&::-webkit-details-marker]:hidden">
             Weitere Optionen
             <span className="text-sm font-normal text-muted">Titel, Wiederholung, Hausbesuch, Notiz</span>
             <ChevronDown size={18} aria-hidden className="ml-auto shrink-0 transition-transform group-open:rotate-180" />
           </summary>
           <div className="grid grid-cols-1 gap-4 border-t border-border p-5 sm:grid-cols-2">
-            <Field label="Titel (optional)" className="sm:col-span-2"><Input name="title" placeholder="wird sonst aus den Leistungen gebildet" maxLength={200} /></Field>
-            <Field label="Wiederholen alle" hint="0 = einmaliger Termin"><Input suffix="Wochen" type="number" stepper name="repeatWeeks" min={0} max={26} defaultValue={0} /></Field>
-            <Field label="Anzahl Termine"><Input type="number" stepper name="repeatCount" min={1} max={12} defaultValue={1} /></Field>
+            <Field label="Titel (optional)" className="sm:col-span-2" error={fe.title}><Input name="title" placeholder="wird sonst aus den Leistungen gebildet" maxLength={200} /></Field>
+            <Field label="Wiederholen alle" hint="0 = einmaliger Termin" error={fe.repeatWeeks}><Input suffix="Wochen" type="number" stepper name="repeatWeeks" min={0} max={26} defaultValue={0} /></Field>
+            <Field label="Anzahl Termine" error={fe.repeatCount}><Input type="number" stepper name="repeatCount" min={1} max={12} defaultValue={1} /></Field>
             <FieldSlot spacer="hidden"><Checkbox name="homeVisit" label="Hausbesuch" /></FieldSlot>
-            <Field label="Notiz" className="sm:col-span-2"><Textarea name="notes" rows={2} maxLength={2000} /></Field>
+            <Field label="Notiz" className="sm:col-span-2" error={fe.notes}><Textarea name="notes" rows={2} maxLength={2000} /></Field>
           </div>
         </details>
         <FormActions error={error} sticky={!dialog} className={dialog ? "sticky bottom-0 z-20 -mx-4 border-t border-border bg-surface px-4 py-3 sm:-mx-5 sm:px-5" : undefined}>

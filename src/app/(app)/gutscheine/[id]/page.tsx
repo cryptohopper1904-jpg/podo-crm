@@ -91,10 +91,10 @@ export default async function VoucherPage(props: PageProps<"/gutscheine/[id]">) 
           <Table>
             <thead>
               <tr>
-                <th>Datum</th>
-                <th>Rechnung</th>
-                <th>Patient</th>
-                <th className="text-right">Betrag</th>
+                <th scope="col">Datum</th>
+                <th scope="col">Rechnung</th>
+                <th scope="col">Patient</th>
+                <th scope="col" className="text-right">Betrag</th>
               </tr>
             </thead>
             <tbody>

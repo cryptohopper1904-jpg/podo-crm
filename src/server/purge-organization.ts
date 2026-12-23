@@ -464,7 +464,7 @@ async function purgeOnce(
     if (!org) throw new PurgeAbortError("not_found", `Praxis ${orgId} nicht gefunden`);
     assertDue(org, opts.now);
 
-    const { order, meta } = await loadTables(client);
+    let { order, meta } = await loadTables(client);
     // RLS als zweite Sicherung: nur Zeilen dieser Praxis sind sichtbar/löschbar
     await client.query("select set_config('app.org_id', $1, true)", [orgId]);
     const userIds = await exclusiveUsers(client, orgId);
@@ -478,8 +478,19 @@ async function purgeOnce(
       return { organizationId: orgId, slug: org.slug, executed: false, rows, users: userIds.length, usersKept: 0, storageDir };
     }
 
-    const altered = order.map((t) => meta.get(t)!).filter((m) => m.triggers.length || (m.forceRls && !m.hasDeletePolicy));
-    if (altered.length) await client.query(`lock table ${altered.map((m) => q(m.name)).join(", ")} in access exclusive mode nowait`);
+    // Bis zur Sperre kann eine andere Sitzung Trigger entfernen oder anlegen (Migration, Wartung): Liste danach neu laden.
+    // Steht dann eine weitere Tabelle darauf, auch sie sperren und erneut laden – bis die Liste unter Sperre gelesen ist.
+    // Trigger gesperrter Tabellen können sich nicht mehr ändern, die Schleife endet also.
+    const locked = new Set<string>();
+    let altered: TableMeta[];
+    for (;;) {
+      altered = order.map((t) => meta.get(t)!).filter((m) => m.triggers.length || (m.forceRls && !m.hasDeletePolicy));
+      const missing = altered.filter((m) => !locked.has(m.name));
+      if (!missing.length) break;
+      await client.query(`lock table ${missing.map((m) => q(m.name)).join(", ")} in access exclusive mode nowait`);
+      for (const m of missing) locked.add(m.name);
+      ({ order, meta } = await loadTables(client));
+    }
     // ab hier hält der Lauf exklusive Sperren: auf Zeilensperren nur kurz warten (sonst 55P03 → Wiederholung), damit
     // App-Sitzungen nicht lange hinter dem Löschlauf hängen
     await client.query("set local lock_timeout = '2s'");

@@ -30,7 +30,7 @@ export default async function DeparturePage(props: PageProps<"/touren/losfahren"
   const initial = data.previous?.hasAddress ? "last" : (options.find((o) => o.value.startsWith("loc:") && !("disabled" in o && o.disabled))?.value ?? "here");
 
   return (
-    <div className="mx-auto max-w-lg">
+    <div className="max-w-lg">
       <PageHeader title="Ich fahre los" back={{ href: "/touren", label: "Touren" }} />
       <Card className="mb-4">
         <p className="text-sm text-muted">{dateTimeDe(a.startsAt)}–{timeDe(a.endsAt)} {a.homeVisit ? null : <Badge tone="warn">nicht als Hausbesuch markiert</Badge>}</p>

@@ -86,7 +86,7 @@ export async function Direktabrechnung({ auth, quelle, batches }: { auth: AuthCo
                 {ergebnis.faelle.filter((f) => f.status === "fehlend").length} mit fehlenden Angaben, {ergebnis.faelle.filter((f) => f.status === "abweichung").length} mit Abweichungen.
               </p>
               <Table label="Prüfergebnis je Verordnung" minWidth={900}>
-                <thead><tr><th>Verordnung</th><th>Kasse / Kostenträger</th><th>Status</th><th>Fehlende Angaben / Abweichungen</th><th>Hinweise</th><th>Rechnungsbetrag</th></tr></thead>
+                <thead><tr><th scope="col">Verordnung</th><th scope="col">Kasse / Kostenträger</th><th scope="col">Status</th><th scope="col">Fehlende Angaben / Abweichungen</th><th scope="col">Hinweise</th><th scope="col">Rechnungsbetrag</th></tr></thead>
                 <tbody>
                   {ergebnis.faelle.map((f) => (
                     <tr key={f.id} className="align-top">
@@ -112,7 +112,7 @@ export async function Direktabrechnung({ auth, quelle, batches }: { auth: AuthCo
               </Table>
               <h3 className="font-display text-base font-semibold">Summen je Kostenträger (nur Fälle „ok“)</h3>
               <Table label="Summen je Kostenträger" minWidth={720}>
-                <thead><tr><th>Kostenträger</th><th>Datenannahmestelle</th><th>Fälle ok / gesamt</th><th>Brutto</th><th>Zuzahlung</th><th>Rechnungsbetrag</th></tr></thead>
+                <thead><tr><th scope="col">Kostenträger</th><th scope="col">Datenannahmestelle</th><th scope="col">Fälle ok / gesamt</th><th scope="col">Brutto</th><th scope="col">Zuzahlung</th><th scope="col">Rechnungsbetrag</th></tr></thead>
                 <tbody>
                   {ergebnis.summen.map((s) => (
                     <tr key={s.ik}>

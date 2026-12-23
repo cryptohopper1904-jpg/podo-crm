@@ -23,7 +23,7 @@ export default async function TripDetailPage(props: PageProps<"/touren/fahrtenbu
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "trip.view", entity: "trip", entityId: t.id });
   const who = (uid: string | null) => (uid ? (userNames[uid] ?? "unbekannt") : "–");
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader title={`Fahrt am ${dateDe(t.tripDate)}`} back={{ href: `/touren/fahrtenbuch?monat=${t.tripDate.slice(0, 7)}`, label: "Fahrtenbuch" }} />
       <Card className="mb-6">
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">

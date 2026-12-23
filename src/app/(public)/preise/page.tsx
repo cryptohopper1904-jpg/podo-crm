@@ -118,7 +118,7 @@ export default function PricingPage() {
             </li>
           ))}
         </ul>
-        <p id="vorlaeufig" className="mt-4 scroll-mt-24 text-sm text-muted">{PRICE_PRELIMINARY_TEXT}</p>
+        <p id="vorlaeufig" className="mt-4 text-sm text-muted">{PRICE_PRELIMINARY_TEXT}</p>
       </section>
 
       <section aria-labelledby="ab-praxis" className="mt-12">

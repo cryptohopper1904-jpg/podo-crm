@@ -9,6 +9,9 @@ export const ONLINE_REQUEST_SUBJECT = "Neue Online-Buchung (unbestätigt)";
 /** Kennzeichen echter /buchen-Anfragen: appointments.external_id und messages.thread_key = „online-request:<Termin-ID>“ */
 export const ONLINE_REQUEST_PREFIX = "online-request:";
 
+/** Speicherdauer nicht zugeordneter Online-Anfragen in Monaten (AVV § 3 Nr. 4; Löschlauf: src/server/online-request-retention.ts) */
+export const ONLINE_REQUEST_RETENTION_MONTHS = 6;
+
 export const onlineRequestKey = (appointmentId: string) => `${ONLINE_REQUEST_PREFIX}${appointmentId}`;
 
 /** Termin-ID aus dem Kennzeichen „online-request:<uuid>“, sonst null */
@@ -77,4 +80,18 @@ export function onlineRequestLlmText(body: string, names: string[]): string {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** Meldung am Telefonfeld der Online-Anfrage (Sie-Form) */
+export const PHONE_MSG = "Bitte eine Telefonnummer angeben (Mobil oder Festnetz), z. B. 030 1234567.";
+
+/**
+ * Telefonnummer einer Online-Anfrage: Mobil ODER Festnetz (viele ältere Patient:innen haben nur Festnetz). Erlaubt sind
+ * Ziffern, Leerzeichen und + / - ( ) . – mindestens 6, höchstens 15 Ziffern (E.164). Kein Format-Zwang darüber hinaus,
+ * aber keine Tabs/Zeilenumbrüche (die Nummer steht in einer eigenen Zeile der Nachricht).
+ */
+export function isPlausiblePhone(v: string): boolean {
+  const t = v.trim();
+  const digits = t.replace(/\D/g, "").length;
+  return /^\+?[\d /().-]+$/.test(t) && digits >= 6 && digits <= 15;
 }

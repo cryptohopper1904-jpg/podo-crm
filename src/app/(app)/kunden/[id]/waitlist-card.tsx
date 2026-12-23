@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { services } from "@/db/schema";
@@ -28,7 +29,7 @@ export async function WaitlistCard({ auth, patientId }: { auth: AuthContext; pat
   ];
   return (
     <Card>
-      <CardTitle>Warteliste</CardTitle>
+      <CardTitle action={<Link href="/kalender/warteliste" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Alle Einträge</Link>}>Warteliste</CardTitle>
       {entries.length ? (
         <ul className="mb-3 flex flex-col gap-2">
           {entries.map((e) => (
@@ -40,7 +41,7 @@ export async function WaitlistCard({ auth, patientId }: { auth: AuthContext; pat
               <form action={resolveWaitlistAction}>
                 <input type="hidden" name="id" value={e.id} />
                 <input type="hidden" name="patientId" value={patientId} />
-                <button type="submit" className="rounded-lg px-2 py-1 text-xs font-semibold text-primary hover:bg-surface">erledigt</button>
+                <button type="submit" className="min-h-11 cursor-pointer rounded-xl px-3 text-sm font-semibold text-primary hover:bg-surface">erledigt</button>
               </form>
             </li>
           ))}
@@ -49,7 +50,7 @@ export async function WaitlistCard({ auth, patientId }: { auth: AuthContext; pat
         <p className="mb-3 text-sm text-muted">Nicht auf der Warteliste.</p>
       )}
       <details>
-        <summary className="cursor-pointer text-sm font-semibold text-primary">Auf die Warteliste setzen</summary>
+        <summary className="touch-target cursor-pointer text-sm font-semibold text-primary">Auf die Warteliste setzen</summary>
         <form action={addWaitlistAction} className="mt-3 flex flex-col gap-3 text-sm">
           <input type="hidden" name="patientId" value={patientId} />
           <fieldset className="flex flex-wrap gap-x-3 gap-y-1">

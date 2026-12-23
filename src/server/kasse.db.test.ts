@@ -2,6 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import JSZip from "jszip";
+import { berlinDateIso } from "@/lib/format";
+import { addDaysIso } from "@/lib/invoice-math";
 import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
 (TEST_DB ? describe : describe.skip)("Kasse (DB)", () => {
@@ -61,6 +63,36 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     // alle Zahlungen sind genau einem Abschluss zugeordnet
     const open = await f.asOrg(org, async (c) => (await c.query("select count(*)::int as n from payments where organization_id = $1 and cash_closing_id is null", [org])).rows[0].n);
     expect(open).toBe(0);
+  });
+
+  it("Soll je Buchungstag wie im Abschluss; Ablehnung ohne Begründung nennt Soll und Differenz", async () => {
+    const { auth, payment, closings } = await setup();
+    const today = berlinDateIso();
+    const yesterday = addDaysIso(today, -1);
+    await payment("cash", 2000, `${yesterday} 10:00+01`);
+    await payment("card", 7000, `${yesterday} 11:00+01`);
+    await payment("cash", 4500, new Date(Date.now() - 1000).toISOString());
+    expect(await kasse.expectedCash(auth, yesterday)).toEqual({ businessDate: yesterday, openingCents: null, expectedWithoutOpeningCents: 2000 });
+    expect(await kasse.expectedCash(auth, today)).toEqual({ businessDate: today, openingCents: null, expectedWithoutOpeningCents: 6500 });
+    await expect(kasse.expectedCash(auth, "2999-01-01")).rejects.toThrow(/Zukunft/);
+    await expect(kasse.expectedCash(auth, "gestern")).rejects.toThrow();
+    const err = await kasse.closeDay(auth, { businessDate: yesterday, denominations: den(1500), openingCents: 100 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(kasse.KasseDifferenceError);
+    expect((err as InstanceType<typeof kasse.KasseDifferenceError>).expected).toEqual({ businessDate: yesterday, openingCents: null, expectedWithoutOpeningCents: 2000 });
+    expect((err as Error).message).toMatch(/21,00.*-6,00.*Begründung/);
+    expect(await closings()).toHaveLength(0);
+    // angezeigtes Soll weicht ab (Betrag oder Buchungstag) → abgelehnt, auch mit Begründung und auch ohne Differenz
+    const base = { businessDate: yesterday, denominations: den(2000), openingCents: 0, differenceReason: "Test" };
+    for (const shown of [{ day: yesterday, cents: 1900 }, { day: today, cents: 2000 }]) {
+      const e2 = await kasse.closeDay(auth, { ...base, shown }).catch((e: unknown) => e);
+      expect(e2, JSON.stringify(shown)).toBeInstanceOf(kasse.KasseDifferenceError);
+      expect((e2 as Error).message).toMatch(/Soll.*geändert.*20,00/);
+      expect((e2 as InstanceType<typeof kasse.KasseDifferenceError>).expected.expectedWithoutOpeningCents).toBe(2000);
+    }
+    expect(await closings()).toHaveLength(0);
+    await kasse.closeDay(auth, { businessDate: yesterday, denominations: den(2000), openingCents: 0, shown: { day: yesterday, cents: 2000 } });
+    expect(await kasse.expectedCash(auth, today)).toEqual({ businessDate: today, openingCents: 2000, expectedWithoutOpeningCents: 4500 });
+    await expect(kasse.expectedCash(auth, yesterday)).rejects.toThrow(/bereits abgeschlossen/);
   });
 
   it("DB erzwingt Nummernfolge, Hash-Kette und Unveränderbarkeit der Abschlüsse", async () => {

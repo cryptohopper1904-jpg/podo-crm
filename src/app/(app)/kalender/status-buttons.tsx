@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "@/components/toaster";
+import { offerPreviewText } from "@/lib/waitlist";
 import { changeAppointmentStatusAction, type AppointmentStatus } from "./actions";
 
 const DONE_TEXT: Partial<Record<AppointmentStatus, string>> = { cancelled: "abgesagt", no_show: "als „nicht erschienen“ markiert" };
@@ -10,7 +11,7 @@ const DONE_TEXT: Partial<Record<AppointmentStatus, string>> = { cancelled: "abge
 /**
  * „Nicht da“ / „Absagen“ für einen Termin (Terminzeile, Terminseite). Ein Fehltipp ändert den Status nicht still:
  * Danach erscheint eine Meldung mit „Rückgängig“ (stellt den vorherigen Status wieder her, solange niemand den Termin
- * inzwischen geändert hat). Die Warteliste bekommt den frei gewordenen Termin erst nach der Rückgängig-Frist angeboten.
+ * inzwischen geändert hat). Nach einer Absage nennt sie, wie viele Personen auf der Warteliste passen. Die Warteliste bekommt den frei gewordenen Termin erst nach der Rückgängig-Frist angeboten.
  * Rendert die Knöpfe ohne eigene Hülle (Fragment), damit sie in das Raster der Terminzeile passen.
  */
 export function StatusButtons({
@@ -39,7 +40,9 @@ export function StatusButtons({
       }
       router.refresh();
       const prev = res.prev;
-      toast(`Termin ${label} ${DONE_TEXT[status] ?? "geändert"}.`, {
+      const wl = "waitlist" in res ? res.waitlist : null;
+      toast(`Termin ${label} ${DONE_TEXT[status] ?? "geändert"}.${wl ? ` ${offerPreviewText(wl)}` : ""}`, {
+        link: wl && wl.offers + wl.calls > 0 ? { label: "Ansehen", href: "/kalender/warteliste" } : undefined,
         action: {
           label: "Rückgängig",
           onClick: () =>

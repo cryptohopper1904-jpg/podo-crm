@@ -15,7 +15,7 @@ export const metadata = { title: "Bewertungen" };
 function Stars({ n }: { n: number | null }) {
   if (n === null) return <span className="text-muted">–</span>;
   return (
-    <span className="inline-flex" aria-label={`${n} von 5 Sternen`}>
+    <span className="inline-flex" role="img" aria-label={`${n} von 5 Sternen`}>
       {[1, 2, 3, 4, 5].map((i) => (
         <Star key={i} size={16} aria-hidden className={i <= n ? "fill-current text-warn-soft-text" : "text-border-strong"} />
       ))}
@@ -38,7 +38,7 @@ export default async function ReviewsPage() {
   const aiEnabled = aiReplySettings(o?.settings).enabled;
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Bewertungen"
         subtitle={avg !== null ? `Ø ${avg.toFixed(1).replace(".", ",")} Sterne aus ${rated.length} Bewertungen` : "Google Unternehmensprofil"}

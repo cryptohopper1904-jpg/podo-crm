@@ -13,7 +13,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
   // Aktualisierte AVV noch nicht akzeptiert → Hinweis für die Inhaber:in (nicht per Support-Freigabe)
   const avvPrevious = await pendingAvvPrevious(auth);
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <h1 className="mb-4 font-display text-3xl font-semibold">Einstellungen</h1>
       {/* ab xl: Navigation links, Inhalt rechts; darunter Auswahlliste über dem Inhalt */}
       <div className="xl:grid xl:grid-cols-[13rem_minmax(0,1fr)] xl:gap-8">

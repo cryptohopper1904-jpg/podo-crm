@@ -55,13 +55,17 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
     const regularFrom = new Date(now.getTime() + R24_WINDOW.fromHours * 3600_000);
     const from = new Date(now.getTime() + R24_DEFERRED_MIN_HOURS * 3600_000);
     const to = new Date(now.getTime() + R24_WINDOW.toHours * 3600_000);
-    const isDeferred = exists(
-      tx.select({ one: sql`1` }).from(reminderLog).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.appointmentId, appointments.id), eq(reminderLog.kind, "reminder_24h"), eq(reminderLog.status, "deferred"))),
+    // außerhalb des normalen Fensters nur Angefangenes mit Restversuchen: am Tageslimit hängen geblieben („deferred“) oder
+    // danach an einem anderen Fehler gescheitert („failed“, „pending“ nach Absturz vor der Übergabe) – nie „sent“/„unclear“.
+    // Wartezeit und Reservierung prüft claimReminder.
+    const retryable = and(eq(reminderLog.kind, "reminder_24h"), inArray(reminderLog.status, ["deferred", "failed", "pending"]), lt(reminderLog.attempts, REMINDER_MAX_ATTEMPTS));
+    const isRetryable = exists(
+      tx.select({ one: sql`1` }).from(reminderLog).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.appointmentId, appointments.id), retryable)),
     );
     const rows = await tx
       .select({ id: appointments.id, patientId: appointments.patientId, startsAt: appointments.startsAt, status: appointments.status })
       .from(appointments)
-      .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, from), lt(appointments.startsAt, to), inArray(appointments.status, ["planned", "confirmed"]), or(gte(appointments.startsAt, regularFrom), isDeferred)))
+      .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, from), lt(appointments.startsAt, to), inArray(appointments.status, ["planned", "confirmed"]), or(gte(appointments.startsAt, regularFrom), isRetryable)))
       // reicht das Tageslimit nicht für alle, gehen die nächsten Termine vor
       .orderBy(appointments.startsAt, appointments.id);
     const late = rows.filter((r) => r.startsAt < regularFrom).map((r) => r.id);
@@ -69,8 +73,8 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
       const keys = await tx
         .select({ key: reminderLog.dedupeKey })
         .from(reminderLog)
-        .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.status, "deferred"), inArray(reminderLog.appointmentId, late)));
-      c.deferred = new Set(keys.map((k) => k.key));
+        .where(and(eq(reminderLog.organizationId, org), retryable, inArray(reminderLog.appointmentId, late)));
+      c.retryable = new Set(keys.map((k) => k.key));
     }
     for (const r of rows) {
       if (!r.patientId) continue;

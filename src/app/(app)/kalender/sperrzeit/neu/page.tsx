@@ -25,7 +25,7 @@ export default async function NewBlockPage(props: PageProps<"/kalender/sperrzeit
   const behandler = typeof sp.behandler === "string" && people.some((p) => p.id === sp.behandler) ? sp.behandler : null;
   const wd = ((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader title="Sperrzeit eintragen" subtitle="Pause, Schulung, früher Feierabend, Wartung, Reinigung …" />
       <NewEntrySwitch active="sperrzeit" prefill={{ datum: date, zeit: parseHhmm(sp.zeit) ?? undefined, behandler: behandler ?? undefined }} />
       <BlockForm

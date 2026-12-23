@@ -87,7 +87,7 @@ export default async function FinancePage(props: PageProps<"/auswertung">) {
   const selfHref = { pathname: "/auswertung", query: { year } };
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Auswertung"
         subtitle="Umsatz = eingegangene Zahlungen (Zuflussprinzip)"

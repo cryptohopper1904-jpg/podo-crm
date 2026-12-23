@@ -5,7 +5,7 @@
 export default function AppLoading() {
   const block = "animate-pulse rounded-[var(--radius-card)] bg-surface-2 motion-reduce:animate-none";
   return (
-    <div role="status" aria-live="polite" className="mx-auto max-w-7xl">
+    <div role="status" aria-live="polite" className="max-w-7xl">
       <span className="sr-only">Seite wird geladen …</span>
       <div aria-hidden className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">

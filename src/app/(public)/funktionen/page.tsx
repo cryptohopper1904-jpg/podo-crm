@@ -96,7 +96,7 @@ export default function FeaturesPage() {
           const { visible, more } = split(g.items);
           const pages = (GROUP_PAGES[g.id] ?? []).map(featurePageBySlug).filter((p) => !!p);
           return (
-            <section key={g.id} id={g.id} aria-labelledby={`${g.id}-t`} className="scroll-mt-20 py-12">
+            <section key={g.id} id={g.id} aria-labelledby={`${g.id}-t`} className="py-12">
               <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2 lg:gap-12">
                 <div className={gi % 2 ? "lg:order-2" : ""}>
                   <h2 id={`${g.id}-t`} className="font-display text-2xl font-semibold sm:text-3xl">{g.title}</h2>

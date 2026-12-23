@@ -232,7 +232,7 @@ export default async function IntegrationsSettings() {
         </div>
         {hooks.problems.length ? (
           <Table label="Eingehende Ereignisse">
-            <thead><tr><th>Eingang</th><th>Schnittstelle</th><th>Status</th><th>Versuche</th><th>Nächster Versuch</th><th>Fehler</th></tr></thead>
+            <thead><tr><th scope="col">Eingang</th><th scope="col">Schnittstelle</th><th scope="col">Status</th><th scope="col">Versuche</th><th scope="col">Nächster Versuch</th><th scope="col">Fehler</th></tr></thead>
             <tbody>
               {hooks.problems.map((h) => (
                 <tr key={h.id}>
@@ -255,7 +255,7 @@ export default async function IntegrationsSettings() {
           <p className="text-sm text-muted">Noch keine Einträge.</p>
         ) : (
           <Table label="Letzte Synchronisationen">
-            <thead><tr><th>Zeit</th><th>Schnittstelle</th><th>Richtung</th><th>Ergebnis</th><th>Meldung</th></tr></thead>
+            <thead><tr><th scope="col">Zeit</th><th scope="col">Schnittstelle</th><th scope="col">Richtung</th><th scope="col">Ergebnis</th><th scope="col">Meldung</th></tr></thead>
             <tbody>
               {log.map((l) => (
                 <tr key={l.id}>

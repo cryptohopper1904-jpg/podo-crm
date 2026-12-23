@@ -29,6 +29,8 @@
   --surface-2: #eef5f4;
   --border: #e1ecea;
   --border-strong: #a9c2bf;
+  /* Rahmen von Eingaben und Auswahl-Knöpfen: mindestens 3:1 zur Fläche (WCAG 1.4.11) – --border ist nur Trennlinie */
+  --border-input: #6f8f8b;
   --text: #0f2a2e;
   --muted: #55706f;
   --primary: #0b7f73;
@@ -45,6 +47,8 @@
   --info-soft-text: #1a3f66;
   --warn-soft: #fff4cf;
   --warn-soft-text: #5e4a00;
+  /* kräftige Warnfarbe für Statuspunkte/-streifen (Hausbesuch, Testmodus) – nie als Textfarbe auf --surface */
+  --warn: #b7791f;
   --danger: #c2412a;
   --ring: #0b7f73;
   /* 3D-Fuß (src/components/foot3d) */
@@ -90,6 +94,7 @@
   --surface-2: #1a3135;
   --border: #23393d;
   --border-strong: #3c5a5e;
+  --border-input: #648a8f;
   --text: #e8f3f1;
   --muted: #a3bdba;
   --primary: #34d1bc;
@@ -106,6 +111,7 @@
   --info-soft-text: #d3e6fa;
   --warn-soft: #3a3417;
   --warn-soft-text: #f7ebb5;
+  --warn: #f2c94c;
   --danger: #ff8a73;
   --ring: #5ee0cd;
   --foot-skin: #d9b7a3;
@@ -150,6 +156,7 @@
   --color-surface-2: var(--surface-2);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
+  --color-border-input: var(--border-input);
   --color-text: var(--text);
   --color-muted: var(--muted);
   --color-primary: var(--primary);
@@ -166,6 +173,7 @@
   --color-info-soft-text: var(--info-soft-text);
   --color-warn-soft: var(--warn-soft);
   --color-warn-soft-text: var(--warn-soft-text);
+  --color-warn: var(--warn);
   --color-danger: var(--danger);
   --color-ring: var(--ring);
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
@@ -206,6 +214,11 @@
       opacity: 0;
     }
   }
+}
+
+/* Sprungmarken und fokussierte Links liegen nicht unter der klebenden Kopfzeile (WCAG 2.4.11) */
+html {
+  scroll-padding-top: 5rem;
 }
 
 html,
@@ -289,6 +302,31 @@ body {
   --podo-toast-bottom: calc(var(--podo-sticky-bottom) + 4.5rem);
 }
 
+/*
+ * Starke Vergrößerung (400 % ≙ ca. 320 × 256 px): Kopfzeile und untere Leiste kleben nicht mehr, sonst bliebe kaum
+ * Platz für den Inhalt (WCAG 1.4.10). Der schwebende „+ Termin“-Knopf des Kalenders entfällt dort (Knopf im Seitenkopf bleibt).
+ */
+@media (max-height: 480px) and (max-width: 1023.98px) {
+  [data-app-header] {
+    position: static;
+  }
+  nav[aria-label="Schnellnavigation"] {
+    position: static;
+  }
+  [data-app-shell] {
+    flex-direction: column;
+  }
+  [data-app-main] {
+    padding-bottom: 1.5rem;
+  }
+  [data-floating-action] {
+    display: none;
+  }
+  :root {
+    --podo-sticky-bottom: 0.75rem;
+  }
+}
+
 /* Eingaben mit Einheit/Stepper (ui.tsx Input): Fokusring am ganzen Rahmen statt nur an der inneren Eingabe */
 .podo-affix > input:focus-visible {
   outline: none;
@@ -369,6 +407,14 @@ input::-webkit-calendar-picker-indicator:hover {
   .no-print {
     display: none !important;
   }
+  /* Scrollbereiche (ScrollArea: äußere Hülle und innerer Container) drucken den ganzen Inhalt statt des sichtbaren Ausschnitts */
+  .podo-scroll,
+  :has(> .podo-scroll) {
+    overflow: visible !important;
+  }
+  .podo-scroll-shade {
+    display: none !important;
+  }
   body {
     background: #fff;
     color: #000;
@@ -409,8 +455,15 @@ html.podo-dragging * {
 }
 
 /* Website auf dem Smartphone: fester Testknopf unten (src/app/(public)/_content/mobile-trial-bar.tsx) verdeckt weder Fokus noch Sprungziele */
-@media (max-width: 639px) {
+@media (max-width: 639px) and (min-height: 481px) {
   html:has([data-trial-bar]) {
     scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Startseite: Leiste erst, wenn der Testknopf im Kopfbereich nach oben aus dem Bild ist (hero-trial.tsx); ohne JavaScript immer */
+@media (scripting: enabled) and (min-height: 481px) {
+  html:has([data-hero-trial="visible"]) [data-trial-bar]:not(:focus-within) {
+    display: none;
   }
 }

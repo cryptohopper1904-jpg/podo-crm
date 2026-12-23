@@ -132,7 +132,7 @@ export default async function HygieneOverview() {
       </div>
 
       <Card>
-        <CardTitle action={<Link href="/hygiene/chargen" className="text-sm font-semibold text-primary">alle Chargen</Link>}>Letzte Chargen</CardTitle>
+        <CardTitle action={<Link href="/hygiene/chargen" className="touch-target text-sm font-semibold text-primary">alle Chargen</Link>}>Letzte Chargen</CardTitle>
         {batches.length === 0 ? (
           <Empty title="Noch keine Chargen erfasst" />
         ) : (

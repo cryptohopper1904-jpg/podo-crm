@@ -40,7 +40,7 @@ export default async function ReminderSettingsPage() {
         <p className="mb-3 text-sm text-muted">
           {cronReady
             ? "Der Erinnerungsdienst läuft alle 15 Minuten (Cron-Container bzw. Vercel Cron)."
-            : "CRON_SECRET ist nicht gesetzt – der automatische Lauf ist deaktiviert. Siehe docs/BETRIEB.md."}
+            : "Der automatische Lauf ist auf diesem Server nicht eingerichtet (CRON_SECRET fehlt) – bitte an den Support wenden."}
         </p>
         <RunNowButton />
       </Card>
@@ -53,12 +53,12 @@ export default async function ReminderSettingsPage() {
           <Table label="Letzte Erinnerungen">
             <thead>
               <tr>
-                <th>Zeit</th>
-                <th>Art</th>
-                <th>Person</th>
-                <th>Kanal</th>
-                <th>Status</th>
-                <th>Detail</th>
+                <th scope="col">Zeit</th>
+                <th scope="col">Art</th>
+                <th scope="col">Person</th>
+                <th scope="col">Kanal</th>
+                <th scope="col">Status</th>
+                <th scope="col">Detail</th>
               </tr>
             </thead>
             <tbody>

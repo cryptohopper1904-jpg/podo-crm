@@ -36,7 +36,7 @@ export default async function DepositPage(props: PageProps<"/rechnungen/anzahlun
   const chosen = termin || behandlung ? null : await depositPatient(auth, patientParam);
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader title="Anzahlung (Vorauszahlung)" subtitle="Zahlung vor der Behandlung annehmen – wird später auf die Rechnung bzw. Sammelrechnung angerechnet" />
       <p className="mb-6 flex gap-2 rounded-xl bg-info-soft p-3 text-sm text-info-soft-text">
         <Info size={18} className="mt-0.5 shrink-0" aria-hidden />

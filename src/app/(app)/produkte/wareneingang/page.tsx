@@ -58,7 +58,7 @@ export default async function GoodsReceiptPage(props: PageProps<"/produkte/waren
           <Empty title="Noch keine Wareneingänge" />
         ) : (
           <Table>
-            <thead><tr><th>Datum</th><th>Produkt</th><th className="text-right">Menge</th><th>Lieferant</th><th>Lieferschein</th><th className="text-right">EK/Einheit</th><th>Person</th></tr></thead>
+            <thead><tr><th scope="col">Datum</th><th scope="col">Produkt</th><th scope="col" className="text-right">Menge</th><th scope="col">Lieferant</th><th scope="col">Lieferschein</th><th scope="col" className="text-right">EK/Einheit</th><th scope="col">Person</th></tr></thead>
             <tbody>
               {recent.map((r) => (
                 <tr key={r.id}>

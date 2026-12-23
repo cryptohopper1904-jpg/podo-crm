@@ -30,7 +30,7 @@ export function parseReminderSettings(raw: unknown): ReminderSettings {
 
 /** Fenster für die 24-h-Erinnerung (Runner läuft alle 15 Minuten; Dedupe verhindert Doppelversand). */
 export const R24_WINDOW = { fromHours: 20, toHours: 28 };
-/** Wegen des Tageslimits zurückgestellte Terminerinnerungen werden bis so viele Stunden vor dem Termin erneut versucht. */
+/** Wegen des Tageslimits zurückgestellte oder gescheiterte Terminerinnerungen werden bis so viele Stunden vor dem Termin erneut versucht. */
 export const R24_DEFERRED_MIN_HOURS = 3;
 export const RECALL_MIN_DAYS = 30;
 export const BRACE_CHECK_DAYS = 28;
@@ -132,8 +132,8 @@ export type ReminderCandidates = {
   consents: Map<string, Set<string>>;
   /** Termine (planned/confirmed) mit Patient */
   appointments: { id: string; patientId: string; startsAt: Date; status: string }[];
-  /** Schlüssel (r24Key) der wegen des Tageslimits zurückgestellten Terminerinnerungen */
-  deferred?: Set<string>;
+  /** Schlüssel (r24Key) angefangener Terminerinnerungen mit Restversuchen (Tageslimit oder Fehlversuch) */
+  retryable?: Set<string>;
   /** letzte erledigte Behandlung je Patient (nur Datum) */
   lastVisit: Map<string, Date | null>;
   visitIntervalWeeks: Map<string, number | null>;
@@ -179,9 +179,9 @@ export function planReminders(c: ReminderCandidates): PlanResult {
       if (a.status !== "planned" && a.status !== "confirmed") continue;
       const h = (a.startsAt.getTime() - now) / 3600_000;
       const key = r24Key(a.id, a.startsAt);
-      // außerhalb des normalen Fensters nur, was am Tageslimit hängen geblieben ist
+      // außerhalb des normalen Fensters nur Angefangenes mit Restversuchen (Tageslimit oder Fehlversuch)
       const late = h < R24_WINDOW.fromHours;
-      if (h > R24_WINDOW.toHours || (late && (h < R24_DEFERRED_MIN_HOURS || !c.deferred?.has(key)))) continue;
+      if (h > R24_WINDOW.toHours || (late && (h < R24_DEFERRED_MIN_HOURS || !c.retryable?.has(key)))) continue;
       push({ kind: "reminder_24h", dedupeKey: key, patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt, late) });
     }
   }

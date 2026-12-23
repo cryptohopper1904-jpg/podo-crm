@@ -59,7 +59,7 @@ export default async function SupportSettings() {
           <Empty title="Noch keine Freigaben" />
         ) : (
           <Table label="Freigaben">
-            <thead><tr><th>Erteilt</th><th>Für</th><th>Grund</th><th>Umfang</th><th>Gültig bis</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th scope="col">Erteilt</th><th scope="col">Für</th><th scope="col">Grund</th><th scope="col">Umfang</th><th scope="col">Gültig bis</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
             <tbody>
               {grants.map(({ g, grantedByName, granteeName, granteeEmail }) => {
                 const active = !g.revokedAt && g.expiresAt > now;

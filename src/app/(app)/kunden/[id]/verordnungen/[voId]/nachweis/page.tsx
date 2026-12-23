@@ -41,7 +41,7 @@ export default async function ProofPage(props: PageProps<"/kunden/[id]/verordnun
   const pdf = downloadAllowed(auth, "gkv_document");
   const seen = new Set<string>();
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href={`/kunden/${id}/verordnungen`} label={`Verordnungen ${fullName(data.p)}`} />
@@ -67,10 +67,10 @@ export default async function ProofPage(props: PageProps<"/kunden/[id]/verordnun
           <Table label="Behandlungen mit Unterschrift" minWidth={720}>
             <thead>
               <tr>
-                <th>Datum</th>
-                <th>Position(en)</th>
-                <th>Unterschrift</th>
-                <th>Unterschrieben von</th>
+                <th scope="col">Datum</th>
+                <th scope="col">Position(en)</th>
+                <th scope="col">Unterschrift</th>
+                <th scope="col">Unterschrieben von</th>
               </tr>
             </thead>
             <tbody>
@@ -110,7 +110,7 @@ export default async function ProofPage(props: PageProps<"/kunden/[id]/verordnun
           </Table>
         </Card>
       )}
-      <p className="mt-4 text-xs text-muted">Erfasste Unterschriften sind unveränderbar. Die Positionen je Tag stammen aus dem Preis-Snapshot bzw. der Zuordnung in zeitlicher Reihenfolge (docs/GKV.md).</p>
+      <p className="mt-4 text-xs text-muted">Erfasste Unterschriften sind unveränderbar. Die Positionen je Tag stammen aus dem Preis-Snapshot bzw. der Zuordnung in zeitlicher Reihenfolge.</p>
     </div>
   );
 }

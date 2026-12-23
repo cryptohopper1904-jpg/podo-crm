@@ -98,7 +98,7 @@ export function UsageDashboard({ usage }: { usage: PlatformUsage }) {
         <Table>
           <thead>
             <tr>
-              <th>Praxis</th><th>Tarif</th><th>Aktiv 7/30 T.</th><th>Plätze</th><th>Termine</th><th>Dokus</th><th>Rechnungen</th><th>Summe</th><th>Online/Portal</th><th>Tel.-Min.</th><th>E-Mails</th><th>KI/OCR</th><th>Medien</th><th>Letzte Aktivität</th>
+              <th scope="col">Praxis</th><th scope="col">Tarif</th><th scope="col">Aktiv 7/30 T.</th><th scope="col">Plätze</th><th scope="col">Termine</th><th scope="col">Dokus</th><th scope="col">Rechnungen</th><th scope="col">Summe</th><th scope="col">Online/Portal</th><th scope="col">Tel.-Min.</th><th scope="col">E-Mails</th><th scope="col">KI/OCR</th><th scope="col">Medien</th><th scope="col">Letzte Aktivität</th>
             </tr>
           </thead>
           <tbody>

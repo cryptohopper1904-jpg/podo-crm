@@ -62,7 +62,7 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
 
           {a.sections.map((s) => (
             <section key={s.heading} aria-labelledby={anchor(s.heading)} className="mt-10">
-              <h2 id={anchor(s.heading)} className="scroll-mt-24 font-display text-2xl font-semibold">{s.heading}</h2>
+              <h2 id={anchor(s.heading)} className="font-display text-2xl font-semibold">{s.heading}</h2>
               {s.paragraphs?.map((p) => <p key={p} className="mt-3 text-[16px] leading-relaxed">{p}</p>)}
               {s.list ? (
                 s.ordered ? (

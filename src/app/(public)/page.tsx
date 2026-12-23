@@ -5,6 +5,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { LinkButton } from "@/components/ui";
 import { getAuth } from "@/lib/auth/session";
 import { FREE_MAX_PATIENTS, TRIAL_DAYS } from "@/lib/plans";
+import { HeroTrial } from "./_content/hero-trial";
 import { ShotCrop } from "./_content/crop";
 import { EXPLAINER_VIDEO_NOTE } from "./_content/explainer-video";
 import { ExplainerVideoPlayer } from "./_content/explainer-video-player";
@@ -124,7 +125,7 @@ export default async function Landing() {
           <p className="mt-3 font-display text-lg font-semibold leading-snug sm:mt-5 sm:text-2xl">Termine, Doku am iPad, Kassenverordnungen und Rechnungen in einem Programm.</p>
           <p className="mt-3 text-[15px] text-muted sm:mt-4 sm:text-lg">Für Praxen mit einer bis fünf Behandler:innen – in der Praxis, beim Hausbesuch und im Pflegeheim.</p>
           <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 sm:mt-7">
-            <TrialButton variant="accent" className="h-12 px-6 text-base" />
+            <HeroTrial><TrialButton variant="accent" className="h-12 px-6 text-base" /></HeroTrial>
             <a href="#tag" className={`${MORE} px-2`}>Ein Tag mit PodoHero ansehen</a>
           </div>
           <p className="mt-2 text-sm text-muted sm:mt-4">{PRICE_LINE}</p>
@@ -135,7 +136,7 @@ export default async function Landing() {
       {/* 2 Ein Tag mit PodoHero */}
       <section aria-labelledby="tag" className="border-y border-border bg-surface">
         <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-          <h2 id="tag" className={`${H2} scroll-mt-24`}>Ein Tag mit PodoHero</h2>
+          <h2 id="tag" className={H2}>Ein Tag mit PodoHero</h2>
           <ol className="mt-6 grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2">
             {DAY.map((d) => (
               <li key={d.time} className="flex flex-col">

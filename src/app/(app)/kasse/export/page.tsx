@@ -16,7 +16,7 @@ export default async function KasseExportPage(props: PageProps<"/kasse/export">)
   const list = parsed.success ? await closingsInRange(auth, parsed.data.from, parsed.data.to) : [];
   const href = parsed.success ? `/api/kasse/dsfinvk?from=${parsed.data.from}&to=${parsed.data.to}` : null;
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader back={{ href: "/kasse", label: "Kasse" }} title="DSFinV-K-Export" subtitle="Kassendaten für Betriebsprüfung und Kassen-Nachschau (§ 146b AO)" />
       <Card className="mb-6">
         <CardTitle>Zeitraum</CardTitle>

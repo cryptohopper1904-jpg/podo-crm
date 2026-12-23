@@ -11,6 +11,7 @@ import { serviceDateDefaults } from "@/lib/invoice-view";
 import { computeTotals, lineTotalCents } from "@/lib/invoice-math";
 import { findServiceByCode, normalizeServiceCode } from "@/lib/service-code";
 import { PRODUCT_IN_TREATMENT_LABEL, productVatHint, resolveProductVat, type VatRuleLine } from "@/lib/product-vat";
+import { PatientPicker } from "@/app/(app)/kalender/neu/patient-picker";
 import { CREATABLE_KINDS, INVOICE_KIND_LABEL, NOTE_SMALL_BUSINESS, RECEIPT_COLLECTIVE_HINT, THERAPEUTIC_LABEL, type CreatableKind } from "@/lib/invoice-labels";
 import { depositCheckHint, depositNotYetCreditable, depositPreselected } from "@/lib/deposit-rules";
 import { euro, isEmptyLine, newLine, receiptMark, syncDepositLines, type Line, type OpenDeposit, type OpenReceipt } from "@/lib/partial-lines";
@@ -21,6 +22,14 @@ type Service = { id: string; code: string; name: string; priceCents: number; vat
 /** Verkaufsprodukt (Produkte-Katalog); vatRate = regulärer Satz (19/7 %) */
 export type ProductOpt = { id: string; code: string | null; name: string; priceCents: number; vatRate: number; unit: string };
 type PatientOpt = { id: string; number: number; firstName: string | null; lastName: string; billingContactId: string | null; careHomeId: string | null };
+/** Kurzerklärung je Belegart in der Auswahl */
+const KIND_HINT: Partial<Record<CreatableKind, string>> = {
+  invoice: "zahlt später",
+  receipt: "zahlt jetzt",
+  collective: "mehrere Behandlungen",
+  no_show_fee: "nicht erschienen",
+};
+
 type ContactOpt = { id: string; name: string; kind: string };
 
 export type InvoicePreset = {
@@ -126,7 +135,6 @@ export function InvoiceForm({
   const [loadingReceipts, startLoadingReceipts] = useTransition();
   /** aktueller Stand für das Nachladen (Antwort kommt asynchron, Auswahl kann sich inzwischen geändert haben) */
   const cur = useRef({ kind: (preset?.kind ?? "invoice") as CreatableKind, patientId: initialPatient?.id ?? "", depositSel: {} as Record<string, boolean>, receiptSel: {} as Record<string, boolean> });
-  const [patientFilter, setPatientFilter] = useState("");
   /** Termine/Behandlungen der Vorlage: offene Anzahlungen dazu sind bei einer Rechnung vorausgewählt (nie doppelt kassieren) */
   const presetRefs = new Set((preset?.lines ?? []).flatMap((l) => [l.appointmentId, l.treatmentRecordId]).filter((x): x is string => !!x));
   /** Vorauswahl: Sammelrechnung nur Anzahlungen des Jahres mit erbrachter Leistung (src/lib/deposit-rules.ts) */
@@ -168,12 +176,6 @@ export function InvoiceForm({
   const [serviceDateTo, setServiceDateTo] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(therapeuticDefault);
   const [showGuard, setShowGuard] = useState(!therapeuticDefault);
-
-  const filteredPatients = useMemo(() => {
-    const f = patientFilter.trim().toLowerCase();
-    if (!f) return patients;
-    return patients.filter((p) => `${p.lastName} ${p.firstName ?? ""} ${p.number}`.toLowerCase().includes(f) || p.id === patientId);
-  }, [patients, patientFilter, patientId]);
 
   const computed = lines.map((l) => {
     const s = l.serviceId ? svcById.get(l.serviceId) : undefined;
@@ -383,9 +385,18 @@ export function InvoiceForm({
     if (k === "receipt" && payments.length === 0 && totals.totalCents > 0) setPayments([newPaymentRow(totals.totalCents)]);
   }
 
+  /** zuletzt gewählte Person (überdauert „ändern“ ohne neue Auswahl) */
+  const lastPatientId = useRef(initialPatient?.id ?? "");
   function choosePatient(id: string) {
     setPatientId(id);
     applyDeposits(kind, id, depositSel);
+    // „ändern“ meldet zuerst "" – erst eine wirklich andere Person bringt ihren Rechnungsempfänger mit; wird dieselbe wieder
+    // gewählt, bleibt der von Hand gesetzte stehen
+    if (!id || id === lastPatientId.current) return;
+    const first = !lastPatientId.current;
+    lastPatientId.current = id;
+    // vor der ersten Personenwahl gesetzter Empfänger (von Hand oder vorbelegt) bleibt
+    if (first && billingContactId) return;
     const p = patients.find((x) => x.id === id);
     if (p) setBillingContactId(p.billingContactId ?? (kind === "collective" ? (p.careHomeId ?? "") : ""));
   }
@@ -471,12 +482,12 @@ export function InvoiceForm({
           <Link href={`/rechnungen/${state.link.id}`} className="underline">{state.link.label}</Link>
         </p>
       ) : (
-        <FormError message={state?.error} />
+        <FormError message={state?.error} revealKey={state} />
       )}
 
       <Card>
         <h2 className="mb-4 font-display text-lg font-semibold">Beleg</h2>
-        <div className="mb-4 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Belegart">
+        <div className="mb-4 grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Belegart">
           {CREATABLE_KINDS.map((k) => (
             <button
               key={k}
@@ -484,33 +495,31 @@ export function InvoiceForm({
               role="radio"
               aria-checked={kind === k}
               onClick={() => chooseKind(k)}
-              className={`inline-flex h-11 items-center rounded-xl px-3.5 text-sm font-semibold ${kind === k ? "bg-primary text-on-primary" : "border border-border bg-surface hover:bg-surface-2"}`}
+              className={`flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-xl px-3.5 py-2 text-left ${kind === k ? "bg-primary-soft text-primary-soft-text ring-2 ring-primary" : "border border-border-input bg-surface hover:bg-surface-2"}`}
             >
-              {INVOICE_KIND_LABEL[k]}
+              <span className="text-[15px] font-semibold">{INVOICE_KIND_LABEL[k]}</span>
+              {/* halber Satz: wann welche Belegart (UX R-04) */}
+              {KIND_HINT[k] ? <span className={`text-[13px] leading-4 ${kind === k ? "" : "text-muted"}`}>{KIND_HINT[k]}</span> : null}
             </button>
           ))}
         </div>
         {/* iPad (1024 px, mit Seitenleiste ~700 px Inhalt): zwei Spalten, erst ab xl drei (Gesamt-Review M8). Beschriftungen
             einzeilig, Hinweise unter dem Feld – die Eingaben einer Zeile stehen immer auf derselben Höhe. */}
         <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <Field label="Patient suchen">
-            <Input value={patientFilter} onChange={(e) => setPatientFilter(e.target.value)} placeholder="Name oder Nummer" autoComplete="off" />
-          </Field>
-          <Field label={kind === "collective" ? "Patient" : "Patient *"} hint={kind === "collective" ? "für die Jahres-Sammelrechnung" : undefined}>
-            <Select name="patientId" value={patientId} onChange={(e) => choosePatient(e.target.value)} required={kind !== "collective" || !billingContactId}>
-              <option value="">– bitte wählen –</option>
-              {filteredPatients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.lastName}{p.firstName ? `, ${p.firstName}` : ""} (#{p.number})
-                </option>
-              ))}
-            </Select>
-          </Field>
+          {/* ein Feld wie im Termin-Formular: tippen, Vorschlag wählen (statt Suchfeld + Auswahlliste) */}
+          <PatientPicker
+            patients={patients}
+            defaultId={patientId}
+            name="patientId"
+            onChange={choosePatient}
+            error={!pending && !patientId && state?.field === "patientId" ? state.error : null}
+            hint={kind === "collective" ? "für die Jahres-Sammelrechnung – oder nur einen Rechnungsempfänger angeben" : "Pflichtangabe"}
+          />
           <Field
             label={kind === "collective" ? "Rechnungsempfänger" : "Abweichender Rechnungsempfänger"}
             hint={kind === "collective" ? "z. B. Pflegeheim – Patient oder Rechnungsempfänger angeben" : "z. B. Pflegeheim, Betreuer:in, Angehörige"}
           >
-            <Select name="billingContactId" value={billingContactId} onChange={(e) => setBillingContactId(e.target.value)} required={kind === "collective" && !patientId}>
+            <Select name="billingContactId" value={billingContactId} onChange={(e) => setBillingContactId(e.target.value)} aria-required={kind === "collective" && !patientId}>
               <option value="">– keiner –</option>
               {billingContacts.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>

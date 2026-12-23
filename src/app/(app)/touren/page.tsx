@@ -33,7 +33,7 @@ export default async function ToursPage(props: PageProps<"/touren">) {
   };
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Touren"
         subtitle={`Hausbesuche · ${weekdayLong(`${date}T12:00:00Z`)}`}

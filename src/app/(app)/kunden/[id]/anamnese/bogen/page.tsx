@@ -26,7 +26,7 @@ export default async function AnamnesisSheetPage(props: PageProps<"/kunden/[id]/
   const { patient: p, appointment, latest } = data;
   const day = appointment ? appointment.startsAt : new Date();
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="max-w-4xl">
       <p className="no-print mb-3 flex flex-wrap gap-x-4 text-sm text-muted">
         <BackLink href={`/kunden/${id}/anamnese`} label={`Anamnese ${fullName(p)}`} />
         <Link href={`/kunden/${id}/anamnese/drucken`} className="inline-flex min-h-11 items-center font-semibold text-primary">Druckfassung / PDF</Link>
