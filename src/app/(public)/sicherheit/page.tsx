@@ -2,10 +2,11 @@ import { Database, FileLock2, KeyRound, ListChecks, Lock, ScrollText, ServerCog,
 import { ScrollArea } from "@/components/scroll-area";
 import { Badge, LinkButton } from "@/components/ui";
 import { pageMeta } from "../_content/site";
+import { TrialButton } from "../_content/trial-cta";
 
 export const metadata = pageMeta({
-  title: "Sicherheit",
-  description: "Wie PodoHero Gesundheitsdaten schützt: Hosting bei Hetzner in Deutschland, Verschlüsselung, Row-Level-Security, Audit-Log, 2FA, kein KI-Training durch PodoHero.",
+  title: "Datenschutz & Sicherheit der Praxissoftware",
+  description: "Wie PodoHero Gesundheitsdaten schützt: Hosting bei Hetzner in Deutschland, Verschlüsselung, Mandantentrennung, Zugriffsprotokoll, 2FA, kein KI-Training.",
   path: "/sicherheit",
 });
 
@@ -13,7 +14,7 @@ const MEASURES = [
   {
     icon: ServerCog,
     title: "Hosting in Deutschland",
-    text: "Die PodoHero-Cloud läuft bei Hetzner in Deutschland (Docker, PostgreSQL, automatisches HTTPS). Praxisdaten liegen nicht bei US-Cloud-Anbietern. Optionale Schnittstellen (z. B. WhatsApp, Google-Bewertungen, KI-Telefon) übermitteln erst nach Ihrer Aktivierung die jeweils nötigen Daten an den gewählten Anbieter. Datensicherungen werden täglich verschlüsselt erstellt und am Server 14 Tage aufbewahrt; an einem zweiten Standort (Deutschland), sobald eingerichtet, höchstens 30 Tage.",
+    text: "Die PodoHero-Cloud läuft bei Hetzner in Deutschland (Docker, PostgreSQL, automatisches HTTPS). Patienten- und Behandlungsdaten speichern wir nicht bei US-Cloud-Anbietern. Zahlungsdaten Ihres Abos verarbeitet Stripe (siehe Datenschutzerklärung). Optionale Schnittstellen (z. B. WhatsApp, Google-Bewertungen, KI-Telefon) übermitteln erst nach Ihrer Aktivierung die jeweils nötigen Daten an den gewählten Anbieter. Ausnahme: Adress-Vorschläge (siehe Unterauftragnehmer). Tägliche verschlüsselte Datensicherung, am Server 14 Tage aufbewahrt; zusätzlich Server-Sicherungen beim Hoster in Deutschland. An einem zweiten Standort (Deutschland), sobald eingerichtet, höchstens 30 Tage.",
   },
   {
     icon: Lock,
@@ -28,7 +29,7 @@ const MEASURES = [
   {
     icon: FileLock2,
     title: "Unveränderbare Dokumentation",
-    text: "Behandlungseinträge, Nachträge, Anamnesen, Einwilligungen und ausgestellte Rechnungen können in der Datenbank nicht geändert oder gelöscht werden (Trigger). Eine Hash-Kette je Patient macht Manipulationen erkennbar.",
+    text: "Behandlungseinträge, Nachträge, Anamnesen, Einwilligungen und ausgestellte Rechnungen können über die Anwendung nicht nachträglich geändert werden (Datenbank-Trigger); gelöscht werden sie nur über die vorgesehenen Löschwege (Patientenlöschung nach Fristablauf, Löschung der Praxis). Eine Hash-Kette je Patient macht Manipulationen erkennbar.",
   },
   {
     icon: ScrollText,
@@ -38,17 +39,17 @@ const MEASURES = [
   {
     icon: KeyRound,
     title: "Anmeldung & Zwei-Faktor",
-    text: "Passwörter mit Argon2id, Sperre nach wiederholten Fehlversuchen, Zwei-Faktor-Anmeldung mit jeder Authenticator-App – Pflicht für Inhaber:innen, für das Team einstellbar –, kurze Sitzungen mit sicherem Cookie.",
+    text: "Passwörter mit Argon2id, Sperre nach wiederholten Fehlversuchen, Zwei-Faktor-Anmeldung mit jeder Authenticator-App – Pflicht für Inhaber:innen; für alle Konten mit Zugriff auf Gesundheitsdaten nach unseren AGB vorgesehen und in den Einstellungen erzwingbar –, kurze Sitzungen mit sicherem Cookie.",
   },
   {
     icon: UserCog,
     title: "Rollen & Rechte",
-    text: "Inhaber:in, Podolog:in, Empfang (ohne medizinische Inhalte), Azubi (mit Gegenzeichnung) und Steuerberatung (nur Finanzen). Der Betreiber hat keinen Dauerzugriff auf Praxisdaten.",
+    text: "Inhaber:in, Podolog:in, Empfang (ohne medizinische Inhalte), Azubi (mit Gegenzeichnung) und Steuerberatung (nur Finanzen). Der Betreiber greift in der Anwendung nur mit Ihrer zeitlich begrenzten Support-Freigabe auf Praxisdaten zu; jeder Zugriff steht im Protokoll. Als Betreiber des Servers hat er technisch Administratorzugang und ist vertraglich zur Verschwiegenheit nach § 203 StGB verpflichtet (AVV § 4).",
   },
   {
     icon: Sparkles,
     title: "Kein KI-Training durch PodoHero",
-    text: "Wir nutzen Ihre Daten nicht zum KI-Training (AGB § 7). KI-Funktionen sind standardmäßig aus. Für externe KI-Anbieter bestätigen Sie vor dem Einschalten AVV, Verarbeitung in der EU und den Ausschluss des Trainings. Bei KI-Antwortvorschlägen und Sprachberichten entfernen wir bekannte Namen vor dem Versand, soweit technisch möglich. Fotos (Verordnung auslesen) und Sprachaufnahmen enthalten personenbezogene Daten und gehen nur nach Ihrer Aktivierung an den gewählten Anbieter mit AVV. Das KI-Telefon läuft über einen eigenen Vertrag der Praxis mit dem Telefonie-Anbieter; Echtbetrieb erst nach Prüfung von AVV und Datenübermittlung.",
+    text: "Wir nutzen Ihre Daten nicht zum KI-Training (AGB § 7). KI-Funktionen sind standardmäßig aus. Für externe KI-Anbieter bestätigen Sie vor dem Einschalten den AVV mit Verschwiegenheitsverpflichtung nach § 203 StGB, die Verarbeitung in der EU bzw. im EWR (bei einem Drittland nur mit Garantien nach Art. 44 ff. DSGVO), den Ausschluss von Speicherung und Training sowie die Information Ihrer Patient:innen. Bei KI-Antwortvorschlägen und Sprachberichten entfernen wir bekannte Namen vor dem Versand, soweit technisch möglich. Fotos (Verordnung auslesen) und Sprachaufnahmen enthalten personenbezogene Daten und gehen nur nach Ihrer Aktivierung an den gewählten Anbieter mit AVV. Das KI-Telefon läuft über einen eigenen Vertrag der Praxis mit dem Telefonie-Anbieter; Echtbetrieb erst nach Prüfung von AVV und Datenübermittlung.",
   },
 ] as const;
 
@@ -60,7 +61,7 @@ const INTEGRATIONS: { name: string; state: "real" | "test" | "planned"; note: st
   { name: "SMS, WhatsApp", state: "test", note: "Testmodus; nur Organisatorisches, nur mit Einwilligung" },
   { name: "Google-Bewertungen", state: "test", note: "Testmodus bis zur API-Freigabe" },
   { name: "Sprachbericht (Transkription, KI)", state: "test", note: "standardmäßig aus; Sie wählen den Anbieter selbst und bestätigen AVV und Geheimhaltung" },
-  { name: "Kassen-TSE (fiskaly)", state: "planned", note: "in Vorbereitung – vor dem Echtbetrieb als elektronische Kasse noch nicht einsetzen" },
+  { name: "Kassen-TSE (fiskaly)", state: "planned", note: "in Vorbereitung – bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen" },
   { name: "KI-Telefon (Vapi, Retell AI)", state: "planned", note: "Pilot in Vorbereitung; Echtbetrieb erst mit Ihrem eigenen Anbietervertrag inkl. AVV, bis dahin Testmodus; nach dem Start voraussichtlich im Tarif Plus enthalten, im Tarif Praxis als Zusatzmodul (Preis wird vor Buchung genannt)" },
 ];
 
@@ -142,12 +143,25 @@ export default function SecurityPage() {
             Nach dem Ende Ihres Abos bleibt Ihre Praxis bis zu 12 Monate im Nur-Lesen-Modus: Alle Daten sind lesbar und exportierbar. Danach löschen wir
             sie automatisch und kündigen das mindestens 30 Tage vorher an. Möchten Sie früher löschen, beantragen Sie die Löschung in der Software; sie
             erfolgt nach 30 Tagen Karenzzeit. Datensicherungen laufen spätestens 30 Tage nach der Löschung aus. Ihre gesetzlichen Aufbewahrungspflichten
-            (z. B. 10 Jahre Behandlungsdokumentation) erfüllen Sie mit dem Export.
+            (z. B. 10 Jahre Behandlungsdokumentation) bleiben bei Ihnen. Der Export ist die Grundlage dafür; klären Sie Form und Aufbewahrung bitte mit
+            Ihrer Steuerberatung.
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <LinkButton href="/avv" variant="secondary">Auftragsverarbeitung (AVV)</LinkButton>
             <LinkButton href="/unterauftragnehmer" variant="secondary">Unterauftragnehmer</LinkButton>
+            <LinkButton href="/datenschutz" variant="secondary">Datenschutzerklärung</LinkButton>
           </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="sicherheit-weiter" className="mt-14 flex flex-col items-start gap-5 rounded-[24px] bg-primary px-6 py-8 text-on-primary sm:px-10 md:flex-row md:items-center">
+        <div className="flex-1">
+          <h2 id="sicherheit-weiter" className="font-display text-2xl font-semibold">Fragen zu Datenschutz und Sicherheit?</h2>
+          <p className="mt-2">Schreiben Sie uns – wir beantworten sie, bevor Sie echte Daten eingeben.</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <TrialButton variant="accent" label="Kostenlos testen" />
+          <LinkButton href="/funktionen" variant="secondary">Funktionen ansehen</LinkButton>
         </div>
       </section>
     </div>

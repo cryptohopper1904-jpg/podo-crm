@@ -10,7 +10,7 @@ import { absoluteUrl, pageMeta } from "../_content/site";
 export const metadata = pageMeta({
   title: "Wissen für Podologie-Praxen",
   description:
-    "Praxiswissen für die Podologie: Sammelrechnung und Quittung, Umsatzsteuer nach § 4 Nr. 14 UStG, Verordnungen DF/NF/QF, Hygieneplan-Checkliste sowie Hausbesuche und Pflegeheime organisieren.",
+    "Praxiswissen für Podologie-Praxen: Abrechnung, Umsatzsteuer, Verordnungen, Hygiene und Hausbesuche – kompakt erklärt, mit Quellen zum Nachlesen.",
   path: "/wissen",
 });
 

@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowUpRight, ClipboardList, FileText, Info, NotebookPen, Receipt, UserPlus } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ClipboardList, FileText, Info, NotebookPen, Printer, Receipt, UserPlus } from "lucide-react";
 import { SOURCE, STATUS } from "@/components/appointment-row";
 import { Badge, Card, CardTitle, LinkButton, pageTitleBox, pageTitleCls, BackLink } from "@/components/ui";
 import { StatusButtons } from "../../status-buttons";
 import { requireAuth } from "@/lib/auth/session";
+import { downloadAllowed } from "@/lib/auth/access";
+import { isUpcomingAppointment } from "@/lib/appointment-slip";
 import { durationMinutes } from "@/lib/appointment-edit";
 import { depositAllowed } from "@/lib/deposit-rules";
 import { berlinDateIso, dateDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
@@ -51,6 +53,8 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
   const receiptFirst = a.source !== "import" && !!billing?.patient && a.status === "done" && !billing.billedBy.length && !openDeposit && !depositOk;
   const name = patient ? fullName(patient) : (a.title ?? "Termin");
   const hasActions = showDoc || assign || showDrive || showStatus || receiptFirst;
+  // Terminzettel/Kalenderdatei für die Patient:in: nur kommende, nicht abgesagte Termine (ohne Leistung, src/lib/appointment-slip.ts)
+  const showSlip = !!patient && auth.can("patients.read") && isUpcomingAppointment(a);
 
   return (
     <div className="max-w-4xl">
@@ -143,6 +147,24 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
           ) : null}
         </dl>
       </Card>
+
+      {showSlip && patient ? (
+        <nav aria-label="Für die Patient:in" className="mb-6 flex flex-wrap items-center gap-2">
+          <LinkButton variant="secondary" href={`/kunden/${patient.id}/terminzettel?termin=${a.id}`} title="Nur Name, Datum, Uhrzeit und Praxis – ohne Leistung">
+            <Printer size={18} aria-hidden /> Terminzettel drucken
+          </LinkButton>
+          {downloadAllowed(auth, "appointment_ics") ? (
+            <a
+              href={`/api/patients/${patient.id}/termine?termin=${a.id}`}
+              download
+              title="Kalenderdatei zum Weitergeben – neutraler Titel, ohne Leistung"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-[15px] font-semibold whitespace-nowrap text-text hover:bg-surface-2"
+            >
+              <CalendarDays size={18} aria-hidden /> Kalenderdatei (.ics)
+            </a>
+          ) : null}
+        </nav>
+      ) : null}
 
       {auth.can("appointments.write") ? (
         <Card className="mb-6">

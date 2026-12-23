@@ -2,7 +2,7 @@
 
 > **Entwurf – vor Verwendung anwaltlich prüfen lassen.**
 >
-> Version 0.2 · Stand 13.11.2026
+> Version 0.3 · Stand 23.12.2026
 
 ## Angaben gemäß § 5 DDG
 
@@ -15,9 +15,12 @@ Deutschland
 
 E-Mail: [cryptohopper1904@gmail.com](mailto:cryptohopper1904@gmail.com)
 
+Kontaktformular: [Anfrage senden](/kontakt)
+
 <!--
 TODO (Betreiber): Telefonnummer ergänzen. § 5 Abs. 1 Nr. 2 DDG verlangt neben der E-Mail-Adresse einen weiteren
-schnellen, unmittelbaren Kommunikationsweg (Telefon empfohlen; nach EuGH C-298/07 alternativ z. B. Kontaktformular).
+schnellen, unmittelbaren Kommunikationsweg (Telefon empfohlen; nach EuGH C-298/07 alternativ z. B. Kontaktformular –
+das Formular unter /kontakt ist oben genannt; eine Telefonnummer bleibt empfohlen).
 Keine Nummer erfinden.
 -->
 

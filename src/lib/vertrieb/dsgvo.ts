@@ -2,7 +2,7 @@
  * Vertrieb: Vorgaben der Rechtsprüfung (DSGVO/UWG) – rein und testbar.
  * - Herkunft je Lead: Quelle + Abrufdatum (Pflicht beim Import und beim manuellen Anlegen)
  * - Löschfrist: Erhebung + 6–12 Monate (Standard 12), gelöscht AM Löschdatum (deutscher Kalendertag); Schreiben und
- *   Antworten verlängern sie nicht. Mit Einwilligung: 24 Monate nach der letzten Antwort bzw. Einwilligung
+ *   Antworten verlängern sie nicht. Mit Einwilligung: 24 Monate nach der letzten Antwort, Formular-Anfrage bzw. Einwilligung
  * - Einwilligung je Kanal (E-Mail, Telefon) mit Datum, Erteilungsweg, Wortlaut/Nachweis und Widerruf; ohne E-Mail-Einwilligung
  *   keine Werbe-E-Mails (serverseitig in eligibility()), ohne Telefon-Einwilligung keine Anzeige der Telefonnummer
  *   (außer Bestandskunde) und ein deutlicher Hinweis
@@ -53,6 +53,15 @@ export function deleteMonthsOf(createdAt: Date, deleteAfter: Date): number | nul
   return null;
 }
 
+/** Ab so vielen Tagen vor der automatischen Löschung warnt die Lead-Ansicht (eine neue Anfrage verlängert die Frist nicht) */
+export const DELETE_WARN_DAYS = 30;
+
+/** Kalendertage (deutsche Zeit) bis zur Löschung, wenn weniger als DELETE_WARN_DAYS; sonst null. 0 = heute oder überfällig. */
+export function deletionSoon(deleteAfter: Date, now = new Date()): number | null {
+  const days = Math.round((Date.parse(berlinDateIso(deleteAfter)) - Date.parse(berlinDateIso(now))) / 86_400_000);
+  return days < DELETE_WARN_DAYS ? Math.max(0, days) : null;
+}
+
 // ───────────── Herkunft ─────────────
 
 /** Abrufdatum „YYYY-MM-DD“: gültig, nicht vor 2000, nicht in der Zukunft (deutsche Zeit). Sonst Fehlertext. */
@@ -89,8 +98,16 @@ export function art14Deadline(retrievedAt: string | null): string | null {
   return addMonthsUtc(new Date(`${retrievedAt}T00:00:00Z`), 1).toISOString().slice(0, 10);
 }
 
+/**
+ * Eigene Anfrage der Praxis über das Kontaktformular der Website: Die Daten stammen von der Praxis selbst, der
+ * Datenschutzhinweis steht am Formular (Art. 13 DSGVO) – ein Erstbrief nach Art. 14 entfällt.
+ */
+export const SELF_SOURCE = "Kontaktformular Website";
+export const isSelfSubmitted = (l: { source?: string | null }) => l.source === SELF_SOURCE;
+
 /** Erstbrief überfällig: Frist abgelaufen und kein Versand vermerkt. Keine automatische Löschung – das entscheidet der Mensch. */
-export function art14Overdue(l: { sourceRetrievedAt: string | null; art14NoticeAt: string | null }, today = berlinDateIso()): boolean {
+export function art14Overdue(l: { sourceRetrievedAt: string | null; art14NoticeAt: string | null; source?: string | null }, today = berlinDateIso()): boolean {
+  if (isSelfSubmitted(l)) return false;
   const d = art14Deadline(l.sourceRetrievedAt);
   return !l.art14NoticeAt && !!d && d < today;
 }
@@ -201,7 +218,7 @@ export function art14Text(v: Art14Values = {}): string {
     `Wir verkaufen oder vermieten Ihre Daten nicht. Zugriff haben nur Dienstleister, die in unserem Auftrag und nach unserer Weisung tätig sind (Art. 28 DSGVO): Hosting in Deutschland {{${ART14_MAIL_PLACEHOLDER}}} {{${ART14_OPTIONAL_PLACEHOLDER}}}. Eine Übermittlung in Länder außerhalb der EU bzw. des EWR findet nicht statt.`,
     "",
     "6. Speicherdauer",
-    `Wir löschen Ihre Daten automatisch am ${loesch}. Unsere Schreiben und Ihre Antworten verlängern diese Frist nicht. Haben Sie in Werbe-E-Mails oder Werbeanrufe eingewilligt, speichern wir Ihre Daten bis 24 Monate nach Ihrer letzten Antwort oder Einwilligung. Widerrufen Sie Ihre Einwilligung, löschen wir am ${loesch} oder, wenn dieser Tag schon vorbei ist, umgehend. Werden Sie Kundin oder Kunde, gelten die Fristen unseres Vertrags und die gesetzlichen Aufbewahrungsfristen. Widersprechen Sie, löschen wir Ihre Daten unverzüglich. Damit wir Sie danach nicht erneut anschreiben, speichern wir Ihre E-Mail-Adresse, Ihre Website-Adresse sowie Praxisname und Postleitzahl nur noch als nicht umkehrbaren Prüfwert (nicht im Klartext) in einer Sperrliste. Rechtsgrundlage ist unser berechtigtes Interesse, Ihren Widerspruch dauerhaft zu beachten (Art. 6 Abs. 1 lit. f DSGVO). Die Sperrliste löschen wir, sobald wir keine Vertriebsschreiben mehr versenden.`,
+    `Wir löschen Ihre Daten automatisch am ${loesch}. Unsere Schreiben und Ihre Antworten verlängern diese Frist nicht. Haben Sie in Werbe-E-Mails oder Werbeanrufe eingewilligt, speichern wir Ihre Daten bis 24 Monate nach Ihrer letzten Antwort, Anfrage über das Kontaktformular oder Einwilligung. Widerrufen Sie Ihre Einwilligung, löschen wir am ${loesch} oder, wenn dieser Tag schon vorbei ist, umgehend. Werden Sie Kundin oder Kunde, gelten die Fristen unseres Vertrags und die gesetzlichen Aufbewahrungsfristen. Widersprechen Sie, löschen wir Ihre Daten unverzüglich. Damit wir Sie danach nicht erneut anschreiben, speichern wir Ihre E-Mail-Adresse, Ihre Website-Adresse sowie Praxisname und Postleitzahl nur noch als nicht umkehrbaren Prüfwert (nicht im Klartext) in einer Sperrliste. Rechtsgrundlage ist unser berechtigtes Interesse, Ihren Widerspruch dauerhaft zu beachten (Art. 6 Abs. 1 lit. f DSGVO). Die Sperrliste löschen wir, sobald wir keine Vertriebsschreiben mehr versenden.`,
     "",
     "7. Ihr Widerspruchsrecht",
     "Siehe den hervorgehobenen Hinweis am Anfang dieses Schreibens (Art. 21 Abs. 2 DSGVO).",

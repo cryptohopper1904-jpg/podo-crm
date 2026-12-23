@@ -18,6 +18,7 @@ export const PUBLIC_ACTIONS: Record<string, string> = {
   "src/app/(auth)/password-actions.ts#resetPasswordAction": "Neues Passwort per Einmal-Token (sha256, 30 min, einmalig)",
   "src/app/buchen/[slug]/actions.ts#bookAction": "Online-Buchung (Rate-Limit, Honeypot, nie Aktenzuordnung)",
   "src/app/anamnese/[token]/actions.ts": "Anamnese per Einmal-Token",
+  "src/app/(public)/kontakt/actions.ts#kontaktAction": "Kontaktformular der Website (zod, Honeypot, signierter Zeitstempel, Rate-Limit je IP und gesamt, Sperrliste; legt nur einen Lead an, kein Konto)",
   "src/server/portal.ts#cancelPortalAppointmentAction": "Patientenportal (signierte Portal-Sitzung)",
   "src/server/portal.ts#bookPortalAppointmentAction": "Patientenportal-Buchung (signierte Portal-Sitzung, Rate-Limit je IP und Person)",
   "src/app/portal/angebot/[token]/actions.ts#acceptOfferAction": "Wartelisten-Angebot (Einmal-Token, Rate-Limit, Buchungssperre)",

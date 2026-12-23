@@ -13,6 +13,9 @@ export default async function NewAppointmentPage(props: PageProps<"/kalender/neu
   const auth = await requireAuth("appointments.write");
   const sp = await props.searchParams;
   const { patients: pts, services: svc, team, defaultTherapistId, canCreatePatients, gkv } = await newAppointmentData(auth);
+  // Vorbelegte Leistungen: eine (?leistung=…) oder mehrere (Folgetermin nach der Doku) – nur aktive, eigene Leistungen
+  const wanted = (Array.isArray(sp.leistung) ? sp.leistung : typeof sp.leistung === "string" ? [sp.leistung] : []).slice(0, 12);
+  const serviceIds = svc.filter((s) => wanted.includes(s.id)).map((s) => s.id);
   return (
     <div className="max-w-4xl">
       <PageHeader title="Neuer Termin" />
@@ -41,7 +44,7 @@ export default async function NewAppointmentPage(props: PageProps<"/kalender/neu
           time: parseHhmm(sp.zeit) ?? "09:00",
           therapistId: typeof sp.behandler === "string" && team.some((t) => t.id === sp.behandler) ? sp.behandler : defaultTherapistId,
           durationMin: typeof sp.dauer === "string" && /^\d{1,3}$/.test(sp.dauer) && Number(sp.dauer) >= 5 && Number(sp.dauer) <= 480 ? Number(sp.dauer) : 30,
-          serviceIds: typeof sp.leistung === "string" && svc.some((s) => s.id === sp.leistung) ? [sp.leistung] : [],
+          serviceIds,
           todayIso: berlinDateIso(),
         }}
       />

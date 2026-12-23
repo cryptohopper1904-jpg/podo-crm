@@ -25,6 +25,8 @@ export type LeadRow = {
   stage?: Stage;
   stageLabel?: string;
   campaignName?: string | null;
+  /** letzte Anfrage über das Kontaktformular der Website (TT.MM.JJJJ) */
+  inquiryAt?: string | null;
   /** registrierte Praxis (zugeordnet über Code/E-Mail/Domain) */
   orgName?: string | null;
   /** gültige E-Mail-Einwilligung (§ 7 Abs. 2 Nr. 2 UWG) – ohne sie wird nicht gesendet */
@@ -224,6 +226,7 @@ export function LeadTable({ leads, campaigns = [] }: { leads: LeadRow[]; campaig
               <td>
                 <Link href={`/plattform/vertrieb/${l.id}`} className="font-semibold text-primary">{l.name}</Link>
                 {l.contactPerson ? <p className="text-xs text-muted">{l.contactPerson}</p> : null}
+                {l.inquiryAt ? <p><Badge tone="info">Anfrage vom {l.inquiryAt}</Badge></p> : null}
                 {l.campaignName ? <p className="text-xs text-muted">Kampagne: {l.campaignName}</p> : null}
                 {l.orgName ? <p className="text-xs text-muted">registriert als „{l.orgName}“</p> : null}
                 {l.art14OverdueSince ? <p><Badge tone="warn">Erstbrief überfällig (Frist {l.art14OverdueSince})</Badge></p> : null}

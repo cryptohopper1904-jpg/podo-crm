@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { greeting } from "@/lib/greeting";
-import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { Check, Circle, RotateCcw } from "lucide-react";
 import { AppointmentRow } from "@/components/appointment-row";
 import type { TherapistColor } from "@/lib/therapist-colors";
 import { teamColors } from "@/server/therapist-colors";
@@ -11,11 +12,15 @@ import { Badge, Card, CardTitle, Empty, LinkButton, Notice, Stat, pageTitleBox, 
 import { withOrg } from "@/db";
 import { AI_APPROVAL_PAUSED_HINT, aiProcessingApproved, envAiApproved, isAiProvider } from "@/integrations/ai-approval";
 import { hasOwnApiKey } from "@/server/integrations";
-import { integrationConnections, invoices, messages, payments, tasks, treatmentRecords } from "@/db/schema";
+import { integrationConnections, invoices, messages, patients, payments, treatmentRecords } from "@/db/schema";
 import { HiddenAreaNotice } from "@/components/hidden-area-notice";
 import { requireAuth } from "@/lib/auth/session";
 import { feature, isGkvArea } from "@/lib/features";
-import { berlinDateIso, berlinToUtc, money, timeDe, weekdayLong } from "@/lib/format";
+import { berlinDateIso, berlinToUtc, dateDe, money, timeDe, weekdayLong } from "@/lib/format";
+import { taskDue } from "@/lib/tasks";
+import { canManageTasks, canSeeTasks, listTasks } from "@/server/tasks";
+import { setTaskDoneAction } from "./actions";
+import { TaskForm } from "./task-form";
 import { holidayOn, type StateCode } from "@/lib/holidays";
 import { collectiveReminderYear } from "@/lib/year-end";
 import { collectiveOverview } from "@/server/appointment-billing";
@@ -49,7 +54,10 @@ const PROVIDER_LABEL: Record<string, string> = {
 export default async function TodayPage(props: PageProps<"/heute">) {
   const auth = await requireAuth();
   // Direktaufruf eines ausgeblendeten Kassen-Bereichs (Weiterleitung aus src/server/features.ts)
-  const hiddenArea = (await props.searchParams).ausgeblendet;
+  const sp = await props.searchParams;
+  const hiddenArea = sp.ausgeblendet;
+  // „Aufgabe“ aus der Akte (?aufgabe=<Patient-ID>) bzw. Schnellaktion (?aufgabe=neu): Formular geöffnet, ggf. mit Link zur Akte
+  const taskParam = typeof sp.aufgabe === "string" ? sp.aufgabe : null;
   const gkv = feature(auth.organization, "gkvBilling");
   const org = auth.organization.id;
   const today = berlinDateIso();
@@ -67,7 +75,6 @@ export default async function TodayPage(props: PageProps<"/heute">) {
     const [newMsgs] = auth.can("messages.read")
       ? await tx.select({ n: count() }).from(messages).where(and(eq(messages.organizationId, org), eq(messages.status, "new")))
       : [{ n: 0 }];
-    const openTasks = await tx.select().from(tasks).where(and(eq(tasks.organizationId, org), isNull(tasks.doneAt))).orderBy(tasks.dueAt).limit(8);
     const countersign = auth.can("medical.write")
       ? await tx.select({ n: count() }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.countersignRequired, true), sql`not exists (select 1 from record_addenda ra where ra.record_id = ${treatmentRecords.id} and ra.kind = 'countersign')`))
       : [{ n: 0 }];
@@ -75,8 +82,18 @@ export default async function TodayPage(props: PageProps<"/heute">) {
     const recent = auth.can("messages.read")
       ? await tx.select().from(messages).where(and(eq(messages.organizationId, org), eq(messages.status, "new"))).orderBy(desc(messages.receivedAt)).limit(3)
       : [];
-    return { open, paidToday, newMsgs, openTasks, countersign: countersign[0]?.n ?? 0, integ, recent };
+    return { open, paidToday, newMsgs, countersign: countersign[0]?.n ?? 0, integ, recent };
   });
+  // Aufgaben: offene (fällige zuerst) und kürzlich erledigte; anlegen/abhaken darf, wer Termine oder Doku schreibt
+  const taskList = await listTasks(auth);
+  const manageTasks = canManageTasks(auth) && !auth.readOnly;
+  const taskPatient =
+    manageTasks && taskParam && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taskParam) && auth.can("patients.read")
+      ? await withOrg(org, async (tx) => {
+          const [p] = await tx.select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, taskParam)));
+          return p ? { id: p.id, name: [p.firstName, p.lastName].filter(Boolean).join(" ") } : null;
+        })
+      : null;
   const active = appts.filter((r) => r.a.status !== "cancelled");
   // „Quittung“ in der Zeile erledigter, noch nicht abgerechneter Termine – dieselbe Regel wie im Kalender
   const doneIds = auth.can("invoices.write") ? appts.filter((r) => r.a.status === "done" && r.patient).map((r) => r.a.id) : [];
@@ -111,11 +128,14 @@ export default async function TodayPage(props: PageProps<"/heute">) {
     auth.can("medical.write") ? { href: "/doku", label: "Behandlung dokumentieren" } : null,
     auth.can("invoices.write") ? { href: "/rechnungen/neu", label: "Rechnung schreiben" } : null,
     auth.can("cash.read") ? { href: "/kasse", label: "Kasse" } : null,
+    manageTasks ? { href: "/heute?aufgabe=neu#aufgaben", label: "Aufgabe notieren" } : null,
   ].filter((a) => a !== null);
   // GKV Paket B: Folgeverordnung anfordern (Verordnung beendet/letzte Einheit + weitere Termine oder Dauerpatient:in)
   const followUps = auth.can("patients.read") && auth.can("medical.read") ? await followUpsDue(auth) : { total: 0, items: [] };
-  const hasTasks = stats.openTasks.length > 0 || stats.countersign > 0;
-  const showTasks = show.tasks === "always" || hasTasks;
+  const hasTasks = taskList.open.length > 0 || stats.countersign > 0;
+  // „Einfach“ zeigt die Karte nur bei offenen Aufgaben – und wenn gerade eine angelegt wird (Schnellaktion, Akte)
+  // – Steuerberatung sieht keine Aufgaben (canSeeTasks)
+  const showTasks = canSeeTasks(auth) && (show.tasks === "always" || hasTasks || (manageTasks && !!taskParam));
   const sideColumn = (show.inbox && stats.recent.length > 0) || (show.collective && !!reminderYear && openCollective.length > 0) || followUps.total > 0 || showTasks || show.integrations;
 
   // Schnittstellen: nur prominent, wenn eine Verbindung einen Fehler hat oder wirklich verbunden ist – lauter Dienste
@@ -303,14 +323,74 @@ export default async function TodayPage(props: PageProps<"/heute">) {
           ) : null}
 
           {showTasks ? (
-          <Card>
+          <Card id="aufgaben" className="scroll-mt-4">
             <CardTitle>Aufgaben</CardTitle>
             {stats.countersign ? <p className="mb-2 text-sm"><Badge tone="warn">{stats.countersign} Einträge warten auf Gegenzeichnung</Badge></p> : null}
-            {stats.openTasks.length === 0 && !stats.countersign ? <p className="text-sm text-muted">Alles erledigt.</p> : (
-              <ul className="flex flex-col gap-2 text-sm">
-                {stats.openTasks.map((t) => <li key={t.id} className="flex items-center gap-2"><span className="size-2 rounded-full bg-accent" aria-hidden />{t.title}</li>)}
+            {taskList.open.length === 0 && !stats.countersign ? <p className="text-sm text-muted">Alles erledigt.</p> : (
+              <ul className="flex flex-col text-sm">
+                {taskList.open.map((t) => {
+                  const due = taskDue(t.dueAt, today);
+                  return (
+                    <li key={t.id} className="flex items-start gap-1 border-t border-border first:border-t-0">
+                      {manageTasks && t.manual ? (
+                        <form action={setTaskDoneAction} className="-ml-2 shrink-0">
+                          <input type="hidden" name="id" value={t.id} />
+                          <input type="hidden" name="done" value="1" />
+                          <button type="submit" className="group inline-flex size-11 cursor-pointer items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-primary" aria-label={`Erledigt: ${t.title}`} title="Als erledigt abhaken">
+                            <Circle size={22} aria-hidden className="group-hover:hidden" />
+                            <Check size={22} aria-hidden className="hidden group-hover:block" />
+                          </button>
+                        </form>
+                      ) : (
+                        <span className="mt-4 mr-2 size-2 shrink-0 rounded-full bg-accent" aria-hidden />
+                      )}
+                      <div className="min-w-0 flex-1 py-2.5">
+                        <p className="text-[15px] leading-6 wrap-break-word">{t.title}</p>
+                        {t.dueAt || t.patient || !t.manual ? (
+                          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5 text-muted">
+                            {t.dueAt ? (
+                              due === "overdue" ? <Badge tone="accent">überfällig seit {dateDe(t.dueAt)}</Badge> : due === "today" ? <Badge tone="warn">heute fällig</Badge> : <span>fällig am {dateDe(t.dueAt)}</span>
+                            ) : null}
+                            {t.patient ? <Link href={`/kunden/${t.patient.id}`} className="font-semibold text-primary hover:underline">Akte {t.patient.name}</Link> : null}
+                            {!t.manual ? auth.can("medical.read") ? <Link href="/hygiene" className="font-semibold text-primary hover:underline">Im Bereich Hygiene erledigen</Link> : <span>wird im Bereich Hygiene erledigt</span> : null}
+                          </p>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
+            {taskList.openTotal > taskList.open.length ? <p className="mt-2 text-xs text-muted">und {taskList.openTotal - taskList.open.length} weitere offene Aufgaben</p> : null}
+            {taskList.recentlyDone.length ? (
+              <details className="group mt-2 border-t border-border">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">Zuletzt erledigt ({taskList.recentlyDone.length})</summary>
+                <ul className="flex flex-col text-sm">
+                  {taskList.recentlyDone.map((t) => (
+                    <li key={t.id} className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 text-muted line-through wrap-break-word">{t.title}</span>
+                      {manageTasks ? (
+                        <form action={setTaskDoneAction} className="shrink-0">
+                          <input type="hidden" name="id" value={t.id} />
+                          <input type="hidden" name="done" value="0" />
+                          <button type="submit" className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-primary hover:bg-surface-2" aria-label={`Wieder öffnen: ${t.title}`}>
+                            <RotateCcw size={16} aria-hidden /> Wieder öffnen
+                          </button>
+                        </form>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+            {manageTasks ? (
+              <details className="group mt-2 border-t border-border" open={!!taskParam}>
+                <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">+ Aufgabe hinzufügen</summary>
+                <div className="pt-1 pb-1">
+                  <TaskForm key={taskPatient?.id ?? "ohne"} patient={taskPatient} todayIso={today} />
+                </div>
+              </details>
+            ) : null}
           </Card>
           ) : null}
 

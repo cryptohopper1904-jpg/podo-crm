@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, ExternalLink, Info } from "lucide-react";
-import { articleBySlug, ARTICLES } from "../../_content/articles";
-import { Breadcrumbs } from "../../_content/faq-list";
-import { articleLd, breadcrumbLd, JsonLd } from "../../_content/json-ld";
+import { articleBySlug, ARTICLES, relatedArticles } from "../../_content/articles";
+import { Breadcrumbs, FaqList } from "../../_content/faq-list";
+import { articleLd, breadcrumbLd, faqLd, JsonLd } from "../../_content/json-ld";
 import { pageMeta } from "../../_content/site";
 import { TrialButton } from "../../_content/trial-cta";
 
@@ -17,7 +17,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps<"/wissen/[slug]">): Promise<Metadata> {
   const a = articleBySlug((await params).slug);
   if (!a) return {};
-  const meta = pageMeta({ title: a.title, description: a.description, path: `/wissen/${a.slug}`, type: "article" });
+  const meta = pageMeta({ title: a.seoTitle ?? a.title, description: a.description, path: `/wissen/${a.slug}`, type: "article" });
   return { ...meta, openGraph: { ...meta.openGraph, publishedTime: a.published, modifiedTime: a.modified } };
 }
 
@@ -32,10 +32,10 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
     { name: "Wissen", path: "/wissen" },
     { name: a.title, path },
   ];
-  const more = ARTICLES.filter((x) => x.slug !== a.slug).slice(0, 3);
+  const more = relatedArticles(a);
   return (
     <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
-      <JsonLd data={[breadcrumbLd(trail), articleLd({ title: a.title, description: a.description, path, published: a.published, modified: a.modified })]} />
+      <JsonLd data={[breadcrumbLd(trail), articleLd({ title: a.title, description: a.description, path, published: a.published, modified: a.modified }), ...(a.faq?.length ? [faqLd(a.faq)] : [])]} />
       <Breadcrumbs trail={trail} />
       <div className="mt-6 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_280px]">
         <article className="min-w-0 max-w-3xl">
@@ -44,6 +44,10 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
           <p className="mt-2 text-sm text-muted">
             Stand: <time dateTime={a.modified}>{dateDe(a.modified)}</time> · PodoHero-Redaktion
           </p>
+          <section aria-labelledby="kurz-gesagt" className="mt-6 rounded-[var(--radius-card)] border border-primary bg-primary-soft p-5 text-primary-soft-text">
+            <h2 id="kurz-gesagt" className="text-sm font-semibold uppercase tracking-wide">Kurz gesagt</h2>
+            <p className="mt-2 text-[16px] leading-relaxed">{a.summary}</p>
+          </section>
           <p className="mt-6 text-lg">{a.intro}</p>
 
           {a.legal ? (
@@ -67,8 +71,23 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
                   <ul className="mt-3 list-disc space-y-2 pl-6 leading-relaxed">{s.list.map((l) => <li key={l}>{l}</li>)}</ul>
                 )
               ) : null}
+              {s.links?.length ? (
+                <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                  {s.links.map((l) => (
+                    <li key={l.href}>
+                      <Link href={l.href} className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary hover:underline">{l.label} <ArrowRight size={14} aria-hidden /></Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </section>
           ))}
+
+          {a.faq?.length ? (
+            <div className="mt-12">
+              <FaqList items={a.faq} id="haeufige-fragen" />
+            </div>
+          ) : null}
 
           <section aria-labelledby="quellen" className="mt-12 border-t border-border pt-6">
             <h2 id="quellen" className="font-display text-xl font-semibold">Quellen</h2>
@@ -100,6 +119,7 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
               {more.map((m) => (
                 <li key={m.slug}><Link href={`/wissen/${m.slug}`} className="text-muted hover:text-text hover:underline">{m.title}</Link></li>
               ))}
+              <li><Link href="/wissen" className="font-semibold text-primary hover:underline">Alle Artikel</Link></li>
             </ul>
           </nav>
         </aside>

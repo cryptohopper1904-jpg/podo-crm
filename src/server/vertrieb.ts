@@ -688,7 +688,8 @@ export const LEAD_RETENTION_MONTHS = { withoutConsent: REACTION_RETENTION_MONTHS
  *   (delete_after_legacy, Migration 0070: frühestens 30 Tage nach der Migration): nur delete_after zählt.
  * Mit gültiger Einwilligung (E-Mail oder Telefon, nicht widerrufen): 24 Monate nach der letzten Reaktion der Praxis,
  *   beim Altbestand frühestens am Löschdatum (Schonfrist).
- * „Reaktion“ = Antwort (replied_at, Verlauf „Antwort erhalten“) oder erteilte Einwilligung – NICHT unser eigenes Schreiben.
+ * „Reaktion“ = Antwort (replied_at, Verlauf „Antwort erhalten“), eigene Anfrage über das Kontaktformular (Verlauf „inquiry“)
+ *   oder erteilte Einwilligung – NICHT unser eigenes Schreiben.
  * Audit nur mit Anzahlen, ohne Personendaten. Gibt die Anzahl gelöschter Einträge zurück.
  */
 export async function purgeStaleLeads(now = new Date()): Promise<number> {
@@ -701,7 +702,7 @@ export async function purgeStaleLeads(now = new Date()): Promise<number> {
   const phoneOk = sql`(${salesLeads.consentPhoneAt} is not null and ${salesLeads.consentPhoneRevokedAt} is null)`;
   const lastReaction = sql`greatest(${salesLeads.createdAt}, coalesce(${salesLeads.repliedAt}, ${salesLeads.createdAt}),
     coalesce(${salesLeads.consentEmailAt}, ${salesLeads.createdAt}), coalesce(${salesLeads.consentPhoneAt}, ${salesLeads.createdAt}),
-    coalesce((select max(e.created_at) from ${salesLeadEvents} e where e.lead_id = ${salesLeads.id} and e.kind = 'reply'), ${salesLeads.createdAt}))`;
+    coalesce((select max(e.created_at) from ${salesLeadEvents} e where e.lead_id = ${salesLeads.id} and e.kind in ('reply', 'inquiry')), ${salesLeads.createdAt}))`;
   // Löschdatum erreicht = deutscher Kalendertag von delete_after ist heute oder vorbei (so steht es im Art.-14-Brief:
   // „Wir löschen Ihre Daten automatisch am {{Löschdatum}}“)
   const due = sql`(${salesLeads.deleteAfter} at time zone 'Europe/Berlin')::date <= (${now}::timestamptz at time zone 'Europe/Berlin')::date`;
