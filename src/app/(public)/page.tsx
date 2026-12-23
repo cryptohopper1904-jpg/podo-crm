@@ -529,7 +529,7 @@ export default async function Landing() {
             <p className="mt-2">
               <TrialText
                 open="Praxis anlegen, Leistungskatalog übernehmen, Excel-Liste importieren. Schnittstellen starten im Testmodus."
-                closed="Testzugang auf Anfrage – wir schalten Praxen schrittweise frei. Danach: Leistungskatalog übernehmen, Daten importieren, Schnittstellen im Testmodus ausprobieren."
+                closed="Testzugang auf Anfrage – wir schalten Praxen schrittweise frei. Danach: Leistungskatalog übernehmen, Testdaten importieren, Schnittstellen im Testmodus ausprobieren."
               />
             </p>
           </div>
