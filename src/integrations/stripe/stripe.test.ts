@@ -51,7 +51,24 @@ describe("Stripe-Events → Abo", () => {
       ev("checkout.session.completed", { mode: "subscription", client_reference_id: ORG, customer: "cus_1", subscription: "sub_1", metadata: { plan: "praxis", seats: "4", organizationId: ORG } }),
       prices,
     );
-    expect(u).toEqual({ organizationId: ORG, customerId: "cus_1", patch: { subscriptionStatus: "active", plan: "praxis", seats: 4, stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_1" }, cancelAtPeriodEnd: false });
+    expect(u).toEqual({ organizationId: ORG, customerId: "cus_1", patch: { subscriptionStatus: "active", plan: "praxis", seats: 4, stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_1" }, cancelAtPeriodEnd: false, paid: true });
+  });
+  it("belegte Zahlung: bezahlter Checkout, bezahlte Rechnung, Rückkehr aus dem Verzug, Verlängerung – nicht „active“ allein", () => {
+    const sub = (o: Record<string, unknown>, before?: string) => {
+      const e = ev("customer.subscription.updated", { id: "sub_1", customer: "cus_1", status: "active", start_date: t, ...o });
+      return billingUpdateFromEvent({ ...e, data: { ...e.data, ...(before ? { previous_attributes: { status: before } } : {}) } }, prices)?.paid;
+    };
+    expect(sub({ current_period_start: t })).toBeUndefined();
+    expect(sub({ current_period_start: t }, "incomplete")).toBeUndefined();
+    expect(sub({ current_period_start: t }, "past_due")).toBe(true);
+    expect(sub({ current_period_start: t }, "unpaid")).toBe(true);
+    expect(sub({ items: { data: [{ current_period_start: t + 30 * 86400 }] } })).toBe(true);
+    expect(sub({ status: "past_due", current_period_start: t + 30 * 86400 })).toBeUndefined();
+    for (const [payment_status, paid] of [["paid", true], ["unpaid", undefined], ["no_payment_required", undefined]] as const) {
+      expect(billingUpdateFromEvent(ev("checkout.session.completed", { mode: "subscription", payment_status, customer: "cus_1" }), prices)?.paid).toBe(paid);
+    }
+    expect(billingUpdateFromEvent(ev("invoice.paid", { customer: "cus_1", total: 4900, billing_reason: "subscription_create" }), prices)).toMatchObject({ patch: {}, paid: true, firstInvoice: true });
+    expect(billingUpdateFromEvent(ev("invoice.paid", { customer: "cus_1", total: 0 }), prices)).toBeNull();
   });
   it("subscription.updated/deleted: Kündigung zum Periodenende (cancel_at_period_end oder cancel_at)", () => {
     const base = { id: "sub_1", customer: "cus_1", status: "active", metadata: { organizationId: ORG } };

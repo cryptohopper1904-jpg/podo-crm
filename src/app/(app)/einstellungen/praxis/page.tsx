@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { ActionForm } from "@/components/action-form";
+import { PayeeForm } from "@/components/payee-form";
 import { AddressAutocomplete, ZipInput } from "@/components/address-autocomplete";
 import { Card, Checkbox, Field, Input, Select } from "@/components/ui";
 import { db } from "@/db";
@@ -62,7 +63,7 @@ export default async function PracticeSettings() {
           Quellen und Stand: docs/GKV.md.
         </p>
         {o.ik && ikProblem(o.ik) ? <p className="mb-3 rounded-xl bg-warn-soft px-4 py-3 text-sm font-medium text-warn-soft-text">{ikProblem(o.ik, "Gespeichertes IK")}</p> : null}
-        <ActionForm action={saveGkvMasterDataAction}>
+        <PayeeForm action={saveGkvMasterDataAction} support={!!auth.support}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="IK der Praxis" hint="9 Ziffern, Prüfziffer wird geprüft"><Input name="ik" defaultValue={o.ik ?? ""} inputMode="numeric" maxLength={11} autoComplete="off" /></Field>
             <Field label="Leistungserbringergruppe">
@@ -74,7 +75,7 @@ export default async function PracticeSettings() {
             <Field label="Zulassung seit"><Input type="date" name="gkvAdmissionDate" defaultValue={o.gkvAdmissionDate ?? ""} /></Field>
             <Field label="Vertragsstand" hint="z. B. Vertrag § 125 Podologie i. d. F. 16.06.2025"><Input name="gkvContractNote" defaultValue={o.gkvContractNote ?? ""} maxLength={300} /></Field>
           </div>
-        </ActionForm>
+        </PayeeForm>
       </Card>
     )}
     {isPrivateOnly(o) ? null : <Gkv302Card org={o.id} readOnly={auth.readOnly} support={!!auth.support} />}
@@ -98,8 +99,8 @@ export default async function PracticeSettings() {
     <Card>
       <ActionForm action={savePracticeAction} stickyActions>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Praxisname"><Input name="name" defaultValue={o.name} required /></Field>
-          <Field label="Rechtlicher Name (Rechnung)"><Input name="legalName" defaultValue={o.legalName ?? ""} /></Field>
+          <Field label="Praxisname"><Input name="name" defaultValue={o.name} required readOnly={!!auth.support} /></Field>
+          <Field label="Rechtlicher Name (Rechnung)"><Input name="legalName" defaultValue={o.legalName ?? ""} readOnly={!!auth.support} /></Field>
           <Field label="Bundesland">
             <Select name="state" defaultValue={o.state}>{Object.entries(STATES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
           </Field>
@@ -114,7 +115,9 @@ export default async function PracticeSettings() {
           Öffnungszeiten ({openingSummary(o.settings) ?? NO_HOURS_NOTE}) je Wochentag unter{" "}
           <Link className="font-semibold text-primary underline" href="/einstellungen/oeffnungszeiten">Einstellungen → Öffnungszeiten</Link>.
         </p>
-        <Checkbox name="smallBusiness" defaultChecked={o.smallBusiness} label="Kleinunternehmer nach § 19 UStG (keine Umsatzsteuer auf Rechnungen)" />
+        {/* Support: gesperrt; ein gesperrtes Feld wird nicht mitgesendet, der bestehende Wert daher verdeckt */}
+        {auth.support && o.smallBusiness ? <input type="hidden" name="smallBusiness" value="on" /> : null}
+        <Checkbox name="smallBusiness" defaultChecked={o.smallBusiness} disabled={!!auth.support} label="Kleinunternehmer nach § 19 UStG (keine Umsatzsteuer auf Rechnungen)" />
       </ActionForm>
     </Card>
     <Card id="impressum" className="scroll-mt-24">
@@ -159,7 +162,7 @@ export default async function PracticeSettings() {
     <Card>
       <h2 className="mb-1 font-display text-lg font-semibold">Bankverbindung & Steuer (Rechnungen)</h2>
       <p className="mb-4 text-sm text-muted">Erscheint in der Fußzeile jeder Rechnung. Mit gültiger IBAN druckt PodoHero auf offene Rechnungen einen GiroCode zum Bezahlen per Banking-App.</p>
-      <ActionForm action={saveBankTaxAction}>
+      <PayeeForm action={saveBankTaxAction} support={!!auth.support}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Kontoinhaber:in" hint="Leer = rechtlicher Name bzw. Praxisname"><Input name="accountHolder" defaultValue={o.accountHolder ?? ""} maxLength={70} /></Field>
           <Field label="IBAN"><Input name="iban" defaultValue={o.iban ? formatIban(o.iban) : ""} autoComplete="off" spellCheck={false} /></Field>
@@ -168,7 +171,7 @@ export default async function PracticeSettings() {
           <Field label="Steuernummer"><Input name="taxNumber" defaultValue={o.taxNumber ?? ""} /></Field>
           <Field label="USt-IdNr. (falls vorhanden)"><Input name="vatId" defaultValue={o.vatId ?? ""} /></Field>
         </div>
-      </ActionForm>
+      </PayeeForm>
     </Card>
     <Card>
       <h2 className="mb-1 font-display text-lg font-semibold">Belege: Fußzeile & Terminbuchung</h2>
@@ -185,7 +188,7 @@ export default async function PracticeSettings() {
       <p className="mb-4 text-sm text-muted">
         Stufen für überfällige Privatrechnungen: Zahlungserinnerung, 1. Mahnung, 2. Mahnung (letzte Mahnung). Erstellen und Versand unter Rechnungen → Mahnungen.
       </p>
-      <DunningForm settings={readDunningSettings(o.settings as Record<string, unknown>)} />
+      <DunningForm settings={readDunningSettings(o.settings as Record<string, unknown>)} support={!!auth.support} />
     </Card>
     </div>
   );

@@ -19,6 +19,7 @@ import { isValidBic, isValidIban, normalizeBic, normalizeIban } from "@/lib/epc-
 import { BOOKING_CHANNELS, LIMITS as DOC_LIMITS, MAX_DUE_DAYS } from "@/lib/practice-documents";
 import { LOGO_KINDS, LogoError, removeLogo, uploadLogo } from "@/server/practice-logos";
 import { setBillingMode } from "@/server/features";
+import { INVITE_OK, inviteMember, revokeInvite } from "@/server/invites";
 import { Gkv302Fehler, KOTR_MAX_BYTES, kotrEntfernen, kotrHochladen, saveTarifkennzeichen } from "@/server/gkv302-export";
 import { ikProblem, isLegsCode } from "@/lib/rules/gkv-ids";
 import { isValidIsoDate } from "@/lib/iso-date";
@@ -37,6 +38,7 @@ import { dunningSettingsInput, saveDunningSettings } from "@/server/dunning";
 import { DUNNING_STAGES } from "@/lib/dunning";
 import { isClosedWeek, validateWeek, weekSummary, weekToList } from "@/lib/opening-hours";
 import { DEFAULT_PROFESSION_STATE, DEFAULT_REGULATIONS, isKnownLegalForm, isKnownProfession, registerApplicable, requiresRegister } from "@/lib/imprint";
+import { SUPPORT_PAYEE_MESSAGE } from "@/integrations/support-guard";
 import { AI_PROVIDER_MAX, aiCountry, aiReplySettings } from "@/lib/ai-replies";
 import { avvReacceptance, LEGAL_VERSIONS, storedLegalAcceptance } from "@/lib/legal";
 
@@ -56,6 +58,14 @@ export async function savePracticeAction(_: SettingsState, form: FormData): Prom
     .safeParse(Object.fromEntries(form));
   if (!d.success) return { error: d.error.issues[0]?.message };
   const { smallBusiness, materialCost, ...rest } = d.data;
+  // Support: Name (GiroCode, Kontoinhaber) und Umsatzsteuer-Status bleiben, der Rest (Anschrift, Kontakt …) ist erlaubt
+  if (auth.support) {
+    const [cur] = await db
+      .select({ name: organizations.name, legalName: organizations.legalName, smallBusiness: organizations.smallBusiness })
+      .from(organizations)
+      .where(eq(organizations.id, auth.organization.id));
+    if (!cur || cur.name.trim() !== rest.name || (cur.legalName?.trim() || null) !== rest.legalName || cur.smallBusiness !== (smallBusiness === "on")) return { error: SUPPORT_PAYEE_MESSAGE };
+  }
   // settings atomar zusammenführen (||), statt gelesene Einstellungen zurückzuschreiben – sonst überschreibt ein
   // gleichzeitiges Speichern (z. B. Impressum, Fahrten) die Änderung des anderen (AppSec)
   await withOrg(auth.organization.id, (tx) =>
@@ -229,6 +239,11 @@ export async function saveOpeningHoursAction(_: SettingsState, form: FormData): 
   return { ok: isClosedWeek(v.week) ? "Gespeichert – die Praxis hat derzeit keine Öffnungszeiten." : "Gespeichert." };
 }
 
+/**
+ * Person ins Team einladen. Die Antwort ist in beiden Fällen (neues oder bereits bestehendes Konto) dieselbe – keine
+ * Konto-Enumeration; die Mitgliedschaft bleibt „ausstehend“, bis die Person sich anmeldet bzw. bestätigt
+ * (src/server/invites.ts).
+ */
 export async function inviteMemberAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("users.manage");
   const d = z
@@ -241,29 +256,28 @@ export async function inviteMemberAction(_: SettingsState, form: FormData): Prom
     .safeParse(Object.fromEntries(form));
   if (!d.success) return { error: d.error.issues[0]?.message };
   const org = auth.organization.id;
-  // Plätze laut Tarif (Vorabprüfung; verbindlich unten in der gesperrten Transaktion)
+  // Startpasswort IMMER prüfen (auch wenn es das Konto schon gibt) – sonst verriete die Fehlermeldung, ob ein Konto existiert
+  const p = passwordProblem(d.data.password);
+  if (p) return { error: `Startpasswort: ${p}` };
+  // Plätze laut Tarif (Vorabprüfung; verbindlich in der gesperrten Transaktion)
   const seatPre = seatProblem(auth.billing, await usedSeats(org), d.data.role);
   if (seatPre) return { error: seatPre };
-  let [user] = await db.select().from(users).where(eq(users.email, d.data.email));
-  if (!user) {
-    const p = passwordProblem(d.data.password);
-    if (p) return { error: `Startpasswort: ${p}` };
-    [user] = await db.insert(users).values({ email: d.data.email, name: d.data.name, passwordHash: await hashPassword(d.data.password) }).returning();
-  }
-  const [exists] = await db.select().from(memberships).where(and(eq(memberships.organizationId, org), eq(memberships.userId, user.id)));
-  if (exists) return { error: "Diese Person ist bereits im Team." };
-  const seatErr = await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`seats:${org}`}))`);
-    // Tarif frisch unter der Sperre lesen (nicht auth.billing vom Anfang der Anfrage – sonst Race mit Tarifwechsel)
-    const problem = seatProblem(await currentSeatBilling(tx, org), await usedSeats(org, tx), d.data.role);
-    if (problem) return problem;
-    await tx.insert(memberships).values({ organizationId: org, userId: user.id, role: d.data.role });
-    return null;
-  });
-  if (seatErr) return { error: seatErr };
-  await audit({ organizationId: org, userId: auth.user.id, action: "member.add", entity: "user", entityId: user.id, meta: { role: d.data.role } });
+  const r = await inviteMember(org, d.data);
+  if ("error" in r) return { error: r.error };
+  // Mitgliedschafts- statt Benutzer-ID: die Benutzer-ID verriete, dass (und welches) Konto es schon gibt
+  await audit({ organizationId: org, userId: auth.user.id, action: "member.invite", entity: "membership", entityId: r.membershipId, meta: { role: d.data.role } });
   revalidatePath("/einstellungen/team");
-  return { ok: `${d.data.name} wurde hinzugefügt. Bitte das Startpasswort sicher übergeben und beim ersten Login ändern lassen.` };
+  return { ok: INVITE_OK };
+}
+
+/** Offene Einladung zurückziehen (nur ausstehende Mitgliedschaften der eigenen Praxis) */
+export async function revokeInviteAction(form: FormData) {
+  const auth = await requireAuth("users.manage");
+  const id = z.string().uuid().safeParse(form.get("id"));
+  if (!id.success) return;
+  const r = await revokeInvite(auth.organization.id, id.data);
+  if (r) await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "member.invite_revoked", entity: "membership", entityId: id.data });
+  revalidatePath("/einstellungen/team");
 }
 
 async function currentSeatBilling(tx: Tx, org: string) {
@@ -279,6 +293,8 @@ export async function updateMemberAction(form: FormData) {
   const active = form.get("active");
   const [m] = await db.select().from(memberships).where(and(eq(memberships.organizationId, org), eq(memberships.id, id)));
   if (!m || m.userId === auth.user.id) return; // eigene Rolle nicht ändern (Aussperren verhindern)
+  // Ausstehende Einladung: nicht „entsperren“ (das umginge die Bestätigung der Person) – nur zurückziehen (revokeInviteAction)
+  if (m.invitePending) return;
   const nextRole = role ?? m.role;
   const nextActive = active !== null ? active === "1" : m.active;
   const blocked = await db.transaction(async (tx) => {
@@ -296,6 +312,8 @@ export async function updateMemberAction(form: FormData) {
   if (blocked) redirect("/einstellungen/team?plaetze=voll");
   // Deaktiviert: laufende Sitzungen der Person in DIESER Praxis sofort beenden (andere Praxen bleiben unberührt)
   const revokedSessions = m.active && !nextActive ? await revokeUserSessions(m.userId, { organizationId: org }) : 0;
+  // … und den Kalender-Abo-Link der Person verwerfen (er gilt je Person; in einer anderen Praxis erzeugt sie ihn neu)
+  if (m.active && !nextActive) await db.update(users).set({ calendarFeedNonce: null }).where(eq(users.id, m.userId));
   await audit({ organizationId: org, userId: auth.user.id, action: "member.update", entity: "membership", entityId: id, meta: { role, active, revokedSessions } });
   revalidatePath("/einstellungen/team");
 }
@@ -439,7 +457,8 @@ export async function changePasswordAction(_: SettingsState, form: FormData): Pr
   const next = String(form.get("next") ?? "");
   const p = passwordProblem(next);
   if (p) return { error: p };
-  await db.update(users).set({ passwordHash: await hashPassword(next) }).where(eq(users.id, auth.user.id));
+  // Kalender-Abo-Link verwerfen (calendarFeedNonce): wer das Passwort ändert, will alte Zugänge schließen
+  await db.update(users).set({ passwordHash: await hashPassword(next), mustChangePassword: false, calendarFeedNonce: null }).where(eq(users.id, auth.user.id));
   // Alle anderen Sitzungen beenden (z. B. auf einem verlorenen Gerät); die aktuelle bleibt bestehen
   const revokedSessions = await revokeUserSessions(auth.user.id, { exceptSessionId: auth.sessionId });
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "password.changed", meta: { revokedSessions } });
@@ -501,6 +520,7 @@ export async function saveBillingModeAction(_: SettingsState, form: FormData): P
  */
 export async function saveGkvMasterDataAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("settings.manage");
+  if (auth.support) return { error: SUPPORT_PAYEE_MESSAGE };
   const d = z
     .object({
       ik: z.string().trim().max(20).optional().transform((v) => (v ? v.replace(/\s+/g, "") : null)),
@@ -527,6 +547,7 @@ export async function saveGkvMasterDataAction(_: SettingsState, form: FormData):
  */
 export async function applyGkvSuggestionAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("settings.manage");
+  if (auth.support) return { error: SUPPORT_PAYEE_MESSAGE };
   const ik = String(form.get("ik") ?? "").replace(/\s+/g, "") || null;
   const admission = String(form.get("gkvAdmissionDate") ?? "") || null;
   if (ik && ikProblem(ik, "IK aus dem Import")) return { error: ikProblem(ik, "IK aus dem Import")! };
@@ -546,9 +567,10 @@ export async function applyGkvSuggestionAction(_: SettingsState, form: FormData)
   return { ok: "Übernommen – bitte unter Einstellungen → Praxis → Kassenzulassung prüfen." };
 }
 
-/** Bankverbindung und Steuerangaben für Rechnungen (Fußzeile, GiroCode) – nur settings.manage, protokolliert. */
+/** Bankverbindung und Steuerangaben für Rechnungen (Fußzeile, GiroCode) – nur settings.manage, nie im Support-Modus, protokolliert. */
 export async function saveBankTaxAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("settings.manage");
+  if (auth.support) return { error: SUPPORT_PAYEE_MESSAGE };
   const d = z
     .object({ accountHolder: opt, iban: opt, bic: opt, bankName: opt, taxNumber: opt, vatId: opt })
     .safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
@@ -617,6 +639,7 @@ export async function saveDocumentsAction(_: SettingsState, form: FormData): Pro
 /** Mahnwesen: Fristen, Gebühren (nur konkrete Kosten) und Textvorlagen je Stufe – nur settings.manage, protokolliert. */
 export async function saveDunningSettingsAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth("settings.manage");
+  if (auth.support) return { error: SUPPORT_PAYEE_MESSAGE };
   const stages: Record<string, unknown> = {};
   for (const s of DUNNING_STAGES) {
     const feeRaw = String(form.get(`${s}.fee`) ?? "").trim();

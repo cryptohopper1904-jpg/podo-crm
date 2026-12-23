@@ -90,6 +90,72 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await mod.sendPlannedReminders(org, planned, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
   });
 
+  it("Tageslimit des Plattform-Mailservers: Erinnerung bleibt sichtbar, wird ohne Fehlversuch erneut versucht – bis 3 Stunden vor dem Termin", async () => {
+    const { MailRelayLimitError, MailRecipientLimitError } = await import("./mail");
+    const settings = { reminders: { r24: true } };
+    const org = await f.org({ settings });
+    const now = new Date();
+    const start = new Date(now.getTime() + 24 * 3600_000);
+    for (const n of [1, 2]) {
+      const p = await f.patient(org, { lastName: `Limit${n}`, email: `limit${n}@example.org` });
+      await f.consent(org, p, "email_reminders");
+      const s = new Date(start.getTime() + n * 60_000);
+      await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned')", [org, p, s, new Date(s.getTime() + 30 * 60_000)]));
+    }
+    const o = { id: org, name: "Testpraxis Fuß", phone: "030 1234567", settings };
+    let tries = 0;
+    let quotas: string[] = [];
+    const run = (at: Date, error?: () => Error) =>
+      mod.runRemindersForOrg(o, at, {
+        getPort: async (_o, _p, quota) => {
+          quotas.push(quota);
+          return { ...port(), provider: "email_imap", send: async (m) => {
+            tries++;
+            if (error) throw error();
+            return port().send(m);
+          } };
+        },
+      });
+    const limit = () => new MailRelayLimitError("appointment_reminder");
+    // mehr Läufe als erlaubte Versuche: kein Versuch wird verbraucht, je Lauf nur eine Anfrage an den Mailversand
+    for (let i = 0; i < 5; i++) {
+      expect(await run(now, limit)).toMatchObject({ sent: 0, failed: 0, deferred: 2 });
+      await backdate(org, 15);
+    }
+    expect(tries).toBe(5);
+    expect(new Set(quotas)).toEqual(new Set(["appointment_reminder"]));
+    let rows = await mod.reminderLogFor(org);
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r.log).toMatchObject({ status: "deferred", attempts: 0, detail: expect.stringMatching(/Terminerinnerungen je Tag.*automatisch erneut/) });
+    const { REMINDER_STATUS_LABEL } = await import("@/lib/reminders");
+    expect(REMINDER_STATUS_LABEL.deferred).toBe("nicht versendet – Tageslimit");
+    // 10 Stunden vor dem Termin (außerhalb des normalen Fensters): Limit wieder frei → versendet, Text ohne abgelaufene Absagefrist
+    expect(await run(new Date(start.getTime() - 10 * 3600_000))).toMatchObject({ sent: 2 });
+    expect(sent.at(-1)?.body).not.toMatch(/24 h/);
+    rows = await mod.reminderLogFor(org);
+    for (const r of rows) expect(r.log).toMatchObject({ status: "sent", attempts: 1 });
+    // Grenze je Empfänger betrifft nur diese Person; echte Fehler zählen weiterhin als Versuch
+    await f.asOrg(org, (c) => c.query("delete from reminder_log where organization_id = $1", [org]));
+    tries = 0;
+    quotas = [];
+    expect(await run(now, () => new MailRecipientLimitError())).toMatchObject({ deferred: 2 });
+    expect(tries).toBe(2);
+    await backdate(org, 15);
+    // zu kurz vor dem Termin: kein Versand mehr, der Eintrag bleibt als „nicht versendet“ stehen
+    expect(await run(new Date(start.getTime() - 2 * 3600_000))).toMatchObject({ planned: 0, sent: 0 });
+    expect((await mod.reminderLogFor(org)).map((r) => r.log.status)).toEqual(["deferred", "deferred"]);
+  });
+
+  it("außerhalb des normalen Fensters wird nur nachgeholt, was am Tageslimit hängen blieb", async () => {
+    const settings = { reminders: { r24: true } };
+    const org = await f.org({ settings });
+    const p = await f.patient(org, { phoneMobile: "+49 170 3333399" });
+    await f.consent(org, p, "sms_reminders");
+    const start = new Date(Date.now() + 10 * 3600_000);
+    await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned')", [org, p, start, new Date(start.getTime() + 30 * 60_000)]));
+    expect(await mod.runRemindersForOrg({ id: org, name: "Testpraxis Fuß", phone: null, settings }, new Date(), { getPort: async () => port() })).toMatchObject({ planned: 0, sent: 0 });
+  });
+
   it("nach drei Fehlversuchen ist Schluss; hängengebliebenes „in Versand“ wird nach 30 Minuten übernommen (L-3)", async () => {
     const org = await f.org();
     const p = await f.patient(org, { phoneMobile: "+49 170 3333334" });

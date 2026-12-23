@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionForm } from "@/components/action-form";
+import { PayeeForm } from "@/components/payee-form";
 import { Field, Input, Textarea } from "@/components/ui";
 import {
   DEFAULT_DUNNING_TEXT,
@@ -19,9 +19,9 @@ import { saveDunningSettingsAction } from "../actions";
 const euro = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 
 /** Mahnwesen: Fristen, Gebühren und Textvorlagen je Stufe. */
-export function DunningForm({ settings }: { settings: DunningSettings }) {
+export function DunningForm({ settings, support }: { settings: DunningSettings; support: boolean }) {
   return (
-    <ActionForm action={saveDunningSettingsAction}>
+    <PayeeForm action={saveDunningSettingsAction} support={support}>
       <Field label="Neue Zahlungsfrist im Schreiben (Tage ab Datum des Schreibens)" className="sm:max-w-xs">
         <Input name="payDays" type="number" inputMode="numeric" min={1} max={MAX_PAY_DAYS} defaultValue={settings.payDays} required />
       </Field>
@@ -69,6 +69,6 @@ export function DunningForm({ settings }: { settings: DunningSettings }) {
       <p className="text-sm text-muted">
         Verzugszinsen (§ 288 BGB: 5 Prozentpunkte über dem Basiszinssatz) berechnet PodoHero nicht automatisch. Texte für Mahnungen bitte bei Bedarf rechtlich prüfen lassen.
       </p>
-    </ActionForm>
+    </PayeeForm>
   );
 }

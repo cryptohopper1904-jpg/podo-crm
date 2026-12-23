@@ -132,7 +132,9 @@ export function useTestClock() {
 export const berlinDay = (offsetDays = 0) => addDaysIso(berlinDateIso(), offsetDays);
 
 export function fixtures(url: string) {
-  const pool = new Pool({ connectionString: url, max: 3 });
+  // Testdaten-Verbindung: darf Tarif/Abo-Felder der Praxis direkt setzen (app.billing_write, Trigger
+  // podo_org_billing_guard – Migration 0074). Der App-Code unter Test nutzt seinen eigenen Pool (@/db) OHNE diese Freigabe.
+  const pool = new Pool({ connectionString: url, max: 3, options: "-c app.billing_write=on" });
   const sfx = () => Math.random().toString(36).slice(2, 10);
   /** angelegte Plattform-Admins – in end() wieder zurückgestuft (s. platformAdmin) */
   const admins: string[] = [];

@@ -138,4 +138,16 @@ const TUE_0900 = "2030-03-05T08:00:00.000Z"; // Dienstag 09:00 Berlin
     const s = voice.proposeSlots({ days, busy: [], durationMin: 30, earliest: new Date("2030-03-05T08:00:00Z"), limit: 3 });
     expect(s.map((x) => x.toISOString())).toEqual(["2030-03-05T08:00:00.000Z", "2030-03-05T08:30:00.000Z", "2030-03-06T07:00:00.000Z"]);
   });
+
+  it("Support-Zugang: Telefon-Geheimnis weder ändern noch ansehen", async () => {
+    const org = await f.org();
+    const user = await f.user();
+    const auth = (support: boolean) =>
+      ({ organization: { id: org, name: "P", settings: {} }, user: { id: user }, role: "owner", support: support ? { scope: "write" } : null, billing: { writable: true, plan: "plus", subscriptionStatus: "active" }, can: () => true }) as unknown as Parameters<typeof voice.saveVoiceSetup>[0];
+    await expect(voice.saveVoiceSetup(auth(true), { vendor: "vapi", secret: "b".repeat(32) })).rejects.toThrow(/Support-Zugang/);
+    expect((await f.asOrg(org, (c) => c.query("select 1 from integration_connections where organization_id = $1", [org]))).rowCount).toBe(0);
+    await voice.saveVoiceSetup(auth(false), { vendor: "vapi", secret: "a".repeat(32) });
+    expect((await voice.voiceSetupState(auth(false))).vapiSecret).toBeTruthy();
+    expect((await voice.voiceSetupState(auth(true))).vapiSecret).toBeNull();
+  });
 });

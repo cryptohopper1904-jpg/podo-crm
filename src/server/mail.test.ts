@@ -7,10 +7,11 @@ const state = vi.hoisted(() => ({
   audits: [] as { action: string; meta?: Record<string, unknown> }[],
   sync: [] as { ok: boolean; message?: string }[],
   resolved: [] as string[],
+  billing: {} as { plan?: string; subscriptionStatus?: string },
 }));
 
 vi.mock("@/db", () => ({
-  db: { select: () => ({ from: () => ({ where: async () => [{ name: "Testpraxis", email: "info@praxis.example" }] }) }) },
+  db: { select: () => ({ from: () => ({ where: async () => [{ name: "Testpraxis", email: "info@praxis.example", ...state.billing }] }) }) },
 }));
 vi.mock("./integrations", () => ({
   loadConnection: async () => (state.conn ? { provider: "email_imap", organizationId: "org-1", ...state.conn } : null),
@@ -34,7 +35,7 @@ vi.mock("@/integrations/net-guard", () => ({
 }));
 
 import { MailNotConfiguredError, MailSendError, MockMailAdapter, SmtpMailAdapter } from "@/integrations/mail/mail";
-import { _resetMailRateLimit, _setTransportFactory, MAIL_RATE_PER_HOUR, mailMessagingPort, mailPortFor, sendMail } from "./mail";
+import { _resetMailRateLimit, _setTransportFactory, MAIL_RATE_PER_HOUR, MAIL_RELAY_TRIAL_PER_DAY, MAIL_RELAY_TRIAL_REMINDERS_PER_DAY, REMINDERS_PER_RECIPIENT, mailMessagingPort, mailPortFor, relayRestricted, sendMail } from "./mail";
 
 const PASSWORD = "sehr-geheim-987";
 const connected = (host = "smtp.example.org") => ({ status: "connected", config: { smtpHost: host, user: "praxis@example.org" }, secretEnc: JSON.stringify({ password: PASSWORD }) });
@@ -46,6 +47,7 @@ describe("server/mail", () => {
     state.conn = null;
     state.audits = [];
     state.sync = [];
+    state.billing = {};
     _resetMailRateLimit();
     delete process.env.INTEGRATIONS_MODE;
     delete process.env.SMTP_URL;
@@ -123,6 +125,99 @@ describe("server/mail", () => {
     expect(state.audits.at(-1)).toMatchObject({ action: "mail.failed", meta: { code: "RATE_LIMIT" } });
     // andere Praxis ist nicht betroffen
     await expect(sendMail("org-2", msg, { purpose: "reminder" })).resolves.toMatchObject({ mock: true });
+  });
+
+  it(`Plattform-Server als Relay: Testphase/Kostenlos höchstens ${MAIL_RELAY_TRIAL_PER_DAY} Mails je Tag, Absender „PodoHero im Auftrag von …“`, async () => {
+    const sent: { from?: string }[] = [];
+    _setTransportFactory(() => ({
+      sendMail: async (m) => {
+        sent.push(m as { from?: string });
+        return { messageId: "<r@x>" };
+      },
+      verify: async () => true,
+    }));
+    process.env.SMTP_URL = "smtps://u:p@mail.example:465";
+    process.env.SMTP_FROM = "noreply@example.org";
+    state.billing = { plan: "trial", subscriptionStatus: "trialing" };
+    for (let i = 0; i < MAIL_RELAY_TRIAL_PER_DAY; i++) await sendMail("org-relay", msg, { purpose: "reminder" });
+    expect(sent[0].from).toBe('"PodoHero im Auftrag von Testpraxis" <noreply@example.org>');
+    await expect(sendMail("org-relay", msg, { purpose: "reminder" })).rejects.toThrow(/höchstens .* E-Mails je Tag/);
+    expect(state.audits.at(-1)).toMatchObject({ action: "mail.failed", meta: { code: "RELAY_LIMIT" } });
+    expect(sent).toHaveLength(MAIL_RELAY_TRIAL_PER_DAY);
+    // Kostenlos-Tarif genauso; bezahlter Tarif nicht
+    state.billing = { plan: "free", subscriptionStatus: "none" };
+    await expect(sendMail("org-relay", msg, { purpose: "reminder" })).rejects.toThrow(/je Tag/);
+    state.billing = { plan: "praxis", subscriptionStatus: "active" };
+    await expect(sendMail("org-relay", msg, { purpose: "reminder" })).resolves.toMatchObject({ mock: false });
+    // eigener SMTP-Zugang der Praxis: kein Relay, keine Tagesgrenze
+    state.billing = { plan: "trial", subscriptionStatus: "trialing" };
+    state.conn = connected();
+    await expect(sendMail("org-relay", msg, { purpose: "reminder" })).resolves.toMatchObject({ mock: false });
+    expect(sent.at(-1)!.from).toBe('"Testpraxis" <praxis@example.org>');
+    expect(relayRestricted({ plan: "plus", subscriptionStatus: "trialing" })).toBe(true);
+  });
+
+  it("Terminerinnerungen haben ein eigenes Tageslimit – ohne das der übrigen Mails zu öffnen", async () => {
+    let sent = 0;
+    _setTransportFactory(() => ({
+      sendMail: async () => {
+        sent++;
+        return { messageId: "<r@x>" };
+      },
+      verify: async () => true,
+    }));
+    process.env.SMTP_URL = "smtps://u:p@mail.example:465";
+    process.env.SMTP_FROM = "noreply@example.org";
+    state.billing = { plan: "trial", subscriptionStatus: "trialing" };
+    const reminder = (org: string, i: number | string, text = "Erinnerung: Ihr Termin bei Testpraxis am 05.01.2027 um 09:30 Uhr.") =>
+      sendMail(org, { ...msg, to: `p${i}@example.org`, subject: "Terminerinnerung – Testpraxis", text }, { purpose: "appointment_reminder", quota: "appointment_reminder" });
+    // die 20 übrigen Mails sind verbraucht: Erinnerungen gehen trotzdem raus, bis zu ihrer eigenen Grenze
+    for (let i = 0; i < MAIL_RELAY_TRIAL_PER_DAY; i++) await sendMail("org-r", msg, { purpose: "invoice" });
+    for (let i = 0; i < MAIL_RELAY_TRIAL_REMINDERS_PER_DAY; i++) await reminder("org-r", i);
+    expect(sent).toBe(MAIL_RELAY_TRIAL_PER_DAY + MAIL_RELAY_TRIAL_REMINDERS_PER_DAY);
+    const audits = state.audits.length;
+    await expect(reminder("org-r", "x")).rejects.toMatchObject({ code: "RELAY_LIMIT", message: expect.stringMatching(/Terminerinnerungen je Tag/) });
+    expect(state.audits).toHaveLength(audits); // zurückgestellt, kein „mail.failed“ bei jedem Lauf
+    await expect(sendMail("org-r", msg, { purpose: "invoice" })).rejects.toMatchObject({ code: "RELAY_LIMIT" });
+    // Web-Adresse im Text (z. B. als Praxisname eingetragen): nur das kleine Kontingent
+    for (const text of ["Ihr Termin bei Gewinn https://x.example/a", "Ihr Termin bei gewinn-spiel.com am 05.01.2027"]) {
+      _resetMailRateLimit();
+      for (let i = 0; i < MAIL_RELAY_TRIAL_PER_DAY; i++) await reminder("org-l", i, text);
+      await expect(reminder("org-l", "x", text)).rejects.toMatchObject({ code: "RELAY_LIMIT" });
+    }
+    // dieselbe Adresse wird nicht überschwemmt, andere sind davon nicht betroffen
+    for (let i = 0; i < REMINDERS_PER_RECIPIENT; i++) await reminder("org-e", "gleich");
+    await expect(reminder("org-e", "GLEICH")).rejects.toMatchObject({ code: "RECIPIENT_LIMIT" });
+    await expect(reminder("org-e", "andere")).resolves.toMatchObject({ mock: false });
+  });
+
+  it("Tagesgrenze des Plattform-Servers ist keine Dauersperre: 25 Versuche je Tag über zwei Tage → an jedem Tag 20 zugestellt", async () => {
+    let sent = 0;
+    _setTransportFactory(() => ({
+      sendMail: async () => {
+        sent++;
+        return { messageId: "<r@x>" };
+      },
+      verify: async () => true,
+    }));
+    process.env.SMTP_URL = "smtps://u:p@mail.example:465";
+    process.env.SMTP_FROM = "noreply@example.org";
+    state.billing = { plan: "trial", subscriptionStatus: "trialing" };
+    const start = Date.parse("2027-01-11T06:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const day of [0, 1]) {
+        sent = 0;
+        // stündliche Versuche wie beim Erinnerungs-Cron, auch nachdem die Grenze erreicht ist
+        for (let i = 0; i < 25; i++) {
+          vi.setSystemTime(start + day * 24 * 3600_000 + i * 30 * 60_000);
+          await sendMail("org-zwei-tage", msg, { purpose: "reminder" }).catch(() => undefined);
+        }
+        expect(sent, `Tag ${day + 1}`).toBe(MAIL_RELAY_TRIAL_PER_DAY);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("MessagingPort-Hülle für Rechnungen/Erinnerungen behält die alte Schnittstelle", async () => {

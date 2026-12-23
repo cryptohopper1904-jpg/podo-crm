@@ -1,6 +1,8 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { verifyHmacSignature } from "@/integrations/sumup/sumup";
 import { handleLexofficeWebhook, handleSumupWebhook } from "@/integrations/webhooks";
+import { clientIpFrom } from "@/lib/auth/client-ip";
+import { clientKey, createRateLimiter } from "@/lib/rate-limit";
 import { safeEqual } from "@/lib/safe-equal";
 import { decryptSecret } from "@/lib/secrets";
 import { loadConnection } from "@/server/integrations";
@@ -18,12 +20,25 @@ import { bodyHash, isUuid, processWebhookEvent, storeWebhookEvent, type WebhookP
  *  5. Verarbeitung nach der Antwort (after()); Fehler/Absturz → Wiederholung per Cron mit Backoff
  *     (src/server/webhooks.ts, Gesamt-Review H7). Rohdaten werden nach erfolgreicher Verarbeitung gelöscht (H4).
  * Der frühere Altpfad `voice_agent` ist entfernt – der Telefonagent nutzt /api/voice/{vendor} (Gesamt-Review M6).
+ *  6. Drosselung der Fehlversuche je Anschluss und Praxis (30 in 10 Minuten, danach 429) – wie /api/voice/{vendor}: bremst das
+ *     Durchprobieren von Token. Erfolgreiche Zustellungen der Anbieter zählen nicht.
  * Fehlerantworten sind bewusst generisch (kein Orakel für Praxis-IDs).
  */
+const failLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 30 });
+/**
+ * Schlüssel: Anschluss + Praxis. Anbieter (Meta, SumUp …) liefern für viele Praxen von denselben Adressen – eine Praxis
+ * mit falsch hinterlegtem Geheimnis darf die Zustellung an andere Praxen nicht sperren. Ohne gültige Praxis-ID ein
+ * gemeinsamer Eimer je Anschluss.
+ */
+const limiterKey = (req: NextRequest) => {
+  const org = req.nextUrl.searchParams.get("org");
+  return `${clientKey({ ip: clientIpFrom(req.headers.get("x-forwarded-for"), req.headers.get("x-real-ip")), userAgent: req.headers.get("user-agent") })}|${isUuid(org) ? org.toLowerCase() : "-"}`;
+};
+const tooMany = () => NextResponse.json({ error: "Zu viele Anfragen" }, { status: 429, headers: { "Retry-After": "600" } });
 const PROVIDERS = ["sumup", "lexoffice", "whatsapp", "sms"] as const satisfies readonly WebhookProvider[];
 const MAX_BODY = 512 * 1024;
 
-const denied = () => NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
+const deniedResponse = () => NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
 const tooLarge = () => NextResponse.json({ error: "Zu groß" }, { status: 413 });
 
 function secretOf(conn: Awaited<ReturnType<typeof loadConnection>>, org: string): Record<string, string> {
@@ -63,6 +78,12 @@ async function readBodyCapped(req: NextRequest, max: number): Promise<string | n
 /** WhatsApp-Verifizierung (hub.challenge) */
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/webhooks/[provider]">) {
   const { provider } = await ctx.params;
+  const ip = limiterKey(req);
+  if (failLimiter.exceeded(ip)) return tooMany();
+  const denied = () => {
+    failLimiter.limited(ip);
+    return deniedResponse();
+  };
   const org = req.nextUrl.searchParams.get("org");
   if (provider !== "whatsapp" || !isUuid(org)) return denied();
   const conn = await loadConnection(org, "whatsapp");
@@ -77,6 +98,12 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/webhooks/[pr
 
 export async function POST(req: NextRequest, ctx: RouteContext<"/api/webhooks/[provider]">) {
   const { provider: raw } = await ctx.params;
+  const ip = limiterKey(req);
+  if (failLimiter.exceeded(ip)) return tooMany();
+  const denied = () => {
+    failLimiter.limited(ip);
+    return deniedResponse();
+  };
   const org = req.nextUrl.searchParams.get("org");
   if (!PROVIDERS.includes(raw as WebhookProvider) || !isUuid(org)) return denied();
   const provider = raw as WebhookProvider;

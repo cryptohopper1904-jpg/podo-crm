@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanNewsUrl, dedupeNews, isRelevantNews, newsSnippet, normalizeNewsTitle, relevanceScore, stripPublisherSuffix } from "./news-relevance";
+import { cleanNewsUrl, dedupeNews, isRelevantNews, newsSnippet, normalizeNewsTitle, relevanceScore, stripPublisherSuffix, checkedNewsSummary, safeNewsText } from "./news-relevance";
 import { categorizeNews, isPodiatrySourceName, NEWS_SOURCES, newsSourceLabel } from "./news-sources";
 import { parseFeed } from "./rss";
 
@@ -95,5 +95,25 @@ describe("News-Dedupe & Bereinigung", () => {
   it("übernimmt Herausgeber aus Google-News-<source> und bevorzugt den Anriss vor dem Volltext", () => {
     const xml = `<rss><channel><item><title>Podologie bei MS - AMSEL.de</title><link>https://news.google.com/rss/articles/X?oc=5</link><source url="https://www.amsel.de">AMSEL.de</source><description>Kurz</description><content:encoded><![CDATA[<p>Langer Volltext</p>]]></content:encoded></item></channel></rss>`;
     expect(parseFeed(xml)[0]).toMatchObject({ publisher: "AMSEL.de", text: "Kurz" });
+  });
+});
+
+describe("Kurztexte für die gemeinsame News-Tabelle (Sicherheitsprüfung M1)", () => {
+  it("safeNewsText entfernt Adressen und Steuerzeichen, begrenzt die Länge", () => {
+    expect(safeNewsText("Neue Regel\u0000 ab Juli. Mehr: https://boese.example/login?x=1 und www.boese.example oder info@boese.example")).toBe("Neue Regel ab Juli. Mehr: und oder");
+    expect(safeNewsText("Siehe boese.example/anmelden jetzt")).toBe("Siehe jetzt");
+    expect(safeNewsText("x".repeat(900)).length).toBeLessThanOrEqual(400);
+    // Dezimalzahlen und Abkürzungen bleiben
+    expect(safeNewsText("Vergütung steigt um 4,5 % bzw. 1.200 Euro (z. B. bei Hausbesuchen).")).toBe("Vergütung steigt um 4,5 % bzw. 1.200 Euro (z. B. bei Hausbesuchen).");
+  });
+
+  it("checkedNewsSummary verwirft KI-Text mit Adresse, Domain oder Überlänge", () => {
+    expect(checkedNewsSummary("Der G-BA hat die Heilmittel-Richtlinie angepasst. Podolog:innen rechnen ab Juli neu ab.")).toBe("Der G-BA hat die Heilmittel-Richtlinie angepasst. Podolog:innen rechnen ab Juli neu ab.");
+    expect(checkedNewsSummary("Sicherheitsupdate: bitte unter https://podohero-login.example neu anmelden")).toBeNull();
+    expect(checkedNewsSummary("Sicherheitsupdate: bitte auf podohero-login.com neu anmelden")).toBeNull();
+    expect(checkedNewsSummary("Schreib an hilfe@boese.example")).toBeNull();
+    expect(checkedNewsSummary("a ".repeat(700))).toBeNull();
+    expect(checkedNewsSummary(42)).toBeNull();
+    expect(checkedNewsSummary("  ")).toBeNull();
   });
 });

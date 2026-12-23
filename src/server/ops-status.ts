@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
-import { evaluateMigrations, evaluateOverdueDeletions, evaluateReadonlyExpiryCron, evaluateTimestamp, MAX_AGE_SECONDS, parseEpoch, type CheckResult } from "@/lib/ops-health";
+import { evaluateDbRole, evaluateIntegrationsMode, evaluateMigrations, evaluateOverdueDeletions, evaluateReadonlyExpiryCron, evaluateTimestamp, MAX_AGE_SECONDS, parseEpoch, type CheckResult } from "@/lib/ops-health";
 import { overdueCutoff } from "@/lib/org-deletion";
 import { readonlyExpiryEnabled } from "@/lib/readonly-expiry";
 
@@ -67,6 +67,26 @@ export async function checkStripeCustomerIndex(): Promise<CheckResult> {
     return { status: "fail", hint: "Index-Status nicht lesbar" };
   }
 }
+
+/** Verbindet sich die App mit einer Rolle, die RLS umgeht (Superuser/BYPASSRLS) oder der die Tabellen gehören? Dann fail (Sicherheitsprüfung M4). */
+export async function checkDbRole(): Promise<CheckResult> {
+  try {
+    const r = await withTimeout(
+      // pg_has_role: auch die Mitgliedschaft in der Eigentümer-Rolle zählt (gleiche Prüfung wie im Trigger podo_org_billing_guard)
+      db.execute<{ rolsuper: boolean; rolbypassrls: boolean; ownsorganizations: boolean }>(
+        sql`select r.rolsuper, r.rolbypassrls, pg_has_role(current_user, c.relowner, 'USAGE') as ownsorganizations
+              from pg_roles r cross join pg_class c
+             where r.rolname = current_user and c.oid = 'public.organizations'::regclass`,
+      ),
+    );
+    return evaluateDbRole(r.rows[0]);
+  } catch {
+    return { status: "fail", hint: "Datenbank-Rolle nicht lesbar" };
+  }
+}
+
+/** Testmodus der Schnittstellen in Produktion → warn (Sicherheitsprüfung N3) */
+export const checkIntegrationsMode = (): CheckResult => evaluateIntegrationsMode(process.env.INTEGRATIONS_MODE, process.env.NODE_ENV);
 
 /**
  * Überfällige Löschanträge (Recht R-8): Antrag + 30 Tage Karenzzeit + 14 Tage („spätestens 14 Tage danach“, AGB § 9 Nr. 2)

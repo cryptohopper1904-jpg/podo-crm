@@ -101,6 +101,14 @@ const AI_ON = { enabled: true, provider: "Beispiel-KI", country: "Frankreich", a
       )
     ).rows[0].id as string;
 
+  /** Vorschläge gibt es nur für zugeordnete Nachrichten (sonst wäre eine Ablehnung der KI nicht erkennbar) */
+  const assign = async (org: string, messageId: string, o: { firstName: string; lastName: string }) => {
+    expect((await inbox.suggestReplyAction(undefined, fd({ id: messageId })))?.error).toMatch(/zuerst einer Person zuordnen/);
+    expect(llm.sent).toHaveLength(0);
+    const patient = await f.patient(org, o);
+    await f.asOrg(org, (c) => c.query("update messages set patient_id = $2 where id = $1", [messageId, patient]));
+  };
+
   it("Schalter aus (Standard): kein Versand an den KI-Dienst, klare Meldung", async () => {
     const p = await practice();
     const { messageId } = await onlineRequest(p);
@@ -112,6 +120,7 @@ const AI_ON = { enabled: true, provider: "Beispiel-KI", country: "Frankreich", a
   it("Online-Anfrage: Name, Telefon, E-Mail, Notiz und Leistung verlassen den Server nicht; Vorschlag enthält den Namen wieder", async () => {
     const p = await practice({ aiReplies: AI_ON });
     const { messageId } = await onlineRequest(p);
+    await assign(p.org, messageId, { firstName: "Olga", lastName: "Testfrau" });
     expect(await inbox.suggestReplyAction(undefined, fd({ id: messageId }))).toEqual({ ok: "Vorschlag erstellt – bitte prüfen und anpassen." });
     expect(llm.sent).toHaveLength(1);
     const sent = llm.sent[0].text;
@@ -140,18 +149,19 @@ const AI_ON = { enabled: true, provider: "Beispiel-KI", country: "Frankreich", a
         "Bitte Patient zuordnen (bestehend oder neu) und Termin bestätigen.",
       ].join("\n"),
     });
+    await assign(p.org, id, { firstName: "Unbeteiligte", lastName: "Person" });
     expect((await inbox.suggestReplyAction(undefined, fd({ id })))?.ok).toBeTruthy();
     const sent = llm.sent[0].text;
     for (const secret of ["Hans", "Peter", "Altmann", "Kowalski", "Diabetikerin", "Hühneraugen", "0170"]) expect(sent, secret).not.toContain(secret);
     expect(sent).toContain("[Notiz entfernt]");
   });
 
-  it("E-Mail ohne Zuordnung: Namen der zur Absenderadresse passenden Akte werden geschwärzt (ohne zuzuordnen)", async () => {
+  it("E-Mail ohne Zuordnung: geht nicht an die KI, auch wenn eine Akte zur Absenderadresse passt; Meldung statt stiller Zuordnung", async () => {
     const p = await practice({ aiReplies: AI_ON });
     await f.patient(p.org, { firstName: "Erika", lastName: "Beispielmann", email: "erika.b@example.org" });
     const id = await message(p.org, { from: "erika.b@example.org", body: "Guten Tag, hier ist Erika Beispielmann. Kann ich meinen Termin verschieben?" });
-    expect((await inbox.suggestReplyAction(undefined, fd({ id })))?.ok).toBeTruthy();
-    expect(llm.sent[0].text).not.toMatch(/Erika|Beispielmann/);
+    expect((await inbox.suggestReplyAction(undefined, fd({ id })))?.error).toMatch(/zuerst einer Person zuordnen/);
+    expect(llm.sent).toHaveLength(0);
     const [m] = (await f.asOrg(p.org, (c) => c.query("select patient_id from messages where id = $1", [id]))).rows;
     expect(m.patient_id).toBeNull();
   });

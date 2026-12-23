@@ -31,7 +31,7 @@ export default async function NewsPage(props: PageProps<"/news">) {
       <PageHeader
         title="News für Podolog:innen"
         subtitle="Nur Meldungen mit Podologie-Bezug: Heilmittel & Abrechnung, Fußgesundheit, Techniken und Fortbildung"
-        actions={<ActionForm action={refreshNewsAction} submit="Jetzt aktualisieren" className="flex items-center gap-2">{null}</ActionForm>}
+        actions={auth.can("settings.manage") ? <ActionForm action={refreshNewsAction} submit="Jetzt aktualisieren" className="flex items-center gap-2">{null}</ActionForm> : undefined}
       />
       <nav aria-label="Kategorien" className="mb-4 flex flex-wrap gap-1.5">
         {["", ...NEWS_CATEGORIES].map((c) => (

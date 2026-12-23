@@ -1,6 +1,6 @@
 import "server-only";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
-import { db, withOrg, type Tx } from "@/db";
+import { db, withBillingWrite, withOrg, type Tx } from "@/db";
 import { organizations, promoCodes, promoRedemptions, salesCampaigns, salesLeads } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { PLANS, type PaidPlan } from "@/lib/plans";
@@ -248,7 +248,7 @@ export async function redeemPromoCodeTx(
   // damit Checkout/Kostenlos-Wechsel danach gehen und Events des alten Abos nichts mehr ändern (billing.ts).
   // Aus dem Kostenlos-Tarif eingelöst → nach Ablauf automatisch zurück (returnPromoTrialToFree, Merker in settings).
   const fromFree = org.plan === "free";
-  await tx
+  await withBillingWrite(tx, (bw) => bw
     .update(organizations)
     .set({
       plan,
@@ -259,7 +259,7 @@ export async function redeemPromoCodeTx(
       stripeSubscriptionId: null,
       settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) || jsonb_build_object('promoReturnFree', ${fromFree}::boolean)`,
     })
-    .where(eq(organizations.id, org.id));
+    .where(eq(organizations.id, org.id)));
   await audit(
     {
       organizationId: org.id,

@@ -25,6 +25,7 @@ import type { TimeRange } from "@/lib/availability";
 import { berlinToUtc } from "@/lib/format";
 import { openingSpeech, openingSummary } from "@/lib/opening-hours";
 import { voiceEntitlement, type OrgBilling, type VoiceEntitlement } from "@/lib/plans";
+import { SUPPORT_TARGET_MESSAGE } from "@/integrations/support-guard";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { berlinMonth, monthBounds, recentMonths, voiceMonthReport, voiceUsage, type VoiceUsage } from "@/lib/voice-usage";
 import { assertCan } from "./authz";
@@ -427,7 +428,7 @@ export type VoiceSetupState = {
   status: "disconnected" | "mock" | "connected" | "error";
   /** Geheimnis für den gewählten Anbieter hinterlegt */
   hasSecret: boolean;
-  /** Vapi: Server-URL-Secret (nur für integrations.manage), Retell: null (Schlüssel wird nie angezeigt) */
+  /** Vapi: Server-URL-Secret (nur für integrations.manage, nie im Support-Zugang), Retell: null (Schlüssel wird nie angezeigt) */
   vapiSecret: string | null;
 };
 
@@ -448,7 +449,7 @@ export async function voiceSetupState(auth: AuthContext): Promise<VoiceSetupStat
   const vendor = v === "retell" ? "retell" : "vapi";
   const secret = readSecret(conn?.secretEnc, org);
   const vapiSecret = secret.vapiSecret || secret.webhookToken || null;
-  return { vendor, status: conn?.status ?? "disconnected", hasSecret: vendor === "retell" ? !!secret.retellApiKey : !!vapiSecret, vapiSecret: vendor === "vapi" ? vapiSecret : null };
+  return { vendor, status: conn?.status ?? "disconnected", hasSecret: vendor === "retell" ? !!secret.retellApiKey : !!vapiSecret, vapiSecret: vendor === "vapi" && !auth.support ? vapiSecret : null };
 }
 
 export class VoiceSetupError extends Error {}
@@ -456,6 +457,8 @@ export class VoiceSetupError extends Error {}
 /** Schritt 1+2: Anbieter wählen und Geheimnis hinterlegen (verschlüsselt, nie im Audit). Neue Verbindung startet im Testmodus. */
 export async function saveVoiceSetup(auth: AuthContext, input: { vendor: string; secret?: string | null }) {
   assertCan(auth, "integrations.manage");
+  // Anbieter und Geheimnis bestimmen, wer Anrufe der Praxis einliefern darf (src/integrations/support-guard.ts)
+  if (auth.support) throw new VoiceSetupError(SUPPORT_TARGET_MESSAGE);
   const org = auth.organization.id;
   if (!isImplementedVoiceVendor(input.vendor)) throw new VoiceSetupError("Bitte einen verfügbaren Anbieter wählen.");
   const vendor = input.vendor;

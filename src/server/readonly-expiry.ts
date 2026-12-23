@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { db, withOrg, type Db, type Tx } from "@/db";
+import { db, withBillingWrite, withOrg, type Db, type Tx } from "@/db";
 import { auditLog, messages, organizations } from "@/db/schema";
 import type { MailPort } from "@/integrations/mail/mail";
 import { audit } from "@/lib/audit";
@@ -57,14 +57,14 @@ const publicUrl = () => (process.env.PUBLIC_URL ?? "").replace(/\/$/, "");
 export async function stopAutoDeletion(exec: Db | Tx, organizationId: string, meta: { trigger: string; userId?: string | null }): Promise<boolean> {
   const auto = sql`(${organizations.settings}->>'deletionReason') = ${AUTO_DELETION_REASON}`;
   const pending = sql`(${organizations.settings} ? 'readonlyExpiry' or ${auto})`;
-  const rows = await exec
+  const rows = await withBillingWrite(exec, (bw) => bw
     .update(organizations)
     .set({
       deletionRequestedAt: sql`case when ${auto} then null else ${organizations.deletionRequestedAt} end`,
       settings: sql`(coalesce(${organizations.settings}, '{}'::jsonb) - 'readonlyExpiry') - (case when ${auto} then 'deletionReason' else '' end)`,
     })
     .where(and(eq(organizations.id, organizationId), pending, sql`not (coalesce(${organizations.settings}, '{}'::jsonb) ? 'purgeStartedAt')`))
-    .returning({ id: organizations.id });
+    .returning({ id: organizations.id }));
   if (!rows.length) {
     const [blocked] = await exec
       .select({ id: organizations.id })
@@ -154,7 +154,7 @@ const stateSql = (patch: Record<string, string | number | boolean | null>) =>
   sql`coalesce(${organizations.settings}, '{}'::jsonb) || jsonb_build_object('readonlyExpiry', coalesce(${organizations.settings}->'readonlyExpiry', '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb)`;
 
 async function setState(organizationId: string, patch: Record<string, string | number | boolean | null>) {
-  await db.update(organizations).set({ settings: stateSql(patch) }).where(eq(organizations.id, organizationId));
+  await withBillingWrite(db, (bw) => bw.update(organizations).set({ settings: stateSql(patch) }).where(eq(organizations.id, organizationId)));
 }
 
 type OrgRow = Awaited<ReturnType<typeof candidates>>[number];
@@ -209,12 +209,12 @@ async function step(o: OrgRow, now: Date, deps: Deps): Promise<"none" | "notice"
   if (o.deletionRequestedAt && auto) {
     const due = deletionDueAt(o.deletionRequestedAt);
     if (state.reminderSentAt || now.getTime() < due.getTime() - REMINDER_LEAD_DAYS * DAY) return "none";
-    const claimed = await db
+    const claimed = await withBillingWrite(db, (bw) => bw
       .update(organizations)
       // „unknown“, bis das Ergebnis feststeht: bricht der Lauf ab, gilt die Erinnerung als nicht versendet
       .set({ settings: stateSql({ reminderSentAt: now.toISOString(), reminderMail: "unknown" }) })
       .where(and(eq(organizations.id, o.id), isNotNull(organizations.deletionRequestedAt), still, sql`${organizations.settings}->'readonlyExpiry'->>'reminderSentAt' is null`))
-      .returning({ id: organizations.id });
+      .returning({ id: organizations.id }));
     if (!claimed.length) return "none";
     const { subject, body, text } = noticeText(o.name, info, due, true);
     await inbox(o.id, `Erinnerung: Löschung der Praxis am ${dateDe(due)}`, body).catch((e) => log.error("cron.readonly_expiry.inbox_failed", { organizationId: o.id, error: e }));
@@ -239,7 +239,7 @@ async function step(o: OrgRow, now: Date, deps: Deps): Promise<"none" | "notice"
     if (now < info.noticeAt) return "none";
     // angekündigter Termin: spätester Termin, aber nie weniger als 30 Tage nach der Ankündigung
     const deletionAt = plannedDeletionDate(info, state, null, now);
-    const claimed = await db
+    const claimed = await withBillingWrite(db, (bw) => bw
       .update(organizations)
       // „unknown“, bis das Versandergebnis feststeht: bricht der Lauf ab, gilt die Ankündigung als nicht zugestellt
       .set({ settings: stateSql({ noticeSentAt: now.toISOString(), deletionAt: deletionAt.toISOString(), noticeMail: "unknown", noticeAttempts: retry ? state.noticeAttempts + 1 : 1 }) })
@@ -253,7 +253,7 @@ async function step(o: OrgRow, now: Date, deps: Deps): Promise<"none" | "notice"
             : sql`${organizations.settings}->'readonlyExpiry'->>'noticeSentAt' is null`,
         ),
       )
-      .returning({ id: organizations.id });
+      .returning({ id: organizations.id }));
     if (!claimed.length) return "none";
     const { subject, body, text } = noticeText(o.name, info, deletionAt, false);
     // Posteingang nur bei der Erstankündigung (Wiederholungen ändern nur den Termin; die Hinweisleiste zeigt ihn aktuell)
@@ -288,7 +288,7 @@ async function step(o: OrgRow, now: Date, deps: Deps): Promise<"none" | "notice"
   // zugegangener Ankündigung; der angekündigte Termin liegt mindestens 30 Tage nach dem Zugang (recordManualNotice).
   const announced = current.deletionAt ? Date.parse(current.deletionAt) : info.deletionAt.getTime();
   if (now < info.requestAt || now.getTime() < announced - DELETION_GRACE_DAYS * DAY) return did;
-  const req = await db
+  const req = await withBillingWrite(db, (bw) => bw
     .update(organizations)
     .set({ deletionRequestedAt: now, settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) || jsonb_build_object('deletionReason', ${AUTO_DELETION_REASON}::text)` })
     .where(
@@ -301,7 +301,7 @@ async function step(o: OrgRow, now: Date, deps: Deps): Promise<"none" | "notice"
         sql`(${organizations.settings}->'readonlyExpiry'->>'deletionAt')::timestamptz <= ${new Date(now.getTime() + DELETION_GRACE_DAYS * DAY).toISOString()}::timestamptz`,
       ),
     )
-    .returning({ id: organizations.id });
+    .returning({ id: organizations.id }));
   if (!req.length) return did;
   await db.insert(auditLog).values({
     organizationId: o.id,
@@ -406,7 +406,7 @@ export async function recordManualNotice(
   if (!info || !state.noticeSentAt) throw new ManualNoticeError("Für diese Praxis ist keine Löschung angekündigt.");
   if (o.deletionRequestedAt) throw new ManualNoticeError("Für diese Praxis läuft bereits ein Löschantrag.");
   const deletionAt = new Date(Math.max(state.deletionAt ? Date.parse(state.deletionAt) : 0, info.deletionAt.getTime(), receivedAt.getTime() + DELETION_GRACE_DAYS * DAY));
-  const rows = await db
+  const rows = await withBillingWrite(db, (bw) => bw
     .update(organizations)
     .set({
       settings: stateSql({
@@ -419,7 +419,7 @@ export async function recordManualNotice(
       }),
     })
     .where(and(eq(organizations.id, organizationId), isNull(organizations.deletionRequestedAt), readonlySql(now), sql`${organizations.settings}->'readonlyExpiry'->>'noticeSentAt' is not null`))
-    .returning({ id: organizations.id });
+    .returning({ id: organizations.id }));
   if (!rows.length) throw new ManualNoticeError("Zustand der Praxis hat sich geändert – bitte neu laden.");
   // mit IP des Plattform-Admins (audit() liest sie aus dem Request – AppSec I-2)
   await audit({

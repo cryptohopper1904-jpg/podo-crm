@@ -8,7 +8,7 @@ export const CONSENT_LABELS: Record<string, string> = {
   whatsapp: "Kontakt über WhatsApp (nur Organisatorisches)",
   marketing: "Newsletter / Angebote (§ 7 UWG)",
   review_request: "Bitte um Bewertung",
-  ai_processing: "KI-Unterstützung (Sprachbericht)",
+  ai_processing: "KI-Unterstützung (Sprachbericht, Antwortvorschlag)",
   call_recording: "Aufzeichnung von Telefonaten",
   no_show_terms: "Ausfallhonorar-Regelung akzeptiert",
 };

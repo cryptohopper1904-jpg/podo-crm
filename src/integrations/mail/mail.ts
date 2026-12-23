@@ -117,6 +117,10 @@ export function parseFrom(raw: string | undefined): { name: string | null; addre
   return null;
 }
 
+/** Anzeigename für Praxis-Mails über den Plattform-Server (Relay): fester Vorsatz, Praxisname gekürzt */
+export const RELAY_NAME_PREFIX = "PodoHero im Auftrag von ";
+export const relayDisplayName = (practiceName: string) => `${RELAY_NAME_PREFIX}${practiceName.replace(/["\\\r\n<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 80 - RELAY_NAME_PREFIX.length) || "einer Praxis"}`;
+
 export function resolveMailSettings(input: {
   connection: { status: string; config: Record<string, unknown>; secret: Record<string, string> } | null;
   env: MailEnv;
@@ -142,7 +146,9 @@ export function resolveMailSettings(input: {
   if (env.SMTP_URL) {
     const from = parseFrom(env.SMTP_FROM);
     if (!from) return { kind: "unconfigured", reason: "SMTP_FROM fehlt oder ist ungültig (Plattform-Einstellung)." };
-    return { kind: "smtp", source: "platform", url: env.SMTP_URL, from: `${quoteName(input.platform ? (from.name ?? practice.name) : practice.name)} <${from.address}>`, replyTo };
+    // Versand im Namen einer Praxis über den Plattform-Server: Anzeigename fest „PodoHero im Auftrag von <Praxis>“ – eine
+    // Praxis kann sich über ihren (frei wählbaren) Namen nicht als beliebiger Absender der Plattform-Adresse ausgeben
+    return { kind: "smtp", source: "platform", url: env.SMTP_URL, from: `${quoteName(input.platform ? (from.name ?? practice.name) : relayDisplayName(practice.name))} <${from.address}>`, replyTo };
   }
   if (env.NODE_ENV === "production") return { kind: "unconfigured", reason: "Kein SMTP-Zugang hinterlegt und kein Plattform-Standard (SMTP_URL) gesetzt." };
   return { kind: "mock", reason: "dev_unconfigured" };

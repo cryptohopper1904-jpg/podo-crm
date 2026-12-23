@@ -77,12 +77,16 @@ export async function insertAppointment(patientId: string, startsAt: Date): Prom
   }
 }
 
+/** Verbindungsoption für Testdaten, die Tarif/Abo-Felder einer Praxis direkt setzen (wie src/server/__tests__/db-fixtures.ts) */
+const BILLING_WRITE = "-c app.billing_write=on";
+
 /**
- * Abo-Felder der Demo-Praxis setzen (organizations hat keine RLS) und eine Funktion zum Wiederherstellen zurückgeben.
+ * Abo-Felder der Demo-Praxis setzen (direkt in der DB) und eine Funktion zum Wiederherstellen zurückgeben.
  * Für „Abo kündigen“: eine Pseudo-Abo-ID „sub_mock_…“ läuft gegen StripeMock (ohne STRIPE_SECRET_KEY), nie gegen Stripe.
  */
 export async function setDemoBilling(patch: { plan: string; subscriptionStatus: string; stripeSubscriptionId: string | null }): Promise<() => Promise<void>> {
-  const pool = new Pool({ connectionString: dbUrl(), max: 1 });
+  // Testdaten: Abo-Felder sind geschützt (Trigger podo_org_billing_guard, Migration 0074) – nur mit app.billing_write
+  const pool = new Pool({ connectionString: dbUrl(), max: 1, options: BILLING_WRITE });
   try {
     const sel = await pool.query(
       "select o.id, o.plan, o.subscription_status, o.stripe_subscription_id, o.current_period_end, o.settings from organizations o join memberships m on m.organization_id = o.id join users u on u.id = m.user_id where u.email = $1 order by o.created_at limit 1",
@@ -94,7 +98,7 @@ export async function setDemoBilling(patch: { plan: string; subscriptionStatus: 
       [before.id, patch.plan, patch.subscriptionStatus, patch.stripeSubscriptionId],
     );
     return async () => {
-      const p = new Pool({ connectionString: dbUrl(), max: 1 });
+      const p = new Pool({ connectionString: dbUrl(), max: 1, options: BILLING_WRITE });
       try {
         await p.query("update organizations set plan = $2, subscription_status = $3, stripe_subscription_id = $4, current_period_end = $5, settings = $6 where id = $1", [
           before.id,

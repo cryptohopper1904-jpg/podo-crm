@@ -76,3 +76,37 @@ describe("checkOverdueDeletions (Recht R-8)", () => {
     delete db.execute;
   });
 });
+
+describe("Datenbank-Rolle und Testmodus (Sicherheitsprüfung M4/N3)", () => {
+  it("evaluateDbRole: Superuser oder BYPASSRLS → fail, normale Rolle → ok, nicht lesbar → fail", async () => {
+    const { evaluateDbRole } = await import("@/lib/ops-health");
+    expect(evaluateDbRole({ rolsuper: true, rolbypassrls: false }).status).toBe("fail");
+    expect(evaluateDbRole({ rolsuper: false, rolbypassrls: true }).status).toBe("fail");
+    expect(evaluateDbRole({ rolsuper: false, rolbypassrls: false, ownsorganizations: false })).toMatchObject({ status: "ok" });
+    // Eigentümerin der Tabellen (oder Mitglied davon): könnte RLS/Trigger abschalten; unbekannt → fail
+    expect(evaluateDbRole({ rolsuper: false, rolbypassrls: false, ownsorganizations: true })).toMatchObject({ status: "fail", tableOwner: true });
+    expect(evaluateDbRole({ rolsuper: false, rolbypassrls: false }).status).toBe("fail");
+    expect(evaluateDbRole(undefined).status).toBe("fail");
+  });
+
+  it("checkDbRole liest die Rolle der App-Verbindung; Fehler → fail", async () => {
+    const dbm = (await import("@/db")) as unknown as { db: { execute?: unknown } };
+    const { checkDbRole } = await import("./ops-status");
+    dbm.db.execute = async () => ({ rows: [{ rolsuper: true, rolbypassrls: true }] });
+    expect(await checkDbRole()).toMatchObject({ status: "fail", superuser: true, bypassRls: true });
+    dbm.db.execute = async () => ({ rows: [{ rolsuper: false, rolbypassrls: false, ownsorganizations: false }] });
+    expect((await checkDbRole()).status).toBe("ok");
+    dbm.db.execute = async () => {
+      throw new Error("weg");
+    };
+    expect((await checkDbRole()).status).toBe("fail");
+  });
+
+  it("Testmodus: nur INTEGRATIONS_MODE=mock in Produktion warnt", async () => {
+    const { evaluateIntegrationsMode } = await import("@/lib/ops-health");
+    expect(evaluateIntegrationsMode("mock", "production")).toMatchObject({ status: "warn", mode: "mock" });
+    expect(evaluateIntegrationsMode("mock", "test").status).toBe("ok");
+    expect(evaluateIntegrationsMode("live", "production")).toMatchObject({ status: "ok", mode: "live" });
+    expect(evaluateIntegrationsMode(undefined, "production").status).toBe("ok");
+  });
+});

@@ -2,10 +2,10 @@ import "server-only";
 import { inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { newsItems } from "@/db/schema";
-import { cleanNewsUrl, dedupeNews, isRelevantNews, newsSnippet, stripPublisherSuffix } from "@/lib/news-relevance";
+import { checkedNewsSummary, cleanNewsUrl, dedupeNews, isRelevantNews, newsSnippet, safeNewsText, stripPublisherSuffix } from "@/lib/news-relevance";
 import { categorizeNews, isPodiatrySourceName, NEWS_SOURCES, newsSourceLabel, type NewsSource } from "@/lib/news-sources";
 import { parseFeed, type FeedItem } from "@/lib/rss";
-import { adapterFor } from "@/server/integrations";
+import type { NewsItemInput } from "@/integrations/types";
 
 export type NewsRefreshResult = { loaded: number; relevant: number; added: number; removed: number; errors: string[] };
 
@@ -37,13 +37,20 @@ async function pruneIrrelevantNews(): Promise<number> {
   return drop.length;
 }
 
-/** Lädt alle Feeds, behält nur podologisch relevante Meldungen, entfernt Dubletten, fasst neue zusammen (LLM bzw. Mock) und ordnet Kategorien zu. Öffentliche Daten – keine Patientendaten. */
 /**
- * Lädt alle Feeds, behält nur podologisch relevante Meldungen, entfernt Dubletten, fasst neue zusammen (LLM der
- * auslösenden Praxis bzw. – beim automatischen Abruf ohne Praxis – nur Anrisstext) und ordnet Kategorien zu.
- * Öffentliche Daten – keine Patientendaten.
+ * Zusammenfassung durch einen KI-Dienst der PLATTFORM (nie den einer einzelnen Praxis): `news_items` ist eine gemeinsame
+ * Tabelle ohne Praxisbezug – was hier gespeichert wird, sehen alle Praxen. Der KI-Dienst einer Praxis (frei wählbare
+ * Basis-URL) dürfte den Text sonst für alle bestimmen (Sicherheitsprüfung M1).
  */
-export async function refreshNews(summarizeForOrgId: string | null): Promise<NewsRefreshResult> {
+export type NewsSummarizer = (items: NewsItemInput[]) => Promise<{ url: string; summary: string }[]>;
+
+/**
+ * Lädt alle Feeds, behält nur podologisch relevante Meldungen, entfernt Dubletten und ordnet Kategorien zu.
+ * Gespeichert wird der Anrisstext der Quelle. Eine KI-Zusammenfassung gibt es nur, wenn der Aufrufer (Cron) einen
+ * Plattform-Dienst übergibt – derzeit keiner eingerichtet. Jeder gespeicherte Kurztext läuft durch safeNewsText
+ * (keine Adressen, Länge), KI-Text zusätzlich durch checkedNewsSummary. Öffentliche Daten – keine Patientendaten.
+ */
+export async function refreshNews(opts: { summarize?: NewsSummarizer } = {}): Promise<NewsRefreshResult> {
   const errors: string[] = [];
   const perSource = await Promise.all(
     NEWS_SOURCES.map(async (source) => {
@@ -76,11 +83,17 @@ export async function refreshNews(summarizeForOrgId: string | null): Promise<New
   if (fresh.length) {
     const snippets = new Map(fresh.map((f) => [f.url, newsSnippet(f.item.text, f.item.title)]));
     let summaries = new Map<string, string>();
-    if (summarizeForOrgId) {
+    if (opts.summarize) {
       try {
-        const llm = await adapterFor(summarizeForOrgId, "llm");
-        const res = await llm.summarizeNews(fresh.filter((f) => snippets.get(f.url)).map((f) => ({ title: f.item.title, url: f.url, text: snippets.get(f.url) ?? "" })));
-        summaries = new Map(res.map((r) => [r.url, r.summary]));
+        const res = await opts.summarize(fresh.filter((f) => snippets.get(f.url)).map((f) => ({ title: f.item.title, url: f.url, text: snippets.get(f.url) ?? "" })));
+        // nur Texte zu Meldungen dieses Laufs, geprüft (keine Adressen, Länge) – sonst bleibt der Anrisstext
+        const known = new Set(fresh.map((f) => f.url));
+        summaries = new Map(
+          res.flatMap((r): [string, string][] => {
+            const checked = known.has(r.url) ? checkedNewsSummary(r.summary) : null;
+            return checked ? [[r.url, checked]] : [];
+          }),
+        );
       } catch (e) {
         errors.push(`Zusammenfassung: ${e instanceof Error ? e.message : String(e)} – Anrisstext verwendet`);
       }
@@ -94,7 +107,7 @@ export async function refreshNews(summarizeForOrgId: string | null): Promise<New
           url,
           publishedAt: item.publishedAt ? new Date(item.publishedAt) : null,
           // Nur kurzer Anriss bzw. Zusammenfassung – kein Volltext.
-          summary: (summaries.get(url) || snippets.get(url) || "").slice(0, 400) || null,
+          summary: summaries.get(url) || safeNewsText(snippets.get(url) ?? "") || null,
           category: categorizeNews(`${item.title} ${item.text}`, source.defaultCategory),
           sponsored: source.sponsored ?? false,
         })),

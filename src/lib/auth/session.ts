@@ -17,6 +17,9 @@ import { createSupportViewLog } from "./support-view";
 import { isMutatingRequest } from "./read-requests";
 import { TWO_FACTOR_SETUP_PATH, twoFactorPending } from "./two-factor";
 
+/** Eigenes Passwort statt des Startpassworts der einladenden Praxis festlegen (users.must_change_password) */
+export const OWN_PASSWORD_PATH = "/login/passwort-festlegen";
+
 /** Name des Sitzungs-Cookies in dieser Umgebung (Produktion: __Host-podo_session), siehe ./cookie.ts */
 export const SESSION_COOKIE = sessionCookieName();
 const SESSION_HOURS = 12;
@@ -213,9 +216,10 @@ export async function findActiveSupportGrant(organizationId: string, userId: str
  * Pflicht-2FA (Inhaber:in, Plattform-Admin, ggf. alle Rollen der Praxis – ./two-factor.ts) ist noch nicht aktiv.
  * Dann gibt es KEINEN Praxis-Zugriff (auch nicht für Route-Handler), Seiten leiten zur 2FA-Einrichtung.
  */
-export type AuthState = { auth: AuthContext | null; twoFactorSetupRequired: boolean; /** Übergabe-Modus aktiv */ locked?: boolean };
+export type AuthState = { auth: AuthContext | null; twoFactorSetupRequired: boolean; /** Übergabe-Modus aktiv */ locked?: boolean; /** noch das Startpasswort der einladenden Praxis – kein Praxis-Zugriff */ ownPasswordRequired?: boolean };
 const NONE: AuthState = { auth: null, twoFactorSetupRequired: false };
 const PENDING_2FA: AuthState = { auth: null, twoFactorSetupRequired: true };
+const START_PASSWORD: AuthState = { auth: null, twoFactorSetupRequired: false, ownPasswordRequired: true };
 const LOCKED: AuthState = { auth: null, twoFactorSetupRequired: false, locked: true };
 
 /** Übergabe-Modus: nach so langer Sperre ist die Sitzung beendet (dann Anmeldung mit Passwort + 2FA) */
@@ -272,6 +276,8 @@ export const getAuthState = cache(async (): Promise<AuthState> => {
   if (!row || !row.session.verified) return NONE;
   // Übergabe-Modus: Gerät liegt bei der Patient:in – keine Praxisdaten, bis PIN/Passwort eingegeben ist
   if (row.session.lockedAt) return LOCKED;
+  // Startpasswort, das die einladende Praxis kennt: kein Zugriff auf irgendeine Praxis, bis ein eigenes festgelegt ist
+  if (row.user.mustChangePassword) return START_PASSWORD;
   if (!row.session.organizationId) return row.user.isPlatformAdmin && !row.user.totpEnabled ? PENDING_2FA : NONE;
   const orgId = row.session.organizationId;
   const req = await requestInfo();
@@ -380,8 +386,8 @@ export function denyAccess(auth: AuthContext, permission?: Permission): never {
  * ohne Recht werden im Lesemodus ebenfalls abgelehnt.
  */
 export async function requireAuth(permission?: Permission, opts: { allowReadOnly?: boolean } = {}): Promise<AuthContext> {
-  const { auth, twoFactorSetupRequired, locked } = await getAuthState();
-  if (!auth) redirect(locked ? "/entsperren" : twoFactorSetupRequired ? TWO_FACTOR_SETUP_PATH : "/login");
+  const { auth, twoFactorSetupRequired, locked, ownPasswordRequired } = await getAuthState();
+  if (!auth) redirect(locked ? "/entsperren" : ownPasswordRequired ? OWN_PASSWORD_PATH : twoFactorSetupRequired ? TWO_FACTOR_SETUP_PATH : "/login");
   if (!mutationAllowedWithoutPermission(auth)) denyAccess(auth, permission);
   if (permission && !auth.can(permission)) {
     const fixingSubscription = opts.allowReadOnly && auth.readOnly && !auth.support && can(auth.role, permission);
