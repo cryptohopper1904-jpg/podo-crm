@@ -140,7 +140,7 @@ export const FEATURE_PAGES: readonly FeaturePage[] = [
     title: "Terminplaner Podologie mit Online-Buchung",
     description: "Terminplaner für die Podologie-Praxis: Kalender mit Risiko-Hinweisen, Online-Buchung, Warteliste, Folgetermin-Vorschlag, Terminzettel und Kalenderdatei.",
     h1: "Terminplaner für die Podologie-Praxis",
-    intro: "Der Kalender zeigt nicht nur, wer kommt, sondern auch, worauf Sie achten müssen. Freie Zeiten finden Sie nach Leistung und Behandler:in, und nach der Doku steht der nächste Termin schon als Vorschlag bereit.",
+    intro: "Der Kalender zeigt nicht nur, wer kommt, sondern auch, welche Risiken Sie in der Akte erfasst haben. Freie Zeiten finden Sie nach Leistung und Behandler:in, und nach der Doku steht der nächste Termin schon als Vorschlag bereit.",
     hero: SHOTS.kalender,
     sections: [
       {
@@ -165,7 +165,7 @@ export const FEATURE_PAGES: readonly FeaturePage[] = [
       },
       {
         heading: "Patient:innen buchen selbst",
-        text: "Selbstzahler-Termine sind über Ihre eigene Buchungsseite buchbar. Im Patientenportal sehen Ihre Patient:innen ihre Termine und können sie bis 24 Stunden vorher verschieben oder absagen.",
+        text: "Selbstzahler-Termine können über Ihre Buchungsseite angefragt werden; verbindlich werden sie mit Ihrer Bestätigung. Im Patientenportal sehen Ihre Patient:innen ihre Termine und können sie in der Regel bis 24 Stunden vorher verschieben oder absagen.",
         points: [
           "Sie legen fest, welche Leistungen online buchbar sind",
           "Warteliste: Bei einer Absage bekommen passende Personen einen Link, wer zuerst annimmt, rückt nach (nur mit Einwilligung)",
@@ -205,7 +205,7 @@ export const FEATURE_PAGES: readonly FeaturePage[] = [
       },
       {
         heading: "Touren mit Strecke und Fahrzeit",
-        text: "Aus den Hausbesuchen eines Tages wird eine Tour. PodoHero schlägt eine Reihenfolge vor und zeigt Strecke und Fahrzeit. Die Navigation öffnen Sie in Google Maps oder Apple Karten, erst beim Tippen und ohne eingebettete Karte.",
+        text: "Aus den Hausbesuchen eines Tages wird eine Tour. PodoHero schlägt eine Reihenfolge vor und zeigt Strecke und Fahrzeit. Ohne Routing-Dienst sind die Werte geschätzt und so gekennzeichnet. Die Navigation öffnen Sie in Google Maps oder Apple Karten, erst beim Tippen und ohne eingebettete Karte.",
         points: ["Start ab Praxis, von Zuhause oder vom letzten Besuch", "„Ich fahre los“ trägt die Kilometer in das Fahrtenbuch ein", "Hausbesuch-Pauschale oder Wegegeld mit eigenem km-Satz auf der Rechnung"],
         shot: SHOTS.touren,
       },
@@ -224,7 +224,7 @@ export const FEATURE_PAGES: readonly FeaturePage[] = [
       ["Eignet sich PodoHero für eine rein mobile Praxis?", "Ja. Kalender, Akte, Doku und Rechnung laufen auf Smartphone und iPad. Als Startort der Tour können Sie Ihre eigene Adresse hinterlegen."],
       ["Kann ich im Heim ohne WLAN arbeiten?", "Mit Mobilfunk ja. Ganz ohne Verbindung geht es nicht, weil Akten und Fotos nicht auf dem Gerät gespeichert werden."],
       ["Geht die Rechnung an das Heim oder an die Bewohner:innen?", "Das legen Sie je Person fest. Alle Personen mit dem Heim als Rechnungsempfänger lassen sich in einer Sammelrechnung zusammenfassen."],
-      ["Welche Daten gehen an den Kartendienst?", "Zur Berechnung der Strecke werden nur Koordinaten übertragen, keine Namen."],
+      ["Welche Daten gehen an den Kartendienst?", "Um den Ort zu finden, wird die Anschrift ohne Namen an den Adressdienst Photon (Komoot) übertragen. Für die Strecke gehen nur Koordinaten an einen Routing-Dienst, falls eingerichtet. Details stehen unter Unterauftragnehmer."],
     ],
     article: { slug: "hausbesuche-und-pflegeheime-organisieren", label: "Hausbesuche und Pflegeheime organisieren" },
     related: ["terminplaner", "verordnungen"],
@@ -244,8 +244,8 @@ export const FEATURE_PAGES: readonly FeaturePage[] = [
         points: ["Etiketten mit QR-Code zum Ausdrucken; er enthält nur die Chargennummer", "Rückverfolgung: alle Behandlungen zu einer Charge", "Freigabe mit Name und Zeitpunkt"],
       },
       {
-        heading: "Fristen, die sich selbst melden",
-        text: "Im Gerätebuch hinterlegen Sie Wartung, Validierung und elektrische Prüfung. Rückt eine Frist auf 30 Tage heran, legt PodoHero eine Aufgabe an, die auf „Heute“ erscheint.",
+        heading: "Gerätefristen im Blick",
+        text: "Im Gerätebuch hinterlegen Sie Wartung, Validierung und elektrische Prüfung. Beim Öffnen des Bereichs Hygiene legt PodoHero für Fristen innerhalb von 30 Tagen eine Aufgabe an, die danach auf „Heute“ steht.",
         points: ["Überfällige und anstehende Fristen auf einen Blick", "Eigene Aufgaben mit Fälligkeit ergänzen, auf Wunsch mit Link zur Akte"],
         shot: SHOTS.aufgaben,
       },
@@ -262,7 +262,7 @@ export const FEATURE_PAGES: readonly FeaturePage[] = [
     faq: [
       ["Ersetzt PodoHero den Hygieneplan?", "Nein. PodoHero hilft beim Dokumentieren. Den Hygieneplan erstellen Sie selbst; unsere Checkliste im Wissensbereich nennt Quellen dazu."],
       ["Wie finde ich betroffene Patient:innen nach einem Fehler?", "Öffnen Sie die Charge: PodoHero zeigt alle Behandlungen, bei denen sie eingetragen wurde."],
-      ["Kann das Team die Checkliste abhaken?", "Ja. Zu jedem Punkt steht, wer ihn wann erledigt hat."],
+      ["Kann das Team die Checkliste abhaken?", "Ja, Inhaber:in, Podolog:innen und Azubis. Zu jedem Punkt steht, wer ihn wann erledigt hat."],
       ["Brauche ich einen Etikettendrucker?", "Die Etiketten sind eine druckbare Seite. Welches Papier oder welchen Drucker Sie dafür verwenden, entscheiden Sie."],
     ],
     article: { slug: "hygieneplan-podologie-checkliste", label: "Hygieneplan Podologie: Checkliste für den Praxisalltag" },

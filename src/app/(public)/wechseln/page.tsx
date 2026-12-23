@@ -4,7 +4,7 @@ import { ScrollArea } from "@/components/scroll-area";
 import { LinkButton } from "@/components/ui";
 import { Breadcrumbs, FaqList } from "../_content/faq-list";
 import { breadcrumbLd, faqLd, JsonLd } from "../_content/json-ld";
-import { pageMeta } from "../_content/site";
+import { PILOT_NOTE, pageMeta } from "../_content/site";
 import { DemoDataNote, ScreenshotFrame } from "../_content/screenshot-frame";
 import { SHOTS } from "../_content/screenshots";
 import { TrialButton, TrialText, trialOpen } from "../_content/trial-cta";
@@ -29,7 +29,7 @@ const SOURCES = [
 const STEPS = [
   ["Testzugang erhalten", "Testzugang anfragen bzw. – sobald die Registrierung offen ist – die Praxis selbst registrieren. Der Einrichtungsassistent führt durch Praxisdaten, Leistungen und Team."],
   ["Leistungskatalog prüfen", "Die Podologie-Vorlage übernehmen und Preise, Dauer und Steuersatz an Ihre Praxis anpassen."],
-  ["Daten importieren", "Excel-Vorlage oder Doctolib-CSV hochladen, den Prüfbericht lesen, dann importieren."],
+  ["Daten importieren", "Export aus Pododesk oder Tinana, Excel-Vorlage oder Doctolib-CSV hochladen, den Prüfbericht lesen, dann importieren."],
   ["Parallelbetrieb kurz halten", "Ab einem Stichtag neue Termine und Doku nur noch in PodoHero führen. Alte Software bis zum Ende Ihrer Aufbewahrungspflichten lesend behalten oder vollständig exportieren."],
   ["Team einladen", "Rollen vergeben (Inhaber:in, Podolog:in, Empfang, Azubi, Steuerberatung) und Zwei-Faktor-Anmeldung einrichten."],
   ["Schnittstellen nach Bedarf", "Kartenzahlung, SMS, Buchhaltung oder Kalender-Abo zunächst im Testmodus ausprobieren; Echtbetrieb mit Ihrem eigenen Vertrag beim Anbieter."],
@@ -68,6 +68,7 @@ export default async function SwitchPage() {
           <p className="mt-4 text-lg text-muted">
             Von Pododesk, Tinana, Excel oder Doctolib: Exportdatei hochladen, Vorschau prüfen, übernehmen. Gespeichert wird erst nach Ihrer Bestätigung.
           </p>
+          <p className="mt-4 rounded-xl bg-info-soft px-4 py-3 text-[15px] text-info-soft-text">{PILOT_NOTE}</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <TrialButton variant="accent" className="h-12 px-6 text-base" />
             <LinkButton href="/preise" variant="secondary" className="h-12 px-6 text-base">Preise ansehen</LinkButton>
@@ -156,7 +157,7 @@ export default async function SwitchPage() {
 
       <section className="mt-12 flex flex-col items-start gap-4 rounded-[24px] bg-primary px-6 py-8 text-on-primary sm:px-10 md:flex-row md:items-center">
         <div className="flex-1">
-          <h2 className="font-display text-2xl font-semibold">Jetzt unverbindlich wechseln</h2>
+          <h2 className="font-display text-2xl font-semibold">Wechsel in Ruhe vorbereiten</h2>
           <p className="mt-1">
             <TrialText open="30 Tage alle verfügbaren Funktionen zum Ausprobieren (Schnittstellen im Testmodus)." closed="Testzugang auf Anfrage – wir schalten Praxen schrittweise frei." /> Danach kostenlos weiter mit bis zu 20 Patient:innen (eingeschränkter Funktionsumfang,{" "}
             <Link href="/preise" className="underline">siehe Preise</Link>) oder Tarif wählen.
@@ -167,6 +168,11 @@ export default async function SwitchPage() {
           <LinkButton href="/vergleich" variant="secondary" className="h-12 px-6 text-base">Vergleich ansehen</LinkButton>
         </div>
       </section>
+
+      <p className="mt-8 text-xs text-muted">
+        Produkt- und Firmennamen wie Pododesk, Tinana, Doctolib, Microsoft Excel und Google werden nur zur Identifikation genannt und sind ggf. Marken
+        ihrer Inhaber. PodoHero steht in keiner Verbindung zu den genannten Anbietern.
+      </p>
     </div>
   );
 }

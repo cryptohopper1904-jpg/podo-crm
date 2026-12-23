@@ -13,7 +13,7 @@ import { HeroShot } from "./_content/hero-shot";
 import { faqLd, JsonLd, organizationLd, softwareApplicationLd, videoObjectLd, webSiteLd } from "./_content/json-ld";
 import { PRICE_NOTE, PUBLIC_PLANS } from "./_content/plans";
 import { SHOTS, type Screenshot } from "./_content/screenshots";
-import { OG_IMAGE } from "./_content/site";
+import { OG_IMAGE, PILOT_NOTE } from "./_content/site";
 import { TrialButton, TrialText } from "./_content/trial-cta";
 
 const HOME_TITLE = "PodoHero – Praxissoftware für Podologie mit GKV-Verordnungsprüfung";
@@ -41,7 +41,7 @@ const PRICE_ANSWER = `Es gibt einen kostenlosen Tarif für eine Person mit bis z
 
 /** Zeile unter den Hero-Knöpfen – Zahlen aus den Tarifen */
 const CHOICES = PUBLIC_PLANS.filter((p) => p.id !== "trial");
-const PRICE_LINE = `${TRIAL_DAYS} Tage testen, endet von selbst · kostenloser Tarif bis ${FREE_MAX_PATIENTS} Patient:innen · danach ab ${paid[0].price} netto im Monat`;
+const PRICE_LINE = `Pilotphase: ${TRIAL_DAYS} Tage mit erfundenen Daten testen, endet von selbst · kostenloser Tarif bis ${FREE_MAX_PATIENTS} Patient:innen · danach ab ${paid[0].price} netto im Monat`;
 
 /** Kurze FAQ (sichtbar + FAQPage-JSON-LD) – Antworten müssen mit /funktionen, /sicherheit und docs/ übereinstimmen. */
 const HOME_FAQ = [
@@ -87,7 +87,7 @@ const GKV_POINTS = ["Unterschrift je Behandlung am Tablet", "Leistungsnachweis a
 /** Nur, was laut docs/STATUS.md eingebaut ist; Einschränkungen gebündelt an einer Stelle */
 const STATUS: { title: string; items: string[] }[] = [
   {
-    title: "Heute nutzbar",
+    title: "Eingebaut und im Test nutzbar",
     items: [
       "Kalender, Online-Buchung, Warteliste",
       "Doku mit Fotos, Fußschema in 2D und 3D, eigene Textbausteine",
@@ -144,7 +144,7 @@ export default async function Landing() {
                   {d.text}{" "}
                   <Link href={d.href} className="font-semibold text-primary underline-offset-2 hover:underline">{d.more}</Link>
                 </p>
-                <ShotCrop shot={d.shot} sizes="(min-width: 768px) 540px, 135vw" className="mt-3 h-40 sm:h-[11.5rem]" />
+                <ShotCrop shot={d.shot} sizes="(min-width: 768px) 540px, 135vw" className="mt-3 h-36 sm:h-[10.5rem]" />
               </li>
             ))}
           </ol>
@@ -202,6 +202,7 @@ export default async function Landing() {
       {/* 5 Stand: Einschränkungen gebündelt */}
       <section aria-labelledby="stand" className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
         <h2 id="stand" className={H2}>Was heute geht – und was noch nicht</h2>
+        <p className="mt-2 max-w-3xl font-medium">{PILOT_NOTE}</p>
         <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-[1.5fr_1fr_1fr] md:gap-10">
           {STATUS.map((g) => (
             <div key={g.title} className="border-t-2 border-border-strong pt-3">

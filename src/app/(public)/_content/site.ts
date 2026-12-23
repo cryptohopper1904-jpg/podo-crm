@@ -75,6 +75,10 @@ export const signupOpen = (env: Env = process.env) => env.ALLOW_SIGNUP === "true
 
 /** Texte bei gesperrter Registrierung (Rechtsprüfung R1) */
 export const TRIAL_ON_REQUEST = "Testzugang auf Anfrage – wir schalten Praxen schrittweise frei.";
+
+/** Pilotphase – sichtbar, wo die Website zum Testen oder Wechseln einlädt (Rechtsprüfung PR #139) */
+export const PILOT_NOTE = "PodoHero ist in der Pilotphase. Bitte nur erfundene Testdaten verwenden; echte Patientendaten erst nach Freigabe des Echtbetriebs.";
+
 export const TRIAL_REQUEST_LABEL = "Testzugang anfragen";
 
 /**

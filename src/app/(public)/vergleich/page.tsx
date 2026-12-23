@@ -30,7 +30,7 @@ const FAQ = [
   ["Ist dieser Vergleich neutral?", "Er stammt von PodoHero und ist daher nicht unabhängig. Wir vergleichen nur nachprüfbare Eigenschaften, nennen zu jeder Angabe über andere Anbieter die Quelle auf deren Website und den Stand. Was dort nicht steht, kennzeichnen wir als „nicht angegeben“ – das heißt nicht, dass es die Funktion nicht gibt."],
   ["Warum sind nicht alle Programme aufgeführt?", "Wir nehmen nur Anbieter auf, deren Website Podologie ausdrücklich als Zielgruppe nennt und deren Angaben wir öffentlich prüfen konnten. Weitere Vergleiche folgen."],
   ["Kann PodoHero direkt mit den Krankenkassen abrechnen?", "Nein. PodoHero bereitet Verordnungen bis zur Abrechnungsreife vor. Abrechnungsreife Verordnungen als Export im neutralen Format zur Weitergabe an Ihr Abrechnungszentrum – ob Ihr Zentrum das Format übernimmt, bitte vorab klären; eine feste Partneranbindung besteht noch nicht. Die Übermittlung nach § 302 SGB V übernimmt das Zentrum. Eine Direktabrechnung ist in Vorbereitung (bisher nur Testdatei-Export)."],
-  ["Wie wechsle ich zu PodoHero?", "Patientendaten lassen sich aus einer Excel-Vorlage oder als Doctolib-CSV importieren; Doctolib-Termine können per Kalender-Abo übernommen werden. Details auf der Seite „Wechseln zu PodoHero“."],
+  ["Wie wechsle ich zu PodoHero?", "Patientendaten lassen sich aus Pododesk- und Tinana-Exporten, aus einer Excel-Vorlage oder als Doctolib-CSV importieren; Doctolib-Termine können per Kalender-Abo übernommen werden. Details auf der Seite „Wechseln zu PodoHero“."],
 ] as const;
 
 export default function ComparisonHub() {
@@ -112,7 +112,7 @@ export default function ComparisonHub() {
       </section>
 
       <p className="mt-8 text-xs text-muted">
-        Produkt- und Firmennamen werden nur zur Identifikation genannt und sind ggf. Marken ihrer Inhaber. PodoHero steht in keiner Verbindung zu den
+        Produkt- und Firmennamen wie pododesk, tinana, buchnerFLOW und Doctolib werden nur zur Identifikation genannt und sind ggf. Marken ihrer Inhaber. PodoHero steht in keiner Verbindung zu den
         genannten Anbietern. Angaben zu anderen Produkten ohne Gewähr, Quelle: jeweilige Herstellerwebsite, Stand {COMPARISON_STAND}. Hinweise auf
         Fehler nehmen wir gern auf und korrigieren sie umgehend.
       </p>

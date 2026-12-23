@@ -408,7 +408,7 @@ export const ARTICLES: Article[] = [
           { href: "/wissen/sammelrechnung-und-quittung-podologie", label: "Sammelrechnung und Quittung" },
         ],
         paragraphs: [
-          "PodoHero hat einen Pflegeheim-Modus mit Bewohnerlisten, Besuchstag und Schnell-Doku, erstellt Sammelrechnungen je Monat und plant Touren mit Strecke und Fahrzeit. An den Routing-Dienst gehen nur Koordinaten, keine Namen.",
+          "PodoHero hat einen Pflegeheim-Modus mit Bewohnerlisten, Besuchstag und Schnell-Doku, erstellt Sammelrechnungen je Monat und plant Touren mit Strecke und Fahrzeit. Um den Ort zu finden, wird die Anschrift ohne Namen an den Adressdienst Photon (Komoot) übertragen; an einen Routing-Dienst, falls eingerichtet, gehen nur Koordinaten.",
         ],
       },
     ],
