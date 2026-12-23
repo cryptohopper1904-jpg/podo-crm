@@ -11,6 +11,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { LoginChangelog } from "@/components/login-changelog";
 import { getAuth, getSession, requireAuth } from "@/lib/auth/session";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { pendingInvites } from "@/server/invites";
 import { navAllowed, navBadges } from "@/server/nav";
 import { currentViewLevel } from "@/server/view-level";
 import { OrgSwitcher } from "@/components/org-switcher";
@@ -152,6 +153,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     support: !!auth.support,
   });
 
+  // offene Einladungen in weitere Praxen (müssen ausdrücklich bestätigt werden, src/server/invites.ts)
+  const openInvites = auth.support ? 0 : (await pendingInvites(auth.user.id)).length;
   const badges = await navBadges(auth);
   const level = await currentViewLevel(); // persönliche Ansicht (src/lib/view-level.ts)
 
@@ -199,6 +202,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           />
         </header>
         <AccessBanner auth={auth} deletionAt={expiry?.deletionAt ?? null} />
+        {openInvites > 0 ? (
+          <p role="status" className="bg-info-soft px-4 py-2 text-sm text-info-soft-text lg:px-8">
+            {openInvites === 1 ? "Eine weitere Praxis möchte dich in ihr Team aufnehmen." : `${openInvites} Praxen möchten dich in ihr Team aufnehmen.`}{" "}
+            <Link href="/login/einladungen" className="font-semibold underline underline-offset-2">Einladung ansehen</Link>
+          </p>
+        ) : null}
         {auth.support ? null : <InstallBanner />}
         {/* unten Platz für die feste Leiste (BottomNav) samt Home-Indikator des iPhones */}
         <main id="inhalt" tabIndex={-1} data-app-main className="flex-1 pt-6 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(7rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] focus:outline-none lg:px-8 lg:pb-10">{children}</main>

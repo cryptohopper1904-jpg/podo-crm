@@ -89,7 +89,8 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
           ) : null}
           {!patient ? matchForm : null}
           {/* nie für KIM (aiReplyChannel, Recht/AppSec L-2) */}
-          {aiEnabled && aiReplyChannel(m.channel) ? (
+          {aiEnabled && aiReplyChannel(m.channel) && !patient ? <p className="text-sm text-muted">KI-Vorschlag: erst möglich, wenn die Nachricht einer Person zugeordnet ist.</p> : null}
+          {aiEnabled && aiReplyChannel(m.channel) && patient ? (
             <ActionForm action={suggestReplyAction} variant="secondary" submit={m.aiSuggestion ? "Neuen KI-Vorschlag erzeugen" : "KI-Vorschlag erzeugen"} className="flex flex-col gap-2">
               <input type="hidden" name="id" value={m.id} />
             </ActionForm>

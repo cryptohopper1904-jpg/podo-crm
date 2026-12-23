@@ -407,7 +407,7 @@ async function bootstrapDemo(db: Db, env: Env, warnings: string[]): Promise<Boot
       .from(schema.memberships)
       .where(and(eq(schema.memberships.organizationId, orgId), eq(schema.memberships.userId, admin.id)));
     if (!m) await tx.insert(schema.memberships).values({ organizationId: orgId, userId: admin.id, role: "owner" });
-    else if (!m.active || m.role !== "owner") await tx.update(schema.memberships).set({ active: true, role: "owner" }).where(eq(schema.memberships.id, m.id));
+    else if (!m.active || m.role !== "owner") await tx.update(schema.memberships).set({ active: true, role: "owner", invitePending: false, inviteAuto: false }).where(eq(schema.memberships.id, m.id));
     if (result === "created") {
       await seedDemoPracticeData(tx, orgId, admin.id);
       await tx.insert(schema.auditLog).values({ organizationId: orgId, userId: admin.id, action: "bootstrap.demo_practice", entity: "organization", entityId: orgId, meta: { created: true } });

@@ -194,9 +194,10 @@ describe("Bootstrap-Datei deploy/bootstrap/kiehne.json", () => {
     expect(c1.notDemo).toBe(0);
 
     // zweiter Lauf: nichts doppelt; deaktivierte Mitgliedschaft wird wieder aktiv
-    await pool.query("update memberships set active = false, role = 'therapist' where user_id = $1", [admin.id]);
+    // auch eine ausstehende Einladung gilt danach als angenommen (sonst: aktiv und zugleich „ausstehend“)
+    await pool.query("update memberships set active = false, role = 'therapist', invite_pending = true, invite_auto = true where user_id = $1", [admin.id]);
     expect((await runBootstrap(db, env)).demo).toBe("exists");
-    expect((await pool.query("select role, active from memberships where user_id = $1", [admin.id])).rows).toEqual([{ role: "owner", active: true }]);
+    expect((await pool.query("select role, active, invite_pending, invite_auto from memberships where user_id = $1", [admin.id])).rows).toEqual([{ role: "owner", active: true, invite_pending: false, invite_auto: false }]);
     expect(await counts()).toEqual(c1);
     expect((await pool.query("select count(*)::int n from organizations where slug = $1", [DEMO_PRACTICE_SLUG])).rows[0].n).toBe(1);
 

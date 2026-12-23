@@ -55,3 +55,24 @@ describe("Vorschau-Token", () => {
     expect(safeEqual(null, "a")).toBe(false);
   });
 });
+
+describe("Vorschau-Token: Schlüssel je Zweck (Sicherheitsprüfung N4)", () => {
+  it("purposeKey: je Zweck ein anderer Schlüssel, nie der Rohschlüssel; Token mit dem Rohschlüssel gilt nicht", async () => {
+    const { createHmac } = await import("node:crypto");
+    const { purposeKey } = await import("./crypto");
+    const k = randomBytes(32);
+    const a = purposeKey("podo:import-preview:v2", k);
+    const c = purposeKey("podo:calendar-feed:v2", k);
+    expect(a.equals(k)).toBe(false);
+    expect(a.equals(c)).toBe(false);
+    expect(a).toHaveLength(32);
+    expect(purposeKey("podo:import-preview:v2", k).equals(a)).toBe(true);
+    expect(() => purposeKey("", k)).toThrow();
+    const bind = { hash: "abc", organizationId: "org-1", userId: "u-1", type: "excel" as const };
+    const now = 1_800_000_000_000;
+    const exp = now + 15 * 60_000;
+    const legacy = `${exp}.${createHmac("sha256", k).update(`import-preview|${bind.hash}|${bind.organizationId}|${bind.userId}|${bind.type}|${exp}`).digest("base64url")}`;
+    expect(verifyPreviewToken(legacy, bind, now, k)).toBe(false);
+    expect(verifyPreviewToken(signPreviewToken(bind, now, k), bind, now + 1, k)).toBe(true);
+  });
+});

@@ -19,7 +19,9 @@ else
   die()  { printf '\n\033[1;31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
 fi
 
-# Setzt APP_DIR, ENV_FILE, PODO_MODE, COMPOSE (Array) und SERVICES (Array).
+# Setzt APP_DIR, ENV_FILE, PODO_MODE, COMPOSE, SERVICES und RECREATE (Arrays).
+# RECREATE: Dienste, die update.sh immer neu erstellt, weil sie Dateien aus dem Checkout einbinden (backup.sh, Caddyfile).
+# git ersetzt diese Dateien; ein laufender Container sähe sonst weiter die alte Fassung.
 # shellcheck disable=SC2034  # Variablen werden von den aufrufenden Skripten genutzt
 podo_detect() {
   APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,11 +34,53 @@ podo_detect() {
     PODO_MODE=subdomain
     COMPOSE+=(-f "$APP_DIR/deploy/docker-compose.subdomain.yml")
     SERVICES=(db migrate app backup cron)
+    RECREATE=(backup cron)
   else
     PODO_MODE=standalone
     SERVICES=(db migrate app caddy backup cron)
+    RECREATE=(backup cron caddy)
   fi
   COMPOSE+=(--env-file "$ENV_FILE")
+}
+
+# Caddyfile prüfen, bevor update.sh den eigenen Caddy anfasst (standalone). Mit einer fehlerhaften Datei startet Caddy
+# nicht, und die Praxis wäre nicht erreichbar. Fehlerhaft → caddy aus SERVICES und RECREATE nehmen: die laufende Instanz
+# bleibt mit ihrer bisherigen Konfiguration online. Rückgabe 1 = Caddy wurde ausgelassen.
+caddy_check() {
+  [[ " ${SERVICES[*]} " == *" caddy "* ]] || return 0
+  local out s
+  if out=$("${COMPOSE[@]}" run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1 </dev/null); then
+    info "Caddyfile geprüft."
+    return 0
+  fi
+  printf '%s\n' "$out" | tail -n 5 | sed 's/^/    /' >&2
+  warn "Caddyfile ungültig oder nicht prüfbar (caddy validate, siehe oben). Caddy wird nicht neu erstellt; eine laufende Instanz behält ihre bisherige Konfiguration."
+  local -a keep=()
+  for s in "${SERVICES[@]}"; do [ "$s" = caddy ] || keep+=("$s"); done
+  SERVICES=("${keep[@]}")
+  keep=()
+  for s in "${RECREATE[@]}"; do [ "$s" = caddy ] || keep+=("$s"); done
+  RECREATE=("${keep[@]}")
+  return 1
+}
+
+# Hinweis beim Rückweg auf einen Stand vor Migration 0074: $1 = Commit mit, $2 = Commit ohne die Migration.
+# Der Trigger bleibt in der Datenbank, der alte Code kennt ihn nicht.
+billing_guard_hint() {
+  local f=drizzle/0074_sicherheit_review.sql
+  git cat-file -e "$1:$f" 2>/dev/null || return 0
+  git cat-file -e "$2:$f" 2>/dev/null && return 0
+  cat >&2 <<HINT
+
+  Dieser Rückweg führt auf einen Stand vor Migration 0074. Ist sie schon eingespielt und wird die
+  Datenbank NICHT zurückgespielt, lehnt der Trigger organizations_billing_guard Tarif- und Abo-Änderungen
+  der alten Version ab (Stripe, Aktionscodes, Kündigung). Dann als Eigentümer-Rolle entfernen:
+
+    ${COMPOSE[*]} exec db psql -U podo_owner -d podo -c "DROP TRIGGER organizations_billing_guard ON organizations;"
+
+  Vor dem nächsten Update auf einen Stand mit 0074 wieder anlegen. Einzelheiten: docs/BETRIEB.md,
+  „Hinweise zum Update mit Migration 0074“ (nach dem Rückweg: git show ${1:0:12}:docs/BETRIEB.md).
+HINT
 }
 
 # Wert aus deploy/.env lesen, ohne die Datei auszuführen.

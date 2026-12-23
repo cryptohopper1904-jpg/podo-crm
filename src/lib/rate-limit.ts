@@ -18,8 +18,11 @@ export function createRateLimiter(opts: { windowMs: number; max: number; maxKeys
   const maxKeys = opts.maxKeys ?? 10_000;
   const limitFor = (key: string) => (key.includes(NO_IP_PREFIX) ? Math.max(1, Math.floor(opts.max / 2)) : opts.max);
   const recent = (key: string, now: number) => (hits.get(key) ?? []).filter((t) => now - t < opts.windowMs);
-  return {
-    /** true = Limit überschritten (Anfrage ablehnen). Zählt den Aufruf mit. */
+  const api = {
+    /**
+     * true = Limit überschritten (Anfrage ablehnen). Zählt den Aufruf IMMER mit, auch den abgelehnten: Wer weiter anfragt,
+     * bleibt gesperrt. Für Kontingente (Mails je Tag, Buchungen …) stattdessen `take` verwenden.
+     */
     limited(key: string, now = Date.now()): boolean {
       const list = recent(key, now);
       list.push(now);
@@ -40,6 +43,16 @@ export function createRateLimiter(opts: { windowMs: number; max: number; maxKeys
     exceeded(key: string, now = Date.now()): boolean {
       return recent(key, now).length >= limitFor(key);
     },
+    /** Kontingent: true = zugelassen und gezählt, false = Limit erreicht (abgelehnte Versuche zählen NICHT mit). */
+    take(key: string, now = Date.now()): boolean {
+      if (api.exceeded(key, now)) return false;
+      api.limited(key, now);
+      return true;
+    },
+    /** Zähler eines Schlüssels löschen (z. B. nach erfolgreicher Anmeldung) */
+    clear(key: string) {
+      hits.delete(key);
+    },
     size: () => hits.size,
     /** Anzahl gespeicherter Zeitstempel eines Schlüssels (für Tests) */
     stored: (key: string) => hits.get(key)?.length ?? 0,
@@ -47,6 +60,7 @@ export function createRateLimiter(opts: { windowMs: number; max: number; maxKeys
       hits.clear();
     },
   };
+  return api;
 }
 
 /**

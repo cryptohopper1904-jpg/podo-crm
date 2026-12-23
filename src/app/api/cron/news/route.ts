@@ -7,7 +7,7 @@ import { refreshNews } from "@/server/news";
 /**
  * Automatischer News-Abruf (z. B. alle 6 Stunden): POST /api/cron/news mit `Authorization: Bearer ${CRON_SECRET}`.
  * - CRON_SECRET nicht gesetzt → 503 (fail closed), falsches Token → 401
- * - Ohne auslösende Praxis keine KI-Zusammenfassung: es wird der Anrisstext der Quelle gespeichert.
+ * - Keine KI-Zusammenfassung (kein Plattform-KI-Dienst eingerichtet): es wird der geprüfte Anrisstext der Quelle gespeichert.
  * Öffentliche Daten; Antwort enthält nur Zähler.
  */
 async function handle(req: NextRequest) {
@@ -17,7 +17,7 @@ async function handle(req: NextRequest) {
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
   if (!safeEqual(token, secret)) return NextResponse.json({ error: "Nicht autorisiert" }, { status: 401 });
   try {
-    const r = await refreshNews(null);
+    const r = await refreshNews();
     if (r.errors.length) log.warn("cron.news.partial", { errors: r.errors.length });
     revalidatePath("/news");
     return NextResponse.json({ ok: true, loaded: r.loaded, added: r.added, removed: r.removed }, { headers: { "Cache-Control": "no-store" } });

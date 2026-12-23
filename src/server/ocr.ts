@@ -12,6 +12,7 @@ import type { AuthContext } from "@/lib/auth/session";
 import { encryptJson } from "@/lib/crypto";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { readDecrypted, sniffMime } from "@/lib/storage";
+import { AI_CONSENT_REFUSED_OCR_MESSAGE, aiProcessingConsent } from "./ai-consent";
 import { assertCan } from "./authz";
 import { gkvGuard } from "@/lib/features";
 import { logSync } from "./integrations";
@@ -134,6 +135,11 @@ export async function extractPrescriptionFromMedia(
   const settings = await loadOcrSettings(org);
   const blocker = ocrBlocker(settings);
   if (blocker) return { error: blocker };
+  // Ausdrückliche Ablehnung bzw. Widerruf der KI-Unterstützung: Foto nicht an den Auslesedienst (auch nicht im Testmodus)
+  if ((await aiProcessingConsent(org, input.patientId)) === "refused") {
+    await audit({ organizationId: org, userId: auth.user.id, action: "prescription.ocr_blocked", entity: "patient", entityId: input.patientId, meta: { reason: "consent_refused" } });
+    return { error: AI_CONSENT_REFUSED_OCR_MESSAGE };
+  }
   if (perMinute.limited(org) || hourlyQuotaExceeded(org, settings.perHour)) {
     return { error: "Zu viele Auslesungen in kurzer Zeit – bitte etwas warten oder manuell erfassen." };
   }

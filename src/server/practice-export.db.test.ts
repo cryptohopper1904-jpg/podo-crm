@@ -72,6 +72,23 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     return Buffer.concat(chunks);
   }
 
+  it("ausstehende Einladungen stehen nicht im Export – weder Konto noch Mitgliedschaft (invite_auto verriete bestehende Konten)", async () => {
+    const org = await f.org();
+    const owner = await f.user();
+    const invited = await f.user();
+    await f.pool.query("insert into memberships (organization_id, user_id, role) values ($1,$2,'owner')", [org, owner]);
+    await f.pool.query("insert into memberships (organization_id, user_id, role, active, invite_pending) values ($1,$2,'therapist',false,true)", [org, invited]);
+    const { stream, done } = await exp.buildPracticeExport({ organizationId: org, exportedBy: { name: "Inhaberin", email: "i@example.org" } });
+    const zip = await JSZip.loadAsync(await drain(stream));
+    await done;
+    const usersJson = JSON.parse(await zip.file("tables/users.json")!.async("string")) as { id: string }[];
+    const memberJson = JSON.parse(await zip.file("tables/memberships.json")!.async("string")) as { userId: string }[];
+    expect(usersJson.map((u) => u.id)).toEqual([owner]);
+    expect(memberJson.map((m) => m.userId)).toEqual([owner]);
+    // auch in keiner anderen Tabelle
+    for (const name of Object.keys(zip.files).filter((n) => n.startsWith("tables/"))) expect(await zip.file(name)!.async("string"), name).not.toContain(invited);
+  });
+
   it("exportiert > N Medien und mehrere Tabellenseiten – Medien einzeln als Stream, Aufbau wie bisher", async () => {
     const org = await f.org();
     const owner = await f.user();

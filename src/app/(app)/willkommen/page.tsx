@@ -147,7 +147,7 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
           <>
             <h2 className="mb-4 font-display text-xl font-semibold">Team einladen</h2>
             <p className="mb-4 text-sm text-muted">Lege Kolleg:innen mit Rolle und Startpasswort an. Inhaber:in, Podolog:innen und Azubis belegen einen Platz – Empfang und Steuerberatung sind kostenlos. Weitere Personen jederzeit unter Einstellungen → Team.</p>
-            <ActionForm action={inviteMemberAction} submit="Hinzufügen">
+            <ActionForm action={inviteMemberAction} submit="Einladen">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Name"><Input name="name" required /></Field>
                 <Field label="E-Mail"><Input name="email" type="email" required /></Field>
@@ -160,7 +160,7 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
                     <option value="owner">Inhaber:in</option>
                   </Select>
                 </Field>
-                <Field label="Startpasswort" hint="min. 12 Zeichen"><Input name="password" type="text" minLength={12} autoComplete="off" /></Field>
+                <Field label="Startpasswort" hint="min. 12 Zeichen – gilt nur für ein neues Konto"><Input name="password" type="text" minLength={12} autoComplete="off" required /></Field>
               </div>
             </ActionForm>
             <NextButton step="team" />

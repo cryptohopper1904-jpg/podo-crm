@@ -276,6 +276,11 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   passwordHash: text("password_hash").notNull(),
+  /**
+   * Konto hat noch das Startpasswort, das die einladende Praxis gesetzt hat und kennt (Migration 0074): kein Praxiszugriff
+   * und keine Einladung annehmbar, bis die Person ein eigenes Passwort festgelegt hat (/login/passwort-festlegen).
+   */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   totpSecretEnc: text("totp_secret_enc"),
   totpEnabled: boolean("totp_enabled").notNull().default(false),
   /** zuletzt akzeptierter TOTP-Zeitschritt – verhindert Wiederverwendung (Replay) */
@@ -287,6 +292,11 @@ export const users = pgTable("users", {
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   /** Entsperr-PIN für den Übergabe-Modus (Hash wie Passwörter), null = Entsperren nur mit Passwort */
   unlockPinHash: text("unlock_pin_hash"),
+  /**
+   * Zufallskomponente des Kalender-Abo-Links (ausgehender iCal-Feed, src/lib/calendar-token.ts): fließt in den HMAC
+   * des Links ein. null = kein Feed; neu erzeugen macht den alten Link ungültig (Migration 0074).
+   */
+  calendarFeedNonce: text("calendar_feed_nonce"),
   /** persönliche Einstellungen, z. B. zuletzt gesehene Neuigkeit (src/lib/changelog.ts) */
   prefs: jsonb("prefs").$type<UserPrefs>().notNull().default({}),
   createdAt: createdAt(),
@@ -335,6 +345,13 @@ export const memberships = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: roleEnum("role").notNull(),
     active: boolean("active").notNull().default(true),
+    /**
+     * Einladung noch nicht bestätigt (Migration 0074): dann immer `active = false` (CHECK). Bestehende Konten bestätigen
+     * nach der Anmeldung (/login/einladungen); für die Einladung neu angelegte Konten (`inviteAuto`), sobald die
+     * Person nach der ersten Anmeldung ein eigenes Passwort festgelegt hat (`users.mustChangePassword`).
+     */
+    invitePending: boolean("invite_pending").notNull().default(false),
+    inviteAuto: boolean("invite_auto").notNull().default(false),
     color: text("color"),
     createdAt: createdAt(),
   },
@@ -984,7 +1001,7 @@ export const reminderLog = pgTable(
     /** reminder_24h | recall | brace_check | birthday */
     kind: text("kind").notNull(),
     channel: channelEnum("channel").notNull(),
-    /** pending | sent | skipped | failed | unclear (an den Anbieter übergeben, Ergebnis unbekannt – nie wiederholen) */
+    /** pending | sent | skipped | failed | deferred (Mail-Kontingent erreicht, wird erneut versucht) | unclear (an den Anbieter übergeben, Ergebnis unbekannt – nie wiederholen) */
     status: text("status").notNull(),
     detail: text("detail"),
     dedupeKey: text("dedupe_key").notNull(),

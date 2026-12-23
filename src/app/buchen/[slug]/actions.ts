@@ -10,6 +10,7 @@ import { berlinToUtc } from "@/lib/format";
 import { requestMeta } from "@/lib/auth/session";
 import { isMobileNumber } from "@/integrations/doctolib/csv";
 import { isPlausiblePhone, ONLINE_REQUEST_SUBJECT, onlineRequestKey, PHONE_MSG, singleLine } from "@/lib/online-request";
+import { clientKey, createRateLimiter } from "@/lib/rate-limit";
 import { checkPublicSlot, publicBookingAvailable, clashes, lockBooking, overDayLimit } from "@/server/portal-booking";
 
 /** `fieldErrors`: Meldung je Feldname (Anzeige am Feld mit aria-invalid) – zusätzlich zur Sammelmeldung `error` */
@@ -17,18 +18,16 @@ export type BookingState = { error?: string; ok?: string; fieldErrors?: Record<s
 
 const phoneInput = z.string().trim().max(40, PHONE_MSG).refine(isPlausiblePhone, PHONE_MSG);
 
-// einfache Drosselung pro IP (Speicher des Prozesses; für mehrere Instanzen: Redis)
-const hits = new Map<string, number[]>();
-function limited(ip: string) {
-  const now = Date.now();
-  // alte Einträge entfernen, Größe begrenzen (kein Speicher-Leck)
-  if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now - t < 3600_000)) hits.delete(k);
-  if (hits.size > 10000) hits.clear();
-  const list = (hits.get(ip) ?? []).filter((t) => now - t < 3600_000);
-  list.push(now);
-  hits.set(ip, list);
-  return list.length > 5;
-}
+/**
+ * Drosselung (öffentliche Aktion ohne Anmeldung): je Anschluss 5 Anfragen pro Stunde (clientKey: IPv6 je /64, ohne
+ * verlässliche IP eigener, strengerer Eimer je User-Agent – kein gemeinsamer „unbekannt“-Eimer) und je Praxis
+ * 30 Buchungen pro Stunde über alle Anschlüsse (verteilte Flut auf Posteingang und Kalender einer Praxis). Das
+ * Praxislimit zählt erst nach bestandener Terminprüfung – sonst könnten Anfragen mit erfundenen Zeiten die
+ * Online-Buchung einer Praxis für alle sperren.
+ */
+const ipLimiter = createRateLimiter({ windowMs: 3600_000, max: 5 });
+const orgLimiter = createRateLimiter({ windowMs: 3600_000, max: 30 });
+const TOO_MANY = "Zu viele Anfragen. Bitte später erneut versuchen oder anrufen.";
 
 const schema = z.object({
   slug: z.string().min(1),
@@ -57,16 +56,17 @@ export async function bookAction(_: BookingState, form: FormData): Promise<Booki
     return { error: n > 1 ? `Bitte ${n} Angaben prüfen: ${Object.values(fieldErrors).join(" ")}` : parsed.error.issues[0]?.message, fieldErrors };
   }
   const d = parsed.data;
-  const { ip } = await requestMeta();
-  if (limited(ip ?? "unbekannt")) return { error: "Zu viele Anfragen. Bitte später erneut versuchen oder anrufen." };
+  if (ipLimiter.limited(clientKey(await requestMeta()))) return { error: TOO_MANY };
   const [org] = await db.select().from(organizations).where(eq(organizations.slug, d.slug));
   // Unbekannt, Löschantrag, Online-Buchung aus oder Nur-Lesen: nach außen nicht unterscheidbar (wie die 404 der Seite)
   if (!org || !(await publicBookingAvailable(org.id))) return { error: "Praxis nicht gefunden." };
+  if (orgLimiter.exceeded(org.id)) return { error: TOO_MANY };
   const start = berlinToUtc(d.date, d.time);
   // Serverseitig dieselbe Verfügbarkeit wie Portal/Telefon: Freigabe, Leistungsliste, Arbeitszeiten, Abwesenheiten,
   // Feiertage, Vorlauf und Buchungsfenster – nur exakt angebotene Startzeiten (Gesamt-Review M1)
   const check = await checkPublicSlot(org.id, d.serviceId, start);
   if (!check.ok) return { error: check.error };
+  if (!orgLimiter.take(org.id)) return { error: TOO_MANY };
   const svc = check.service;
   const end = new Date(start.getTime() + svc.durationMin * 60_000);
 

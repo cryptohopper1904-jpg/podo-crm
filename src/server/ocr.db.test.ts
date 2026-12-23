@@ -53,6 +53,20 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46,
     expect(await ocr.extractPrescriptionFromMedia(auth, { patientId, mediaId })).toEqual({ error: expect.stringMatching(/ausgeschaltet/) });
   });
 
+  it("KI-Unterstützung abgelehnt oder widerrufen: Foto wird nicht ausgelesen (auch nicht im Testmodus); nach Zustimmung schon", async () => {
+    const { org, auth, patientId, mediaId } = await setup({ ocr: { enabled: true, mode: "mock" } });
+    const consent = (granted: boolean, at: string) =>
+      f.asOrg(org, (c) => c.query("insert into consents (organization_id, patient_id, type, granted, recorded_at) values ($1,$2,'ai_processing',$3,$4)", [org, patientId, granted, at]));
+    await consent(true, "2026-01-01T10:00:00Z");
+    await consent(false, "2026-02-01T10:00:00Z");
+    expect(await ocr.extractPrescriptionFromMedia(auth, { patientId, mediaId })).toEqual({ error: expect.stringMatching(/nicht zugestimmt|widerrufen/) });
+    const actions = await f.asOrg(org, (c) => c.query("select action from audit_log where organization_id = $1", [org]));
+    expect(actions.rows.map((r) => r.action)).toContain("prescription.ocr_blocked");
+    expect(actions.rows.map((r) => r.action)).not.toContain("prescription.ocr");
+    await consent(true, "2026-03-01T10:00:00Z");
+    expect(await ocr.extractPrescriptionFromMedia(auth, { patientId, mediaId })).toMatchObject({ mock: true });
+  });
+
   it("Testmodus: Vorschlag → Übernehmen speichert source „ocr“ und importData ohne Bild; Audit ohne PHI", async () => {
     const { org, auth, patientId, mediaId } = await setup({ ocr: { enabled: true, mode: "mock" } });
     const res = await ocr.extractPrescriptionFromMedia(auth, { patientId, mediaId });

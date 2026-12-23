@@ -25,6 +25,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-23-g",
+    date: "2026-12-23",
+    title: "Kalender-Abo: bitte neuen Link erzeugen",
+    items: [
+      { tag: "verbessert", text: "Wichtig: Alle bisherigen Kalender-Abo-Links enden mit diesem Update. Deine Termine erscheinen in der Kalender-App auf Handy oder Computer erst wieder, wenn du in den Einstellungen einen neuen Link erzeugst und dort einträgst. Jede Person im Team macht das für sich.", href: "/einstellungen/schnittstellen" },
+      { tag: "neu", text: "Einen Kalender-Abo-Link kannst du jetzt jederzeit ungültig machen, zum Beispiel wenn du dein Handy verloren hast.", href: "/einstellungen/schnittstellen" },
+      { tag: "verbessert", text: "Verschickt deine Praxis E-Mails über PodoHero statt über ein eigenes Postfach, steht als Absender jetzt „PodoHero im Auftrag von …“ mit deinem Praxisnamen." },
+      { tag: "verbessert", text: "Testphase und Kostenlos-Tarif ohne eigenes Postfach: Terminerinnerungen haben ein eigenes Tageslimit von 100 E-Mails, alle anderen E-Mails eines von 20. Was darüber liegt, siehst du als „nicht versendet – Tageslimit“. Terminerinnerungen versucht PodoHero bis drei Stunden vor dem Termin erneut, andere E-Mails nicht.", href: "/einstellungen/erinnerungen" },
+      { tag: "verbessert", text: "Einladungen ins Team nimmt die eingeladene Person jetzt selbst an. Bis dahin steht sie unter „Offene Einladungen“.", href: "/einstellungen/team" },
+    ],
+  },
+  {
     id: "2026-12-23-f",
     date: "2026-12-23",
     title: "Aufgeräumt: ruhigere Startseite, geführter Tagesabschluss, besser lesbar",

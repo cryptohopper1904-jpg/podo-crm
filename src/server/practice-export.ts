@@ -134,6 +134,9 @@ export async function buildPracticeExport(opts: ExportOptions): Promise<Practice
     return (after: unknown, limit: number) =>
       withOrg(org, async (tx) => {
         const conds: SQL[] = [eq(cols.organizationId, org)];
+        // Ausstehende Einladungen gehören nicht in den Export: invite_auto verriete, ob es zu der E-Mail-Adresse schon ein
+        // Konto gab, und die Benutzer-ID führte zu Name/2FA/letzter Anmeldung eines fremden Kontos (src/server/invites.ts)
+        if (table === memberships) conds.push(eq(memberships.invitePending, false));
         if (after !== undefined) conds.push(gt(cols.id, after));
         return (await tx.select().from(table).where(and(...conds)).orderBy(asc(cols.id)).limit(limit)) as Row[];
       });
@@ -409,7 +412,7 @@ export async function buildPracticeExport(opts: ExportOptions): Promise<Practice
       await add(source, { name: `tables/${t.name}.json` });
     }
     const memberIds = (
-      await withOrg(org, (tx) => tx.select({ userId: memberships.userId }).from(memberships).where(eq(memberships.organizationId, org)))
+      await withOrg(org, (tx) => tx.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.organizationId, org), eq(memberships.invitePending, false))))
     ).map((m) => m.userId);
     const userRows = memberIds.length
       ? await withOrg(org, (tx) =>

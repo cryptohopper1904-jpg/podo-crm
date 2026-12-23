@@ -28,7 +28,10 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@node-rs/argon2", "exceljs"],
   // Rechtstexte der Website (src/app/(public)/_content/legal-doc.tsx) werden zur Laufzeit gelesen
   outputFileTracingIncludes: { "/*": ["docs/legal/*.md"] },
-  experimental: { serverActions: { bodySizeLimit: "25mb" } },
+  // proxyClientMaxBodySize: src/proxy.ts läuft vor allen Upload-Wegen; Next reicht den Body dahinter nur bis zu dieser Größe
+  // weiter (Standard 10 MB) – ohne den Wert kämen größere Fotos, Aufnahmen und Importdateien abgeschnitten an.
+  // Gleich der Obergrenze des Webservers (deploy/Caddyfile: 26 MiB)
+  experimental: { serverActions: { bodySizeLimit: "25mb" }, proxyClientMaxBodySize: "26mb" },
   // Tailwind CSS v4 über den Turbopack-Loader
   turbopack: { rules: { "*.css": { loaders: ["@tailwindcss/turbopack"] } } },
   async headers() {

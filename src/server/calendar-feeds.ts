@@ -378,8 +378,12 @@ async function assertTherapist(tx: Tx, org: string, therapistId: string | null) 
   if (!m) throw new CalendarFeedError("Behandler:in gehört nicht zur Praxis (Empfang und Azubis haben keinen eigenen Kalender).");
 }
 
+/** Support-Zugang: Adressen bestimmen, woher Termine kommen, und sind selbst der Zugangsschutz (src/integrations/support-guard.ts) */
+const SUPPORT_FEED_MESSAGE = "Im Support-Zugang können Kalender-Adressen nicht eingetragen oder geändert werden. Bitte die Inhaberin bzw. den Inhaber das selbst vornehmen lassen.";
+
 export async function createCalendarFeed(auth: AuthContext, input: { url: string; label: string; therapistId: string | null; source: FeedSource }) {
   assertCan(auth, "integrations.manage");
+  if (auth.support) throw new CalendarFeedError(SUPPORT_FEED_MESSAGE);
   const org = auth.organization.id;
   const url = normalizeFeedUrl(input.url);
   const id = randomUUID();
@@ -407,6 +411,7 @@ export async function updateCalendarFeed(
   input: { label: string; therapistId: string | null; source: FeedSource; active: boolean; url?: string | null },
 ) {
   assertCan(auth, "integrations.manage");
+  if (auth.support && input.url) throw new CalendarFeedError(SUPPORT_FEED_MESSAGE);
   const org = auth.organization.id;
   const url = input.url ? normalizeFeedUrl(input.url) : null;
   const n = await withOrg(org, async (tx) => {

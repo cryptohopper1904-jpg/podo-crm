@@ -30,6 +30,8 @@ export function parseReminderSettings(raw: unknown): ReminderSettings {
 
 /** Fenster für die 24-h-Erinnerung (Runner läuft alle 15 Minuten; Dedupe verhindert Doppelversand). */
 export const R24_WINDOW = { fromHours: 20, toHours: 28 };
+/** Wegen des Tageslimits zurückgestellte oder gescheiterte Terminerinnerungen werden bis so viele Stunden vor dem Termin erneut versucht. */
+export const R24_DEFERRED_MIN_HOURS = 3;
 export const RECALL_MIN_DAYS = 30;
 export const BRACE_CHECK_DAYS = 28;
 
@@ -91,11 +93,13 @@ export function chooseChannel(p: ReminderPatient, consents: Set<string>): { chan
 
 export type Practice = { name: string; phone: string | null };
 
-export function reminder24hText(practice: Practice, startsAt: Date | string) {
+/** `late`: weniger als 24 h vorher nachgeholt – ohne die dann nicht mehr einhaltbare Absagefrist */
+export function reminder24hText(practice: Practice, startsAt: Date | string, late = false) {
   const tel = practice.phone ? ` unter ${practice.phone}` : "";
+  const note = late ? (practice.phone ? ` Falls Sie verhindert sind, melden Sie sich bitte${tel}.` : "") : ` Absage bitte bis 24 h vorher${tel}.`;
   return {
     subject: `Terminerinnerung – ${practice.name}`,
-    body: `Erinnerung: Ihr Termin bei ${practice.name} am ${dateDe(startsAt)} um ${timeDe(startsAt)} Uhr. Absage bitte bis 24 h vorher${tel}.`,
+    body: `Erinnerung: Ihr Termin bei ${practice.name} am ${dateDe(startsAt)} um ${timeDe(startsAt)} Uhr.${note}`,
   };
 }
 
@@ -128,6 +132,8 @@ export type ReminderCandidates = {
   consents: Map<string, Set<string>>;
   /** Termine (planned/confirmed) mit Patient */
   appointments: { id: string; patientId: string; startsAt: Date; status: string }[];
+  /** Schlüssel (r24Key) angefangener Terminerinnerungen mit Restversuchen (Tageslimit oder Fehlversuch) */
+  retryable?: Set<string>;
   /** letzte erledigte Behandlung je Patient (nur Datum) */
   lastVisit: Map<string, Date | null>;
   visitIntervalWeeks: Map<string, number | null>;
@@ -172,8 +178,11 @@ export function planReminders(c: ReminderCandidates): PlanResult {
     for (const a of c.appointments) {
       if (a.status !== "planned" && a.status !== "confirmed") continue;
       const h = (a.startsAt.getTime() - now) / 3600_000;
-      if (h < R24_WINDOW.fromHours || h > R24_WINDOW.toHours) continue;
-      push({ kind: "reminder_24h", dedupeKey: r24Key(a.id, a.startsAt), patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt) });
+      const key = r24Key(a.id, a.startsAt);
+      // außerhalb des normalen Fensters nur Angefangenes mit Restversuchen (Tageslimit oder Fehlversuch)
+      const late = h < R24_WINDOW.fromHours;
+      if (h > R24_WINDOW.toHours || (late && (h < R24_DEFERRED_MIN_HOURS || !c.retryable?.has(key)))) continue;
+      push({ kind: "reminder_24h", dedupeKey: key, patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt, late) });
     }
   }
 
@@ -223,6 +232,7 @@ export const REMINDER_STATUS_LABEL: Record<string, string> = {
   sent: "gesendet",
   skipped: "übersprungen",
   failed: "fehlgeschlagen",
+  deferred: "nicht versendet – Tageslimit",
   unclear: "Versand unklar",
 };
 

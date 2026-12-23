@@ -34,4 +34,39 @@ export async function withOrg<T>(organizationId: string, fn: (tx: Tx) => Promise
   });
 }
 
+/**
+ * Schreibzugriff auf die geschützten Abo-/Tariffelder der Praxis (organizations: plan, subscription_status,
+ * trial_ends_at, current_period_end, past_due_since, seats, stripe_*; reservierte settings-Schlüssel – Trigger podo_org_billing_guard,
+ * Migration 0074). Setzt `app.billing_write = on` nur für `fn` und nur in dieser Transaktion.
+ *
+ * NUR an den Stellen verwenden, die Tarif/Abo ändern dürfen: Stripe-Webhooks und Abo-Aktionen (src/server/billing.ts,
+ * subscription-cancel.ts), Plattform-Konsole (platform.ts), Aktionscodes (promo-codes.ts), Ende des Nur-Lesen-Modus
+ * (readonly-expiry.ts). Nie in Formular-Aktionen der Praxis-Einstellungen.
+ *
+ * `exec` = `db`: eigene Transaktion. `exec` = laufende Transaktion (auch aus withOrg): die Freigabe gilt nur während
+ * `fn` und wird danach wieder entzogen.
+ */
+export async function withBillingWrite<T>(exec: Db | Tx, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  const on = sql`select set_config('app.billing_write', 'on', true)`;
+  if (!isTx(exec)) {
+    return exec.transaction(async (tx) => {
+      await tx.execute(on);
+      return fn(tx);
+    });
+  }
+  // verschachtelt (äußerer Aufruf hat die Freigabe schon): nichts setzen und vor allem nichts entziehen
+  const prev = await exec.execute(sql`select current_setting('app.billing_write', true) as v`);
+  if ((prev.rows[0] as { v?: string | null } | undefined)?.v === "on") return fn(exec);
+  await exec.execute(on);
+  const result = await fn(exec);
+  // nach einem Fehler ist die Transaktion ohnehin abgebrochen – dann nichts zurückzusetzen
+  await exec.execute(sql`select set_config('app.billing_write', 'off', true)`);
+  return result;
+}
+
+/** Laufende Transaktion (hat `rollback`) oder die Pool-Verbindung `db`? */
+function isTx(exec: Db | Tx): exec is Tx {
+  return typeof (exec as { rollback?: unknown }).rollback === "function";
+}
+
 export { schema };

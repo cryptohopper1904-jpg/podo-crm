@@ -7,6 +7,10 @@ import { dateTimeDe } from "@/lib/format";
 
 export const metadata = { title: "Zugriffsprotokoll" };
 
+/** Einladungen: ältere Einträge nennen noch die Person bzw. ihre Benutzer-ID – beides nicht anzeigen (fremdes Konto) */
+const declined = (action: string) => action === "member.invite_declined";
+const hidesUser = (l: { action: string; entity: string | null }) => l.entity === "user" && l.action.startsWith("member.invite");
+
 export default async function AuditPage() {
   const auth = await requireAuth("audit.read");
   const org = auth.organization.id;
@@ -26,10 +30,10 @@ export default async function AuditPage() {
           {rows.map(({ l, name }) => (
             <tr key={l.id}>
               <td className="whitespace-nowrap text-sm tabular-nums">{dateTimeDe(l.at)}</td>
-              <td className="text-sm">{name ?? "System"}</td>
+              <td className="text-sm">{declined(l.action) ? "Eingeladene Person" : (name ?? "System")}</td>
               <td className="font-mono text-sm">{l.action}</td>
-              <td className="font-mono text-[13px] text-muted">{l.entity ? `${l.entity}:${l.entityId?.slice(0, 8)}` : "–"}</td>
-              <td className="text-[13px] text-muted">{l.ip ?? "–"}</td>
+              <td className="font-mono text-[13px] text-muted">{l.entity && !hidesUser(l) ? `${l.entity}:${l.entityId?.slice(0, 8)}` : "–"}</td>
+              <td className="text-[13px] text-muted">{(declined(l.action) ? null : l.ip) ?? "–"}</td>
             </tr>
           ))}
         </tbody>

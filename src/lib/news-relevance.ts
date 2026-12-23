@@ -113,3 +113,37 @@ export function newsSnippet(text: string, title: string, max = 280): string {
   const sp = cut.lastIndexOf(" ");
   return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,;:.–-]+$/, "")} …`;
 }
+
+/** Web-Adressen, Domains mit Pfad und E-Mail-Adressen im Fließtext (für die Prüfung fremder Kurztexte) */
+const NEWS_LINK_RE = /(?:https?:\/\/|www\.)\S+|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*/gi;
+/** Domain ohne Pfad („bitte auf beispiel.de anmelden“) – nur für die strenge Prüfung von KI-Texten */
+const NEWS_BARE_DOMAIN_RE = /\b(?:[a-z0-9-]+\.)+(?:de|com|net|org|info|io|eu|at|ch|app|biz|ru|cn|xyz|top|link|click|ly|me|co|shop|online|site)\b/i;
+
+/**
+ * Kurztext für die gemeinsame News-Tabelle (alle Praxen sehen ihn): Steuerzeichen und unsichtbare Zeichen raus,
+ * Web-/E-Mail-Adressen entfernt, Länge begrenzt. Gilt für Anrisstexte aus Feeds genauso wie für KI-Zusammenfassungen –
+ * der einzige Link einer Meldung ist die geprüfte Quelle (`url`).
+ */
+export function safeNewsText(text: string, max = 400): string {
+  const t = text
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]+/g, " ")
+    .replace(NEWS_LINK_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return t.length <= max ? t : `${t.slice(0, max - 2).replace(/[\s,;:.–-]+$/, "")} …`;
+}
+
+/**
+ * KI-Zusammenfassung prüfen, bevor sie gespeichert wird: Enthält sie eine Adresse (Link, Domain, E-Mail) oder ist sie
+ * auffällig lang, wird sie verworfen (null → Anrisstext der Quelle). Eine Zusammenfassung braucht keine Adressen;
+ * ein Text mit Adresse ist ein Zeichen für eingeschleuste Anweisungen (Prompt-Injection über den Feed-Text).
+ */
+export function checkedNewsSummary(text: unknown, max = 400): string | null {
+  if (typeof text !== "string") return null;
+  const raw = text.replace(/\s+/g, " ").trim();
+  if (!raw || raw.length > 1200) return null;
+  NEWS_LINK_RE.lastIndex = 0;
+  if (NEWS_LINK_RE.test(raw) || NEWS_BARE_DOMAIN_RE.test(raw)) return null;
+  NEWS_LINK_RE.lastIndex = 0;
+  return safeNewsText(raw, max) || null;
+}
