@@ -1,11 +1,11 @@
 import Link from "next/link";
 
 /** Aufklappbare FAQ ohne JavaScript (details/summary) – passend zu /preise. */
-export function FaqList({ items, id = "faq", title = "Häufige Fragen" }: { items: readonly (readonly [string, string])[]; id?: string; title?: string }) {
+export function FaqList({ items, id = "faq", title = "Häufige Fragen", columns = false }: { items: readonly (readonly [string, string])[]; id?: string; title?: string; columns?: boolean }) {
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="font-display text-2xl font-semibold">{title}</h2>
-      <div className="mt-4 flex flex-col gap-3">
+      <h2 id={id} className="scroll-mt-24 font-display text-2xl font-semibold">{title}</h2>
+      <div className={columns ? "mt-4 grid grid-cols-1 items-start gap-3 lg:grid-cols-2" : "mt-4 flex flex-col gap-3"}>
         {items.map(([q, a]) => (
           <details key={q} className="group rounded-[var(--radius-card)] border border-border bg-surface p-5">
             <summary className="cursor-pointer list-none font-semibold [&::-webkit-details-marker]:hidden">

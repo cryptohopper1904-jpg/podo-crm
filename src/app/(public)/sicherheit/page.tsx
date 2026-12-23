@@ -1,6 +1,7 @@
-import { Database, FileLock2, KeyRound, ListChecks, Lock, ScrollText, ServerCog, Sparkles, UserCog } from "lucide-react";
 import { ScrollArea } from "@/components/scroll-area";
 import { Badge, LinkButton } from "@/components/ui";
+import { DemoDataNote, ScreenshotFrame } from "../_content/screenshot-frame";
+import { SHOTS } from "../_content/screenshots";
 import { pageMeta } from "../_content/site";
 import { TrialButton } from "../_content/trial-cta";
 
@@ -12,42 +13,34 @@ export const metadata = pageMeta({
 
 const MEASURES = [
   {
-    icon: ServerCog,
     title: "Hosting in Deutschland",
     text: "Die PodoHero-Cloud läuft bei Hetzner in Deutschland (Docker, PostgreSQL, automatisches HTTPS). Patienten- und Behandlungsdaten speichern wir nicht bei US-Cloud-Anbietern. Zahlungsdaten Ihres Abos verarbeitet Stripe (siehe Datenschutzerklärung). Optionale Schnittstellen (z. B. WhatsApp, Google-Bewertungen, KI-Telefon) übermitteln erst nach Ihrer Aktivierung die jeweils nötigen Daten an den gewählten Anbieter. Ausnahme: Adress-Vorschläge (siehe Unterauftragnehmer). Tägliche verschlüsselte Datensicherung, am Server 14 Tage aufbewahrt; zusätzlich Server-Sicherungen beim Hoster in Deutschland. An einem zweiten Standort (Deutschland), sobald eingerichtet, höchstens 30 Tage.",
   },
   {
-    icon: Lock,
     title: "Verschlüsselung",
     text: "Übertragung immer per TLS mit HSTS. Fotos, Audio und Dokumente werden vor dem Speichern mit AES-256-GCM verschlüsselt – mit eigenem Schlüssel je Praxis. Zugangsdaten zu Schnittstellen und 2FA-Geheimnisse sind ebenfalls verschlüsselt.",
   },
   {
-    icon: Database,
     title: "Doppelte Mandantentrennung",
     text: "Jede Abfrage ist in der Anwendung auf die eigene Praxis beschränkt. Zusätzlich erzwingt PostgreSQL Row-Level-Security; die Anwendung verbindet sich mit einer Rolle ohne Sonderrechte. Automatische Tests prüfen, dass Praxis B keine Daten von Praxis A sieht.",
   },
   {
-    icon: FileLock2,
     title: "Unveränderbare Dokumentation",
     text: "Behandlungseinträge, Nachträge, Anamnesen, Einwilligungen und ausgestellte Rechnungen können über die Anwendung nicht nachträglich geändert werden (Datenbank-Trigger); gelöscht werden sie nur über die vorgesehenen Löschwege (Patientenlöschung nach Fristablauf, Löschung der Praxis). Eine Hash-Kette je Patient macht Manipulationen erkennbar.",
   },
   {
-    icon: ScrollText,
     title: "Zugriffsprotokoll",
     text: "Lesen und Schreiben von Akten und Fotos, Exporte, Anmeldungen und Einstellungsänderungen werden protokolliert. Das Protokoll ist ebenfalls unveränderbar und für Inhaber:innen einsehbar.",
   },
   {
-    icon: KeyRound,
     title: "Anmeldung & Zwei-Faktor",
     text: "Passwörter mit Argon2id, Sperre nach wiederholten Fehlversuchen, Zwei-Faktor-Anmeldung mit jeder Authenticator-App – Pflicht für Inhaber:innen; für alle Konten mit Zugriff auf Gesundheitsdaten nach unseren AGB vorgesehen und in den Einstellungen erzwingbar –, kurze Sitzungen mit sicherem Cookie.",
   },
   {
-    icon: UserCog,
     title: "Rollen & Rechte",
     text: "Inhaber:in, Podolog:in, Empfang (ohne medizinische Inhalte), Azubi (mit Gegenzeichnung) und Steuerberatung (nur Finanzen). Der Betreiber greift in der Anwendung nur mit Ihrer zeitlich begrenzten Support-Freigabe auf Praxisdaten zu; jeder Zugriff steht im Protokoll. Als Betreiber des Servers hat er technisch Administratorzugang und ist vertraglich zur Verschwiegenheit nach § 203 StGB verpflichtet (AVV § 4).",
   },
   {
-    icon: Sparkles,
     title: "Kein KI-Training durch PodoHero",
     text: "Wir nutzen Ihre Daten nicht zum KI-Training (AGB § 7). KI-Funktionen sind standardmäßig aus. Für externe KI-Anbieter bestätigen Sie vor dem Einschalten den AVV mit Verschwiegenheitsverpflichtung nach § 203 StGB, die Verarbeitung in der EU bzw. im EWR (bei einem Drittland nur mit Garantien nach Art. 44 ff. DSGVO), den Ausschluss von Speicherung und Training sowie die Information Ihrer Patient:innen. Bei KI-Antwortvorschlägen und Sprachberichten entfernen wir bekannte Namen vor dem Versand, soweit technisch möglich. Fotos (Verordnung auslesen) und Sprachaufnahmen enthalten personenbezogene Daten und gehen nur nach Ihrer Aktivierung an den gewählten Anbieter mit AVV. Das KI-Telefon läuft über einen eigenen Vertrag der Praxis mit dem Telefonie-Anbieter; Echtbetrieb erst nach Prüfung von AVV und Datenübermittlung.",
   },
@@ -82,21 +75,17 @@ export default function SecurityPage() {
         </p>
       </header>
 
-      <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
-        {MEASURES.map(({ icon: Icon, title, text }) => (
-          <section key={title} className="rounded-[var(--radius-card)] border border-border bg-surface p-6">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary-soft text-primary-soft-text">
-                <Icon size={20} aria-hidden />
-              </span>
-              <h2 className="text-lg font-semibold">{title}</h2>
-            </div>
-            <p className="mt-3 text-[15px] text-muted">{text}</p>
-          </section>
-        ))}
-      </div>
+      <section aria-labelledby="offen" className="mt-10 rounded-[var(--radius-card)] border border-border bg-surface p-6">
+        <h2 id="offen" className="font-display text-2xl font-semibold">Noch offen</h2>
+        <ul className="mt-4 flex list-disc flex-col gap-2 pl-5 text-[15px]">
+          <li>Externer Penetrationstest vor dem Start mit fremden Praxen</li>
+          <li>Externe Signatur der Hash-Kette (manipulationssicherer Zeitstempel)</li>
+          <li>Zweiter Standort für Datensicherungen, Schlüsselverwaltung in einem externen Tresor</li>
+          <li>Anwaltliche Prüfung von AGB, AVV und Datenschutzerklärung</li>
+        </ul>
+      </section>
 
-      <section aria-labelledby="schnittstellen" className="mt-14">
+      <section aria-labelledby="schnittstellen" className="mt-12">
         <h2 id="schnittstellen" className="font-display text-2xl font-semibold">Schnittstellen: echt oder Testmodus?</h2>
         <p className="mt-2 max-w-3xl text-muted">
           Im Testmodus werden keine Daten an den Anbieter übertragen; Ergebnisse sind klar als Test markiert. Für den Echtbetrieb schließt die Praxis
@@ -124,20 +113,21 @@ export default function SecurityPage() {
         </ScrollArea>
       </section>
 
-      <section aria-labelledby="offen" className="mt-14 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-[var(--radius-card)] border border-border bg-surface p-6">
-          <h2 id="offen" className="flex items-center gap-2 font-display text-2xl font-semibold">
-            <ListChecks size={22} aria-hidden className="text-primary" /> Noch offen
-          </h2>
-          <ul className="mt-4 flex list-disc flex-col gap-2 pl-5 text-[15px]">
-            <li>Externer Penetrationstest vor dem Start mit fremden Praxen</li>
-            <li>Externe Signatur der Hash-Kette (manipulationssicherer Zeitstempel)</li>
-            <li>Zweiter Standort für Datensicherungen, Schlüsselverwaltung in einem externen Tresor</li>
-            <li>Anwaltliche Prüfung von AGB, AVV und Datenschutzerklärung</li>
-          </ul>
+      <section aria-labelledby="massnahmen" className="mt-14">
+        <h2 id="massnahmen" className="font-display text-2xl font-semibold">Was umgesetzt ist</h2>
+        <div className="mt-6 grid grid-cols-1 gap-x-12 gap-y-8 md:grid-cols-2">
+          {MEASURES.map(({ title, text }) => (
+            <section key={title} className="border-t border-border pt-4">
+              <h3 className="text-lg font-semibold">{title}</h3>
+              <p className="mt-2 text-[15px] text-muted">{text}</p>
+            </section>
+          ))}
         </div>
-        <div className="rounded-[var(--radius-card)] border border-border bg-surface p-6">
-          <h2 className="font-display text-2xl font-semibold">Ihre Daten bleiben Ihre Daten</h2>
+      </section>
+
+      <div className="mt-14 grid grid-cols-1 items-start gap-8 lg:grid-cols-2 lg:gap-12">
+        <section aria-labelledby="ihre-daten">
+          <h2 id="ihre-daten" className="font-display text-2xl font-semibold">Ihre Daten bleiben Ihre Daten</h2>
           <p className="mt-3 text-[15px] text-muted">
             Inhaber:innen können jederzeit einen vollständigen Export erstellen: alle Tabellen als JSON und alle Fotos entschlüsselt, als ZIP-Datei.
             Nach dem Ende Ihres Abos bleibt Ihre Praxis bis zu 12 Monate im Nur-Lesen-Modus: Alle Daten sind lesbar und exportierbar. Danach löschen wir
@@ -151,8 +141,12 @@ export default function SecurityPage() {
             <LinkButton href="/unterauftragnehmer" variant="secondary">Unterauftragnehmer</LinkButton>
             <LinkButton href="/datenschutz" variant="secondary">Datenschutzerklärung</LinkButton>
           </div>
+        </section>
+        <div>
+          <ScreenshotFrame shot={SHOTS.protokoll} sizes="(min-width: 1024px) 540px, 100vw" />
+          <DemoDataNote className="mt-2" />
         </div>
-      </section>
+      </div>
 
       <section aria-labelledby="sicherheit-weiter" className="mt-14 flex flex-col items-start gap-5 rounded-[24px] bg-primary px-6 py-8 text-on-primary sm:px-10 md:flex-row md:items-center">
         <div className="flex-1">
@@ -160,7 +154,7 @@ export default function SecurityPage() {
           <p className="mt-2">Schreiben Sie uns – wir beantworten sie, bevor Sie echte Daten eingeben.</p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <TrialButton variant="accent" label="Kostenlos testen" />
+          <TrialButton variant="accent" />
           <LinkButton href="/funktionen" variant="secondary">Funktionen ansehen</LinkButton>
         </div>
       </section>
