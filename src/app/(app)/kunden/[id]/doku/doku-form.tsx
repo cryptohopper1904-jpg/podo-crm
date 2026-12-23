@@ -12,7 +12,9 @@ import { bookableOn, type BackdatablePrescription } from "@/lib/rules/prescripti
 import { BACKDATE_MAX_DAYS } from "@/lib/treatment-date";
 import { Badge, Button, Card, Checkbox, Field, FormActions, FormError, Input, Select, Textarea, cx } from "@/components/ui";
 import { SignatureField } from "@/components/signature-field";
+import { insertSnippet, isSnippetField, SNIPPET_FIELD_LABEL, type DocSnippet, type SnippetField } from "@/lib/doc-snippets";
 import { saveTreatmentAction, type DokuFormState } from "./actions";
+import { SnippetPicker } from "./snippet-picker";
 
 type Service = { id: string; code: string; name: string };
 type Uploaded = { id: string; preview: string; purpose: string; footSide?: string; toe?: string; view?: string };
@@ -41,6 +43,8 @@ export function DokuForm({
   defaultPrescriptionId,
   patientName = "",
   treatedOn,
+  snippets = [],
+  canEditSnippets = false,
 }: {
   patientId: string;
   /** Termin, aus dem das Formular geöffnet wurde (?termin=) */
@@ -57,6 +61,10 @@ export function DokuForm({
   patientName?: string;
   /** Behandlungsdatum: Vorbelegung (Tag des Termins, sonst heute; leer bei zu altem Termin) und erlaubter Bereich (JJJJ-MM-TT), max = heute */
   treatedOn: { value: string; min: string; max: string };
+  /** eigene Textbausteine der Praxis (Einstellungen → Textbausteine) */
+  snippets?: DocSnippet[];
+  /** darf Textbausteine anlegen/ändern (Inhaber:in, Podolog:in) */
+  canEditSnippets?: boolean;
 }) {
   const [state, action, pending] = useActionState<DokuFormState, FormData>(saveTreatmentAction, undefined);
   const [treatedOnValue, setTreatedOnValue] = useState(treatedOn.value);
@@ -69,6 +77,26 @@ export function DokuForm({
   const [braceOpenAtStart] = useState(!!activeBrace);
   const [fields, setFields] = useState({ findings: "", servicesText: "", material: "", reaction: "", recommendation: "" });
   const [picked, setPicked] = useState<string[]>([]);
+  // Textbausteine: Ziel ist das zuletzt angeklickte Freitextfeld (Befund, solange noch keines angeklickt wurde)
+  const formRef = useRef<HTMLFormElement>(null);
+  const [snippetTarget, setSnippetTarget] = useState<SnippetField>("findings");
+  function insertDocSnippet(s: DocSnippet): string | null {
+    const el = formRef.current?.elements.namedItem(snippetTarget);
+    const control = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? el : null;
+    const current = fields[snippetTarget];
+    // Schreibmarke nur übernehmen, wenn das Feld den aktuellen Wert zeigt (bleibt nach dem Verlassen des Felds erhalten)
+    const known = control && control.value === current;
+    const r = insertSnippet(current, s.body, { start: known ? control.selectionStart : null, end: known ? control.selectionEnd : null, multiline: control instanceof HTMLTextAreaElement, max: 5000 });
+    if (!r.fits) return `Der Baustein passt nicht mehr in „${SNIPPET_FIELD_LABEL[snippetTarget]}“ (höchstens 5000 Zeichen).`;
+    setFields((f) => ({ ...f, [snippetTarget]: r.value }));
+    // nach dem Rendern: Feld wieder aktivieren, Schreibmarke hinter den Baustein
+    requestAnimationFrame(() => {
+      if (!control) return;
+      control.focus({ preventScroll: true });
+      control.setSelectionRange(r.caret, r.caret);
+    });
+    return null;
+  }
   const [batch, setBatch] = useState("");
   const [batchHint, setBatchHint] = useState<{ ok: boolean; message: string } | null>(null);
   async function checkBatch(code: string, day = treatedOnValue) {
@@ -149,7 +177,15 @@ export function DokuForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-6">
+    <form
+      ref={formRef}
+      onSubmit={onSubmit}
+      onFocusCapture={(e) => {
+        const name = (e.target as { name?: unknown }).name;
+        if (isSnippetField(name)) setSnippetTarget(name);
+      }}
+      className="flex flex-col gap-6"
+    >
       <input type="hidden" name="patientId" value={patientId} />
       {submittedAppointment ? <input type="hidden" name="appointmentId" value={submittedAppointment} /> : null}
       {choice.options.length && !chosenAppointment ? <input type="hidden" name="withoutAppointment" value="1" /> : null}
@@ -388,6 +424,7 @@ export function DokuForm({
       </Card>
 
       <Card>
+        <SnippetPicker snippets={snippets} target={snippetTarget} canEdit={canEditSnippets} onInsert={insertDocSnippet} />
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Befund">
             <Textarea name="findings" value={fields.findings} onChange={(e) => setFields({ ...fields, findings: e.target.value })} rows={4} />

@@ -1,14 +1,17 @@
 import Link from "next/link";
+import { CalendarPlus, Printer } from "lucide-react";
 import { FootRecordView } from "@/components/foot3d";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { appointments, media, patients, recordAddenda, treatmentRecords, users } from "@/db/schema";
-import { Badge, Button, Card, FormSuccess, LinkButton, Textarea, BackLink } from "@/components/ui";
+import { Badge, Button, Card, Field, FormSuccess, Input, LinkButton, Textarea, BackLink } from "@/components/ui";
 import { audit } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth/session";
 import { feature } from "@/lib/features";
-import { dateDe, dateTimeDe, fullName, money } from "@/lib/format";
+import { berlinDateIso, dateDe, dateTimeDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
+import { followUpReason } from "@/lib/follow-up-date";
+import { followUpProposal } from "@/server/follow-up-proposal";
 import { BRACE_ACTION_LABEL, MEDIA_PURPOSE_LABEL } from "@/lib/labels";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE, RECEIPT_COLLECTIVE_HINT } from "@/lib/invoice-labels";
 import { backdatedLabel } from "@/lib/treatment-date";
@@ -59,6 +62,11 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
   const billing = auth.can("invoices.write") ? await billingFromSource(auth, { recordId }) : null;
   // offene Anzahlung zur Behandlung (bezahlt, noch nicht angerechnet): keine Quittung, bei der Rechnung anrechnen (wie Terminseite)
   const openDeposit = billing?.patient ? (billing.documents.find((d) => d.kind === "deposit" && d.status === "paid" && !d.collectiveInvoiceId) ?? null) : null;
+  // Direkt nach dem Speichern: Vorschlag „Nächsten Termin vergeben“ (Datum aus Akte/Verordnung, sonst 6 Wochen)
+  const followUp = sp.gespeichert && auth.can("appointments.write") ? await followUpProposal(auth, id, recordId) : null;
+  const today = berlinDateIso();
+  const followUpDate = followUp?.suggestion.date ?? today;
+  const followUpWhy = followUp ? followUpReason(followUp.suggestion, followUp.frequency, today) : "";
   return (
     <div className="mx-auto max-w-4xl">
       <BackLink href={`/kunden/${id}`} label={`Akte ${fullName(data.p)}`} />
@@ -73,6 +81,42 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
       {sp.gespeichert ? <div className="mt-4"><FormSuccess message="Gespeichert. Der Eintrag ist jetzt unveränderbar, Ergänzungen gehen als Nachtrag." /></div> : null}
       {data.unlinked ? <p role="status" className="mt-3 rounded-xl bg-warn-soft p-3 text-sm font-medium text-warn-soft-text">Die Doku wurde nicht mit dem Termin vom {dateDe(data.unlinked.startsAt)} verknüpft – der Status des Termins bleibt unverändert.</p> : null}
       {data.overpaid ? <p role="status" className="mt-3 rounded-xl bg-warn-soft p-3 text-sm font-medium text-warn-soft-text">Zuzahlung: {data.overpaid} <Link href={`/kunden/${id}/verordnungen`} className="underline">Zu den Verordnungen</Link></p> : null}
+      {followUp ? (
+        <Card className="mt-6 border-primary/40" aria-labelledby="folgetermin">
+          <h2 id="folgetermin" className="mb-1 font-display text-lg font-semibold">Nächsten Termin vergeben</h2>
+          {followUp.next ? (
+            <>
+              <p className="text-[15px]">
+                Der nächste Termin steht schon:{" "}
+                <Link href={`/kalender/termin/${followUp.next.id}`} className="font-semibold text-primary hover:underline">
+                  {weekdayLong(followUp.next.startsAt)}, {timeDe(followUp.next.startsAt)} Uhr
+                </Link>
+                .
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <LinkButton variant="secondary" href={`/kunden/${id}/terminzettel`}><Printer size={18} aria-hidden /> Terminzettel drucken</LinkButton>
+                <LinkButton variant="ghost" href={`/kalender/neu?patient=${id}&datum=${followUpDate}`}>Weiteren Termin vergeben</LinkButton>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-muted">Vorschlag: {followUpWhy}. Du kannst das Datum ändern.</p>
+              {/* GET-Formular auf die vorhandene Terminanlage: Patient:in, Leistungen, Uhrzeit und Behandler:in sind vorbelegt */}
+              <form action="/kalender/neu" method="get" className="mt-3 flex flex-wrap items-end gap-3">
+                <input type="hidden" name="patient" value={id} />
+                {followUp.serviceIds.map((s) => <input key={s} type="hidden" name="leistung" value={s} />)}
+                {followUp.time ? <input type="hidden" name="zeit" value={followUp.time} /> : null}
+                {followUp.therapistId ? <input type="hidden" name="behandler" value={followUp.therapistId} /> : null}
+                <div className="grid w-full grid-cols-1 sm:w-56">
+                  <Field label="Datum"><Input type="date" name="datum" defaultValue={followUpDate} min={today} required /></Field>
+                </div>
+                <Button type="submit" className="w-full sm:w-auto"><CalendarPlus size={18} aria-hidden /> Termin vergeben</Button>
+              </form>
+              <p className="mt-2 text-[13px] leading-5 text-muted">Im nächsten Schritt siehst du freie Zeiten und kannst Uhrzeit, Leistung und Behandler:in anpassen. Erst dort wird der Termin eingetragen.</p>
+            </>
+          )}
+        </Card>
+      ) : null}
       <Card className="mt-6">
         <dl className="grid gap-4 sm:grid-cols-2">
           {rows.filter(([, v]) => v).map(([k, v]) => (

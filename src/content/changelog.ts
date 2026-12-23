@@ -25,7 +25,7 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "2026-12-23-c",
+    id: "2026-12-23-e",
     date: "2026-12-23",
     title: "Behandlungsdatum wählbar, Erinnerung nach dem Verschieben",
     items: [
@@ -38,6 +38,17 @@ export const CHANGELOG: ChangelogEntry[] = [
       { tag: "verbessert", text: "Termine aus Doctolib oder dem Kalender-Abo sowie abgerechnete Termine und Termine mit Anzahlung lassen sich im Patientenportal nicht mehr absagen oder verschieben. Die Patient:in wird gebeten, in der Praxis anzurufen." },
       { tag: "verbessert", text: "Ist eine Zahlung für dein PodoHero-Abo offen, kannst du 14 Tage ab Beginn des Zahlungsverzugs normal weiterarbeiten. Danach ist deine Praxis nur noch lesbar, bis die Zahlung da ist. Dann verschickt PodoHero auch keine Erinnerungen an deine Patient:innen mehr.", href: "/einstellungen/abo" },
       { tag: "verbessert", text: "Der Doctolib-Import erkennt vorhandene Patient:innen jetzt auch am Namen mit Geburtsdatum und legt sie nicht doppelt an.", href: "/einstellungen/import" },
+    ],
+  },
+  {
+    id: "2026-12-23-d",
+    date: "2026-12-23",
+    title: "Praxis-Alltag: Folgetermin nach der Doku, eigene Textbausteine, Terminzettel, Aufgaben",
+    items: [
+      { tag: "neu", text: "Nach dem Speichern einer Behandlung schlägt PodoHero gleich den nächsten Termin vor. Das Datum kommt aus dem Wunsch-Intervall der Akte oder aus der Frequenz der Verordnung, sonst sind es 6 Wochen; Wochenenden und Feiertage werden übersprungen. Mit „Termin vergeben“ öffnest du die Terminanlage – Patient:in, Leistung und Datum sind schon eingetragen." },
+      { tag: "neu", text: "Eigene Textbausteine für die Doku: Lege deine Formulierungen unter Einstellungen → Textbausteine an. In der Behandlungsdokumentation tippst du in ein Feld und fügst den Baustein über „Textbaustein einfügen“ ein. Anlegen und ändern können Inhaber:in und Podolog:in. PodoHero bringt keine fertigen medizinischen Texte mit.", href: "/einstellungen/textbausteine" },
+      { tag: "neu", text: "Terminzettel zum Mitgeben: Am Termin und in der Akte (Kommende Termine) findest du „Terminzettel drucken“ und „Kalenderdatei (.ics)“. Darauf stehen nur Name, Datum, Uhrzeit und deine Praxis – keine Leistung." },
+      { tag: "neu", text: "Aufgaben auf „Heute“: Aufgaben anlegen, mit Fälligkeit versehen und abhaken. Über „Aufgabe“ in der Akte bekommt die Aufgabe einen Link zur Akte. Bitte keine Gesundheitsangaben in den Titel schreiben.", href: "/heute#aufgaben" },
     ],
   },
   {

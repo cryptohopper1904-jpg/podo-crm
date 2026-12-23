@@ -74,6 +74,8 @@ export const DOWNLOAD_KINDS = [
   "belegliste_export",
   /** neutrales Übergabepaket eines Abrechnungslaufs (ZIP mit Gesundheitsdaten, GKV Paket E) */
   "gkv_handover",
+  /** Kalenderdatei (.ics) mit den kommenden Terminen einer Person (Terminzettel) */
+  "appointment_ics",
 ] as const;
 export type DownloadKind = (typeof DOWNLOAD_KINDS)[number];
 

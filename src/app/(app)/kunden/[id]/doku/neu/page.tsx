@@ -10,6 +10,7 @@ import { appointmentLinkable, earliestTreatmentDay } from "@/lib/treatment-date"
 import { invoicedAppointmentIdsInTx } from "@/server/appointment-invoiced";
 import { backdatablePrescriptions } from "@/server/prescriptions";
 import { undocumentedAppointments } from "@/server/records";
+import { canEditSnippets, listDocSnippets } from "@/server/doc-snippets";
 import { DokuForm } from "../doku-form";
 import { BackLink, pageTitleCls } from "@/components/ui";
 
@@ -42,6 +43,7 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
   const earliest = earliestTreatmentDay();
   const apptDay = data.appt && appointmentLinkable(data.appt) ? berlinDateIso(data.appt.startsAt) : null;
   const defaultTreatedOn = !apptDay ? today : apptDay >= earliest ? apptDay : "";
+  const snippets = await listDocSnippets(auth);
   return (
     <div className="mx-auto max-w-4xl">
       <header className="mb-6">
@@ -60,6 +62,8 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
         defaultPrescriptionId={data.defaultVo}
         treatedOn={{ value: defaultTreatedOn, min: earliest, max: today }}
         patientName={[data.p.firstName, data.p.lastName].filter(Boolean).join(" ")}
+        snippets={snippets}
+        canEditSnippets={canEditSnippets(auth) && !auth.readOnly}
       />
     </div>
   );
