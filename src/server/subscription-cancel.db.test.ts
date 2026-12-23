@@ -183,7 +183,7 @@ const sfx = () => Math.random().toString(36).slice(2, 10);
   const orgRow = async (org: string) =>
     (await f.pool.query("select deletion_requested_at, settings, subscription_status, current_period_end from organizations where id=$1", [org])).rows[0];
   const audits = async (org: string, action: string) =>
-    f.asOrg(org, async (c) => (await c.query("select meta, user_id from audit_log where organization_id=$1 and action=$2", [org, action])).rows);
+    f.asOrg(org, async (c) => (await c.query("select meta, user_id from audit_log where organization_id=$1 and action=$2 order by id", [org, action])).rows);
   const request = () => daten.requestDeletionAction(undefined, fd({ acknowledge: "on", confirmName: "Testpraxis Fuß" }));
   const withdraw = () => daten.cancelDeletionAction(undefined, fd({}));
 
