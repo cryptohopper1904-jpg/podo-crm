@@ -3,7 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, CardTitle, Checkbox, Empty, PageHeader, Table } from "@/components/ui";
+import { Badge, Card, CardTitle, Checkbox, Empty, Notice, PageHeader, Table } from "@/components/ui";
 import { VoiceQuotaBanner, VoiceUsageBar } from "@/components/voice-quota-banner";
 import { retellAgentConfig, vapiAssistantConfig } from "@/integrations/voice/assistant-config";
 import { OUTCOME_LABEL } from "@/integrations/voice/core";
@@ -67,7 +67,7 @@ export default async function TelefonPage() {
   const isOwner = auth.role === "owner";
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
+    <div className="flex max-w-7xl flex-col gap-4">
       <PageHeader
         title="Telefon"
         subtitle="KI-Telefonassistent – Anrufe, Terminwünsche und Rückrufbitten"
@@ -76,11 +76,11 @@ export default async function TelefonPage() {
 
       {isOwner && entitlement.enabled ? <VoiceQuotaBanner usage={usage} link={false} /> : null}
 
-      <p className="rounded-xl bg-info-soft p-4 text-sm text-info-soft-text">
+      <Notice tone="info">
         Der Assistent meldet sich immer als KI (EU AI Act), gibt keine medizinischen Auskünfte und verweist bei Notfällen an Ärztin/Arzt bzw. 112.
         Terminwünsche sind unbestätigt und keiner Akte zugeordnet – bitte im <Link className="underline" href="/posteingang">Posteingang</Link> zuordnen und bestätigen.
         Absagewünsche ändern nichts automatisch.
-      </p>
+      </Notice>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
@@ -102,8 +102,8 @@ export default async function TelefonPage() {
         </Card>
         <Card>
           <CardTitle>Monatsbericht</CardTitle>
-          <Table label="Monatsbericht">
-            <thead><tr><th>Monat</th><th>Anrufe</th><th>Gebucht</th><th>Rückrufe</th><th>Ø Dauer</th><th>Minuten</th></tr></thead>
+          <Table label="Monatsbericht" minWidth={460}>
+            <thead><tr><th scope="col">Monat</th><th scope="col">Anrufe</th><th scope="col">Gebucht</th><th scope="col">Rückrufe</th><th scope="col">Ø Dauer</th><th scope="col">Minuten</th></tr></thead>
             <tbody>
               {report.map((r) => (
                 <tr key={r.month}>
@@ -136,11 +136,14 @@ export default async function TelefonPage() {
               </p>
               <CopyField value={serverUrl} label="Adresse kopieren" />
               {vendor === "vapi" && setup.vapiSecret ? (
-                <>
-                  <p className="font-semibold">Server-URL-Secret (Header x-vapi-secret)</p>
-                  <CopyField value={setup.vapiSecret} label="Secret kopieren" />
-                  <p className="text-[13px] text-muted">Wie ein Passwort behandeln. Neu erzeugen: Schritt 1 mit neuem Secret speichern.</p>
-                </>
+                <details className="rounded-xl border border-border px-4">
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Technische Details</summary>
+                  <div className="flex flex-col gap-2 pb-4">
+                    <p className="font-semibold">Server-URL-Secret (Header x-vapi-secret)</p>
+                    <CopyField value={setup.vapiSecret} label="Secret kopieren" />
+                    <p className="text-[13px] text-muted">Wie ein Passwort behandeln. Steht schon in der Vorlage aus Schritt 3. Neu erzeugen: Schritt 1 mit neuem Secret speichern.</p>
+                  </div>
+                </details>
               ) : null}
             </Step>
             <Step n={3} title="Fertige Assistenten-Konfiguration herunterladen">
@@ -219,7 +222,7 @@ export default async function TelefonPage() {
           <Empty title="Noch keine Anrufe">Sobald der Assistent Anrufe annimmt, erscheinen sie hier.</Empty>
         ) : (
           <Table label="Anrufe">
-            <thead><tr><th>Zeit</th><th>Anrufer</th><th>Dauer</th><th>Ergebnis</th><th>Zusammenfassung</th><th>Termin</th></tr></thead>
+            <thead><tr><th scope="col">Zeit</th><th scope="col">Anrufer</th><th scope="col">Dauer</th><th scope="col">Ergebnis</th><th scope="col">Zusammenfassung</th><th scope="col">Termin</th></tr></thead>
             <tbody>
               {calls.map((c) => (
                 <tr key={c.id}>

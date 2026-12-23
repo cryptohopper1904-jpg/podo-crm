@@ -190,7 +190,7 @@ export default async function AboPage({ searchParams }: PageProps<"/einstellunge
 
       <Table label="Tarife im Vergleich">
         <thead>
-          <tr><th>Tarif</th><th>Preis pro Monat</th><th>Plätze</th>{FEATURES.map((f) => <th key={f}>{FEATURE_LABELS[f]}</th>)}</tr>
+          <tr><th scope="col">Tarif</th><th scope="col">Preis pro Monat</th><th scope="col">Plätze</th>{FEATURES.map((f) => <th scope="col" key={f}>{FEATURE_LABELS[f]}</th>)}</tr>
         </thead>
         <tbody>
           <tr>

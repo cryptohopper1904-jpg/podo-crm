@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { Phone } from "lucide-react";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, Empty, Field, Input, PageHeader, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, LinkButton, Notice, PageHeader, Textarea } from "@/components/ui";
 import { db, withOrg } from "@/db";
 import { appointments, messages, organizations, patients } from "@/db/schema";
 import { requireAuth } from "@/lib/auth/session";
@@ -10,7 +11,8 @@ import { isMockMode } from "@/integrations/registry";
 import { mapSequential } from "@/lib/seq";
 import type { PatientSuggestion } from "@/lib/kim-hints";
 import { kimPatientSuggestions, loadKimConnection } from "@/server/kim";
-import { onlineRequestMessageAppointmentId } from "@/lib/online-request";
+import { isSpecialOrForeignNumber, SPECIAL_NUMBER_HINT, telHref } from "@/lib/website";
+import { ONLINE_REQUEST_SUBJECT, onlineRequestMessageAppointmentId } from "@/lib/online-request";
 import { avvAcceptedAtLeast, RETENTION_MIN_AVV } from "@/lib/legal";
 import { aiReplyChannel, aiReplySettings } from "@/lib/ai-replies";
 import { CHANNEL_LABEL } from "@/lib/reminders";
@@ -36,8 +38,13 @@ type CardProps = {
 function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendingRequest = false, retentionActive = false }: CardProps) {
   const { m, patient } = row;
   const open = m.status === "new" || m.status === "suggested";
+  // Telefon (KI-Telefon, Online-Anfrage nur mit Festnetz): es gibt keinen Versandweg – zurückrufen statt „Antwort senden“
+  const phone = m.channel === "phone";
+  // Nummern aus der Online-Buchung gibt eine unbekannte Person ein: teure Sondernummern/Ausland nie als Direktlink
+  const special = phone && m.subject === ONLINE_REQUEST_SUBJECT && !!m.fromAddress && isSpecialOrForeignNumber(m.fromAddress);
+  const tel = phone && !special ? telHref(m.fromAddress) : null;
   const matchForm = (
-    <ActionForm action={matchPatientAction} submit="Zuordnen" className="flex flex-wrap items-end gap-2">
+    <ActionForm action={matchPatientAction} variant="secondary" submit="Zuordnen" className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="id" value={m.id} />
       <Field label={m.channel === "kim" ? "Patientennummer" : "Patientennummer (leer = automatisch über Absender)"}><Input name="patientNumber" inputMode="numeric" className="w-40" /></Field>
     </ActionForm>
@@ -45,7 +52,7 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
   return (
     <Card>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-        <Badge tone={m.channel === "whatsapp" ? "primary" : m.channel === "email" ? "info" : m.channel === "kim" ? "accent" : "neutral"}>{CHANNEL_LABEL[m.channel] ?? m.channel}</Badge>
+        <Badge tone="neutral">{CHANNEL_LABEL[m.channel] ?? m.channel}</Badge>
         <span className="font-semibold">{m.fromAddress ?? "unbekannt"}</span>
         <span className="text-muted">{dateTimeDe(m.receivedAt)}</span>
         {m.status === "suggested" ? <Badge tone="info">Vorschlag bereit</Badge> : null}
@@ -70,7 +77,7 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
             <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
               <p className="text-sm font-semibold">Vorschläge zur Zuordnung (bitte prüfen – es wird nichts automatisch zugeordnet)</p>
               {suggestions.map((sg) => (
-                <ActionForm key={sg.patient.id} action={matchPatientAction} submit={`Nr. ${sg.patient.number} zuordnen`} className="flex flex-wrap items-center gap-2">
+                <ActionForm key={sg.patient.id} action={matchPatientAction} variant="secondary" submit={`Nr. ${sg.patient.number} zuordnen`} className="flex flex-wrap items-center gap-2">
                   <input type="hidden" name="id" value={m.id} />
                   <input type="hidden" name="patientNumber" value={sg.patient.number} />
                   <span className="text-sm">
@@ -84,11 +91,24 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
           {/* nie für KIM (aiReplyChannel, Recht/AppSec L-2) */}
           {aiEnabled && aiReplyChannel(m.channel) && !patient ? <p className="text-sm text-muted">KI-Vorschlag: erst möglich, wenn die Nachricht einer Person zugeordnet ist.</p> : null}
           {aiEnabled && aiReplyChannel(m.channel) && patient ? (
-            <ActionForm action={suggestReplyAction} submit={m.aiSuggestion ? "Neuen KI-Vorschlag erzeugen" : "KI-Vorschlag erzeugen"} className="flex flex-col gap-2">
+            <ActionForm action={suggestReplyAction} variant="secondary" submit={m.aiSuggestion ? "Neuen KI-Vorschlag erzeugen" : "KI-Vorschlag erzeugen"} className="flex flex-col gap-2">
               <input type="hidden" name="id" value={m.id} />
             </ActionForm>
           ) : null}
-          <ActionForm action={sendReplyAction} submit="Antwort senden">
+          {/* eine Hauptaktion je Nachricht; „Ohne Antwort erledigt“ steht als leiser Knopf in derselben Zeile (eigenes Formular) */}
+          {phone ? (
+            <ActionForm
+              action={markDoneAction}
+              submit="Erledigt"
+              variant={tel ? "secondary" : "primary"}
+              before={tel ? <LinkButton href={tel}><Phone size={18} aria-hidden /> Anrufen</LinkButton> : undefined}
+            >
+              <input type="hidden" name="id" value={m.id} />
+              {tel ? null : <p className="text-sm text-muted">{special ? `${m.fromAddress} – ${SPECIAL_NUMBER_HINT}` : "Keine Rufnummer übermittelt."}</p>}
+            </ActionForm>
+          ) : (
+          <>
+          <ActionForm action={sendReplyAction} submit="Antwort senden" extra={<Button type="submit" variant="ghost" form={`erledigt-${m.id}`}>Ohne Antwort erledigt</Button>}>
             <input type="hidden" name="id" value={m.id} />
             <Field
               label="Antwort"
@@ -103,9 +123,11 @@ function MessageCard({ row, canWrite, suggestions = [], aiEnabled = false, pendi
               <Textarea name="body" rows={6} defaultValue={m.aiSuggestion ?? ""} key={m.aiSuggestion ?? "leer"} />
             </Field>
           </ActionForm>
-          <ActionForm action={markDoneAction} submit="Ohne Antwort erledigt" className="flex flex-col gap-2">
+          <ActionForm action={markDoneAction} id={`erledigt-${m.id}`} hideSubmit className="-mt-3 flex flex-col gap-2 pt-0 has-[[role]]:mt-0">
             <input type="hidden" name="id" value={m.id} />
           </ActionForm>
+          </>
+          )}
         </div>
       ) : null}
     </Card>
@@ -162,19 +184,19 @@ export default async function InboxPage() {
   );
   const isPending = (r: Row) => onlineRequestMessageAppointmentId(r.m) !== null && !!r.m.threadKey && pendingKeys.has(r.m.threadKey);
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="max-w-4xl">
       <PageHeader title="Posteingang" subtitle={`${open.length} offen`} />
       {kimConn && canWrite ? (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-4">
-          <ActionForm action={syncKimAction} submit="KIM abrufen" className="flex flex-wrap items-center gap-3">
+          <ActionForm action={syncKimAction} variant="secondary" submit="KIM abrufen" className="flex flex-wrap items-center gap-3">
             <span className="text-sm">
-              <Badge tone="accent">KIM</Badge> {kimConn.status === "mock" ? "Testmodus: Es werden Beispielnachrichten abgerufen (keine TI-Verbindung)." : "Neue Nachrichten aus dem KIM-Postfach holen."}
+              <Badge tone="neutral">KIM</Badge> {kimConn.status === "mock" ? "Testmodus: Es werden Beispielnachrichten abgerufen (keine TI-Verbindung)." : "Neue Nachrichten aus dem KIM-Postfach holen."}
             </span>
           </ActionForm>
         </div>
       ) : null}
       {isMockMode() ? (
-        <p className="mb-4 rounded-xl bg-info-soft p-4 text-sm text-info-soft-text">Testmodus: Antworten werden gespeichert und protokolliert, aber nicht wirklich versendet.</p>
+        <Notice tone="info" className="mb-4">Testmodus: Antworten werden gespeichert und protokolliert, aber nicht wirklich versendet.</Notice>
       ) : null}
       <section className="flex flex-col gap-4">
         <h2 className="font-display text-xl font-semibold">Neu</h2>
@@ -188,7 +210,7 @@ export default async function InboxPage() {
                 pendingRequest={isPending(r)}
                 retentionActive={retentionActive}
               />
-            )) : <Empty title="Keine offenen Nachrichten" />}
+            )) : <Empty title="Keine offenen Nachrichten">Alles beantwortet. Neue Nachrichten und Online-Anfragen erscheinen hier.</Empty>}
       </section>
       <section className="mt-8 flex flex-col gap-4">
         <h2 className="font-display text-xl font-semibold">Beantwortet</h2>

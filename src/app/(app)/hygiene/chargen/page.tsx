@@ -100,7 +100,7 @@ export default async function BatchesPage(props: PageProps<"/hygiene/chargen">) 
         ) : (
           <Table label="Chargen">
             <thead>
-              <tr><th>Charge</th><th>Aufbereitet</th><th>Gerät / Zyklus</th><th>Status</th><th>Lagerfrist</th><th>Entschieden</th><th></th></tr>
+              <tr><th scope="col">Charge</th><th scope="col">Aufbereitet</th><th scope="col">Gerät / Zyklus</th><th scope="col">Status</th><th scope="col">Lagerfrist</th><th scope="col">Entschieden</th><th scope="col"></th></tr>
             </thead>
             <tbody>
               {batches.map((b) => (

@@ -31,7 +31,7 @@ export default async function BlockPage(props: PageProps<"/kalender/sperrzeit/[i
   const time = b.allDay ? "ganztägig" : `${b.startTime}–${b.endTime} Uhr`;
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <header className="mb-6 flex flex-wrap items-end gap-3">
         <div className={pageTitleBox}>
           <BackLink href={`/kalender?datum=${occurrence}`} label="Kalender" />

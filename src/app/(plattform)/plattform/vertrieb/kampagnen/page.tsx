@@ -23,7 +23,7 @@ export default async function CampaignsPage() {
         {campaigns.length ? (
           <Table>
             <thead>
-              <tr><th>Kampagne</th><th>Praxen</th><th>Gesendet</th><th>Fehler</th><th>Antworten</th><th>Tests (Code)</th><th>Kunden</th><th>Code</th></tr>
+              <tr><th scope="col">Kampagne</th><th scope="col">Praxen</th><th scope="col">Gesendet</th><th scope="col">Fehler</th><th scope="col">Antworten</th><th scope="col">Tests (Code)</th><th scope="col">Kunden</th><th scope="col">Code</th></tr>
             </thead>
             <tbody>
               {campaigns.map((c) => {

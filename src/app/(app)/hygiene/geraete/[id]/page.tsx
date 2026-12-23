@@ -95,7 +95,7 @@ export default async function DevicePage(props: PageProps<"/hygiene/geraete/[id]
           <Empty title="Noch keine Einträge" />
         ) : (
           <Table label="Gerätebuch">
-            <thead><tr><th>Datum</th><th>Art</th><th>Durchgeführt von</th><th>Bemerkung</th><th>Erfasst</th></tr></thead>
+            <thead><tr><th scope="col">Datum</th><th scope="col">Art</th><th scope="col">Durchgeführt von</th><th scope="col">Bemerkung</th><th scope="col">Erfasst</th></tr></thead>
             <tbody>
               {events.map(({ e, author }) => (
                 <tr key={e.id}>

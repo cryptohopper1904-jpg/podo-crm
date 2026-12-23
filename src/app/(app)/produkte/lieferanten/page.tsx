@@ -22,12 +22,12 @@ export default async function SuppliersPage(props: PageProps<"/produkte/lieferan
         <Empty title="Noch keine Lieferanten" />
       ) : (
         <Table>
-          <thead><tr><th>Lieferant</th><th>Kundennr.</th><th>Kontakt</th><th className="text-right">Produkte</th><th></th></tr></thead>
+          <thead><tr><th scope="col">Lieferant</th><th scope="col">Kundennr.</th><th scope="col">Kontakt</th><th scope="col" className="text-right">Produkte</th><th scope="col"></th></tr></thead>
           <tbody>
             {rows.map(({ supplier: s, products }) => {
               const url = safeHttpUrl(s.website);
               return (
-                <tr key={s.id} className={s.active ? undefined : "opacity-60"}>
+                <tr key={s.id} className={s.active ? undefined : "text-muted"}>
                   <td>
                     <p className="font-semibold">{s.name}</p>
                     {!s.active ? <Badge>archiviert</Badge> : null}
@@ -47,7 +47,7 @@ export default async function SuppliersPage(props: PageProps<"/produkte/lieferan
                   <td>
                     {manage ? (
                       <div className="flex items-center gap-3">
-                        <Link href={{ pathname: "/produkte/lieferanten", query: { edit: s.id } }} className="text-sm font-semibold text-primary">bearbeiten</Link>
+                        <Link href={{ pathname: "/produkte/lieferanten", query: { edit: s.id } }} className="touch-target text-sm font-semibold text-primary">bearbeiten</Link>
                         <form action={setSupplierActiveAction}>
                           <input type="hidden" name="id" value={s.id} />
                           <input type="hidden" name="active" value={s.active ? "0" : "1"} />

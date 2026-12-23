@@ -12,6 +12,9 @@ import { isOnboardingKey, nextStep, type OnboardingKey } from "@/lib/onboarding"
 import { isTemplateId, SERVICE_TEMPLATES } from "@/lib/service-templates";
 import { isBillingMode } from "@/lib/features";
 import { setBillingMode } from "@/server/features";
+import { isViewLevel } from "@/lib/view-level";
+import { saveViewLevel } from "@/server/view-level";
+import { saveOpeningHoursAction } from "../einstellungen/actions";
 
 export type WelcomeState = { error?: string; ok?: string } | undefined;
 
@@ -81,6 +84,26 @@ export async function applyServiceTemplateAction(_: WelcomeState, form: FormData
   await markDone(org, "services");
   await audit({ organizationId: org, userId: auth.user.id, action: "onboarding.services", meta: { template: tpl } });
   return goNext("services");
+}
+
+/** Schritt „Ansicht“: persönliche Ansicht der Inhaber:in speichern (wie Einstellungen → Ansicht) */
+export async function saveViewStepAction(_: WelcomeState, form: FormData): Promise<WelcomeState> {
+  const auth = await ownerAuth();
+  const level = form.get("level");
+  if (!isViewLevel(level)) return { error: "Bitte eine Ansicht wählen." };
+  if (!(await saveViewLevel(auth.user.id, level))) return { error: "Konnte nicht gespeichert werden." };
+  await markDone(auth.organization.id, "view");
+  revalidatePath("/", "layout");
+  return goNext("view");
+}
+
+/** Schritt „Öffnungszeiten“: speichert wie Einstellungen → Öffnungszeiten (gleiche Prüfung, gleiches Protokoll) */
+export async function saveHoursStepAction(_: WelcomeState, form: FormData): Promise<WelcomeState> {
+  const auth = await ownerAuth();
+  const res = await saveOpeningHoursAction(undefined, form);
+  if (res?.error) return { error: res.error };
+  await markDone(auth.organization.id, "hours");
+  return goNext("hours");
 }
 
 /** Schritte ohne eigenes Formular (Team, Import, Schnittstellen, Fertig) abhaken bzw. überspringen. */

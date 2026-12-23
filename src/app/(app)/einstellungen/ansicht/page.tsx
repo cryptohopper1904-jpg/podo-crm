@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { Card, CardTitle } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
-import { VIEW_LEVEL_HINTS, VIEW_LEVEL_LABELS, VIEW_LEVELS } from "@/lib/view-level";
+import { NEW_PRACTICE_VIEW_LEVEL, VIEW_LEVEL_HINTS, VIEW_LEVEL_LABELS, VIEW_LEVELS } from "@/lib/view-level";
 import { currentViewLevel } from "@/server/view-level";
 import { saveViewLevelAction } from "./actions";
 import { TherapistColorForm } from "@/components/therapist-color-fieldset";
@@ -38,7 +38,7 @@ export default async function ViewSettings() {
                 <label key={l} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 hover:bg-surface-2 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
                   <input type="radio" name="level" value={l} defaultChecked={l === level} className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]" />
                   <span className="min-w-0">
-                    <span className="block text-[15px] font-semibold">{VIEW_LEVEL_LABELS[l]}{l === "komplex" ? " (Standard)" : ""}</span>
+                    <span className="block text-[15px] font-semibold">{VIEW_LEVEL_LABELS[l]}{l === NEW_PRACTICE_VIEW_LEVEL ? " (Start für neue Praxen)" : ""}</span>
                     <span className="block text-sm text-muted">{VIEW_LEVEL_HINTS[l]}</span>
                   </span>
                 </label>

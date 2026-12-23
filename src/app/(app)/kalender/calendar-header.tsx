@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Ban, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Ban, ChevronLeft, ChevronRight, Hourglass, Plus } from "lucide-react";
 import { LinkButton, SegmentedControl } from "@/components/ui";
 import { DateJump, MoreMenu } from "./calendar-header-parts";
 
@@ -11,9 +11,9 @@ const navBtn = "inline-flex size-11 shrink-0 items-center justify-center rounded
  *
  * Handy (< sm) – höchstens zwei Zeilen, damit der Kalender früh beginnt:
  *   1. ‹ [Datum ▾] › Heute   (Datum öffnet den Datumswähler)
- *   2. [Tag | Woche | Monat] ⋯   (⋯ = Einfach/Vollständig, Anzeige, Raster, Sperrzeit)
+ *   2. [Tag | Woche | Monat] ⋯   (⋯ = Einfach/Vollständig, Anzeige, Raster, Warteliste, Sperrzeit)
  *   „+ Termin“ schwebt unten rechts über der Bottom-Navigation.
- * Ab sm: Titel links, ‹ Heute › · Sperrzeit · + Termin rechts; darunter Zeitraum, Einfach/Vollständig, Anzeige und
+ * Ab sm: Titel links, ‹ Heute › · Warteliste · Sperrzeit · + Termin rechts; darunter Zeitraum, Einfach/Vollständig, Anzeige und
  * (Tag/Woche der vollständigen Ansicht) Raster.
  */
 export function CalendarHeader({
@@ -31,6 +31,7 @@ export function CalendarHeader({
   panel,
   raster,
   blockHref,
+  waitlistHref,
   newHref,
 }: {
   title: string;
@@ -51,6 +52,7 @@ export function CalendarHeader({
   /** Auswahl „Raster“ (nur Tag/Woche der vollständigen Ansicht) */
   raster?: ((place: "menu" | "bar") => ReactNode) | null;
   blockHref: string | null;
+  waitlistHref: string | null;
   newHref: string | null;
 }) {
   const prev = (cls: string) => (
@@ -88,6 +90,12 @@ export function CalendarHeader({
               </LinkButton>
               {next("")}
             </div>
+            {waitlistHref ? (
+              <LinkButton variant="secondary" href={waitlistHref} title="Warteliste: wer wartet, seit wann, laufende Angebote">
+                <Hourglass size={18} aria-hidden />
+                <span className="max-xl:sr-only">Warteliste</span>
+              </LinkButton>
+            ) : null}
             {blockHref ? (
               <LinkButton variant="secondary" href={blockHref} title="Sperrzeit eintragen: Pause, Schulung, früher Feierabend, Wartung, Reinigung …">
                 <Ban size={18} aria-hidden />
@@ -115,6 +123,11 @@ export function CalendarHeader({
               {modeSwitch("menu")}
               {panel("menu")}
               {raster?.("menu")}
+              {waitlistHref ? (
+                <LinkButton variant="secondary" href={waitlistHref} className="w-full justify-start">
+                  <Hourglass size={18} aria-hidden /> Warteliste
+                </LinkButton>
+              ) : null}
               {blockHref ? (
                 <LinkButton variant="secondary" href={blockHref} className="w-full justify-start">
                   <Ban size={18} aria-hidden /> Sperrzeit eintragen
@@ -127,6 +140,7 @@ export function CalendarHeader({
       {newHref ? (
         <Link
           href={newHref}
+          data-floating-action
           className="no-print fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(var(--podo-sticky-bottom)+0.25rem)] z-30 inline-flex h-14 items-center gap-2 rounded-full bg-primary pr-5 pl-4 text-[15px] font-semibold text-on-primary shadow-lg hover:bg-primary-hover sm:hidden"
         >
           <Plus size={22} aria-hidden /> Termin

@@ -8,7 +8,7 @@ export const metadata = { title: "Neuer Gutschein" };
 export default async function NewVoucherPage() {
   await requireAuth("invoices.write");
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader title="Neuer Gutschein" subtitle="Der Code wird fortlaufend vergeben (G2026-0001 …)" />
       <VoucherForm today={berlinDateIso()} />
     </div>

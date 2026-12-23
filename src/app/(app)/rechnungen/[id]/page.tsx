@@ -1,3 +1,4 @@
+import { ScrollArea } from "@/components/scroll-area";
 import Link from "next/link";
 import { externalRegisterNote, isRegisterMethod } from "@/lib/kasse/model";
 import { externalRegisterEnabled } from "@/server/kasse";
@@ -91,7 +92,7 @@ const printCss = (runningHead: string, draft: boolean, blocked: boolean) => `
   main { padding: 0 !important; }
   .invoice-sheet { border: 0 !important; border-radius: 0 !important; padding: 0 !important; max-width: none !important; width: auto !important; }
   .invoice-sheet, .invoice-sheet * { color: #000 !important; background: transparent !important; border-color: #bbb !important; }
-  .invoice-sheet .print-table-wrap { overflow: visible !important; }
+  .invoice-sheet .print-table-wrap, .invoice-sheet .print-table-wrap .podo-scroll { overflow: visible !important; }
   .invoice-sheet table { min-width: 0 !important; }
   .invoice-sheet thead { display: table-header-group; }
   .invoice-sheet tr, .invoice-sheet .print-keep { break-inside: avoid; page-break-inside: avoid; }
@@ -163,7 +164,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
   if (p?.phoneMobile) linkChannels.push({ value: "sms", label: "SMS" }, { value: "whatsapp", label: "WhatsApp (nur mit Einwilligung)" });
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <style>{printCss(runningHead, isDraft, printViaPdf)}</style>
       {printViaPdf ? (
         <p className="print-blocked hidden">Dieser Beleg wird nur über das archivierte PDF gedruckt. {PDF_PENDING_NOTICE}</p>
@@ -175,18 +176,18 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
           <Badge tone={INVOICE_STATUS_TONE[inv.status]}>{INVOICE_STATUS_LABEL[inv.status]}</Badge>
           <Badge tone="info">{INVOICE_KIND_LABEL[inv.kind]}</Badge>
           {data.cancelledBy ? (
-            <Link href={`/rechnungen/${data.cancelledBy.id}`} className="text-sm font-semibold text-primary underline">
+            <Link href={`/rechnungen/${data.cancelledBy.id}`} className="touch-target text-sm font-semibold text-primary underline">
               storniert durch {data.cancelledBy.number}
             </Link>
           ) : null}
           {data.cancels ? (
-            <Link href={`/rechnungen/${data.cancels.id}`} className="text-sm font-semibold text-primary underline">
+            <Link href={`/rechnungen/${data.cancels.id}`} className="touch-target text-sm font-semibold text-primary underline">
               Storno zu {data.cancels.number}
             </Link>
           ) : null}
           {inv.kind === "deposit" ? (
             data.creditedTo && data.creditedTo.status !== "cancelled" ? (
-              <Link href={`/rechnungen/${data.creditedTo.id}`} className="text-sm font-semibold text-primary underline">
+              <Link href={`/rechnungen/${data.creditedTo.id}`} className="touch-target text-sm font-semibold text-primary underline">
                 angerechnet auf {data.creditedTo.number}
               </Link>
             ) : inv.status === "paid" ? (
@@ -194,7 +195,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
             ) : null
           ) : null}
           {inv.kind === "receipt" && data.creditedTo && data.creditedTo.status !== "cancelled" ? (
-            <Link href={`/rechnungen/${data.creditedTo.id}`} className="text-sm font-semibold text-primary underline">
+            <Link href={`/rechnungen/${data.creditedTo.id}`} className="touch-target text-sm font-semibold text-primary underline">
               angerechnet auf Sammelrechnung {data.creditedTo.number}
             </Link>
           ) : null}
@@ -401,17 +402,17 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
         <h2 className="mt-8 font-display text-2xl font-semibold">{heading}</h2>
         {serviceDateNote ? <p className="mt-1 text-muted">{serviceDateNote}</p> : null}
 
-        <div className="print-table-wrap mt-4 overflow-x-auto">
+        <ScrollArea label="Positionen" className="print-table-wrap mt-4">
           <table className="w-full min-w-[520px] border-collapse text-left [&_td]:border-b [&_td]:border-border [&_td]:py-2 [&_td]:pr-3 [&_th]:border-b-2 [&_th]:border-border-strong [&_th]:py-2 [&_th]:pr-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:text-muted">
             <thead>
               <tr>
-                <th>Pos.</th>
-                <th>Leistung / Heilmittel</th>
-                <th className="text-right">Menge</th>
-                <th className="text-right">Faktor</th>
-                <th className="text-right">Einzelpreis</th>
-                <th className="text-right">USt</th>
-                <th className="text-right">Gesamt</th>
+                <th scope="col">Pos.</th>
+                <th scope="col">Leistung / Heilmittel</th>
+                <th scope="col" className="text-right">Menge</th>
+                <th scope="col" className="text-right">Faktor</th>
+                <th scope="col" className="text-right">Einzelpreis</th>
+                <th scope="col" className="text-right">USt</th>
+                <th scope="col" className="text-right">Gesamt</th>
               </tr>
             </thead>
             <tbody>
@@ -422,13 +423,13 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
                   <td className="text-right tabular-nums">{qty(l.quantity)}</td>
                   <td className="text-right tabular-nums">{qty(l.factor)}</td>
                   <td className="text-right tabular-nums">{money(l.unitPriceCents)}</td>
-                  <td className="text-right tabular-nums">{l.vatRate} %</td>
+                  <td className="whitespace-nowrap text-right tabular-nums">{l.vatRate} %</td>
                   <td className="text-right tabular-nums">{money(l.totalCents)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollArea>
 
         <dl className="print-keep mt-4 ml-auto grid max-w-sm grid-cols-[1fr_auto] gap-x-6 gap-y-1">
           {totals.groups.map((g) => (
@@ -465,10 +466,10 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
             <table className="mt-1 w-full max-w-xl text-sm">
               <thead>
                 <tr className="text-left text-muted">
-                  <th className="py-1 font-medium">Nummer</th>
-                  <th className="py-1 font-medium">Datum</th>
-                  <th className="py-1 text-right font-medium">Betrag</th>
-                  <th className="py-1 text-right font-medium">darin USt</th>
+                  <th scope="col" className="py-1 font-medium">Nummer</th>
+                  <th scope="col" className="py-1 font-medium">Datum</th>
+                  <th scope="col" className="py-1 text-right font-medium">Betrag</th>
+                  <th scope="col" className="py-1 text-right font-medium">darin USt</th>
                 </tr>
               </thead>
               <tbody className="tabular-nums">

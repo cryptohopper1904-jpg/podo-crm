@@ -63,7 +63,7 @@ export default async function BatchTracePage(props: PageProps<"/hygiene/charge/[
           <Empty title="Keine Behandlung mit dieser Charge dokumentiert" />
         ) : (
           <Table label="Betroffene Patient:innen">
-            <thead><tr><th>Nr.</th><th>Name</th><th>Telefon</th><th>Behandlungen</th><th>zuletzt</th></tr></thead>
+            <thead><tr><th scope="col">Nr.</th><th scope="col">Name</th><th scope="col">Telefon</th><th scope="col">Behandlungen</th><th scope="col">zuletzt</th></tr></thead>
             <tbody>
               {people.map((p) => (
                 <tr key={p.patientId}>

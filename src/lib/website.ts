@@ -136,12 +136,34 @@ export function mapLink(parts: (string | null | undefined)[]): string | null {
   return q ? `https://www.openstreetmap.org/search?query=${encodeURIComponent(q)}` : null;
 }
 
+/**
+ * Wählbare Form einer frei eingegebenen Telefonnummer: „+…“ mit Landesvorwahl, wenn eine führende 0/00/+ da ist, sonst
+ * die Ziffern. „(0)“ nach der Landesvorwahl („+49 (0)30 …“) wird nicht mitgewählt; bei +49 auch keine 0 ohne Klammern.
+ */
+function dialNumber(phone: string): string {
+  const international = /^\s*\(?\s*(\+|00)/.test(phone);
+  const digits = (international ? phone.replace(/\(\s*0\s*\)/, "") : phone).replace(/\D/g, "");
+  if (international) return `+${(/^\s*\(?\s*\+/.test(phone) ? digits : digits.slice(2)).replace(/^490+/, "49")}`;
+  return digits.startsWith("0") ? `+49${digits.slice(1)}` : digits;
+}
+
 /** tel:-Link aus einer frei eingegebenen Telefonnummer */
 export function telHref(phone: string | null | undefined): string | null {
-  if (!phone) return null;
-  const digits = phone.replace(/[^\d+]/g, "");
-  if (digits.length < 5) return null;
-  return `tel:${digits.startsWith("0") && !digits.startsWith("00") ? `+49${digits.slice(1)}` : digits}`;
+  if (!phone || phone.replace(/[^\d+]/g, "").length < 5) return null;
+  return `tel:${dialNumber(phone)}`;
+}
+
+/** Hinweis statt eines Direktlinks bei isSpecialOrForeignNumber */
+export const SPECIAL_NUMBER_HINT = "Sondernummer/Ausland – bitte vor dem Anruf prüfen";
+
+/**
+ * Nummern, die eine unbekannte Person nicht per Tipp anrufen lassen darf (Rückruf aus der Online-Buchung): Ausland und
+ * teure Sondernummern – 0900/0190, 0137/0138, 0180, Auskunft 118xx, Einwahl über andere Anbieter (010xx).
+ */
+export function isSpecialOrForeignNumber(phone: string): boolean {
+  const n = dialNumber(phone);
+  if (n.startsWith("+") && !n.startsWith("+49")) return true;
+  return /^(900|190|13[78]|180|118|10)/.test(n.replace(/^\+49/, ""));
 }
 
 /** Nur http(s)-Links aus Einstellungen übernehmen. */

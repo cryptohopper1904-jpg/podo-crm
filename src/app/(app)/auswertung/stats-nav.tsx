@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Tabs } from "@/components/ui";
 import { dateDe } from "@/lib/format";
 import { PERIOD_LABELS, PERIOD_PRESETS, type Period } from "@/lib/stats";
 import { PeriodSelect } from "./period-select";
@@ -18,20 +18,7 @@ export function StatsTabs({ active, statsQuery, year }: { active: StatsTab; stat
     ["kasse", "Kasse vs. privat", { pathname: "/auswertung/kasse", query: statsQuery }],
     ["belegliste", "Belegliste", { pathname: "/auswertung/belegliste", query: statsQuery }],
   ];
-  return (
-    <nav aria-label="Bereiche der Auswertung" className="no-print mb-6 flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1">
-      {tabs.map(([key, label, href]) => (
-        <Link
-          key={key}
-          href={href}
-          aria-current={active === key ? "page" : undefined}
-          className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3.5 text-sm font-semibold ${active === key ? "bg-primary-soft text-primary-soft-text" : "hover:bg-surface-2"}`}
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
-  );
+  return <Tabs label="Bereiche der Auswertung" className="mb-6" items={tabs.map(([key, label, href]) => ({ href, label, active: active === key }))} />;
 }
 
 /** Zeitraum der Statistik → Jahr für den Reiter „Finanzen“ */
@@ -67,7 +54,7 @@ export function StatsFilter({
       {therapists && therapists.length > 1 ? (
         <label className="flex min-w-44 flex-col gap-1.5">
           <span className="text-sm font-medium">Behandler:in</span>
-          <select name="behandler" defaultValue={therapistId ?? ""} className="h-11 rounded-xl border border-border bg-surface px-3.5 pr-8 text-[15px] text-text">
+          <select name="behandler" defaultValue={therapistId ?? ""} className="h-11 rounded-xl border border-border-input bg-surface px-3.5 pr-8 text-[15px] text-text">
             <option value="">Alle</option>
             {therapists.map((t) => (
               <option key={t.id} value={t.id}>

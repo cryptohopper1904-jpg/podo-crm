@@ -166,4 +166,22 @@ describe("Meldungen (F7)", () => {
     expect(list).toHaveLength(MAX_TOASTS);
     expect(list.map((t) => t.id)).toEqual([3, 4, 5]);
   });
+
+  const add = (list: ToastItem[], id: number, tone: ToastItem["tone"]) => addToast(list, { id, message: `M${id}`, tone, duration: 0 });
+
+  it("neuere Erfolgsmeldungen verdrängen keinen Fehler", () => {
+    let list = add([], 1, "error");
+    for (let i = 2; i <= 6; i++) list = add(list, i, "success");
+    expect(list.map((t) => t.id)).toEqual([1, 5, 6]);
+  });
+
+  it("drei Fehler: die neue Erfolgsmeldung kommt zusätzlich, nur neuere Fehler verdrängen Fehler", () => {
+    let list = add(add(add([], 1, "error"), 2, "error"), 3, "error");
+    list = add(list, 4, "success");
+    expect(list.map((t) => t.id)).toEqual([1, 2, 3, 4]);
+    list = add(list, 5, "info");
+    expect(list.map((t) => t.id)).toEqual([1, 2, 3, 5]);
+    list = add(list, 6, "error");
+    expect(list.map((t) => t.id)).toEqual([2, 3, 6]);
+  });
 });

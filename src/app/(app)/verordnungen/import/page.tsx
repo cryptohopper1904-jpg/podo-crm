@@ -7,7 +7,7 @@ export const metadata = { title: "eVerordnung importieren" };
 export default async function EverordnungImportPage() {
   const auth = await requireAuth("medical.write");
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-7xl">
       <PageHeader title="eVerordnung importieren" subtitle="Heilmittel-Verordnung als FHIR-Datei (JSON) übernehmen" />
       <p className="mb-4 rounded-xl bg-info-soft p-4 text-sm text-info-soft-text">
         Die Heilmittel-eVerordnung ist laut gematik geplant, aber noch nicht überall verfügbar – Stand prüfen. Der Import liest FHIR-Bundles in

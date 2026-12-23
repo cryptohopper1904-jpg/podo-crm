@@ -1,5 +1,5 @@
 /**
- * Nachrichtenquellen für „News für Podolog:innen“ (PLAN 4.9). Nur öffentliche Feeds, keine Patientendaten.
+ * Nachrichtenquellen für „Fachnews für Podolog:innen“ (PLAN 4.9). Nur öffentliche Feeds, keine Patientendaten.
  * `verified: true` = Feed-URL liefert gültiges RSS/Atom (zuletzt geprüft 2026-11-09).
  * `podiatrySpecific: true` = Fachquelle der Podologie, Meldungen passieren den Relevanzfilter immer;
  * alle anderen Quellen müssen die Schwelle in `news-relevance.ts` erreichen.

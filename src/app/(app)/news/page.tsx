@@ -11,7 +11,7 @@ import { isRelevantNews } from "@/lib/news-relevance";
 import { isPodiatrySourceName, NEWS_CATEGORIES } from "@/lib/news-sources";
 import { refreshNewsAction } from "./actions";
 
-export const metadata = { title: "News für Podolog:innen" };
+export const metadata = { title: "Fachnews für Podolog:innen" };
 
 export default async function NewsPage(props: PageProps<"/news">) {
   const auth = await requireAuth();
@@ -27,9 +27,9 @@ export default async function NewsPage(props: PageProps<"/news">) {
   const relevant = all.filter((n) => isRelevantNews(`${n.title} ${n.summary ?? ""}`, isPodiatrySourceName(n.source)));
   const rows = filterNewsForOrg(auth.organization, relevant).slice(0, 100); // GKV-/Heilmittel-Meldungen bei „nur Privat“ ausblenden
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="max-w-4xl">
       <PageHeader
-        title="News für Podolog:innen"
+        title="Fachnews für Podolog:innen"
         subtitle="Nur Meldungen mit Podologie-Bezug: Heilmittel & Abrechnung, Fußgesundheit, Techniken und Fortbildung"
         actions={auth.can("settings.manage") ? <ActionForm action={refreshNewsAction} submit="Jetzt aktualisieren" className="flex items-center gap-2">{null}</ActionForm> : undefined}
       />

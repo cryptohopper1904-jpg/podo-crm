@@ -17,7 +17,7 @@ export default async function NewAppointmentPage(props: PageProps<"/kalender/neu
   const wanted = (Array.isArray(sp.leistung) ? sp.leistung : typeof sp.leistung === "string" ? [sp.leistung] : []).slice(0, 12);
   const serviceIds = svc.filter((s) => wanted.includes(s.id)).map((s) => s.id);
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="max-w-4xl">
       <PageHeader title="Neuer Termin" />
       {canCreateBlocks(auth) ? (
         <NewEntrySwitch

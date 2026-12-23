@@ -20,7 +20,7 @@ export function DeceasedCard({ id, info, futureOwn, futureFeed }: { id: string; 
           Behandlungen (an Erb:innen bzw. Rechnungsempfänger:in) sind weiter möglich.
         </p>
         <details>
-          <summary className="cursor-pointer text-sm font-semibold text-primary">Fehleingabe? Markierung zurücknehmen</summary>
+          <summary className="touch-target cursor-pointer text-sm font-semibold text-primary">Fehleingabe? Markierung zurücknehmen</summary>
           <div className="mt-3">
             <ActionForm action={undoDeceasedAction} submit="Zurücknehmen">
               <input type="hidden" name="id" value={id} />

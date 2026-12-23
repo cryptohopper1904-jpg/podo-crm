@@ -30,7 +30,7 @@ export default async function PromoCodesPage({ searchParams }: PageProps<"/platt
         {codes.length ? (
           <Table>
             <thead>
-              <tr><th>Code</th><th>Testphase</th><th>Einlösungen</th><th>Gültig bis</th><th>Zuordnung</th><th>Links</th><th></th></tr>
+              <tr><th scope="col">Code</th><th scope="col">Testphase</th><th scope="col">Einlösungen</th><th scope="col">Gültig bis</th><th scope="col">Zuordnung</th><th scope="col">Links</th><th scope="col"></th></tr>
             </thead>
             <tbody>
               {codes.map((c) => (
@@ -71,7 +71,7 @@ export default async function PromoCodesPage({ searchParams }: PageProps<"/platt
             <div className="mt-3">
               <Table>
                 <thead>
-                  <tr><th>Praxis</th><th>Code</th><th>Eingelöst</th><th>Weg</th><th>Test bis</th><th>Zahlend</th></tr>
+                  <tr><th scope="col">Praxis</th><th scope="col">Code</th><th scope="col">Eingelöst</th><th scope="col">Weg</th><th scope="col">Test bis</th><th scope="col">Zahlend</th></tr>
                 </thead>
                 <tbody>
                   {reds.map((r) => (

@@ -33,7 +33,7 @@ export default async function BatchPage(props: PageProps<"/verordnungen/abrechnu
   // Storno ↔ Original-Auszahlung (reverses_payout_id): Bezugsdatum am Storno, Stornodatum am Original
   const paidOn = new Map(info.payouts.map((p) => [p.id, p.paidAt]));
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <BackLink href="/verordnungen/abrechnung" label="GKV-Abrechnung" />
       <h1 className="mb-2 font-display text-3xl font-semibold tracking-tight wrap-break-word">Abrechnungslauf vom {dateDe(b.createdAt)}</h1>
       <p className="mb-6 text-sm text-muted">
@@ -100,7 +100,7 @@ export default async function BatchPage(props: PageProps<"/verordnungen/abrechnu
         ) : null}
         {info.payouts.length ? (
           <Table label="Auszahlungen zu diesem Lauf" minWidth={880}>
-            <thead><tr><th>Datum</th><th>Netto</th><th>Gebühr</th><th>Absetzungen</th><th>Referenz</th><th>Quelle</th><th>Erfasst</th><th><span className="sr-only">Aktion</span></th></tr></thead>
+            <thead><tr><th scope="col">Datum</th><th scope="col">Netto</th><th scope="col">Gebühr</th><th scope="col">Absetzungen</th><th scope="col">Referenz</th><th scope="col">Quelle</th><th scope="col">Erfasst</th><th scope="col"><span className="sr-only">Aktion</span></th></tr></thead>
             <tbody>
               {info.payouts.map((p) => (
                 <tr key={p.id} className={p.reversedBy ? "text-muted line-through" : undefined}>

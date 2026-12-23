@@ -25,7 +25,7 @@ export async function Gkv302Card({ org, readOnly, support }: { org: string; read
       <h2 className="mb-1 font-display text-lg font-semibold">Direktabrechnung § 302 (Erprobung)</h2>
       <p className="mb-4 text-sm text-muted">
         Vorbereitung der Abrechnung direkt mit den Krankenkassen (Datenaustausch nach § 302 SGB V). Heute nur Prüflauf und unverschlüsselte Testdatei unter
-        Verordnungen → GKV-Abrechnung – <strong>noch kein Versand</strong>. Bis dahin läuft die Abrechnung wie gewohnt über das Abrechnungszentrum.
+        Verordnungen → GKV-Abrechnung (der Abschnitt erscheint dort, sobald hier ein Tarifkennzeichen oder eine Kostenträgerdatei hinterlegt ist) – <strong>noch kein Versand</strong>. Bis dahin läuft die Abrechnung wie gewohnt über das Abrechnungszentrum.
       </p>
 
       <h3 className="mb-2 font-semibold">Tarifkennzeichen</h3>
@@ -43,7 +43,7 @@ export async function Gkv302Card({ org, readOnly, support }: { org: string; read
       </p>
       {s.kotr.length ? (
         <Table label="Hinterlegte Kostenträgerdateien" minWidth={720}>
-          <thead><tr><th>Kassenart</th><th>Datei</th><th>Gültig ab</th><th>Einträge</th><th>Hochgeladen</th><th><span className="sr-only">Aktion</span></th></tr></thead>
+          <thead><tr><th scope="col">Kassenart</th><th scope="col">Datei</th><th scope="col">Gültig ab</th><th scope="col">Einträge</th><th scope="col">Hochgeladen</th><th scope="col"><span className="sr-only">Aktion</span></th></tr></thead>
           <tbody>
             {s.kotr.map((k) => (
               <tr key={k.kassenart}>

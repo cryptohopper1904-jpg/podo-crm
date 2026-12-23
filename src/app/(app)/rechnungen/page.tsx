@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { Badge, Empty, LinkButton, PageHeader, Stat, Table } from "@/components/ui";
+import { Badge, Button, Empty, LinkButton, PageHeader, SearchInput, SegmentedControl, Stat, Table } from "@/components/ui";
+import { MoreMenu, moreMenuItemCls } from "@/components/more-menu";
 import { requireAuth } from "@/lib/auth/session";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE } from "@/lib/invoice-labels";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
@@ -23,66 +24,63 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
     { key: "all", label: "Alle" },
   ];
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader
         title="Rechnungen"
         subtitle={`${totals.count} ${totals.count === 1 ? "Beleg" : "Belege"}`}
         actions={
           <>
+            {auth.can("invoices.write") ? <LinkButton href="/rechnungen/neu"><Plus size={18} aria-hidden /> Neue Rechnung</LinkButton> : null}
             <LinkButton href="/rechnungen/mahnungen" variant="secondary">Mahnungen</LinkButton>
+            {/* seltene Wege (Jahresende, Vorauszahlung) im Menü – der Kopf hat eine Hauptaktion */}
             {auth.can("invoices.write") ? (
-              <>
-                <LinkButton href="/rechnungen/sammelrechnungen" variant="secondary">Sammelrechnungen zum Jahresende</LinkButton>
-                <LinkButton href="/rechnungen/anzahlung" variant="secondary">Anzahlung ohne Termin</LinkButton>
-                <LinkButton href="/rechnungen/neu"><Plus size={18} aria-hidden /> Neue Rechnung</LinkButton>
-              </>
+              <MoreMenu label="Weitere Aktionen" text="Weitere" className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-surface px-4 text-[15px] font-semibold hover:bg-surface-2">
+                <Link href="/rechnungen/sammelrechnungen" className={moreMenuItemCls}>Sammelrechnungen zum Jahresende</Link>
+                <Link href="/rechnungen/anzahlung" className={moreMenuItemCls}>Anzahlung ohne Termin</Link>
+              </MoreMenu>
             ) : null}
           </>
         }
       />
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
         <Stat label="Rechnungsbetrag (Auswahl)" value={money(totals.totalCents)} tone="info" sub="ohne Stornos" />
         <Stat label="Zahlungseingänge" value={money(totals.paidCents)} tone="primary" sub="abzgl. Erstattungen" />
         <Stat label="Offen" value={money(totals.openCents)} tone={totals.openCents > 0 ? "accent" : "neutral"} />
       </div>
       <form className="mb-4 flex flex-wrap items-center gap-2">
         <input type="hidden" name="filter" value={filter} />
-        <label className="sr-only" htmlFor="search">Suchen</label>
-        <input
-          id="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Rechnungsnummer oder Name"
-          className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-surface px-3.5 text-[15px] placeholder:text-muted focus:border-primary focus:outline-none sm:max-w-md"
-        />
-        <div className="flex flex-wrap gap-1.5">
-          {filters.map((f) => (
-            <Link
-              key={f.key}
-              href={{ pathname: "/rechnungen", query: { ...(q ? { q } : {}), filter: f.key } }}
-              aria-current={filter === f.key ? "page" : undefined}
-              className={`inline-flex h-11 items-center rounded-xl px-3.5 text-sm font-semibold ${filter === f.key ? "bg-primary text-on-primary" : "border border-border bg-surface"}`}
-            >
-              {f.label}
-            </Link>
-          ))}
+        <div className="min-w-0 flex-[1_1_14rem] sm:max-w-md">
+          <SearchInput name="q" defaultValue={q} label="Rechnungen suchen" placeholder="Rechnungsnummer oder Name" />
         </div>
+        <Button type="submit" variant="secondary" className="sr-only focus:not-sr-only">Suchen</Button>
+        <SegmentedControl
+          label="Status"
+          items={filters.map((f) => ({ href: { pathname: "/rechnungen", query: { ...(q ? { q } : {}), filter: f.key } }, label: f.label, active: filter === f.key }))}
+        />
       </form>
       {rows.length === 0 ? (
-        <Empty title={q ? "Keine Treffer" : filter === "open" ? "Keine offenen Rechnungen" : "Noch keine Rechnungen"}>
-          {q ? "Andere Schreibweise oder Filter „Alle“ versuchen." : null}
+        <Empty
+          title={q ? "Keine Treffer" : filter === "open" ? "Keine offenen Rechnungen" : "Noch keine Rechnungen"}
+          action={
+            <>
+              {auth.can("invoices.write") ? <LinkButton href="/rechnungen/neu"><Plus size={18} aria-hidden /> Neue Rechnung</LinkButton> : null}
+              {filter !== "all" ? <LinkButton variant="secondary" href={{ pathname: "/rechnungen", query: { ...(q ? { q } : {}), filter: "all" } }}>Alle anzeigen</LinkButton> : null}
+            </>
+          }
+        >
+          {q ? "Andere Schreibweise oder Filter „Alle“ versuchen." : filter === "open" ? "Alles bezahlt – oder es wurde noch nichts berechnet." : null}
         </Empty>
       ) : (
-        <Table>
+        <Table label="Rechnungen">
           <thead>
             <tr>
-              <th>Nummer</th>
-              <th>Datum</th>
-              <th>Empfänger</th>
-              <th>Art</th>
-              <th className="text-right">Betrag</th>
-              <th className="text-right">Offen</th>
-              <th>Status</th>
+              <th scope="col">Nummer</th>
+              <th scope="col">Datum</th>
+              <th scope="col">Empfänger</th>
+              <th scope="col">Art</th>
+              <th scope="col" className="text-right">Betrag</th>
+              <th scope="col" className="text-right">Offen</th>
+              <th scope="col">Status</th>
             </tr>
           </thead>
           <tbody>

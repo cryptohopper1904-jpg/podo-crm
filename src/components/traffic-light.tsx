@@ -6,7 +6,7 @@ const LIGHT: Record<Light, { cls: string; label: string }> = {
   yellow: { cls: "bg-warn-soft-text ring-2 ring-warn-soft", label: "Achtung" },
   red: { cls: "bg-danger", label: "Frist verpasst" },
   blue: { cls: "bg-info-soft-text", label: "abrechnungsreif" },
-  gray: { cls: "bg-border-strong", label: "abgeschlossen" },
+  gray: { cls: "bg-muted", label: "abgeschlossen" },
 };
 
 /** Ampel-Punkt mit Text für Screenreader (Farbe nie allein als Information). */

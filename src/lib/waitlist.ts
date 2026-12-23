@@ -26,6 +26,21 @@ export const DAYPART_LABEL: Record<Daypart, string> = { morning: "vormittags", a
 
 export type WaitlistWishes = { serviceIds: string[]; weekdays: number[]; dayparts: Daypart[]; note: string | null };
 
+/** Vorschau nach dem Absagen: wie viele Personen ein Angebot bekommen bzw. nur angerufen werden können */
+export type OfferPreview = { offers: number; calls: number };
+
+/** Zusatz zur Meldung „Termin … abgesagt.“ – was mit der Warteliste passiert (du-Form, ohne Namen).
+ *  Kein „geht raus“: ob wirklich versendet wurde (Testmodus, Fehler), steht erst danach im Posteingang. */
+export function offerPreviewText({ offers, calls }: OfferPreview): string {
+  const n = offers + calls;
+  if (!n) return "Niemand auf der Warteliste passt.";
+  const who = n === 1 ? "1 Person auf der Warteliste passt" : `${n} Personen auf der Warteliste passen`;
+  const prepared = offers === 1 ? "Angebot wird vorbereitet" : "Angebote werden vorbereitet";
+  if (!calls) return `${who}. ${prepared} – Ergebnis im Posteingang.`;
+  if (!offers) return `${who} – bitte anrufen, der Hinweis kommt gleich in den Posteingang.`;
+  return `${who}. ${offers} ${prepared}, ${calls} bitte anrufen – Ergebnis im Posteingang.`;
+}
+
 const uniq = <T,>(a: T[]) => [...new Set(a)];
 
 /** Wünsche für die Spalten bereinigen (eindeutig, gültige Werte, Notiz gekürzt). */

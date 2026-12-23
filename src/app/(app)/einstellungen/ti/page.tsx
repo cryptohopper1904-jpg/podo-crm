@@ -61,7 +61,7 @@ export default async function TiSettingsPage() {
         <strong>Wichtig:</strong> PodoHero ist <strong>kein zertifiziertes TI-Produkt</strong> und stellt selbst keine Verbindung zur
         Telematikinfrastruktur her. Für den echten Anschluss braucht deine Praxis SMC-B (Praxisausweis), ggf. eHBA, einen Konnektor oder ein
         TI-Gateway und einen KIM-Anbieter. PodoHero nutzt die Standard-Schnittstellen dieser Komponenten (KIM: POP3/SMTP über TLS;
-        eVerordnung: Import von FHIR-Dateien). Hintergrund und Ablauf: <code>docs/TI.md</code>.
+        eVerordnung: Import von FHIR-Dateien).
       </p>
 
       <Card>

@@ -33,12 +33,12 @@ export default async function MaterialsPage(props: PageProps<"/hygiene/material"
         <Empty title="Noch kein Material erfasst" />
       ) : (
         <Table label="Material">
-          <thead><tr><th>Material</th><th className="text-right">Bestand</th><th className="text-right">Mindest</th><th>Lieferant</th><th></th></tr></thead>
+          <thead><tr><th scope="col">Material</th><th scope="col" className="text-right">Bestand</th><th scope="col" className="text-right">Mindest</th><th scope="col">Lieferant</th><th scope="col"></th></tr></thead>
           <tbody>
             {mats.map((m) => {
               const url = safeHttpUrl(m.orderUrl);
               return (
-                <tr key={m.id} className={m.active ? undefined : "opacity-60"}>
+                <tr key={m.id} className={m.active ? undefined : "text-muted"}>
                   <td>
                     <p className="font-semibold">{m.name}</p>
                     {needsReorder(m) && m.active ? <Badge tone="warn">nachbestellen</Badge> : null}
@@ -67,12 +67,12 @@ export default async function MaterialsPage(props: PageProps<"/hygiene/material"
                   <td>
                     {m.supplier ?? "–"}
                     {url ? (
-                      <a href={url} target="_blank" rel="noopener noreferrer" className="ml-2 inline-flex items-center gap-1 text-sm font-semibold text-primary">
+                      <a href={url} target="_blank" rel="noopener noreferrer" className="touch-target ml-2 inline-flex items-center gap-1 text-sm font-semibold text-primary">
                         bestellen <ExternalLink size={14} aria-hidden />
                       </a>
                     ) : null}
                   </td>
-                  <td>{edit ? <Link href={{ pathname: "/hygiene/material", query: { edit: m.id } }} className="text-sm font-semibold text-primary">bearbeiten</Link> : null}</td>
+                  <td>{edit ? <Link href={{ pathname: "/hygiene/material", query: { edit: m.id } }} className="touch-target text-sm font-semibold text-primary">bearbeiten</Link> : null}</td>
                 </tr>
               );
             })}

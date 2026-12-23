@@ -45,7 +45,7 @@ const ITEMS: { key: NavKey; href: string; label: string; short?: string; icon: L
   { key: "kalender", href: "/kalender", label: "Kalender", icon: CalendarDays },
   { key: "touren", href: "/touren", label: "Touren", icon: Route },
   { key: "kunden", href: "/kunden", label: "Patienten", icon: Users },
-  { key: "doku", href: "/doku", label: "Behandlung", short: "Doku", icon: Stethoscope },
+  { key: "doku", href: "/doku", label: "Behandlung", icon: Stethoscope },
   { key: "posteingang", href: "/posteingang", label: "Posteingang", short: "Nachrichten", icon: Inbox },
   { key: "verordnungen", href: "/verordnungen", label: "Verordnungen", icon: ClipboardList },
   { key: "pflegeheime", href: "/pflegeheime", label: "Pflegeheime", icon: Building2 },
@@ -55,7 +55,7 @@ const ITEMS: { key: NavKey; href: string; label: string; short?: string; icon: L
   { key: "gutscheine", href: "/gutscheine", label: "Gutscheine", icon: Gift },
   { key: "telefon", href: "/telefon", label: "Telefon", icon: Phone },
   { key: "bewertungen", href: "/bewertungen", label: "Bewertungen", icon: Star },
-  { key: "news", href: "/news", label: "News", icon: Newspaper },
+  { key: "news", href: "/news", label: "Fachnews", icon: Newspaper },
   { key: "hygiene", href: "/hygiene", label: "Hygiene & Geräte", icon: ShieldCheck },
   { key: "team", href: "/team", label: "Team-Planung", icon: UsersRound },
   { key: "auswertung", href: "/auswertung", label: "Auswertung", icon: BarChart3 },
@@ -228,7 +228,10 @@ function useKeyboardOpen(): boolean {
 const barItemCls = (active: boolean) =>
   cx(
     "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-2 text-xs font-semibold",
-    active ? "text-primary" : "text-muted",
+    // aktiv: nicht nur Farbe – Balken oben, fette Schrift und getönte Fläche hinter dem Symbol (WCAG 1.4.1)
+    active
+      ? "font-bold text-primary-soft-text before:absolute before:inset-x-3 before:top-0 before:h-1 before:rounded-b-full before:bg-primary [&>svg]:rounded-full [&>svg]:bg-primary-soft [&>svg]:px-3 [&>svg]:py-0.5 [&>svg]:box-content"
+      : "text-muted",
   );
 
 function MoreBadge({ n }: { n: number }) {

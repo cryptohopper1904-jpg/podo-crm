@@ -1,6 +1,10 @@
 /** Onboarding-Assistent (/willkommen): Schritte und Fortschritt (organizations.onboarding). */
 export const ONBOARDING_STEPS = [
+  // „Wie viel möchtest du sehen?“ zuerst – bestimmt Navigation und Startseite der Inhaber:in (src/lib/view-level.ts)
+  { key: "view", slug: "ansicht", label: "Ansicht" },
   { key: "practice", slug: "praxis", label: "Praxisdaten" },
+  // ohne Öffnungszeiten bieten Online-Buchung und „Freien Termin finden“ Mo–Fr 8–18 Uhr an (UX E-02)
+  { key: "hours", slug: "oeffnungszeiten", label: "Öffnungszeiten" },
   { key: "services", slug: "leistungen", label: "Leistungen" },
   { key: "team", slug: "team", label: "Team einladen" },
   { key: "import", slug: "import", label: "Daten importieren" },

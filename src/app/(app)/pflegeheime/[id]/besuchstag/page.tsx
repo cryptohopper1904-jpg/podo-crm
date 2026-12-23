@@ -18,7 +18,7 @@ export default async function VisitDayPage(props: PageProps<"/pflegeheime/[id]/b
   if (!data) notFound();
   const canDoc = auth.can("medical.write");
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
         <div className={pageTitleBox}>
           <BackLink href={`/pflegeheime/${id}`} label={data.home.name} />

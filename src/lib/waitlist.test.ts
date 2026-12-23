@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { berlinToUtc } from "./format";
-import { matchWaitlist, normalizeWishes, offerExpiry, offerText, parseWishes, wishesMatch, wishesOfRow } from "./waitlist";
+import { matchWaitlist, normalizeWishes, offerExpiry, offerPreviewText, offerText, parseWishes, wishesMatch, wishesOfRow } from "./waitlist";
 
 const svc = [
   { id: "s-pk", name: "Podologische Komplexbehandlung", code: "PK" },
@@ -74,5 +74,15 @@ describe("Warteliste: Angebot", () => {
     expect(t.body).toContain("05.03.2030 um 10:00 Uhr");
     expect(t.body).toContain("https://x/portal/angebot/abc");
     expect(t.body).not.toMatch(/Komplex|Behandlung|Spange/);
+  });
+});
+
+describe("Meldung nach dem Absagen (A-02)", () => {
+  it("nennt nur Anzahlen und was als Nächstes passiert", () => {
+    expect(offerPreviewText({ offers: 0, calls: 0 })).toBe("Niemand auf der Warteliste passt.");
+    expect(offerPreviewText({ offers: 1, calls: 0 })).toBe("1 Person auf der Warteliste passt. Angebot wird vorbereitet – Ergebnis im Posteingang.");
+    expect(offerPreviewText({ offers: 2, calls: 0 })).toBe("2 Personen auf der Warteliste passen. Angebote werden vorbereitet – Ergebnis im Posteingang.");
+    expect(offerPreviewText({ offers: 0, calls: 1 })).toContain("bitte anrufen");
+    expect(offerPreviewText({ offers: 2, calls: 1 })).toBe("3 Personen auf der Warteliste passen. 2 Angebote werden vorbereitet, 1 bitte anrufen – Ergebnis im Posteingang.");
   });
 });

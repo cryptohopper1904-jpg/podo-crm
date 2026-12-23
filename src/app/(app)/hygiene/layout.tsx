@@ -15,7 +15,7 @@ export default async function HygieneLayout({ children }: { children: React.Reac
     ...(canViewMaterials(auth) ? [["/hygiene/material", "Material"] as [string, string]] : []),
   ];
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <div className="no-print">
         <h1 className="mb-4 font-display text-3xl font-semibold">Hygiene</h1>
         <HygieneNav tabs={tabs} />

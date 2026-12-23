@@ -5,6 +5,7 @@
  *  - Portal-Buchung hängt an die Akte der Person, parallele Buchungen derselben Zeit → genau eine
  *  - Verschieben bis 24 h vorher (alter Termin abgesagt, neuer angelegt)
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { hashPortalToken, newPortalToken } from "@/lib/portal";
@@ -117,6 +118,9 @@ function futureWeekday(minDays: number) {
     const inbox = (await f.asOrg(org, (c) => c.query("select subject, body, status, direction, patient_id from messages where organization_id=$1 order by received_at", [org]))).rows;
     const summary = inbox.find((m) => m.subject.startsWith("Warteliste: freier Termin"));
     expect(summary?.body).not.toContain("Carla");
+    // Testmodus: nichts wurde wirklich verschickt – das steht auch so da
+    expect(summary?.body).toContain("Testmodus, nicht versendet: ");
+    expect(summary?.body).not.toMatch(/verschickt|wurde der Warteliste angeboten/);
     expect(summary?.body).toContain("1 passende Person(en) ohne Einwilligung");
     // Anruf-Vorschlag an der Akte – ohne Telefonnummer als Kopie
     const call = inbox.find((m) => m.subject.startsWith("Warteliste: bitte anrufen"));
@@ -183,6 +187,28 @@ function futureWeekday(minDays: number) {
       expect(rows.log, c.key).toEqual([{ status: c.status }]);
       expect(rows.inbox[0].body, c.key).toContain(c.summary);
     }
+  });
+
+  it("Posteingang: echter Versand → „Angebot verschickt an“; nur Anruf-Vorschläge → kein „angeboten“", async () => {
+    const org = await f.org();
+    const pk = await service(org, "PK");
+    const a = await f.patient(org, { firstName: "Anna", email: "anna@example.org", preferredChannel: "email" });
+    await f.consent(org, a, "email_reminders");
+    await waitFor(org, a, null, 5);
+    const first = await appt(org, null, berlinToUtc(futureWeekday(3), "10:00"), 40, "cancelled", pk);
+    await wl.offerFreedSlot(org, first, { ...deps, getPort: async () => ({ ...port, isMock: false }) as MessagingPort });
+    const summaries = async () =>
+      (await f.asOrg(org, (c) => c.query("select body from messages where organization_id=$1 and subject like 'Warteliste: freier Termin%' order by received_at", [org]))).rows.map((r) => r.body as string);
+    expect((await summaries())[0]).toMatch(/wurde der Warteliste angeboten[\s\S]*Angebot verschickt an: Anna/);
+    expect((await summaries())[0]).not.toContain("Testmodus");
+
+    const org2 = await f.org();
+    const only = await f.patient(org2, { firstName: "Carla", phoneMobile: "0151 2222222" });
+    await waitFor(org2, only, null, 5);
+    await wl.offerFreedSlot(org2, await appt(org2, null, berlinToUtc(futureWeekday(3), "10:00"), 40, "cancelled", await service(org2, "PK")), deps);
+    const body = (await f.asOrg(org2, (c) => c.query("select body from messages where organization_id=$1 and subject like 'Warteliste: freier Termin%'", [org2]))).rows[0].body as string;
+    expect(body).toContain("1 passende Person(en) ohne Einwilligung");
+    expect(body).not.toContain("angeboten");
   });
 
   it("Annahme übernimmt die Behandler:in nur, wenn sie weiterhin einen eigenen Kalender hat", async () => {
@@ -418,6 +444,52 @@ function futureWeekday(minDays: number) {
     }
   });
 
+  it("A-01/A-02: Vorschau nach der Absage trifft dieselbe Auswahl wie der Versand; Übersicht zeigt Wartende und laufende Angebote", async () => {
+    const org = await f.org();
+    const other = await f.org();
+    const authOf = (o: string, can: (p: string) => boolean = () => true) => ({ organization: { id: o }, user: { id: "x", name: "Test" }, support: null, can }) as never;
+    const auth = authOf(org);
+    const url = { baseUrl: deps.baseUrl };
+    const mail = await f.patient(org, { firstName: "Mia", lastName: "Mail", email: "mia@example.org", preferredChannel: "email" });
+    const call = await f.patient(org, { firstName: "Tom", lastName: "Telefon", phoneMobile: "0151 3333333" });
+    const gone = await f.patient(org, { firstName: "Arno", lastName: "Archiv", email: "arno@example.org", preferredChannel: "email" });
+    await f.consent(org, mail, "email_reminders");
+    await f.consent(org, gone, "email_reminders");
+    await f.asOrg(org, (c) => c.query("update patients set archived_at = now() where id = $1", [gone]));
+    const id = await appt(org, null, berlinToUtc(futureWeekday(4), "10:00"), 40);
+    // leere Warteliste bzw. nicht abgesagt → keine Aussage
+    expect(await wl.previewFreedSlot(auth, id, url)).toBeNull();
+    await waitFor(org, mail, { dayparts: ["morning"] }, 9);
+    await waitFor(org, call, null, 4);
+    await waitFor(org, gone, null, 20);
+    expect(await wl.previewFreedSlot(auth, id, url)).toBeNull();
+    await f.asOrg(org, (c) => c.query("update appointments set status='cancelled' where id=$1", [id]));
+    sent.length = 0;
+    expect(await wl.previewFreedSlot(auth, id, url)).toEqual({ offers: 1, calls: 1 });
+    // ohne HTTPS-Adresse wird nichts verschickt → nichts ankündigen; fremde Praxis sieht den Termin nicht
+    expect(await wl.previewFreedSlot(auth, id, { baseUrl: "http://praxis.test" })).toBeNull();
+    expect(await wl.previewFreedSlot(authOf(other), id, url)).toBeNull();
+    await expect(wl.previewFreedSlot(authOf(org, () => false), id, url)).rejects.toThrow();
+    // nur gelesen: nichts verschickt, keine Links, keine Protokolleinträge
+    expect(sent).toHaveLength(0);
+    expect((await f.pool.query("select 1 from patient_links where organization_id = $1", [org])).rowCount).toBe(0);
+    expect((await f.asOrg(org, (c) => c.query("select 1 from reminder_log where organization_id = $1", [org]))).rowCount).toBe(0);
+
+    expect((await wl.waitlistOverview(auth)).map((e) => [e.name, e.phone])).toEqual([["Mia Mail", null], ["Tom Telefon", "0151 3333333"]]);
+    expect((await wl.waitlistOverview(authOf(org, (p) => p === "appointments.write"))).every((e) => e.phone === null)).toBe(true);
+    expect(await wl.waitlistOverview(authOf(other))).toEqual([]);
+    expect(await wl.openOffers(auth)).toEqual([]);
+
+    expect(await wl.offerFreedSlot(org, id, deps)).toMatchObject({ offered: 1, manual: 1 });
+    expect(await wl.openOffers(auth)).toMatchObject([{ patientId: mail, appointmentId: id, channel: "email", status: "sent" }]);
+    expect(await wl.openOffers(authOf(other))).toEqual([]);
+    // schon angeboten → niemand Neues passt
+    expect(await wl.previewFreedSlot(auth, id, url)).toEqual({ offers: 0, calls: 0 });
+    // Praxis vergibt die Zeit selbst wieder → kein laufendes Angebot mehr
+    await f.asOrg(org, (c) => c.query("update appointments set status='planned' where id=$1", [id]));
+    expect(await wl.openOffers(auth)).toEqual([]);
+  });
+
   it("AppSec N2: keine neuen Wartelisten-Angebote im Nur-Lesen-Modus oder nach Löschantrag", async () => {
     for (const block of ["update organizations set plan = 'trial', subscription_status = 'trialing', trial_ends_at = now() - interval '1 day' where id = $1", "update organizations set deletion_requested_at = now() where id = $1"]) {
       const org = await f.org();
@@ -429,6 +501,23 @@ function futureWeekday(minDays: number) {
       const before = sent.length;
       expect(await wl.offerFreedSlot(org, id, deps)).toEqual({ offered: 0, manual: 0, skipped: "org" });
       expect(sent.length).toBe(before);
+    }
+  });
+
+  it("Zahlungsverzug (#133): nach Ablauf der 14-Tage-Frist keine Angebote und keine Ankündigung, davor schon", async () => {
+    for (const [days, offered] of [[15, 0], [13, 1]] as const) {
+      const org = await f.org();
+      const p = await f.patient(org, { email: `pd-${org}@example.org`, preferredChannel: "email" });
+      await f.consent(org, p, "email_reminders");
+      await waitFor(org, p, null, 1);
+      const id = await appt(org, null, berlinToUtc(futureWeekday(5), "15:00"), 30, "cancelled");
+      // Stripe setzt den neuen Zeitraum schon beim fehlgeschlagenen Einzug: maßgeblich ist past_due_since, nicht das Periodenende
+      await f.pool.query("update organizations set plan = 'praxis', subscription_status = 'past_due', current_period_end = now() + interval '15 days', past_due_since = now() - ($2 || ' days')::interval where id = $1", [org, String(days)]);
+      const before = sent.length;
+      const preview = await wl.previewFreedSlot({ organization: { id: org }, user: { id: randomUUID() }, can: () => true } as never, id, { baseUrl: deps.baseUrl });
+      expect(preview?.offers ?? 0, `${days} Tage`).toBe(offered);
+      expect((await wl.offerFreedSlot(org, id, deps)).offered, `${days} Tage`).toBe(offered);
+      expect(sent.length - before).toBe(offered);
     }
   });
 

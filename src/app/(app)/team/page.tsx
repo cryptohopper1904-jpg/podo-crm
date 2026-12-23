@@ -1,3 +1,4 @@
+import { ScrollArea } from "@/components/scroll-area";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
@@ -56,7 +57,7 @@ export default async function TeamPlanningPage() {
   const recent = past.absences.filter((a) => a.a.endsOn < today).reverse().slice(0, 10);
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="max-w-7xl">
       <PageHeader title="Team-Planung" subtitle="Arbeitszeiten, Urlaub, Krankheit und Fortbildung" />
 
       {conflicts.length ? (
@@ -106,7 +107,7 @@ export default async function TeamPlanningPage() {
                 </li>
               ))}
             </ul>
-            <div className="hidden overflow-x-auto md:block">
+            <ScrollArea label="Anwesenheit je Person und Tag" className="hidden md:block">
               <table className="border-collapse text-xs">
                 <caption className="sr-only">Anwesenheit je Person und Tag</caption>
                 <thead>
@@ -115,9 +116,12 @@ export default async function TeamPlanningPage() {
                     {days.map((d) => {
                       const hol = holidayOn(d, state);
                       return (
-                        <th key={d} scope="col" title={hol ?? undefined} className={cx("min-w-8 px-0.5 text-center font-medium", hol ? "text-accent" : "text-muted")}>
+                        <th key={d} scope="col" title={hol ?? undefined} className={cx("min-w-8 px-0.5 text-center font-medium", hol ? "text-accent-soft-text" : "text-muted")}>
                           <span className="block">{WD_SHORT[new Date(`${d}T12:00:00Z`).getUTCDay() || 7]}</span>
                           <span className="block tabular-nums">{d.slice(8, 10)}</span>
+                          {/* Feiertag: nicht nur Farbe – Punkt unter der Zahl und Text für Screenreader */}
+                          {hol ? <span className="mx-auto block size-1.5 rounded-full bg-accent" aria-hidden /> : null}
+                          {hol ? <span className="sr-only">Feiertag: {hol}</span> : null}
                         </th>
                       );
                     })}
@@ -138,7 +142,7 @@ export default async function TeamPlanningPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollArea>
             <p className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted">
               <span className="inline-flex items-center gap-2"><span className="size-3 rounded bg-primary-soft" aria-hidden /> arbeitet</span>
               <span className="inline-flex items-center gap-2"><span className="size-3 rounded bg-accent-soft ring-1 ring-accent" aria-hidden /> abwesend</span>
@@ -243,7 +247,7 @@ export default async function TeamPlanningPage() {
           </div>
         ) : (
           <Table label="Arbeitszeiten">
-            <thead><tr><th>Person</th>{WEEKDAYS.map(([wd, l]) => <th key={wd}>{l.slice(0, 2)}</th>)}</tr></thead>
+            <thead><tr><th scope="col">Person</th>{WEEKDAYS.map(([wd, l]) => <th scope="col" key={wd}>{l.slice(0, 2)}</th>)}</tr></thead>
             <tbody>
               {staff.map((s) => {
                 const own = hoursOf(s.id);

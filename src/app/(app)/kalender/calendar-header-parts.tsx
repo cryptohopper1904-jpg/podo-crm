@@ -15,7 +15,7 @@ export const DATE_SLOT = "__DATUM__";
 export function DateJump({ value, label, shortLabel, hrefPattern }: { value: string; label: string; shortLabel: string; hrefPattern: string }) {
   const router = useRouter();
   return (
-    <span className="relative inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg hover:text-primary">
+    <span className="relative inline-flex min-h-11 max-w-full min-w-0 items-center gap-1 rounded-lg hover:text-primary">
       <span className="truncate sm:hidden">{shortLabel}</span>
       <span className="wrap-break-word max-sm:hidden">{label}</span>
       <ChevronDown size={20} aria-hidden className="shrink-0 text-muted" />

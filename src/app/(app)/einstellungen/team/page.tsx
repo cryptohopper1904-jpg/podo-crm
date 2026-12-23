@@ -21,7 +21,7 @@ function RoleForm({ id, role, idPrefix = "" }: { id: string; role: (typeof ROLES
     <form action={updateMemberAction} className="flex flex-wrap gap-2">
       <input type="hidden" name="id" value={id} />
       <label className="sr-only" htmlFor={`${idPrefix}role-${id}`}>Rolle</label>
-      <select id={`${idPrefix}role-${id}`} name="role" defaultValue={role} className="h-11 min-w-0 rounded-xl border border-border bg-surface px-3 text-[15px]">
+      <select id={`${idPrefix}role-${id}`} name="role" defaultValue={role} className="h-11 min-w-0 rounded-xl border border-border-input bg-surface px-3 text-[15px]">
         {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
       </select>
       <button className="h-11 rounded-xl px-3 text-sm font-semibold text-primary hover:bg-surface-2">ändern</button>
@@ -88,7 +88,7 @@ export default async function TeamSettings({ searchParams }: PageProps<"/einstel
       </ul>
       <div className="hidden md:block">
         <Table label="Team">
-          <thead><tr><th>Name</th><th>Rolle</th><th>2FA</th><th>Status</th><th><span className="sr-only">Aktion</span></th></tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">Rolle</th><th scope="col">2FA</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Aktion</span></th></tr></thead>
           <tbody>
             {team.map((t) => (
               <tr key={t.m.id}>

@@ -5,7 +5,7 @@ import { appointments, messages, organizations } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { avvAcceptedAtLeast, RETENTION_MIN_AVV } from "@/lib/legal";
 import { log } from "@/lib/log";
-import { ONLINE_REQUEST_PREFIX, onlineRequestKey } from "@/lib/online-request";
+import { ONLINE_REQUEST_PREFIX, ONLINE_REQUEST_RETENTION_MONTHS, onlineRequestKey } from "@/lib/online-request";
 
 /**
  * Speicherdauer unbestätigter Online-Terminanfragen (/buchen): Wird eine Anfrage nicht in eine Patientenakte übernommen,
@@ -25,8 +25,7 @@ import { ONLINE_REQUEST_PREFIX, onlineRequestKey } from "@/lib/online-request";
  * - nur Praxen, die die AVV ab Version 0.3 akzeptiert haben (§ 3 Nr. 4 = Standardweisung zur Löschung)
  * Je Praxis eine Transaktion mit Audit-Eintrag (nur Zähler + Stichtag). Aufruf täglich über POST /api/cron/aufbewahrung.
  */
-export const ONLINE_REQUEST_RETENTION_MONTHS = 6;
-export { ONLINE_REQUEST_PREFIX, ONLINE_REQUEST_SUBJECT, onlineRequestKey } from "@/lib/online-request";
+export { ONLINE_REQUEST_PREFIX, ONLINE_REQUEST_RETENTION_MONTHS, ONLINE_REQUEST_SUBJECT, onlineRequestKey } from "@/lib/online-request";
 
 export function onlineRequestCutoff(now: Date): Date {
   const d = new Date(now);

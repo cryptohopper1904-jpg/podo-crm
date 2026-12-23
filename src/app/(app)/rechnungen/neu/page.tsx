@@ -84,7 +84,7 @@ export default async function NewInvoicePage(props: PageProps<"/rechnungen/neu">
   }
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-7xl">
       <PageHeader title="Neue Rechnung" subtitle="Rechnung, Quittung, Sammelrechnung oder Ausfallhonorar" />
 
       {termin || behandlung ? (

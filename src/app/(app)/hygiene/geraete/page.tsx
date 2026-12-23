@@ -30,13 +30,13 @@ export default async function DevicesPage() {
       ) : (
         <Table label="Geräte">
           <thead>
-            <tr><th>Ampel</th><th>Gerät</th><th>Wartung</th><th>Validierung</th><th>Elektr. Prüfung</th></tr>
+            <tr><th scope="col">Ampel</th><th scope="col">Gerät</th><th scope="col">Wartung</th><th scope="col">Validierung</th><th scope="col">Elektr. Prüfung</th></tr>
           </thead>
           <tbody>
             {devs.map((d) => {
               const worst = worstDeadline(DEADLINE_FIELDS.map((f) => deadlineStatus(d[f], today)));
               return (
-                <tr key={d.id} className={d.active ? undefined : "opacity-60"}>
+                <tr key={d.id} className={d.active ? undefined : "text-muted"}>
                   <td>
                     <span className={`inline-block size-4 rounded-full ${LIGHT[worst].cls}`} aria-hidden />
                     <span className="sr-only">{LIGHT[worst].label}</span>

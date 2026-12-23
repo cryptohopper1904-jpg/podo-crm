@@ -26,7 +26,7 @@ import { createMissingPaymentReceipt, PaymentReceiptError, sendPaymentReceiptEma
 import { createDunnings, markDunningPosted, sendDunningEmail } from "@/server/dunning";
 import { DUNNING_STAGE_LABEL, type DunningStage } from "@/lib/dunning";
 
-export type InvoiceFormState = { error?: string; /** gleicher Beleg am selben Tag – „Trotzdem erstellen“ nötig */ duplicate?: { id: string; number: string | null; href?: string | null; label?: string }; /** Beleg zum Fehler (z. B. offene Anzahlung) */ link?: { id: string; label: string } } | undefined;
+export type InvoiceFormState = { error?: string; /** Feld zur Meldung – sie steht zusätzlich direkt daran */ field?: "patientId"; /** gleicher Beleg am selben Tag – „Trotzdem erstellen“ nötig */ duplicate?: { id: string; number: string | null; href?: string | null; label?: string }; /** Beleg zum Fehler (z. B. offene Anzahlung) */ link?: { id: string; label: string } } | undefined;
 export type SimpleState = { error?: string; success?: string } | undefined;
 
 function parseJson(raw: FormDataEntryValue | null): unknown {
@@ -45,6 +45,11 @@ function errorMessage(e: unknown): string {
 
 export async function createInvoiceAction(_: InvoiceFormState, form: FormData): Promise<InvoiceFormState> {
   const auth = await requireAuth("invoices.write");
+  // zuerst die Person: ihr Feld steht oben im Formular (dieselbe Regel prüft createInvoice noch einmal)
+  if (!form.get("patientId")) {
+    if (form.get("kind") !== "collective") return { error: "Bitte eine Patient:in wählen.", field: "patientId" };
+    if (!form.get("billingContactId")) return { error: "Für eine Sammelrechnung bitte eine Patient:in oder einen Rechnungsempfänger (z. B. Pflegeheim) wählen.", field: "patientId" };
+  }
   const parsed = invoiceInput.safeParse({
     kind: form.get("kind"),
     patientId: form.get("patientId"),

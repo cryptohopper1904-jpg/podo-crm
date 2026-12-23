@@ -116,10 +116,10 @@ function ServiceList({ rows, view, qs, notes, categories }: { rows: Service[]; v
   if (view === "liste") {
     return (
       <Table label="Leistungen">
-        <thead><tr><th>Kürzel</th><th>Bezeichnung</th><th>Kategorie</th><th className="text-right">Preis</th><th className="text-right">Dauer</th><th>USt</th><th></th></tr></thead>
+        <thead><tr><th scope="col">Kürzel</th><th scope="col">Bezeichnung</th><th scope="col">Kategorie</th><th scope="col" className="text-right">Preis</th><th scope="col" className="text-right">Dauer</th><th scope="col">USt</th><th scope="col"></th></tr></thead>
         <tbody>
           {rows.map((s) => (
-            <tr key={s.id} className={s.active ? undefined : "opacity-60"}>
+            <tr key={s.id} className={s.active ? undefined : "text-muted"}>
               <td className="font-mono font-semibold">{s.code}</td>
               <td>{s.name} {note(s)}</td>
               <td className="text-sm text-muted">{catName(s)}</td>
@@ -137,7 +137,7 @@ function ServiceList({ rows, view, qs, notes, categories }: { rows: Service[]; v
     return (
       <ul className="divide-y divide-border rounded-xl border border-border bg-surface">
         {rows.map((s) => (
-          <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm ${s.active ? "" : "opacity-60"}`}>
+          <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm ${s.active ? "" : "text-muted"}`}>
             <span className="w-14 shrink-0 font-mono font-semibold">{s.code}</span>
             <span className="min-w-0 flex-1 truncate">{s.name}</span>
             <span className="tabular-nums">{money(s.priceCents)}</span>
@@ -159,7 +159,7 @@ function ServiceList({ rows, view, qs, notes, categories }: { rows: Service[]; v
           <h2 className="mb-2 font-display text-lg font-semibold">{cat} <span className="text-sm font-normal text-muted">({list.length})</span></h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {list.map((s) => (
-              <article key={s.id} className={`flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface p-4 ${s.active ? "" : "opacity-60"}`}>
+              <article key={s.id} className={`flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface p-4 ${s.active ? "" : "text-muted"}`}>
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="min-w-0 font-semibold leading-snug">{s.name}</h3>
                   <span className="shrink-0 rounded-lg bg-surface-2 px-2 py-0.5 font-mono text-sm font-semibold">{s.code}</span>

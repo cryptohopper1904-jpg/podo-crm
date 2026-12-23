@@ -126,22 +126,22 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
         {filter.inquiry ? <input type="hidden" name="anfragen" value="1" /> : null}
         <label className="flex flex-col gap-1 text-sm font-medium">
           Suche
-          <input name="q" defaultValue={filter.q ?? ""} placeholder="Name, E-Mail, Ort, PLZ" className="h-10 w-56 rounded-xl border border-border bg-surface px-3 text-sm" />
+          <input name="q" defaultValue={filter.q ?? ""} placeholder="Name, E-Mail, Ort, PLZ" className="h-10 w-56 rounded-xl border border-border-input bg-surface px-3 text-sm" />
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Umkreis (km)
-          <input name="km" inputMode="numeric" defaultValue={filter.maxKm ?? ""} placeholder="alle" className="h-10 w-24 rounded-xl border border-border bg-surface px-3 text-sm" />
+          <input name="km" inputMode="numeric" defaultValue={filter.maxKm ?? ""} placeholder="alle" className="h-10 w-24 rounded-xl border border-border-input bg-surface px-3 text-sm" />
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Quelle
-          <select name="quelle" defaultValue={filter.source ?? ""} className="h-10 rounded-xl border border-border bg-surface px-3 text-sm">
+          <select name="quelle" defaultValue={filter.source ?? ""} className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm">
             <option value="">alle</option>
             {sources.map((s) => <option key={s} value={s}>{sourceLabel(s)}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           E-Mail
-          <select name="email" defaultValue={filter.email ?? ""} className="h-10 rounded-xl border border-border bg-surface px-3 text-sm">
+          <select name="email" defaultValue={filter.email ?? ""} className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm">
             <option value="">egal</option>
             <option value="mit">mit E-Mail</option>
             <option value="ohne">ohne E-Mail</option>
@@ -149,7 +149,7 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Einwilligung
-          <select name="einwilligung" defaultValue={filter.consent ?? ""} className="h-10 rounded-xl border border-border bg-surface px-3 text-sm">
+          <select name="einwilligung" defaultValue={filter.consent ?? ""} className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm">
             <option value="">egal</option>
             <option value="mit">dokumentiert (E-Mail oder Telefon)</option>
             <option value="ohne">keine (weder E-Mail noch Telefon)</option>
@@ -157,7 +157,7 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Kampagne
-          <select name="kampagne" defaultValue={filter.campaign ?? ""} className="h-10 rounded-xl border border-border bg-surface px-3 text-sm">
+          <select name="kampagne" defaultValue={filter.campaign ?? ""} className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm">
             <option value="">alle</option>
             <option value="ohne">ohne Kampagne</option>
             {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? "" : " (beendet)"}</option>)}
@@ -165,7 +165,7 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Status
-          <select name="status" defaultValue={filter.status ?? ""} className="h-10 rounded-xl border border-border bg-surface px-3 text-sm">
+          <select name="status" defaultValue={filter.status ?? ""} className="h-10 rounded-xl border border-border-input bg-surface px-3 text-sm">
             <option value="">alle</option>
             {LEAD_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </select>

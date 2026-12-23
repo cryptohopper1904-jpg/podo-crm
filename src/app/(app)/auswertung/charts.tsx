@@ -1,3 +1,4 @@
+import { ScrollArea } from "@/components/scroll-area";
 /**
  * Schlanke Diagramme der Auswertung (CSS/HTML, kein JavaScript im Browser, keine Chart-Bibliothek).
  * Eine Farbe (Primärfarbe, Hell/Dunkel über Design-Tokens), Werte immer zusätzlich als Text bzw. Tabelle.
@@ -21,12 +22,12 @@ export const summaryCls =
  */
 export function CompactTable({ caption, children }: { caption: string; children: ReactNode }) {
   return (
-    <div className="max-w-full overflow-x-auto rounded-xl border border-border bg-surface">
+    <ScrollArea label={caption} className="rounded-xl border border-border bg-surface">
       <table className="w-full border-collapse text-left text-sm [&_td]:border-t [&_td]:border-border [&_td]:px-2 [&_td]:py-2 [&_td]:whitespace-nowrap [&_td]:tabular-nums [&_tbody_th]:border-t [&_tbody_th]:border-border [&_tbody_th]:px-2 [&_tbody_th]:py-2 [&_tbody_th]:font-normal [&_thead_th]:bg-surface-2 [&_thead_th]:px-2 [&_thead_th]:py-2 [&_thead_th]:align-bottom [&_thead_th]:text-[11px] [&_thead_th]:font-semibold [&_thead_th]:uppercase [&_thead_th]:leading-tight [&_thead_th]:text-muted">
         <caption className="sr-only">{caption}</caption>
         {children}
       </table>
-    </div>
+    </ScrollArea>
   );
 }
 
@@ -172,7 +173,7 @@ export function HeatmapTable({
 }) {
   return (
     <div>
-      <div className="overflow-x-auto">
+      <ScrollArea label={caption}>
         <table className="w-full min-w-[560px] border-separate border-spacing-0.5 text-center text-[12px]">
           <caption className="sr-only">{caption}</caption>
           <thead>
@@ -208,7 +209,7 @@ export function HeatmapTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       <div className="mt-2 flex items-center gap-2 text-xs text-muted" aria-hidden>
         <span>{legend[0]}</span>
         {HEAT_CLS.slice(1).map((c) => (

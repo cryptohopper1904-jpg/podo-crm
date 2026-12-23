@@ -22,7 +22,7 @@ import { fiscalIsTestMode, getFiscalPort } from "@/integrations/tse";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
-import { berlinDateIso, berlinToUtc } from "@/lib/format";
+import { berlinDateIso, berlinToUtc, money } from "@/lib/format";
 import { addDaysIso } from "@/lib/invoice-math";
 import { buildDsfinvkZip, type DsfinvkClosing, type DsfinvkRegister } from "@/lib/kasse/dsfinvk";
 import {
@@ -53,6 +53,14 @@ import { log } from "@/lib/log";
 import { chainHash } from "@/lib/records";
 
 export class KasseError extends Error {}
+/** Soll-Bestand zu einem Buchungstag; `openingCents` null = erster Abschluss (Anfangsbestand kommt aus dem Formular) */
+export type ExpectedCash = { businessDate: string; openingCents: number | null; expectedWithoutOpeningCents: number };
+/** Abschluss abgelehnt: Differenz ohne Begründung oder angezeigtes Soll veraltet – mit dem aktuellen Soll, damit das Formular es zeigen kann */
+export class KasseDifferenceError extends KasseError {
+  constructor(message: string, readonly expected: ExpectedCash) {
+    super(message);
+  }
+}
 export { verifyClosingRows };
 
 export const NO_TSE_NOTE = "ohne TSE – nur zulässig, wenn keine elektronische Kasse im Sinne der KassenSichV";
@@ -85,6 +93,8 @@ export const closingInput = z.object({
   openingCents: z.number().int().min(0).max(10_000_000).optional(),
   differenceReason: optText(300),
   note: optText(500),
+  /** im Formular angezeigtes Soll samt Buchungstag; weicht es vom aktuellen ab, wird nicht abgeschlossen */
+  shown: z.object({ day: isoDate, cents: z.number().int() }).optional(),
 });
 export type ClosingInput = z.infer<typeof closingInput>;
 
@@ -468,6 +478,49 @@ export async function addCashMovement(auth: AuthContext, input: MovementInput) {
 // ───────────────────────── Tagesabschluss (Z-Bon) ─────────────────────────
 export type CloseResult = ClosingRow & { registration: "none" | "ok" | "pending" };
 
+/** Zeitpunkt des Abschlusses: Ende des Buchungstags, für heute jetzt (alles bis dahin Offene gehört hinein) */
+function closingTime(businessDate: string, now = new Date()) {
+  const end = dayEnd(businessDate);
+  return end.getTime() <= now.getTime() ? new Date(end.getTime() - 1) : now;
+}
+
+/** Buchungstag prüfen (nicht in der Zukunft, nach dem letzten Abschluss) */
+function assertNotFuture(businessDate: string) {
+  if (businessDate > berlinDateIso()) throw new KasseError("Ein Tag in der Zukunft kann nicht abgeschlossen werden.");
+}
+function assertAfterLast(businessDate: string, prev: ClosingRow | null) {
+  if (prev && businessDate <= prev.businessDate) {
+    throw new KasseError(prev.businessDate === businessDate ? "Dieser Tag ist bereits abgeschlossen." : "Der Buchungstag liegt vor dem letzten Abschluss.");
+  }
+}
+
+/** Soll-Bestand zu einem Buchungstag – dieselbe Auswahl und Rechnung wie closeDay, nur gelesen (Vorschau im Formular) */
+export async function expectedCash(auth: AuthContext, day: string): Promise<ExpectedCash> {
+  assertCan(auth, "cash.write");
+  const org = auth.organization.id;
+  const parsed = isoDate.safeParse(day);
+  if (!parsed.success || Number.isNaN(Date.parse(parsed.data))) throw new KasseError("Datum ungültig");
+  const businessDate = parsed.data;
+  assertNotFuture(businessDate);
+  return withOrg(org, async (tx) => {
+    const prev = await lastClosing(tx, org);
+    assertAfterLast(businessDate, prev);
+    const closedAt = closingTime(businessDate);
+    const items = await loadItems(tx, org, { openUntil: closedAt });
+    const calc = computeClosing({
+      zNumber: (prev?.number ?? 0) + 1,
+      firstBonNr: (prev?.lastBonNr ?? 0) + 1,
+      closedAt,
+      openingCents: 0,
+      openingIsNew: !prev,
+      denominations: {},
+      payments: items.payments,
+      movements: items.movements,
+    });
+    return { businessDate, openingCents: prev ? prev.countedCashCents : null, expectedWithoutOpeningCents: calc.cashPaymentsCents + calc.movementsCents };
+  });
+}
+
 /**
  * Erstellt den Kassenabschluss. Pro Praxis serialisiert (Advisory-Lock) → Z-Nummer lückenlos; ein DB-Trigger prüft
  * Nummer, Hash-Kette und Datumsreihenfolge zusätzlich. Abschluss, Zuordnung der Zahlungen und Audit-Eintrag sind EINE
@@ -481,8 +534,7 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
   assertCan(auth, "cash.write");
   const org = auth.organization.id;
   const parsedInput = closingInput.parse(input);
-  const today = berlinDateIso();
-  if (parsedInput.businessDate > today) throw new KasseError("Ein Tag in der Zukunft kann nicht abgeschlossen werden.");
+  assertNotFuture(parsedInput.businessDate);
   let denominations: Record<string, number>;
   try {
     denominations = normalizeDenominations(parsedInput.denominations);
@@ -498,12 +550,8 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
       // eigene Praxiskasse: Tagesabschluss/Z-Bon macht die Praxiskasse (Einstellung unter dem Kassen-Lock geprüft)
       if (await externalRegisterActive(tx, org)) throw new KasseError(EXTERNAL_REGISTER_ACTIVE);
       const prev = await lastClosing(tx, org);
-      if (prev && parsedInput.businessDate <= prev.businessDate) {
-        throw new KasseError(prev.businessDate === parsedInput.businessDate ? "Dieser Tag ist bereits abgeschlossen." : "Der Buchungstag liegt vor dem letzten Abschluss.");
-      }
-      const now = new Date();
-      const end = dayEnd(parsedInput.businessDate);
-      const closedAt = end.getTime() <= now.getTime() ? new Date(end.getTime() - 1) : now;
+      assertAfterLast(parsedInput.businessDate, prev);
+      const closedAt = closingTime(parsedInput.businessDate);
       const items = await loadItems(tx, org, { openUntil: closedAt });
       const number = (prev?.number ?? 0) + 1;
       const firstBonNr = (prev?.lastBonNr ?? 0) + 1;
@@ -521,7 +569,21 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
         movements: items.movements,
         operator,
       });
-      if (calc.differenceCents !== 0 && !parsedInput.differenceReason) throw new KasseError("Bei einer Kassendifferenz ist eine Begründung Pflicht.");
+      const current: ExpectedCash = { businessDate: parsedInput.businessDate, openingCents: prev ? prev.countedCashCents : null, expectedWithoutOpeningCents: calc.cashPaymentsCents + calc.movementsCents };
+      const { shown } = parsedInput;
+      // nie mit Zahlen abschließen, die niemand gesehen hat – auch nicht, wenn schon eine Begründung eingetragen ist
+      if (shown && (shown.day !== parsedInput.businessDate || shown.cents !== calc.expectedCashCents)) {
+        throw new KasseDifferenceError(
+          `Das Soll hat sich geändert: zum ${dateDeIso(parsedInput.businessDate)} jetzt ${money(calc.expectedCashCents)}, Differenz ${money(calc.differenceCents)}. Bitte prüfen${calc.differenceCents !== 0 ? ", Begründung anpassen" : ""} und neu bestätigen.`,
+          current,
+        );
+      }
+      if (calc.differenceCents !== 0 && !parsedInput.differenceReason) {
+        throw new KasseDifferenceError(
+          `Soll zum ${dateDeIso(parsedInput.businessDate)} aktuell ${money(calc.expectedCashCents)}, Differenz ${money(calc.differenceCents)}. Bei einer Kassendifferenz ist eine Begründung Pflicht.`,
+          current,
+        );
+      }
 
       const id = randomUUID();
       const tse = closingTse(withTse, items.payments);
