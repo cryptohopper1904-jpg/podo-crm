@@ -226,4 +226,55 @@ d("Löschlauf gekündigter Praxen", PURGE_TIMEOUT, () => {
     );
     expect(disabled.rows).toEqual([]);
   });
+
+  it("Wettlauf: Trigger verschwindet oder entsteht zwischen dem Lesen der Liste und der Sperre", async () => {
+    const free = (
+      await pool.query(`select c.relname from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attname = 'organization_id'
+         where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not c.relforcerowsecurity and c.relname = 'memberships'
+           and not exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal)`)
+    ).rowCount;
+    expect(free, "memberships hat keinen eigenen Trigger (wird also zunächst nicht gesperrt)").toBe(1);
+    const r = await seed("race");
+    await pool.query("update organizations set deletion_requested_at = now() - interval '31 days' where id = $1", [r.org]);
+    const name = (n: string) => `test_race_${n}_${sfx}`;
+    const create = (n: string, table: string) =>
+      pool.query(`create trigger ${name(n)} before delete on ${table} for each row when (old.organization_id = '${r.org}'::uuid) execute function ${name("fn")}()`);
+    await pool.query(`create function ${name("fn")}() returns trigger language plpgsql as $$ begin raise exception 'Testfehler Wettlauf'; end $$`);
+    const c = await pool.connect();
+    // Beim ersten LOCK TABLE (Liste gelesen, Sperre noch nicht erteilt) ändert eine andere Sitzung die Trigger
+    let raced = false;
+    const client = new Proxy(c, {
+      get(target, prop) {
+        const v = Reflect.get(target, prop);
+        if (prop !== "query") return typeof v === "function" ? v.bind(target) : v;
+        return async (...args: unknown[]) => {
+          if (!raced && String(args[0]).startsWith("lock table")) {
+            raced = true;
+            await pool.query(`drop trigger ${name("gone")} on document_archive`);
+            await create("new", "document_archive"); // Tabelle steht schon auf der Sperrliste
+            await create("free", "memberships"); // Tabelle steht noch nicht auf der Sperrliste
+          }
+          return (target.query as (...a: unknown[]) => unknown)(...args);
+        };
+      },
+    });
+    try {
+      await create("gone", "document_archive");
+      const before = await count(b.org, "patients");
+      const rep = await purgeOrganization(client, r.org, { execute: true, storageRoot });
+      expect(raced).toBe(true);
+      expect(rep.executed).toBe(true);
+      expect(rep.rows.patients).toBe(1);
+      expect(rep.rows.memberships).toBe(1);
+      expect((await pool.query("select 1 from organizations where id = $1", [r.org])).rowCount).toBe(0);
+      expect(await count(b.org, "patients")).toBe(before);
+      // alle Trigger (auch die neuen) sind danach wieder aktiv
+      const trg = await pool.query("select tgname, tgenabled from pg_trigger where tgname = any($1) order by tgname", [[name("free"), name("new"), name("gone")]]);
+      expect(trg.rows).toEqual([{ tgname: name("free"), tgenabled: "O" }, { tgname: name("new"), tgenabled: "O" }]);
+    } finally {
+      c.release();
+      for (const [n, t] of [["gone", "document_archive"], ["new", "document_archive"], ["free", "memberships"]]) await pool.query(`drop trigger if exists ${name(n)} on ${t}`);
+      await pool.query(`drop function if exists ${name("fn")}()`);
+    }
+  });
 });
