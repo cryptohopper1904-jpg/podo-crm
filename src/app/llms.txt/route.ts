@@ -1,5 +1,6 @@
 import { ARTICLES } from "../(public)/_content/articles";
 import { COMPETITORS } from "../(public)/_content/competitors";
+import { FEATURE_PAGES } from "../(public)/_content/feature-pages";
 import { absoluteUrl, siteIndexable } from "../(public)/_content/site";
 
 /** PUBLIC_URL/PUBLIC_SITE_INDEX werden zur Laufzeit gelesen (im Docker-Build nicht gesetzt). */
@@ -27,9 +28,11 @@ export function llmsText(): string {
     "",
     "## Produkt",
     `- [Funktionen](${u("/funktionen")}): alle Funktionen mit Status (verfügbar, Testmodus, in Vorbereitung)`,
+    ...FEATURE_PAGES.map((f) => `- [${f.h1}](${u(`/funktionen/${f.slug}`)}): ${f.description}`),
     `- [Preise](${u("/preise")}): Tarife, kostenloser Tarif, Testphase`,
     `- [Sicherheit](${u("/sicherheit")}): Hosting, Verschlüsselung, Mandantentrennung, offene Punkte`,
     `- [Wechseln](${u("/wechseln")}): Datenübernahme aus Pododesk, Tinana, Excel, Doctolib`,
+    `- [Was ist neu](${u("/was-ist-neu")}): neue Funktionen nach Monat`,
     `- [Kontakt](${u("/kontakt")}): Testzugang, Vorführung oder Rückruf anfragen`,
     "",
     "## Vergleiche",

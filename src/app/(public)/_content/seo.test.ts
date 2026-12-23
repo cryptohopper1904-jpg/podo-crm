@@ -1,11 +1,16 @@
+import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET, llmsText } from "../../llms.txt/route";
 import { ARTICLES, relatedArticles } from "./articles";
 import { COMPETITORS } from "./competitors";
+import sitemap from "../../sitemap";
+import { FEATURE_PAGES, GROUP_PAGES } from "./feature-pages";
 import { FEATURE_GROUPS } from "./features";
 import { softwareApplicationLd, webSiteLd } from "./json-ld";
 import { PUBLIC_PLANS } from "./plans";
-import { SHOTS } from "./screenshots";
+import { AKTE_PHONE, KALENDER_PHONE, PORTAL_PHONE, SHOTS } from "./screenshots";
+import { CHANGELOG } from "@/content/changelog";
+import { WHATS_NEW } from "./whats-new";
 import { pageMeta } from "./site";
 
 describe("Website: Titel und Beschreibungen", () => {
@@ -61,6 +66,8 @@ describe("Website: Rechtsvorgaben in den Texten (R5/R6)", () => {
     ...PUBLIC_PLANS.flatMap((p) => [p.therapists, p.note ?? ""]),
     ...softwareApplicationLd().featureList,
     ...Object.values(SHOTS).map((s) => s.caption),
+    ...FEATURE_PAGES.flatMap((f) => [f.title, f.description, f.h1, f.intro, ...f.limits, ...f.faq.flat(), ...f.sections.flatMap((x) => [x.heading, x.text, ...x.points])]),
+    ...WHATS_NEW.flatMap((m) => m.items.flatMap((i) => [i.title, i.text])),
     ...COMPETITORS.flatMap((c) => [...c.podoDifferent, ...c.rows.map((r) => r.podo)]),
   ];
 
@@ -72,6 +79,67 @@ describe("Website: Rechtsvorgaben in den Texten (R5/R6)", () => {
   it("kein „mit GKV-Abrechnung“ als Blickfang", () => {
     expect(texts.filter((t) => /mit GKV-Abrechnung|Kasse mit Z-Bon/.test(t))).toEqual([]);
     expect(FEATURE_GROUPS.find((g) => g.id === "verordnungen")?.title).toBe("GKV-Verordnungen & Abrechnungsvorbereitung");
+  });
+});
+
+describe("Funktionsseiten", () => {
+  it("Titel höchstens 65 Zeichen inkl. Marke, Beschreibung höchstens 160, mindestens drei eigene Fragen", () => {
+    const questions = FEATURE_PAGES.flatMap((f) => f.faq.map(([q]) => q));
+    expect(new Set(questions).size).toBe(questions.length);
+    for (const f of FEATURE_PAGES) {
+      expect(`${f.title} · PodoHero`.length, f.slug).toBeLessThanOrEqual(65);
+      expect(f.description.length, f.slug).toBeLessThanOrEqual(160);
+      expect(f.faq.length, f.slug).toBeGreaterThanOrEqual(3);
+      expect(f.limits.length, f.slug).toBeGreaterThan(0);
+    }
+  });
+
+  it("Verweise auf Artikel, andere Funktionsseiten und Bereiche existieren", () => {
+    const slugs = FEATURE_PAGES.map((f) => f.slug);
+    for (const f of FEATURE_PAGES) {
+      expect(ARTICLES.some((a) => a.slug === f.article.slug), f.article.slug).toBe(true);
+      for (const r of f.related) expect(slugs.includes(r) && r !== f.slug, `${f.slug} → ${r}`).toBe(true);
+    }
+    for (const [group, pages] of Object.entries(GROUP_PAGES)) {
+      expect(FEATURE_GROUPS.some((g) => g.id === group), group).toBe(true);
+      for (const p of pages) expect(slugs, group).toContain(p);
+    }
+    expect([...new Set(Object.values(GROUP_PAGES).flat())].sort()).toEqual([...slugs].sort());
+  });
+
+  it("GKV-Seite: Grenzen zu Prüfung, Abrechnungszentrum und § 302 stehen auf der Seite, „abrechnen“ nie als Überschrift", () => {
+    const f = FEATURE_PAGES.find((x) => x.slug === "verordnungen")!;
+    const text = JSON.stringify(f);
+    expect(text).toContain("In Vorbereitung: Direktabrechnung nach § 302 SGB V.");
+    expect(text).toContain("für Absetzungen übernehmen wir keine Gewähr");
+    expect(text).toContain("eine feste Partneranbindung besteht noch nicht. Die Übermittlung nach § 302 SGB V übernimmt das Zentrum.");
+    for (const p of FEATURE_PAGES) expect([p.h1, p.title, ...p.sections.map((x) => x.heading)].filter((h) => /abrechnen/i.test(h))).toEqual([]);
+  });
+
+  it("stehen in der Sitemap, ebenso „Was ist neu“", () => {
+    const urls = sitemap().map((e) => new URL(e.url).pathname);
+    for (const f of FEATURE_PAGES) expect(urls).toContain(`/funktionen/${f.slug}`);
+    expect(urls).toContain("/was-ist-neu");
+    expect(new Set(urls).size).toBe(urls.length);
+  });
+});
+
+describe("Bildschirmfotos und „Was ist neu“", () => {
+  it("jede Bilddatei ist vorhanden, jedes Bild hat Alternativtext und Unterschrift", () => {
+    for (const s of [...Object.values(SHOTS), KALENDER_PHONE, AKTE_PHONE, PORTAL_PHONE]) {
+      expect(existsSync(`public${s.src}`), s.src).toBe(true);
+      if ("darkSrc" in s && s.darkSrc) expect(existsSync(`public${s.darkSrc}`), s.darkSrc).toBe(true);
+      expect(s.alt.length, s.src).toBeGreaterThan(20);
+      expect(s.caption.length, s.src).toBeGreaterThan(5);
+    }
+  });
+
+  it("jede Neuerung stammt aus einem Changelog-Eintrag, der nicht nur für den Betreiber gedacht ist", () => {
+    for (const i of WHATS_NEW.flatMap((m) => m.items)) {
+      const entry = CHANGELOG.find((e) => e.id === i.source);
+      expect(entry, i.source).toBeDefined();
+      expect(entry?.audience, i.source).not.toBe("platform");
+    }
   });
 });
 
@@ -96,6 +164,7 @@ describe("llms.txt und WebSite-Schema", () => {
     expect(text).toBe(llmsText());
     expect(text.startsWith("# PodoHero\n")).toBe(true);
     for (const a of ARTICLES) expect(text).toContain(`(https://www.podo.example/wissen/${a.slug})`);
+    for (const f of FEATURE_PAGES) expect(text).toContain(`(https://www.podo.example/funktionen/${f.slug})`);
     for (const c of COMPETITORS) expect(text).toContain(`(https://www.podo.example/vergleich/${c.slug})`);
     expect(text).toContain("Die Kasse hat noch keine TSE");
     expect(text).toContain("Direktabrechnung nach § 302 SGB V ist in Vorbereitung");

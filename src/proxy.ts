@@ -15,7 +15,7 @@ const PUBLIC = ["/login", "/login/passwort-vergessen", "/login/passwort-neu", "/
   // öffentliche Website/Rechtstexte (src/app/(public)) – u. a. aus der Registrierung verlinkt
   "/agb", "/avv", "/datenschutz", "/impressum", "/preise", "/funktionen", "/sicherheit", "/unterauftragnehmer",
   // Vergleich, Wechsel-Ratgeber und Wissensbereich (statisch, ohne Praxisdaten)
-  "/vergleich", "/wechseln", "/wissen",
+  "/vergleich", "/wechseln", "/wissen", "/was-ist-neu",
   // Kontaktformular der Website: Anfrage wird Lead im Vertriebstool; Honeypot, Mindest-Ausfüllzeit, Drosselung je IP
   "/kontakt",
   // SEO-Dateien der Website (src/app/robots.ts, src/app/sitemap.ts, src/app/llms.txt/route.ts)

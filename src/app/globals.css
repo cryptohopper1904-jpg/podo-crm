@@ -407,3 +407,10 @@ html.podo-dragging * {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Website auf dem Smartphone: fester Testknopf unten (src/app/(public)/_content/mobile-trial-bar.tsx) verdeckt weder Fokus noch Sprungziele */
+@media (max-width: 639px) {
+  html:has([data-trial-bar]) {
+    scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}

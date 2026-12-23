@@ -266,7 +266,7 @@ export const ARTICLES: Article[] = [
       { label: "§ 125 SGB V – Verträge mit Leistungserbringern von Heilmitteln", url: G("sgb_5/__125.html") },
       { label: "§ 302 SGB V – Abrechnung der sonstigen Leistungserbringer", url: G("sgb_5/__302.html") },
     ],
-    feature: { href: "/funktionen#verordnungen", label: "Verordnungen in PodoHero" },
+    feature: { href: "/funktionen/verordnungen", label: "Verordnungen in PodoHero" },
     legal: true,
   },
   {
@@ -333,7 +333,7 @@ export const ARTICLES: Article[] = [
       {
         heading: "So unterstützt PodoHero",
         links: [
-          { href: "/funktionen#praxis", label: "Hygiene und Gerätebuch in PodoHero" },
+          { href: "/funktionen/hygiene", label: "Hygiene und Gerätebuch in PodoHero" },
           { href: "/wissen/hausbesuche-und-pflegeheime-organisieren", label: "Hausbesuche und Pflegeheime organisieren" },
         ],
         paragraphs: [
@@ -347,7 +347,7 @@ export const ARTICLES: Article[] = [
       { label: "RKI (edoc) – KRINKO/BfArM: Anforderungen an die Hygiene bei der Aufbereitung von Medizinprodukten (2012)", url: "https://edoc.rki.de/handle/176904/12400" },
       { label: "BAuA – TRBA 250", url: "https://www.baua.de/DE/Angebote/Regelwerk/TRBA/TRBA-250" },
     ],
-    feature: { href: "/funktionen#praxis", label: "Hygiene & Gerätebuch in PodoHero" },
+    feature: { href: "/funktionen/hygiene", label: "Hygiene & Gerätebuch in PodoHero" },
     legal: true,
   },
   {
@@ -416,7 +416,7 @@ export const ARTICLES: Article[] = [
       { label: "§ 125 SGB V – Verträge mit Leistungserbringern von Heilmitteln", url: G("sgb_5/__125.html") },
       { label: "§ 31 UStDV – Angaben in der Rechnung (Leistungszeitraum)", url: G("ustdv_1980/__31.html") },
     ],
-    feature: { href: "/funktionen#praxis", label: "Pflegeheime & Touren in PodoHero" },
+    feature: { href: "/funktionen/mobile-podologie", label: "Pflegeheime & Touren in PodoHero" },
     legal: true,
   },
 ];

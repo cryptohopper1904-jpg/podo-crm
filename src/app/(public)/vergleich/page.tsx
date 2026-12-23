@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { ArrowRight, Check, Footprints } from "lucide-react";
-import { Badge, LinkButton } from "@/components/ui";
+import { ArrowRight, Check } from "lucide-react";
+import { LinkButton } from "@/components/ui";
 import { COMPARISON_STAND, COMPETITORS, PODO } from "../_content/competitors";
 import { Breadcrumbs, FaqList } from "../_content/faq-list";
 import { breadcrumbLd, faqLd, JsonLd } from "../_content/json-ld";
+import { DemoDataNote, ScreenshotFrame } from "../_content/screenshot-frame";
+import { SHOTS } from "../_content/screenshots";
 import { pageMeta } from "../_content/site";
 import { TrialButton, TrialText } from "../_content/trial-cta";
 
@@ -38,15 +40,31 @@ export default function ComparisonHub() {
       <JsonLd data={[breadcrumbLd(trail), faqLd(FAQ)]} />
       <Breadcrumbs trail={trail} />
       <header className="mt-6 max-w-3xl">
-        <Badge tone="primary"><Footprints size={14} aria-hidden className="mr-1" /> Gebaut nur für Podologie</Badge>
-        <h1 className="mt-4 font-display text-4xl font-bold tracking-tight sm:text-5xl">Podologie-Software im Vergleich</h1>
+        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Podologie-Software im Vergleich</h1>
         <p className="mt-4 text-lg text-muted">
           Welche Praxissoftware passt zu Ihrer Podologie-Praxis? Hier finden Sie sachliche Gegenüberstellungen – mit Quellen von den
           Herstellerwebsites und Stand {COMPARISON_STAND}. Angaben ohne Gewähr.
         </p>
       </header>
 
-      <section aria-labelledby="anbieter" className="mt-10">
+      <section aria-labelledby="podo-kurz" className="mt-10 grid grid-cols-1 items-start gap-8 lg:grid-cols-[1.2fr_1fr] lg:gap-12">
+        <div>
+          <h2 id="podo-kurz" className="font-display text-2xl font-semibold">PodoHero auf einen Blick</h2>
+          <ul className="mt-4 flex flex-col gap-3">
+            {[PODO.audience, PODO.footDoc, PODO.booking, PODO.invoices, PODO.hygiene, PODO.carehome, PODO.gkv, PODO.hosting].map((t) => (
+              <li key={t} className="flex gap-2.5 text-[15px]">
+                <Check size={18} aria-hidden className="mt-0.5 shrink-0 text-primary" /> <span>{t.charAt(0).toUpperCase() + t.slice(1)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <ScreenshotFrame shot={SHOTS.fussschema} sizes="(min-width: 1024px) 480px, 100vw" />
+          <DemoDataNote className="mt-2" />
+        </div>
+      </section>
+
+      <section aria-labelledby="anbieter" className="mt-12">
         <h2 id="anbieter" className="font-display text-2xl font-semibold">PodoHero im Vergleich mit …</h2>
         <ul className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
           {COMPETITORS.map((c) => (
@@ -58,17 +76,6 @@ export default function ComparisonHub() {
                   Zum Vergleich <ArrowRight size={16} aria-hidden />
                 </span>
               </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="podo-kurz" className="mt-12 rounded-[var(--radius-card)] border border-border bg-surface p-6">
-        <h2 id="podo-kurz" className="font-display text-2xl font-semibold">PodoHero auf einen Blick</h2>
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {[PODO.audience, PODO.footDoc, PODO.booking, PODO.invoices, PODO.hygiene, PODO.carehome, PODO.gkv, PODO.hosting].map((t) => (
-            <li key={t} className="flex gap-2.5 text-[15px]">
-              <Check size={18} aria-hidden className="mt-0.5 shrink-0 text-primary" /> <span>{t.charAt(0).toUpperCase() + t.slice(1)}</span>
             </li>
           ))}
         </ul>
@@ -99,7 +106,7 @@ export default function ComparisonHub() {
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <TrialButton variant="accent" className="h-12 px-6 text-base" label="Kostenlos testen" />
+          <TrialButton variant="accent" className="h-12 px-6 text-base" />
           <LinkButton href="/wechseln" variant="secondary" className="h-12 px-6 text-base">Wechsel planen</LinkButton>
         </div>
       </section>
