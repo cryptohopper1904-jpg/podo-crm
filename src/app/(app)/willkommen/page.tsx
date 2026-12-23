@@ -7,13 +7,22 @@ import { db } from "@/db";
 import { organizations } from "@/db/schema";
 import { denyAccess, requireAuth } from "@/lib/auth/session";
 import { STATES } from "@/lib/holidays";
-import { currentStep, ONBOARDING_STEPS, stepBySlug, type OnboardingProgress } from "@/lib/onboarding";
+import { currentStep, nextStep, ONBOARDING_STEPS, stepBySlug, type OnboardingKey, type OnboardingProgress } from "@/lib/onboarding";
+import { OpeningHoursEditor } from "@/components/opening-hours-editor";
+import { DEFAULT_WEEK, storedPracticeHours } from "@/lib/opening-hours";
+import { NEW_PRACTICE_VIEW_LEVEL, VIEW_LEVEL_HINTS, VIEW_LEVEL_LABELS, VIEW_LEVELS } from "@/lib/view-level";
+import { currentViewLevel } from "@/server/view-level";
 import { SERVICE_TEMPLATES } from "@/lib/service-templates";
 import { isPrivateOnly, privateOnlyNote } from "@/lib/features";
 import { inviteMemberAction } from "../einstellungen/actions";
-import { applyServiceTemplateAction, completeStepAction, savePracticeStepAction } from "./actions";
+import { applyServiceTemplateAction, completeStepAction, saveHoursStepAction, savePracticeStepAction, saveViewStepAction } from "./actions";
 
 export const metadata = { title: "Willkommen" };
+
+/** „Später“: Schritt offen lassen und zum nächsten gehen (er bleibt auf „Heute“ in der Einrichtungskarte stehen) */
+function SkipButton({ step }: { step: OnboardingKey }) {
+  return <LinkButton variant="ghost" href={`/willkommen?schritt=${nextStep(step).slug}`} className="mt-2">Später</LinkButton>;
+}
 
 function NextButton({ step, label = "Weiter" }: { step: string; label?: string }) {
   return (
@@ -32,18 +41,19 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
   const progress = (org.onboarding ?? {}) as OnboardingProgress;
   const step = stepBySlug(schritt) ?? currentStep(progress);
   const privateOnly = isPrivateOnly(org);
+  const level = await currentViewLevel();
 
   return (
     <div className="max-w-4xl">
       <h1 className="font-display text-3xl font-semibold">Willkommen bei PodoHero</h1>
-      <p className="mt-1 text-muted">In wenigen Schritten ist {org.name} startklar. Du kannst jeden Schritt überspringen und später in den Einstellungen nachholen.</p>
+      <p className="mt-1 text-muted">In wenigen Schritten ist {org.name} startklar. Was du jetzt nicht brauchst, holst du später in den Einstellungen nach.</p>
       <ol aria-label="Schritte" className="my-6 flex flex-wrap gap-2">
         {ONBOARDING_STEPS.map((s, i) => (
           <li key={s.key}>
             <Link
               href={`/willkommen?schritt=${s.slug}`}
               aria-current={s.key === step.key ? "step" : undefined}
-              className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ${s.key === step.key ? "bg-primary text-on-primary" : progress[s.key] ? "bg-primary-soft text-primary-soft-text" : "bg-surface-2 text-muted"}`}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-semibold ${s.key === step.key ? "bg-primary text-on-primary" : progress[s.key] ? "bg-primary-soft text-primary-soft-text" : "bg-surface-2 text-muted"}`}
             >
               <span aria-hidden>{progress[s.key] && s.key !== step.key ? "✓" : i + 1}</span> {s.label}
             </Link>
@@ -52,7 +62,41 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
       </ol>
 
       <Card>
-        {step.key === "practice" ? (
+        {step.key === "view" ? (
+          <>
+            <h2 className="mb-2 font-display text-xl font-semibold">Wie viel möchtest du sehen?</h2>
+            <p className="mb-4 text-sm text-muted">
+              Legt fest, wie viele Bereiche im Menü und auf der Startseite erscheinen. Gilt nur für dein Konto und lässt sich jederzeit unter
+              Einstellungen → Ansicht ändern. Ausgeblendete Bereiche bleiben über „Mehr“ erreichbar.
+            </p>
+            <ActionForm action={saveViewStepAction} submit="Speichern und weiter">
+              <fieldset className="flex flex-col gap-2">
+                <legend className="sr-only">Ansicht wählen</legend>
+                {VIEW_LEVELS.map((l) => (
+                  <label key={l} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-strong p-3 hover:bg-surface-2 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
+                    <input type="radio" name="level" value={l} defaultChecked={l === level} className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]" />
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-semibold">{VIEW_LEVEL_LABELS[l]}{l === NEW_PRACTICE_VIEW_LEVEL ? " (empfohlen für den Start)" : ""}</span>
+                      <span className="block text-sm text-muted">{VIEW_LEVEL_HINTS[l]}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            </ActionForm>
+          </>
+        ) : step.key === "hours" ? (
+          <>
+            <h2 className="mb-2 font-display text-xl font-semibold">Öffnungszeiten</h2>
+            <p className="mb-4 text-sm text-muted">
+              Wann ist die Praxis geöffnet? Danach richten sich freie Termine in der Online-Buchung und bei „Freien Termin finden“. Eigene Arbeitszeiten je
+              Person stellst du später unter Team ein.
+            </p>
+            <ActionForm action={saveHoursStepAction} submit="Speichern und weiter">
+              <OpeningHoursEditor name="hours" initial={storedPracticeHours(org.settings ?? {}) ?? DEFAULT_WEEK} />
+            </ActionForm>
+            <SkipButton step="hours" />
+          </>
+        ) : step.key === "practice" ? (
           <>
             <h2 className="mb-4 font-display text-xl font-semibold">Praxisdaten</h2>
             <p className="mb-4 text-sm text-muted">Erscheinen auf Rechnungen und Quittungen.</p>
@@ -126,14 +170,16 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
             <h2 className="mb-4 font-display text-xl font-semibold">Daten importieren</h2>
             <p className="text-sm text-muted">Patient:innen, Leistungen, Gutscheine und Rechnungen aus der Excel-Vorlage oder einer CSV-Datei übernehmen – mit Vorschau und Prüfbericht, bevor etwas gespeichert wird.</p>
             <LinkButton href="/einstellungen/import" variant="secondary" className="mt-4">Zum Import</LinkButton>
-            <NextButton step="import" label="Erledigt / überspringen" />
+            <NextButton step="import" label="Erledigt – weiter" />
+            <SkipButton step="import" />
           </>
         ) : step.key === "integrations" ? (
           <>
             <h2 className="mb-4 font-display text-xl font-semibold">Schnittstellen</h2>
             <p className="text-sm text-muted">lexoffice, SumUp, Doctolib, E-Mail, SMS und mehr. Alle Schnittstellen starten im Testmodus – es geht nichts nach außen, bis du sie verbindest.</p>
             <LinkButton href="/einstellungen/schnittstellen" variant="secondary" className="mt-4">Zu den Schnittstellen</LinkButton>
-            <NextButton step="integrations" label="Erledigt / überspringen" />
+            <NextButton step="integrations" label="Erledigt – weiter" />
+            <SkipButton step="integrations" />
           </>
         ) : (
           <>

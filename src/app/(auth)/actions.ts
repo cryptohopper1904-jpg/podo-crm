@@ -1,5 +1,6 @@
 "use server";
 
+import { NEW_PRACTICE_VIEW_LEVEL } from "@/lib/view-level";
 import { redirect } from "next/navigation";
 import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -235,7 +236,8 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
       .returning();
     const [user] = await tx
       .insert(users)
-      .values({ email: d.email, name: d.name, passwordHash, isPlatformAdmin: n === 0 })
+      // neue Praxen starten mit der Ansicht „Einfach“ (UX H-01); bestehende Konten bleiben unberührt
+      .values({ email: d.email, name: d.name, passwordHash, isPlatformAdmin: n === 0, prefs: { view: NEW_PRACTICE_VIEW_LEVEL } })
       .returning();
     if (n > 0) {
       await tx.update(organizations).set({ settings: { legalAcceptance: legalAcceptance(user.id) } }).where(eq(organizations.id, org.id));

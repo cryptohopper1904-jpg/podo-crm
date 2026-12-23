@@ -23,7 +23,18 @@ import { changeAppointmentStatus, offerAfterCancel, UNDO_GRACE_MS, type StatusRe
 import { durationFromServices } from "@/lib/appointment-duration";
 import { feature } from "@/lib/features";
 
-export type ApptFormState = { error?: string; conflict?: boolean } | undefined;
+/** `fieldErrors`: Meldung je Feldname – das Formular zeigt sie am Feld (aria-invalid, aria-describedby), zusätzlich zur Sammelmeldung */
+export type ApptFormState = { error?: string; conflict?: boolean; fieldErrors?: Record<string, string> } | undefined;
+
+/** erste Meldung je Feld aus den zod-Fehlern */
+function fieldErrorsOf(issues: readonly { path: PropertyKey[]; message: string }[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const i of issues) {
+    const k = typeof i.path[0] === "string" ? i.path[0] : null;
+    if (k && !(k in out)) out[k] = i.message;
+  }
+  return out;
+}
 
 // Meldungen auf Deutsch: das Formular prüft nicht im Browser (noValidate – dessen Blasen sind in der Systemsprache,
 // verschwinden wieder und erscheinen auf dem Handy oft außerhalb des Sichtfelds), sondern hier.
@@ -50,9 +61,12 @@ async function createFromForm(form: FormData): Promise<{ ok: false; state: NonNu
   const fail = (state: NonNullable<ApptFormState>) => ({ ok: false as const, state });
   const serviceIds = form.getAll("serviceId").map(String).filter(Boolean);
   const parsed = schema.safeParse(Object.fromEntries([...form.entries()].filter(([k, v]) => v !== "" && k !== "serviceId")));
-  if (!parsed.success) return fail({ error: parsed.error.issues[0]?.message });
+  if (!parsed.success) return fail({ error: parsed.error.issues[0]?.message, fieldErrors: fieldErrorsOf(parsed.error.issues) });
   const d = parsed.data;
-  if (!d.patientId && !d.title) return fail({ error: "Bitte eine Patient:in wählen (Termin ohne Patient:in: unter „Weitere Optionen“ einen Titel angeben)." });
+  if (!d.patientId && !d.title) {
+    const error = "Bitte eine Patient:in wählen (Termin ohne Patient:in: unter „Weitere Optionen“ einen Titel angeben).";
+    return fail({ error, fieldErrors: { patientId: "Bitte eine Patient:in wählen." } });
+  }
 
   const svc = serviceIds.length
     ? await withOrg(org, (tx) => tx.select().from(services).where(and(eq(services.organizationId, org), inArray(services.id, serviceIds), eq(services.active, true))))
@@ -69,7 +83,7 @@ async function createFromForm(form: FormData): Promise<{ ok: false; state: NonNu
 
   // Ohne Auswahl: eigene Spalte – nur wer selbst einen Kalender hat (Empfang/Azubis müssen eine Behandler:in wählen)
   const therapistId = d.therapistId ?? (hasOwnCalendar(auth.role) ? auth.user.id : null);
-  if (!therapistId) return fail({ error: "Bitte eine Behandler:in wählen." });
+  if (!therapistId) return fail({ error: "Bitte eine Behandler:in wählen.", fieldErrors: { therapistId: "Bitte eine Behandler:in wählen." } });
   const res = await createInternalAppointments(org, {
     patientId: d.patientId ?? null,
     therapistId,

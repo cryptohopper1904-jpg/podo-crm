@@ -16,11 +16,12 @@ export async function OnboardingCard({ auth }: { auth: AuthContext }) {
   return (
     <Card className="mb-6">
       <CardTitle action={<span className="text-sm font-semibold text-muted">{onboardingPercent(p)} %</span>}>Praxis einrichten</CardTitle>
-      <ul className="mb-4 grid gap-1.5 text-sm sm:grid-cols-2 lg:grid-cols-5">
+      <ul className="mb-4 grid grid-cols-1 gap-x-4 text-sm min-[420px]:grid-cols-2 lg:grid-cols-4">
         {ONBOARDING_STEPS.filter((s) => s.key !== "done").map((s) => (
           <li key={s.key}>
-            <Link href={`/willkommen?schritt=${s.slug}`} className={p[s.key] ? "text-muted line-through" : "font-semibold"}>
+            <Link href={`/willkommen?schritt=${s.slug}`} className={`inline-flex min-h-11 items-center ${p[s.key] ? "text-muted line-through" : "font-semibold"}`}>
               <span aria-hidden>{p[s.key] ? "✓ " : "○ "}</span>{s.label}
+              <span className="sr-only">{p[s.key] ? " (erledigt)" : " (offen)"}</span>
             </Link>
           </li>
         ))}
