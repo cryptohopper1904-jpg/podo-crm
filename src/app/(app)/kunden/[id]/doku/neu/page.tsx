@@ -7,6 +7,7 @@ import { requireAuth } from "@/lib/auth/session";
 import { feature } from "@/lib/features";
 import { fullName } from "@/lib/format";
 import { bookablePrescriptions } from "@/server/prescriptions";
+import { canEditSnippets, listDocSnippets } from "@/server/doc-snippets";
 import { DokuForm } from "../doku-form";
 import { BackLink, pageTitleCls } from "@/components/ui";
 
@@ -31,6 +32,7 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
     return { p, svc, brace, voiceEnabled: !!voice && voice.status !== "disconnected", vos, defaultVo: appt?.prescriptionId ?? null };
   });
   if (!data) notFound();
+  const snippets = await listDocSnippets(auth);
   return (
     <div className="mx-auto max-w-4xl">
       <header className="mb-6">
@@ -47,6 +49,8 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
         prescriptions={data.vos}
         defaultPrescriptionId={data.defaultVo}
         patientName={[data.p.firstName, data.p.lastName].filter(Boolean).join(" ")}
+        snippets={snippets}
+        canEditSnippets={canEditSnippets(auth) && !auth.readOnly}
       />
     </div>
   );

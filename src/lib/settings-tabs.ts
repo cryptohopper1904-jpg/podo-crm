@@ -23,6 +23,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { href: "oeffnungszeiten", label: "Öffnungszeiten", perm: "settings.manage" },
       { href: "team", label: "Team & Rollen", perm: "users.manage" },
       { href: "leistungen", label: "Leistungen", perm: "settings.manage" },
+      { href: "textbausteine", label: "Textbausteine", perm: "medical.write" },
       { href: "erinnerungen", label: "Erinnerungen", perm: "settings.manage" },
       { href: "fahrten", label: "Fahrten & Startorte", perm: "settings.manage" },
       { href: "website", label: "Website", perm: "settings.manage" },
