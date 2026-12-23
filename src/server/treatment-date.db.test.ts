@@ -100,18 +100,29 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     }
   });
 
-  it("Behandlungstag weicht vom Termin ab: Doku ohne Terminbezug (der Termin war an einem anderen Tag)", async () => {
+  it("Behandlungstag weicht vom Termin ab: Termin bleibt verknüpft und gilt als erledigt, Behandlungstag bleibt die Eingabe", async () => {
     const p = await f.patient(org);
     const a = await appt(p, berlinToUtc(berlinDay(-3), "10:00"));
     const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-1) });
-    expect((await row(rec.id)).appointment_id).toBeNull();
-    expect(await apptStatus(a)).toBe("planned");
+    expect(rec.appointmentNotLinked).toBeNull();
+    const r = await row(rec.id);
+    expect(r.appointment_id).toBe(a);
+    expect(berlinDateIso(r.treated_at)).toBe(berlinDay(-1));
+    expect(await apptStatus(a)).toBe("done");
+  });
+
+  it("Termin älter als 14 Tage: verknüpfbar, der Behandlungstag selbst bleibt auf 14 Tage begrenzt", async () => {
+    const p = await f.patient(org);
+    const a = await appt(p, berlinToUtc(berlinDay(-20), "10:00"));
+    await expect(save({ patientId: p, appointmentId: a })).rejects.toThrow(/mehr als 14 Tage zurück/);
+    const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-14) });
+    expect((await row(rec.id)).appointment_id).toBe(a);
   });
 
   // ───────────── Terminbezug und Abrechnung (Doppelabrechnung) ─────────────
 
   const service = () => ({ organization: { id: org, name: "T", smallBusiness: false }, user: { id: user, name: "Test" }, can: () => true }) as never;
-  const receipt = (patient: string, ref: { appointmentId?: string; treatmentRecordId?: string }) =>
+  const receipt = (patient: string, ref: { appointmentId?: string; treatmentRecordId?: string }, extra: { duplicateAck?: string } = {}) =>
     invoices.createInvoice(service(), {
       kind: "receipt",
       patientId: patient,
@@ -122,32 +133,59 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
       notes: null,
       lines: [{ serviceId: null, treatmentRecordId: ref.treatmentRecordId ?? null, appointmentId: ref.appointmentId ?? null, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 4500, vatRate: 0 }],
       payments: [{ method: "cash", amountCents: 4500, voucherCode: null, externalRef: null }],
+      ...extra,
     });
   const recordCount = async (p: string) => (await f.asOrg(org, (c) => c.query("select count(*)::int as n from treatment_records where patient_id = $1", [p]))).rows[0].n as number;
 
-  it("abgerechneter Termin, Doku mit anderem Tag: abgelehnt – sonst ließe sich die Behandlung zweimal abrechnen", async () => {
+  it("Reihenfolge Termin → Quittung → Doku mit anderem Tag → zweite Quittung: gesperrt", async () => {
     const p = await f.patient(org);
     const a = await appt(p, berlinToUtc(berlinDay(-3), "10:00"), "done");
     await receipt(p, { appointmentId: a });
-    const billedTwice = async () => {
-      const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-1) });
-      await receipt(p, { treatmentRecordId: rec.id });
-    };
-    await expect(billedTwice()).rejects.toThrow(/Termin vom .* ist bereits abgerechnet oder angezahlt/);
-    expect(await recordCount(p)).toBe(0);
-    // mit dem Tag des Termins: verknüpft, die Abrechnungssperre greift
-    const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-3) });
+    const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-1) });
     expect((await row(rec.id)).appointment_id).toBe(a);
     await expect(receipt(p, { treatmentRecordId: rec.id })).rejects.toThrow(/wurde bereits die Quittung/);
   });
 
-  it("angezahlter Termin, Doku mit anderem Tag: abgelehnt", async () => {
+  it("Reihenfolge Doku mit anderem Tag → Quittung → zweite Quittung aus dem Termin: gesperrt (und umgekehrt)", async () => {
+    for (const first of ["record", "appointment"] as const) {
+      const p = await f.patient(org);
+      const a = await appt(p, berlinToUtc(berlinDay(-3), "10:00"));
+      const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-4) });
+      const refs = [{ treatmentRecordId: rec.id }, { appointmentId: a }];
+      if (first === "appointment") refs.reverse();
+      const q = await receipt(p, refs[0]);
+      await expect(receipt(p, refs[1])).rejects.toThrow(new RegExp(`wurde bereits die Quittung ${q.number}`));
+    }
+  });
+
+  it("Leistungsdatum des Belegs = Behandlungstag, nicht der Zeitraum bis zum Termin", async () => {
+    for (const refs of [(r: string, a: string) => ({ treatmentRecordId: r, appointmentId: a }), (_: string, a: string) => ({ appointmentId: a })]) {
+      const p = await f.patient(org);
+      const a = await appt(p, berlinToUtc(berlinDay(-3), "10:00"));
+      const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-4) });
+      const q = await receipt(p, refs(rec.id, a));
+      const [inv] = (await f.asOrg(org, (c) => c.query("select service_date::text, service_date_to::text from invoices where id = $1", [q.id]))).rows;
+      expect(inv).toEqual({ service_date: berlinDay(-4), service_date_to: null });
+    }
+  });
+
+  it("angezahlter Termin, Doku mit anderem Tag: verknüpft – Quittung nur nach Anrechnung", async () => {
     const p = await f.patient(org);
     const a = await appt(p, berlinToUtc(berlinDay(3), "10:00"));
     await invoices.createDeposit(service(), { patientId: p, appointmentId: a, treatmentRecordId: null, description: "Anzahlung", amountCents: 4500, vatRate: 0, method: "cash", notes: null });
     const start = berlinToUtc(berlinDay(-3), "10:00");
     await f.asOrg(org, (c) => c.query("update appointments set starts_at = $2, ends_at = $3 where id = $1", [a, start, new Date(start.getTime() + 30 * 60_000)]));
-    await expect(save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-1) })).rejects.toThrow(/abgerechnet oder angezahlt/);
+    const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-1) });
+    await expect(receipt(p, { treatmentRecordId: rec.id })).rejects.toThrow(/Anzahlung/);
+  });
+
+  it("abgesagter, aber abgerechneter Termin lässt sich nicht verknüpfen: weiter abgelehnt", async () => {
+    const p = await f.patient(org);
+    const a = await appt(p, berlinToUtc(berlinDay(-3), "10:00"), "done");
+    await receipt(p, { appointmentId: a });
+    await f.asOrg(org, (c) => c.query("update appointments set status = 'cancelled' where id = $1", [a]));
+    await expect(save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-1) })).rejects.toThrow(/Termin vom .* ist bereits abgerechnet oder angezahlt/);
+    expect(await recordCount(p)).toBe(0);
   });
 
   it("Doku ohne Terminangabe am Tag eines abgerechneten Termins: wird verknüpft, die Abrechnungssperre greift", async () => {
@@ -165,25 +203,66 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect((await row(second.id)).appointment_id).toBeNull();
   });
 
-  it("ausdrücklich „ohne Termin“ am Tag eines abgerechneten Termins: abgelehnt mit Hinweis", async () => {
-    const p = await f.patient(org);
-    const a = await appt(p, berlinToUtc(berlinDay(-2), "10:00"), "done");
-    await receipt(p, { appointmentId: a });
-    await expect(save({ patientId: p, treatedOn: berlinDay(-2), withoutAppointment: true })).rejects.toThrow(/bereits abgerechnet oder angezahlt.*Termin auswählen/);
-    // nicht abgerechnet: „ohne Termin“ ist erlaubt
-    const q = await f.patient(org);
-    await appt(q, berlinToUtc(berlinDay(-2), "10:00"));
-    const rec = await save({ patientId: q, treatedOn: berlinDay(-2), withoutAppointment: true });
-    expect((await row(rec.id)).appointment_id).toBeNull();
+  it("„ohne Termin“ am Tag eines Termins: der zweite Beleg nur nach Bestätigung – in beiden Reihenfolgen", async () => {
+    for (const first of ["record", "appointment"] as const) {
+      const p = await f.patient(org);
+      const a = await appt(p, berlinToUtc(berlinDay(-2), "10:00"), "done");
+      let rec: { id: string };
+      let q: { id: string; number: string | null };
+      if (first === "appointment") {
+        q = await receipt(p, { appointmentId: a });
+        rec = await save({ patientId: p, treatedOn: berlinDay(-2), withoutAppointment: true });
+      } else {
+        rec = await save({ patientId: p, treatedOn: berlinDay(-2), withoutAppointment: true });
+        q = await receipt(p, { treatmentRecordId: rec.id });
+      }
+      expect((await row(rec.id)).appointment_id).toBeNull();
+      const ref = first === "appointment" ? { treatmentRecordId: rec.id } : { appointmentId: a };
+      const err = await receipt(p, ref).catch((e) => e);
+      expect(err).toBeInstanceOf(invoices.DuplicateInvoiceError);
+      expect(err.message).toMatch(new RegExp(`am ${berlinDay(-2).split("-").reverse().join("\\.")} .*bereits.*Quittung ${q.number}`));
+      expect(err.duplicate).toEqual({ id: q.id, number: q.number });
+      // eine zweite echte Behandlung am selben Tag bleibt möglich
+      expect((await receipt(p, ref, { duplicateAck: q.id })).duplicateOf).toEqual({ id: q.id, number: q.number });
+    }
   });
 
-  it("nicht abgerechneter Termin an einem anderen Tag: gespeichert, die fehlende Verknüpfung wird gemeldet", async () => {
+  it("Pflegeheim-Liste (Doku ohne Terminangabe), offener Termin am selben Tag: zweiter Beleg nur nach Bestätigung", async () => {
     const p = await f.patient(org);
-    const start = berlinToUtc(berlinDay(-3), "10:00");
-    const a = await appt(p, start);
-    const rec = await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-1) });
-    expect(rec.appointmentNotLinked).toEqual({ id: a, startsAt: start });
-    expect((await save({ patientId: p, appointmentId: a, treatedOn: berlinDay(-3) })).appointmentNotLinked).toBeNull();
+    const a = await appt(p, berlinToUtc(berlinDay(0), "00:05"));
+    const { createTreatmentRecord } = await import("./records");
+    // wie quickRecordAction in pflegeheime/actions.ts: kein Termin, kein Behandlungsdatum
+    const rec = await createTreatmentRecord(service(), { patientId: p, prescriptionId: null, servicesText: "Fußpflege", findings: null, structured: { mode: "care_home" } }, { mode: "care_home" }, null);
+    if ("error" in rec) throw new Error(rec.error);
+    expect((await row(rec.id)).appointment_id).toBeNull();
+    const q = await receipt(p, { treatmentRecordId: rec.id });
+    await expect(receipt(p, { appointmentId: a })).rejects.toMatchObject({ name: "Error", duplicate: { id: q.id } });
+    await expect(receipt(p, { appointmentId: a }, { duplicateAck: q.id })).resolves.toMatchObject({ status: "paid" });
+  });
+
+  it("mehrere Belege am selben Tag: jeder wird einzeln bestätigt", async () => {
+    const p = await f.patient(org);
+    const recs = [];
+    for (let i = 0; i < 3; i++) recs.push(await save({ patientId: p, treatedOn: berlinDay(-2), withoutAppointment: true }));
+    const q1 = await receipt(p, { treatmentRecordId: recs[0].id });
+    const q2 = await receipt(p, { treatmentRecordId: recs[1].id }, { duplicateAck: q1.id });
+    await expect(receipt(p, { treatmentRecordId: recs[2].id }, { duplicateAck: q1.id })).rejects.toMatchObject({ duplicate: { id: q2.id } });
+    await expect(receipt(p, { treatmentRecordId: recs[2].id }, { duplicateAck: `${q1.id},${q2.id}` })).resolves.toMatchObject({ status: "paid" });
+  });
+
+  it("zwei Termine am selben Tag mit eigener Doku, anderer Tag oder stornierter Beleg: keine Rückfrage", async () => {
+    const p = await f.patient(org);
+    const a = await appt(p, berlinToUtc(berlinDay(-2), "10:00"));
+    const b = await appt(p, berlinToUtc(berlinDay(-2), "15:00"));
+    const ra = await save({ patientId: p, appointmentId: a });
+    const rb = await save({ patientId: p, appointmentId: b });
+    await receipt(p, { treatmentRecordId: ra.id });
+    await expect(receipt(p, { treatmentRecordId: rb.id })).resolves.toMatchObject({ status: "paid" });
+    const other = await save({ patientId: p, treatedOn: berlinDay(-1) });
+    const q = await receipt(p, { treatmentRecordId: other.id });
+    await invoices.cancelInvoice(service(), q.id, "Testfall: falsch erfasst");
+    const again = await save({ patientId: p, treatedOn: berlinDay(-1) });
+    await expect(receipt(p, { treatmentRecordId: again.id })).resolves.toMatchObject({ status: "paid" });
   });
 
   it("Termine für das Formular: nur verknüpfbare, noch nicht dokumentierte der letzten 14 Tage, mit Abrechnungsstand", async () => {
@@ -231,7 +310,7 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
   it("Audit record.create: Behandlungstag, Nachtrag und „Termin nicht verknüpft“", async () => {
     const { audit } = await import("@/lib/audit");
     const p = await f.patient(org);
-    const a = await appt(p, berlinToUtc(berlinDay(-3), "10:00"));
+    const a = await appt(p, berlinToUtc(berlinDay(-3), "10:00"), "no_show");
     const auth = { organization: { id: org, name: "T" }, user: { id: user, name: "Test" }, role: "owner", can: () => true } as never;
     vi.mocked(audit).mockClear();
     await records.createTreatmentRecord(auth, { patientId: p, appointmentId: a, treatedOn: berlinDay(-1), findings: "o. B.", servicesText: "x" });
@@ -307,6 +386,86 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
       expect(bookableOn(list[0], "2026-12-21", "2026-12-21")).toBeNull();
       expect(bookableOn(list[0], "2026-11-19", "2026-12-21")).toBeNull();
     });
+  });
+
+  // ───────────── Monats- und Jahresgrenze (feste Daten) ─────────────
+
+  describe("Termin am 02.01.2027, Behandlung am 30.12.2026, erfasst am 04.01.2027", () => {
+    beforeAll(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-04T09:00:00Z") });
+    });
+    afterAll(() => {
+      vi.useRealTimers();
+    });
+
+    it("Sammelrechnung schlägt genau eine Leistung vor (2026), Auswertung zählt eine Behandlung (Dezember), Folgetermin ab 30.12.", async () => {
+      const billing = await import("./appointment-billing");
+      const { financeOverview } = await import("./finance");
+      const { followUpProposal } = await import("./follow-up-proposal");
+      const own = await f.org();
+      const u = await f.user(own);
+      const auth = { organization: { id: own, name: "T", smallBusiness: false, state: "BE", settings: {} }, user: { id: u, name: "Test" }, role: "owner", can: () => true } as never;
+      const p = await f.patient(own);
+      const start = new Date("2027-01-02T09:00:00Z");
+      const a = await f.asOrg(own, async (c) => (await c.query("insert into appointments (organization_id, patient_id, therapist_id, starts_at, ends_at, status) values ($1,$2,$3,$4,$5,'planned') returning id", [own, p, u, start, new Date(start.getTime() + 1800_000)])).rows[0].id as string);
+      const rec = await dbm.withOrg(own, (tx) => records.insertTreatmentRecord(tx, { org: own, userId: u, role: "owner" }, { patientId: p, appointmentId: a, treatedOn: "2026-12-30", findings: "o. B.", servicesText: "x" }));
+      const y26 = await billing.patientYearSuggestion(auth, p, 2026);
+      const y27 = await billing.patientYearSuggestion(auth, p, 2027);
+      expect(y26).toMatchObject({ items: 1, lines: [{ treatmentRecordId: rec.id, appointmentId: a, description: expect.stringMatching(/^30\.12\.2026/) }] });
+      expect(y27).toMatchObject({ items: 0, lines: [] });
+      // Status und Auswertung: eine Behandlung, im Dezember
+      expect((await f.asOrg(own, (c) => c.query("select status from appointments where id = $1", [a]))).rows[0].status).toBe("done");
+      const count = async (year: number) => (await financeOverview(auth, year)).treatmentMonths;
+      expect((await count(2026))[11]).toBe(1);
+      expect((await count(2027)).reduce((s, n) => s + n, 0)).toBe(0);
+      // Folgetermin: Intervall ab dem Behandlungstag, Uhrzeit und Behandler:in vom Termin
+      const next = await followUpProposal(auth, p, rec.id);
+      expect(next).toMatchObject({ therapistId: u, time: "10:00", suggestion: { date: "2027-02-10" } });
+      // nach dem Quittieren: nichts mehr offen, in keinem der beiden Jahre
+      const q = await invoices.createInvoice(auth, {
+        kind: "receipt", patientId: p, billingContactId: null, issuedAt: "2027-01-04", dueDays: 14, therapeuticConfirmed: true, notes: null,
+        lines: [{ serviceId: null, treatmentRecordId: rec.id, appointmentId: a, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 4500, vatRate: 0 }],
+        payments: [{ method: "cash", amountCents: 4500, voucherCode: null, externalRef: null }],
+      });
+      expect((await f.asOrg(own, (c) => c.query("select service_date::text as d, service_date_to from invoices where id = $1", [q.id]))).rows[0]).toEqual({ d: "2026-12-30", service_date_to: null });
+      for (const y of [2026, 2027]) expect((await billing.patientYearSuggestion(auth, p, y))?.items).toBe(0);
+    });
+
+    it("Pflegeheim-Sammelrechnung: über den Termin schon quittierte Behandlung wird nicht vorgeschlagen", async () => {
+      const { collectiveSuggestion } = await import("./invoice-delivery");
+      const p = await f.patient(org);
+      const home = await f.asOrg(org, async (c) => {
+        const id = (await c.query("insert into billing_contacts (organization_id, kind, name) values ($1,'care_home','Heim Test') returning id", [org])).rows[0].id as string;
+        await c.query("update patients set care_home_id = $2 where id = $1", [p, id]);
+        return id;
+      });
+      const a = await appt(p, new Date("2027-01-02T09:00:00Z"), "done");
+      await invoices.createInvoice(service(), {
+        kind: "receipt", patientId: p, billingContactId: null, issuedAt: "2027-01-04", dueDays: 14, therapeuticConfirmed: true, notes: null,
+        lines: [{ serviceId: null, treatmentRecordId: null, appointmentId: a, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 4500, vatRate: 0 }],
+        payments: [{ method: "cash", amountCents: 4500, voucherCode: null, externalRef: null }],
+      });
+      await save({ patientId: p, appointmentId: a, treatedOn: "2026-12-30" });
+      expect(await collectiveSuggestion(service(), home, "2026-12")).toMatchObject({ lines: [], skipped: 1 });
+    });
+  });
+
+  it("Verordnung wird beim Speichern gesperrt: gleichzeitig „abrechnungsreif“ gesetzt → keine weitere Einheit, Status bleibt", async () => {
+    const p = await f.patient(org);
+    const id = await vo(p, berlinDay(-2));
+    const c = await f.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('app.org_id', $1, true)", [org]);
+      await c.query("update prescriptions set status = 'billing_ready' where id = $1", [id]);
+      const saving = save({ patientId: p, prescriptionId: id }).then(() => "gespeichert", (e: Error) => e.message);
+      await new Promise((r) => setTimeout(r, 300));
+      await c.query("commit");
+      expect(await saving).toMatch(/keine weitere Einheit/);
+    } finally {
+      c.release();
+    }
+    expect((await f.asOrg(org, (x) => x.query("select status from prescriptions where id = $1", [id]))).rows[0].status).toBe("billing_ready");
   });
 
   it("Termin einer anderen Person bleibt ein Fehler", async () => {

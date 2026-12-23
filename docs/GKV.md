@@ -687,7 +687,10 @@ Erfassungszeit steht getrennt in `created_at` (auch Reihenfolge der Hash-Kette).
   0005), die Unterschrift hängt am Eintrag (Paket B), ein abgeschlossener Abrechnungslauf ist eingefroren (Paket C).
   Ein falsch erfasstes Datum wird per Nachtrag vermerkt; nach der Abrechnung bleibt nur der Korrekturweg aus Paket C.
 - Ein Termin wird nur mit der Doku verknüpft (und „erledigt“), wenn er zur Person gehört, weder abgesagt noch „nicht
-  erschienen“ ist, nicht an einem künftigen Tag liegt und am Behandlungstag stattfand.
+  erschienen“ ist und nicht an einem künftigen Tag liegt. Weicht der Behandlungstag vom Termintag ab, bleibt der Termin
+  verknüpft (sonst wären Termin und Doku einzeln abrechenbar); Leistungsdatum ist immer der Behandlungstag. Nur die
+  ausdrückliche Wahl „ohne Termin“ bzw. eines anderen Termins löst den Bezug. Ist dann für die Person am selben
+  Leistungstag schon ein Beleg ausgestellt, verlangt das Rechnungsformular eine Bestätigung (`same-day-billing.ts`).
 
 ### Offene Fachfragen
 

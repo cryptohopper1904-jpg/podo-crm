@@ -117,13 +117,12 @@ export function DokuForm({
   const today = treatedOn.max;
   const bookable = prescriptions.flatMap((p) => bookableOn(p, treatedOnValue || today, today) ?? []);
   const selectedVo = bookable.find((p) => p.id === prescriptionId);
-  // Terminbezug: Termine am gewählten Tag anbieten; die eigene Wahl gilt nur für den Tag, an dem sie getroffen wurde
+  // Terminbezug: Ursprungstermin bleibt vorbelegt, dazu Termine am gewählten Tag; die eigene Wahl gilt nur für den Tag, an dem sie getroffen wurde
   const [picker, setPicker] = useState<{ day: string; id: string } | null>(null);
-  const choice = appointmentChoice({ treatedOn: treatedOnValue, earliest: treatedOn.min, maxDays: BACKDATE_MAX_DAYS, origin: appointment, open: openAppointments });
-  const chosenAppointment = picker?.day === treatedOnValue ? picker.id : choice.preselected;
-  // ohne gewählten Termin geht der ursprüngliche mit – der Server meldet dann, dass er nicht verknüpft wurde, bzw. lehnt ab.
-  // Wurde er für seinen eigenen Tag ausdrücklich abgewählt, gilt „ohne Termin“.
-  const submittedAppointment = chosenAppointment || (appointment && !choice.options.some((a) => a.id === appointment.id) ? appointment.id : "");
+  const choice = appointmentChoice({ treatedOn: treatedOnValue, earliest: treatedOn.min, maxDays: BACKDATE_MAX_DAYS, origin: appointment, open: openAppointments, picked: picker?.day === treatedOnValue ? picker.id : null });
+  const chosenAppointment = choice.selected;
+  // lässt sich der ursprüngliche Termin nicht verknüpfen (z. B. abgesagt), geht er trotzdem mit: der Server meldet es bzw. lehnt ab
+  const submittedAppointment = chosenAppointment || (appointment && !appointment.linkable ? appointment.id : "");
   // Server-Hinweis gehört zur beim Speichern gewählten VO: nach einem Wechsel der Auswahl verwerfen (bis zum nächsten Speichern)
   const [staleState, setStaleState] = useState<DokuFormState>(undefined);
   // Abweichung laut Seitenstand oder – falls erst beim Speichern erkannt – laut Server (PR #111 C5)

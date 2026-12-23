@@ -262,7 +262,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const p = await f.patient(org, { phoneMobile: "+49 170 7777775" });
     const list = [recallTo(p, "+49 170 7777775")];
     const timeout: MessagingPort = { ...port(), send: async () => Promise.reject(new DOMException("The operation timed out", "TimeoutError")) };
-    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => timeout })).toMatchObject({ sent: 0, failed: 1 });
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => timeout })).toMatchObject({ sent: 0, failed: 0, unclear: 1 });
     const [l] = await mod.reminderLogFor(org);
     expect(l.log).toMatchObject({ status: "unclear", attempts: 1 });
     expect(l.log.detail).toMatch(/nicht wiederholt/);

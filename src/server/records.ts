@@ -39,13 +39,14 @@ export type RecordCtx = { org: string; userId: string; role: Role };
 export type NewTreatment = {
   patientId: string;
   /**
-   * Termin, zu dem die Doku gehört. Verknüpft (und auf „erledigt“ gesetzt) wird er nur, wenn er zur Person gehört,
-   * weder abgesagt noch „nicht erschienen“ ist, nicht an einem künftigen Tag liegt und am Behandlungstag stattfand –
-   * sonst entsteht die Doku ohne Terminbezug (Logik-Review L-9), gemeldet in SavedTreatment.appointmentNotLinked. Ist der
-   * Termin abgerechnet oder angezahlt, wird in diesem Fall nicht gespeichert (sonst ließe sich doppelt abrechnen).
+   * Termin, zu dem die Doku gehört. Verknüpft (und auf „erledigt“ gesetzt) wird er, wenn er zur Person gehört, weder
+   * abgesagt noch „nicht erschienen“ ist und nicht an einem künftigen Tag liegt (Logik-Review L-9) – auch wenn der
+   * Behandlungstag abweicht: Ohne den Bezug wären Termin und Doku einzeln abrechenbar. Lässt er sich nicht verknüpfen,
+   * entsteht die Doku ohne Terminbezug (SavedTreatment.appointmentNotLinked); ist er dabei schon abgerechnet oder
+   * angezahlt, wird nicht gespeichert.
    */
   appointmentId?: string | null;
-  /** Im Formular ausdrücklich „ohne Termin“ gewählt: am Behandlungstag keinen Termin selbst zuordnen (s. invoicedOnDay) */
+  /** Im Formular ausdrücklich „ohne Termin“ gewählt: am Behandlungstag keinen Termin selbst zuordnen. Doppelabrechnung am selben Tag fragt createInvoice ab. */
   withoutAppointment?: boolean;
   prescriptionId?: string | null;
   /**
@@ -87,7 +88,7 @@ export type SavedTreatment = {
   treatedOn: string;
   /** Behandlungstag ≠ Tag der Erfassung */
   backdated: boolean;
-  /** angegebener Termin, der nicht verknüpft wurde (anderer Tag, abgesagt, künftig) – sichtbar melden */
+  /** angegebener Termin, der nicht verknüpft wurde (abgesagt, nicht erschienen, künftig) – sichtbar melden */
   appointmentNotLinked: { id: string; startsAt: Date } | null;
   /** Nachtrag auf eine automatisch abgelaufene Verordnung – sie läuft wieder */
   prescriptionResumed: boolean;
@@ -254,31 +255,35 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
   const resolved = resolveTreatedAt({ treatedOn: input.treatedOn, appointmentStartsAt: appointment?.startsAt, now });
   if ("error" in resolved) throw new RecordInputError(resolved.error);
   let treatedAt = resolved.treatedAt;
-  // fand die Behandlung an einem anderen Tag statt als der Termin, gehört sie nicht zu ihm
-  if (appointment && berlinDateIso(appointment.startsAt) !== resolved.date) appointment = null;
   const appointmentNotLinked = requested && !appointment ? requested : null;
   // Doppelabrechnung verhindern: Belege werden über Doku- oder Termin-ID gefunden (assertNotInvoiced, unbilledItems).
-  // Ginge der Bezug zu einem abgerechneten oder angezahlten Termin verloren, ließe sich die Doku noch einmal abrechnen.
+  // Ginge der Bezug zu einem abgerechneten oder angezahlten Termin (z. B. nachträglich abgesagt) verloren, ließe sich
+  // die Doku noch einmal abrechnen.
   if (appointmentNotLinked && (await invoicedAppointmentIdsInTx(tx, org, [appointmentNotLinked.id], { deposits: true })).size) {
     const day = dateDe(appointmentNotLinked.startsAt);
     throw new RecordInputError(
-      `Der Termin vom ${day} ist bereits abgerechnet oder angezahlt – die Doku muss mit ihm verknüpft bleiben. Bitte als Behandlungsdatum den ${day} wählen oder zuerst den Beleg stornieren. Gehört die Behandlung nicht zu diesem Termin, dokumentiere sie über die Akte ohne diesen Termin.`,
+      `Der Termin vom ${day} ist bereits abgerechnet oder angezahlt – er lässt sich aber nicht mit der Doku verknüpfen (abgesagt, nicht erschienen oder in der Zukunft). Bitte zuerst den Termin berichtigen oder den Beleg stornieren. Gehört die Behandlung nicht zu diesem Termin, dokumentiere sie über die Akte ohne diesen Termin.`,
     );
   }
-  // Keine Terminangabe: gibt es am Behandlungstag einen abgerechneten Termin ohne Doku, gehört die Behandlung zu ihm
-  if (!appointment) {
+  // Keine Terminangabe: gibt es am Behandlungstag einen abgerechneten Termin ohne Doku, gehört die Behandlung zu ihm –
+  // außer im Formular wurde ausdrücklich „ohne Termin“ gewählt (dann fragt createInvoice vor dem zweiten Beleg nach)
+  if (!appointment && !input.withoutAppointment) {
     const sameDay = await linkableAppointments(tx, org, input.patientId, resolved.date, resolved.date, now, true);
     const invoiced = await invoicedAppointmentIdsInTx(tx, org, sameDay.map((a) => a.id), { deposits: true });
     const match = sameDay.find((a) => invoiced.has(a.id));
-    if (match && input.withoutAppointment) {
-      throw new RecordInputError(`Der Termin vom ${dateDe(match.startsAt)} um ${timeDe(match.startsAt)} Uhr ist bereits abgerechnet oder angezahlt und noch nicht dokumentiert. Bitte diesen Termin auswählen, damit die Behandlung nicht zweimal abgerechnet wird.`);
-    }
     if (match) {
       appointment = { id: match.id, startsAt: match.startsAt };
       if (resolved.date !== berlinDateIso(now)) treatedAt = match.startsAt;
     }
   }
   const appointmentId = appointment?.id ?? null;
+  // Verordnung sperren und erneut prüfen: Ein gleichzeitiger Statuswechsel („abrechnungsreif“, Korrektur) darf weder
+  // übersehen noch überschrieben werden. Reihenfolge wie beim Bearbeiten eines Termins: erst Termin, dann Verordnung.
+  if (input.prescriptionId) {
+    await tx.select({ id: prescriptions.id }).from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId))).for("update");
+    const changed = await checkTreatmentRefs(tx, ctx, input);
+    if (changed) throw new RecordInputError(changed);
+  }
   // Gesperrte oder am Behandlungstag abgelaufene Sterilgut-Chargen dürfen nicht dokumentiert werden.
   // Unbekannte Chargen bleiben erlaubt (Praxen ohne Hygiene-Modul / Fremdetiketten).
   if (input.sterileBatchCode) {

@@ -189,6 +189,8 @@ export type ReminderRunSummary = {
   planned: number;
   sent: number;
   failed: number;
+  /** an den Anbieter übergeben, Ausgang unbekannt – womöglich zugestellt, wird nicht wiederholt */
+  unclear: number;
   duplicates: number;
   skipped: number;
   mock: boolean;
@@ -253,7 +255,7 @@ type SendDeps = { getPort?: (org: string, provider: MessagingProvider) => Promis
 export async function sendPlannedReminders(org: string, list: PlannedReminder[], deps: SendDeps = {}) {
   // E-Mail über den MailPort (Drosselung, Fehler-Audit), SMS/WhatsApp über die Registry
   const getPort = deps.getPort ?? ((o, p) => (p === "email_imap" ? mailMessagingPort(o, { purpose: "reminder" }) : adapterFor(o, p)));
-  const out = { sent: 0, failed: 0, duplicates: 0, mock: false };
+  const out = { sent: 0, failed: 0, unclear: 0, duplicates: 0, mock: false };
   const ports = new Map<MessagingProvider, MessagingPort | Error>();
   const setLog = (id: string, status: "unclear" | "sent" | "failed", detail: string) =>
     withOrg(org, (tx) => tx.update(reminderLog).set({ status, detail }).where(and(eq(reminderLog.organizationId, org), eq(reminderLog.id, id))));
@@ -284,8 +286,8 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
       await setLog(id, "unclear", "an den Anbieter übergeben, Ergebnis nicht gespeichert – wird nicht wiederholt");
       externalId = (await port.send({ to: r.to, body: r.body, subject: r.channel === "email" ? r.subject : undefined })).externalId;
     } catch (e) {
-      out.failed++;
       const unclear = deliveryUnclear(e);
+      out[unclear ? "unclear" : "failed"]++;
       const attempt = claim.attempts > 1 ? ` (Versuch ${claim.attempts} von ${REMINDER_MAX_ATTEMPTS})` : "";
       const detail = unclear ? `Ausgang unklar: ${describeError(e)} – womöglich zugestellt, wird nicht wiederholt` : `${describeError(e)}${attempt}`;
       await setLog(id, unclear ? "unclear" : "failed", detail.slice(0, 300)).catch((err: unknown) => problem("status", r, id, err));
@@ -320,7 +322,7 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
 /** Eine Praxis abarbeiten. */
 export async function runRemindersForOrg(org: { id: string; name: string; phone: string | null; settings: unknown }, now = new Date(), deps: SendDeps = {}): Promise<ReminderRunSummary> {
   const settings = parseReminderSettings((org.settings as Record<string, unknown> | null)?.reminders);
-  const empty = { organizationId: org.id, planned: 0, sent: 0, failed: 0, duplicates: 0, skipped: 0, mock: false };
+  const empty = { organizationId: org.id, planned: 0, sent: 0, failed: 0, unclear: 0, duplicates: 0, skipped: 0, mock: false };
   if (!settings.r24 && !settings.recall && !settings.braceCheck) return empty;
   // Löschung beantragt oder Nur-Lesen-Modus (Abo/Testphase abgelaufen): im Namen der Praxis niemanden mehr anschreiben –
   // weder Terminerinnerung noch Rückholung oder Spangen-Kontrolle (wie die Warteliste, src/server/waitlist.ts; L-2)
@@ -334,9 +336,9 @@ export async function runRemindersForOrg(org: { id: string; name: string; phone:
   if (!plan.planned.length) return { ...empty, skipped: plan.skipped.length };
   const res = await sendPlannedReminders(org.id, plan.planned, deps);
   const summary = { organizationId: org.id, planned: plan.planned.length, skipped: plan.skipped.length, ...res };
-  if (res.sent || res.failed) {
-    await audit({ organizationId: org.id, action: "reminders.run", meta: { sent: res.sent, failed: res.failed, duplicates: res.duplicates, mock: res.mock } });
-    if (res.failed) await logSync(org.id, "sms", { direction: "out", ok: false, message: `Erinnerungen: ${res.failed} fehlgeschlagen (Details unter Einstellungen → Erinnerungen)` }).catch(() => undefined);
+  if (res.sent || res.failed || res.unclear) {
+    await audit({ organizationId: org.id, action: "reminders.run", meta: { sent: res.sent, failed: res.failed, unclear: res.unclear, duplicates: res.duplicates, mock: res.mock } });
+    if (res.failed || res.unclear) await logSync(org.id, "sms", { direction: "out", ok: false, message: `Erinnerungen: ${res.failed} fehlgeschlagen${res.unclear ? `, ${res.unclear} mit unklarem Versand` : ""} (Details unter Einstellungen → Erinnerungen)` }).catch(() => undefined);
   }
   return summary;
 }
@@ -360,6 +362,7 @@ export async function runReminders(opts: { now?: Date; organizationId?: string }
     organizations: orgs.length,
     sent: results.reduce((s, r) => s + r.sent, 0),
     failed: results.reduce((s, r) => s + r.failed, 0),
+    unclear: results.reduce((s, r) => s + r.unclear, 0),
     duplicates: results.reduce((s, r) => s + r.duplicates, 0),
     skipped: results.reduce((s, r) => s + r.skipped, 0),
     errors,
@@ -402,7 +405,7 @@ export async function loadReminderSettings(auth: AuthContext) {
 export async function runRemindersForPractice(auth: AuthContext) {
   assertCan(auth, "settings.manage");
   const r = await runReminders({ organizationId: auth.organization.id });
-  await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "reminders.run_manual", meta: { sent: r.sent, failed: r.failed } });
+  await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "reminders.run_manual", meta: { sent: r.sent, failed: r.failed, unclear: r.unclear } });
   return r;
 }
 

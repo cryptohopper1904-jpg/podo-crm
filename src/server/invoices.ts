@@ -57,6 +57,7 @@ import { findInvoiceArchive, reportToInbox, withArchiveCleanup, type PendingFile
 import { archivePaymentReceipts, paymentReceiptsFor, paymentsMissingReceipt, recordPaymentReceipts, reportReceiptRecordFailure } from "./payment-receipts";
 import { log } from "@/lib/log";
 import { discardStored } from "@/lib/storage";
+import { sameDayDocuments } from "./same-day-billing";
 
 export class InvoiceError extends Error {}
 
@@ -83,7 +84,8 @@ export class OpenDepositError extends InvoiceError {
 
 /**
  * Weicher Doppel-Schutz: Für dieselbe Person gibt es am selben Leistungsdatum schon einen gültigen Beleg mit derselben
- * Leistung (Positionen ohne Termin-/Doku-Bezug). Kein harter Block – zwei gleiche Leistungen an einem Tag können
+ * Leistung (Positionen ohne Termin-/Doku-Bezug) bzw. zu einer anderen Doku/einem anderen Termin dieses Tags
+ * (sameDayDocuments). Kein harter Block – zwei gleiche Leistungen an einem Tag können
  * richtig sein –, aber erst nach ausdrücklicher Bestätigung genau dieses Belegs (duplicateAck).
  */
 export class DuplicateInvoiceError extends InvoiceError {
@@ -166,8 +168,9 @@ export const invoiceInput = z.object({
   receiptIds: z.array(z.uuid()).max(400).default([]),
   /** Leistungsjahr der Sammelrechnung: nur Quittungen aus diesem Jahr sind anrechenbar (Standard: Jahr des Rechnungsdatums) */
   collectiveYear: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number().int().min(2000).max(2100).optional()),
-  /** Bestätigung „Trotzdem erstellen“: ID genau des Belegs, auf den der Hinweis zeigte (DuplicateInvoiceError) */
-  duplicateAck: optUuid,
+  /** Bestätigung „Trotzdem erstellen“: ID genau des Belegs, auf den der Hinweis zeigte (DuplicateInvoiceError); mehrere
+   *  nacheinander bestätigte Belege durch Komma getrennt */
+  duplicateAck: z.preprocess(emptyToNull, z.string().max(2000).regex(/^[0-9a-f-]{36}(,[0-9a-f-]{36})*$/i, "Bestätigung ungültig.").nullable().optional()),
 });
 type ParsedInvoiceInput = z.infer<typeof invoiceInput>;
 /** Positionen ohne Termin-/Doku-Bezug und ohne Anzahlungen dürfen die Felder weglassen. */
@@ -993,7 +996,8 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
     // Leistungsdatum. Leistungsdatum der neuen Position = Belegdatum (kein Bezug); bei vorhandenen Positionen das Datum
     // des verknüpften Doku-Eintrags bzw. Termins, sonst deren Belegdatum.
     const freeServiceIds = [...new Set(lines.filter((l) => !l.treatmentRecordId && !l.appointmentId && l.serviceId).map((l) => l.serviceId!))];
-    let duplicateOf: { id: string; number: string | null } | null = null;
+    const acknowledged = new Set((input.duplicateAck ?? "").split(",").filter(Boolean));
+    const confirmedDuplicates: { id: string; number: string | null }[] = [];
     if (freeServiceIds.length && input.patientId) {
       await lockInvoiceRecords(tx, org);
       const candidates = await tx
@@ -1040,9 +1044,9 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
         return !!r && r[0] <= newTo && r[1] >= newFrom;
       });
       if (dup) {
-        duplicateOf = { id: dup.id, number: dup.number };
+        const duplicateOf = { id: dup.id, number: dup.number };
         // Bestätigung gilt nur für genau den Beleg, auf den der Hinweis zeigte
-        if (input.duplicateAck !== dup.id) {
+        if (!acknowledged.has(dup.id)) {
           const [from, to] = candRange(dup)!;
           const when = from === to ? `mit Leistungsdatum ${dateDe(from)}` : `im Leistungszeitraum ${dateDe(from)} bis ${dateDe(to)}`;
           throw new DuplicateInvoiceError(
@@ -1050,6 +1054,22 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
             duplicateOf,
           );
         }
+        confirmedDuplicates.push(duplicateOf);
+      }
+    }
+    // Positionen mit Bezug: anderer Beleg am selben Leistungstag, bei dem Doku und Termin nicht verknüpft sind. Die
+    // Sperre invoice-records hält assertNotInvoiced bereits. Das Ausfallhonorar ist keine Behandlung.
+    if (input.kind !== "no_show_fee" && (recordIds.length || appointmentIds.length)) {
+      for (const d of await sameDayDocuments(tx, org, { recordIds, appointmentIds, creditedIds: partials.receipts.concat(partials.deposits).map((r) => r.id) })) {
+        const doc = { id: d.id, number: d.number };
+        if (!acknowledged.has(d.id)) {
+          const label = `${INVOICE_KIND_LABEL[d.kind] ?? "Beleg"} ${d.number}`;
+          throw new DuplicateInvoiceError(
+            `Für diese Person ${d.kind === "deposit" ? "gibt es" : "ist"} am ${dateDe(d.day)} bereits eine ${d.kind === "deposit" ? "offene Anzahlung" : "Behandlung abgerechnet"} (${label}). Zu mindestens einer der beiden Leistungen gehört kein eigener Termin an diesem Tag – war es wirklich eine zweite Behandlung?`,
+            doc,
+          );
+        }
+        if (!confirmedDuplicates.some((x) => x.id === d.id)) confirmedDuplicates.push(doc);
       }
     }
 
@@ -1136,7 +1156,8 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
       totalCents: totals.totalCents,
       depositCents,
       receiptCents,
-      duplicateOf,
+      duplicateOf: confirmedDuplicates[0] ?? null,
+      confirmedDuplicates,
       ...paid,
       ustWaechter: needsConfirm ? (fromSetting ? "setting" : "manual") : null,
       productLines,
@@ -1160,7 +1181,7 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
       depositCents: result.depositCents,
       receipts: receiptIds.length,
       receiptCents: result.receiptCents,
-      duplicateOf: result.duplicateOf?.number ?? null,
+      duplicateOf: result.confirmedDuplicates.map((d) => d.number).join(", ") || null,
       ustWaechter: result.ustWaechter,
       productLines: result.productLines,
       productsInTreatment: result.productsInTreatment,
@@ -1754,8 +1775,31 @@ export async function loadInvoiceBundle(tx: Tx, org: string, id: string) {
     cancels: related.find((r) => r.id === inv.cancelsInvoiceId) ?? null,
   };
 }
-/** Berliner Kalendertage der Termine/Doku-Einträge (sortiert, ohne Doppelte) */
+/**
+ * Leistungstage eines neuen Belegs (sortiert, ohne Doppelte): Behandlungstag der Doku, ohne Doku der Tag des Termins.
+ * Ein Termin mit Doku zählt nicht zusätzlich – die Behandlung kann an einem anderen Tag stattgefunden haben als der
+ * Termin (sonst stünde ein Leistungszeitraum statt des Behandlungstags auf dem Beleg).
+ */
 async function linkedServiceDays(tx: Tx, org: string, apptIds: string[], recIds: string[]): Promise<string[]> {
+  if (!apptIds.length) return allLinkedDays(tx, org, [], recIds);
+  const linked = await tx
+    .select({ id: treatmentRecords.id, appointmentId: treatmentRecords.appointmentId })
+    .from(treatmentRecords)
+    .where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.appointmentId, apptIds)))
+    .orderBy(asc(treatmentRecords.treatedAt));
+  const recs = new Set(recIds);
+  const undocumented: string[] = [];
+  for (const id of apptIds) {
+    const mine = linked.filter((l) => l.appointmentId === id);
+    if (!mine.length) undocumented.push(id);
+    // Position nur mit Terminbezug: erste Doku zum Termin (wie billingFromSource)
+    else if (!mine.some((l) => recIds.includes(l.id))) recs.add(mine[0].id);
+  }
+  return allLinkedDays(tx, org, undocumented, [...recs]);
+}
+
+/** Berliner Kalendertage der Termine/Doku-Einträge (sortiert, ohne Doppelte) */
+async function allLinkedDays(tx: Tx, org: string, apptIds: string[], recIds: string[]): Promise<string[]> {
   const appts = apptIds.length
     ? await tx.select({ at: appointments.startsAt }).from(appointments).where(and(eq(appointments.organizationId, org), inArray(appointments.id, apptIds)))
     : [];
@@ -1772,7 +1816,7 @@ async function legacyLinkedDays(tx: Tx, org: string, invoiceId: string): Promise
     .from(invoiceLines)
     .where(and(eq(invoiceLines.organizationId, org), eq(invoiceLines.invoiceId, invoiceId)));
   const ids = (k: "appointmentId" | "treatmentRecordId") => [...new Set(rows.map((r) => r[k]).filter((x): x is string => !!x))];
-  return linkedServiceDays(tx, org, ids("appointmentId"), ids("treatmentRecordId"));
+  return allLinkedDays(tx, org, ids("appointmentId"), ids("treatmentRecordId"));
 }
 
 export type InvoiceBundle = NonNullable<Awaited<ReturnType<typeof loadInvoiceBundle>>>;

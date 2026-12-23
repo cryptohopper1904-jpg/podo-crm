@@ -15,6 +15,7 @@ import { BRACE_RULES_VERSION, braceEndProblem, checkBracePhotos, type BraceActio
 import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain, recordAuditMeta, type SavedTreatment } from "@/server/records";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, prepareSignature, signatureFields, type PendingSignatureFiles } from "@/server/signatures";
 import { berlinDateIso } from "@/lib/format";
+import { isIsoDay } from "@/lib/treatment-date";
 
 /** `deviationText`: Frequenzabweichung ohne Begründung → Formular zeigt das Begründungsfeld (PR #111 C5) */
 export type DokuFormState = { error?: string; deviationText?: string | null } | undefined;
@@ -28,7 +29,7 @@ const schema = z.object({
   withoutAppointment: z.literal("1").optional(),
   prescriptionId: z.string().uuid().optional(),
   /** Behandlungstag (JJJJ-MM-TT); Grenzen prüft insertTreatmentRecord (src/lib/treatment-date.ts) */
-  treatedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Bitte ein gültiges Behandlungsdatum angeben.").optional(),
+  treatedOn: z.string().refine(isIsoDay, "Bitte ein gültiges Behandlungsdatum angeben.").optional(),
   frequencyDeviationNote: z.string().trim().max(500).optional().transform((v) => v || null),
   findings: text,
   servicesText: text,
