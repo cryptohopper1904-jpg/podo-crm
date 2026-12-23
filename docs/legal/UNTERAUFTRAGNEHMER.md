@@ -25,6 +25,10 @@ Für die Kontaktaufnahme mit Praxen (siehe [Datenschutzerklärung](/datenschutz#
 
 **Hinweis Zahlungsabwicklung:** Für die Abrechnung des Abonnements der Praxis nutzen wir Stripe Payments Europe Ltd., Dublin (Irland). Stripe verarbeitet nur Rechnungs- und Zahlungsdaten der Praxis, **keine Patientendaten**, und handelt dabei als eigenständig Verantwortlicher – das ist **keine Auftragsverarbeitung** (siehe [Datenschutzerklärung](/datenschutz), Abschnitt 5).
 
+### Adress-Vorschläge (vom Betreiber eingeschaltet)
+
+Für Adress-Vorschläge bei der Eingabe von Anschriften nutzt PodoHero den Dienst Photon (Komoot GmbH, OpenStreetMap-Daten, EU). Diese Funktion schaltet nicht die Praxis ein, sondern der Betreiber. Der Dienst wird nur genutzt, solange die Funktion eingeschaltet ist (Einstellung des Betreibers, derzeit standardmäßig an; der Betreiber kann sie abschalten oder eine selbst gehostete Instanz ohne Dritte verwenden). Übertragen wird nur der eingetippte Adresstext bzw. die PLZ – keine Namen, keine Gesundheitsdaten, keine Client-IP. Öffentlicher Dienst ohne AVV.
+
 ## 2. Dienste, die die Praxis selbst aktiviert
 
 Die folgenden Schnittstellen sind in PodoHero vorbereitet. Sie sind standardmäßig im **Testmodus** (es werden keine Daten übertragen). Für den Echtbetrieb schließt die Praxis einen eigenen Vertrag mit dem jeweiligen Anbieter; diese Anbieter sind dann **nicht** Unterauftragnehmer des Betreibers.
@@ -41,8 +45,6 @@ Die folgenden Schnittstellen sind in PodoHero vorbereitet. Sie sind standardmä�
 | Transkription | Sprachbericht | EU oder selbst gehostet | **nur mit AVV**; vorher technisch gesperrt |
 | KI-Telefon | Anrufannahme | je nach gewähltem Anbieter (vor Aktivierung prüfen) | Pilot; Hinweis auf KI zu Beginn des Gesprächs (AI Act) |
 | Abrechnungszentrum (GKV) | Übermittlung nach § 302 SGB V | DE | Export als CSV, Vertrag der Praxis mit dem Zentrum |
-
-**Adress-Vorschläge (Photon, Komoot GmbH, OpenStreetMap-Daten, EU):** Wird nur genutzt, solange die Funktion eingeschaltet ist (Einstellung des Betreibers, derzeit standardmäßig an; der Betreiber kann sie abschalten oder eine selbst gehostete Instanz ohne Dritte verwenden). Übertragen wird nur der eingetippte Adresstext bzw. die PLZ – keine Namen, keine Gesundheitsdaten, keine Client-IP. Öffentlicher Dienst ohne AVV.
 
 ## 3. Änderungen
 

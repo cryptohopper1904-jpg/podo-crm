@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef } from "react";
 import { Button, Checkbox, Field, FormError, Input, Select, Textarea } from "@/components/ui";
 import { keepValues } from "@/lib/forms";
-import { BEHANDLER, BEHANDLER_LABEL, KASSE, KASSE_LABEL, MAX, SOFTWARE, SOFTWARE_LABEL, WERBUNG_WORTLAUT, WUENSCHE, WUNSCH_LABEL } from "@/lib/kontakt/anfrage";
+import { BEHANDLER, BEHANDLER_LABEL, KASSE, KASSE_LABEL, MAX, SOFTWARE, SOFTWARE_LABEL, WERBUNG_HINWEIS, WERBUNG_WORTLAUT, WUENSCHE, WUNSCH_LABEL } from "@/lib/kontakt/anfrage";
 import { kontaktAction } from "./actions";
 import { KONTAKT_OK_TITLE, KONTAKT_SUBMIT } from "./texte";
 
@@ -101,7 +101,10 @@ export function KontaktForm({ token }: { token: string }) {
         <Textarea name="nachricht" rows={5} maxLength={MAX.nachricht} defaultValue={v?.nachricht ?? ""} />
       </Field>
 
-      <Checkbox name="werbung" defaultChecked={v?.werbung === "on"} label={WERBUNG_WORTLAUT} />
+      <div>
+        <Checkbox name="werbung" defaultChecked={v?.werbung === "on"} label={WERBUNG_WORTLAUT} aria-describedby="kontakt-werbung-hinweis" />
+        <p id="kontakt-werbung-hinweis" className="pl-8 text-[13px] leading-5 text-muted">{WERBUNG_HINWEIS}</p>
+      </div>
 
       <div>
         <Button type="submit" variant="accent" disabled={pending}>{pending ? "Wird gesendet …" : KONTAKT_SUBMIT}</Button>

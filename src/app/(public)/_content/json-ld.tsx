@@ -28,7 +28,7 @@ export function softwareApplicationLd() {
       "Praxissoftware nur für Podologie: Patientenakte, Terminplanung mit Online-Buchung, Behandlungsdoku mit Fußschema und Fotos am iPad, GKV-Verordnungen bis zur Abrechnungsreife mit Export für ein Abrechnungszentrum, Rechnungen, Kassenbuch mit Tagesabschluss (TSE-Anbindung in Vorbereitung), Hygiene, Pflegeheime und Touren – gehostet in Deutschland.",
     featureList: [
       "GKV-Verordnungen mit Verordnungsprüfung, Unterschrift je Behandlung, Leistungsnachweis und Export für ein Abrechnungszentrum",
-      "Zuzahlungsquittung mit Kassenbuchung, Therapiebericht und Folgeverordnung",
+      "Zuzahlungsquittung mit Kassenbuchung (ohne TSE; Anbindung in Vorbereitung), Therapiebericht und Folgeverordnung",
       "Terminplanung, Online-Buchung, Patientenportal und Warteliste",
       "Kassenbuch mit Tagesabschluss (TSE-Anbindung in Vorbereitung)",
       "Behandlungsdoku mit Fußschema in 2D und 3D",

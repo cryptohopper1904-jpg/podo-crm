@@ -60,7 +60,7 @@ const GKV_POINTS = [
   "Verordnungsprüfung: Pflichtangaben, Fristen, Frequenz, Höchstmengen und Positionsnummern – mit Quelle zu jeder Regel, als Hinweis für Ihre eigene Kontrolle",
   "Unterschrift der versicherten Person je Behandlung am Tablet oder Vermerk auf der Papier-Verordnung",
   "Leistungsnachweis als PDF, Therapiebericht und Vorlage zur Anforderung der Folgeverordnung",
-  "Zuzahlungsquittung mit eigener Belegnummer, direkt in der Kasse gebucht",
+  "Zuzahlungsquittung mit eigener Belegnummer, direkt in der Kasse gebucht (ohne TSE; für Bareinnahmen im Echtbetrieb erst mit TSE-Anbindung)",
   "Kennzeichen der Verordnungsart, Absetzungen und Retaxen, Korrektur abgerechneter Verordnungen",
   "Abrechnungslauf mit Export im neutralen Format für Ihr Abrechnungszentrum, Auswertung Kasse vs. privat und Belegliste",
 ] as const;
@@ -153,7 +153,7 @@ const CAPABILITIES: { group: string; items: Capability[] }[] = [
       { icon: CreditCard, title: "Rechnungen & Kartenzahlung", text: "Lückenlose Nummernkreise, Gutscheine; Kartenzahlung über SumUp-Terminal und Zahlungslink.", href: "/funktionen#rechnungen", test: true },
       { icon: Receipt, title: "Kassenbuch mit Tagesabschluss", text: "Kassenbuch, Z-Bon und DSFinV-K-Export. TSE-Anbindung (fiskaly) in Vorbereitung – bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen.", href: "/funktionen#rechnungen" },
       { icon: ClipboardList, title: "GKV-Verordnungen", text: "Verordnungsprüfung, Unterschrift je Behandlung, Leistungsnachweis, Export im neutralen Format fürs Abrechnungszentrum.", href: "/funktionen#verordnungen" },
-      { icon: FileSignature, title: "Zuzahlung & Retaxen", text: "Zuzahlungsquittung mit Kassenbuchung, Absetzungen verfolgen, Korrektur und Neuabrechnung.", href: "/funktionen#verordnungen" },
+      { icon: FileSignature, title: "Zuzahlung & Retaxen", text: "Zuzahlungsquittung mit Kassenbuchung (ohne TSE; für Bareinnahmen im Echtbetrieb erst mit TSE-Anbindung), Absetzungen verfolgen, Korrektur und Neuabrechnung.", href: "/funktionen#verordnungen" },
     ],
   },
   {
@@ -170,8 +170,8 @@ const CAPABILITIES: { group: string; items: Capability[] }[] = [
 const DAY: { time: string; title: string; text: string }[] = [
   { time: "7:45", title: "Praxis öffnen", text: "Hygiene-Checkliste abhaken, Sterilgut-Charge freigeben. Der Tagesüberblick zeigt Termine und neue Nachrichten." },
   { time: "9:00", title: "Am Behandlungsstuhl", text: "Risiken sind sofort sichtbar. Leistungen antippen, Befund am Fuß markieren, Fotos aufnehmen – fertig dokumentiert." },
-  { time: "11:30", title: "Während Sie behandeln", text: "Eine Absage? Die Warteliste bietet den Termin automatisch an. Ein KI-Telefonassistent für Terminwünsche ist als Pilot in Vorbereitung." },
-  { time: "14:00", title: "Hausbesuch im Pflegeheim", text: "Bewohnerliste öffnen, Schnell-Doku je Person. Die Sammelrechnung entsteht am Monatsende von selbst." },
+  { time: "11:30", title: "Während Sie behandeln", text: "Eine Absage? Die Warteliste bietet den Termin automatisch an (sobald der Versand eingerichtet ist, nur mit Einwilligung). Ein KI-Telefonassistent für Terminwünsche ist als Pilot in Vorbereitung." },
+  { time: "14:00", title: "Hausbesuch im Pflegeheim", text: "Bewohnerliste öffnen, Schnell-Doku je Person. Die Sammelrechnung erstellen Sie am Monatsende aus den erfassten Besuchen." },
   { time: "17:30", title: "Abrechnen", text: "Rechnung mit Karte über SumUp bezahlen lassen, Verordnungen abrechnungsreif setzen und als Export für das Abrechnungszentrum bereitstellen (Format vorab mit dem Zentrum klären; keine feste Partneranbindung)." },
   { time: "18:30", title: "Feierabend", text: "Tagesabschluss vorbereiten (Kassen-TSE in Vorbereitung). Die Erinnerungen für morgen gehen automatisch raus, sobald E-Mail- oder SMS-Versand eingerichtet ist – nur an Personen mit Einwilligung." },
 ];
@@ -525,7 +525,7 @@ export default async function Landing() {
       <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
         <div className="flex flex-col items-start gap-6 rounded-[24px] bg-primary px-6 py-10 text-on-primary sm:px-10 md:flex-row md:items-center">
           <div className="flex-1">
-            <h2 className="font-display text-3xl font-semibold tracking-tight"><TrialText open="In zwei Minuten startklar" closed="PodoHero kennenlernen" /></h2>
+            <h2 className="font-display text-3xl font-semibold tracking-tight"><TrialText open="Schnell eingerichtet" closed="PodoHero kennenlernen" /></h2>
             <p className="mt-2">
               <TrialText
                 open="Praxis anlegen, Leistungskatalog übernehmen, Excel-Liste importieren. Schnittstellen starten im Testmodus."

@@ -47,7 +47,7 @@ test("Fehlermeldung am Feld, danach Erfolg und Lead im Vertriebstool", async ({ 
   const started = Date.now();
 
   // Kästchen für Neuigkeiten ist nicht vorangekreuzt; die Falle für Automaten ist für Menschen nicht erreichbar
-  const news = page.getByRole("checkbox", { name: /Ich möchte Neuigkeiten zu PodoHero per E-Mail erhalten/ });
+  const news = page.getByRole("checkbox", { name: /darf mir Neuigkeiten zur Praxissoftware PodoHero per E-Mail senden/ });
   await expect(news).not.toBeChecked();
   await expect(page.getByRole("textbox", { name: "Bitte dieses Feld leer lassen" })).toHaveCount(0);
   await expect(page.locator('input[name="website"]')).toHaveAttribute("tabindex", "-1");
@@ -87,7 +87,7 @@ test("Fehlermeldung am Feld, danach Erfolg und Lead im Vertriebstool", async ({ 
 
   const status = page.getByRole("status").filter({ hasText: "Danke – Ihre Anfrage ist angekommen." });
   await expect(status).toBeVisible();
-  await expect(status).toContainText("Wir melden uns per E-Mail bei Ihnen.");
+  await expect(status).toContainText("Wir melden uns bei Ihnen: bei einer Rückrufbitte telefonisch, sonst per E-Mail.");
   await expect(page.getByRole("button", { name: "Anfrage senden" })).toHaveCount(0);
   expect(foreign).toEqual([]);
 
@@ -95,11 +95,11 @@ test("Fehlermeldung am Feld, danach Erfolg und Lead im Vertriebstool", async ({ 
   try {
     const leads = await db.query("select id, name, contact_person, source, status, consent_at, consent_phone_at, phone from sales_leads where lower(email) = $1", [EMAIL]);
     expect(leads.rows).toHaveLength(1);
-    expect(leads.rows[0]).toMatchObject({ name: "E2E Podologie Muster", contact_person: "Erika Muster", source: "Kontaktformular Website", status: "interessiert", consent_at: null, consent_phone_at: null, phone: "030 1234567" });
+    expect(leads.rows[0]).toMatchObject({ name: "E2E Podologie Muster", contact_person: "Erika Muster", source: "Kontaktformular Website", status: "interessiert", consent_at: null, consent_phone_at: null, phone: null });
     const ev = await db.query("select kind, text, meta from sales_lead_events where lead_id = $1", [leads.rows[0].id]);
     expect(ev.rows).toHaveLength(1);
     expect(ev.rows[0]).toMatchObject({ kind: "inquiry", text: "Bitte am Vormittag anrufen." });
-    expect(ev.rows[0].meta).toMatchObject({ wunsch: "rueckruf", telefon: "030 1234567", behandler: "2 bis 3", software: "pododesk", kasse: "ja", werbung: false });
+    expect(ev.rows[0].meta).toMatchObject({ wunsch: "rueckruf", telefon: "030 1234567", behandler: "2 bis 3", software: "pododesk", kasse: "ja", werbung: null });
   } finally {
     await db.end();
   }

@@ -8,8 +8,8 @@ import { pageMeta } from "../_content/site";
 import { TrialButton } from "../_content/trial-cta";
 
 export const metadata = pageMeta({
-  title: "Preise: Podologie-Software ab 0 € im Monat",
-  description: `Was kostet PodoHero? Kostenloser Tarif bis ${FREE_MAX_PATIENTS} Patient:innen, ${TRIAL_DAYS} Tage Testphase, bezahlte Tarife monatlich kündbar. Preise netto, vorläufig, nur für Praxen.`,
+  title: `Preise: Podologie-Software ab 0 € (bis ${FREE_MAX_PATIENTS} Patienten)`,
+  description: `Kostenloser Tarif bis ${FREE_MAX_PATIENTS} Patient:innen, ${TRIAL_DAYS} Tage Testphase (Testzugang auf Anfrage), bezahlte Tarife monatlich kündbar. Preise netto, vorläufig, nur für Praxen.`,
   path: "/preise",
 });
 

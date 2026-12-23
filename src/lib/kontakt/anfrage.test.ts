@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anfrageMeta, anfrageZeilen, KONTAKT_SOURCE, MAX, parseAnfrage, rawValues, WERBUNG_WORTLAUT } from "./anfrage";
+import { anfrageMeta, anfrageZeilen, KONTAKT_SOURCE, MAX, parseAnfrage, rawValues, WERBUNG_UNBESTAETIGT, WERBUNG_WORTLAUT } from "./anfrage";
 import { checkFormToken, formToken, MAX_AGE_MS, MIN_FILL_MS } from "./form-token";
 
 const ok = { praxis: "Podologie Muster", name: "Erika Muster", email: "Praxis@Muster.example", telefon: "", behandler: "2-3", software: "pododesk", kasse: "ja", wunsch: "vorfuehrung", nachricht: "Bitte um einen Termin.", werbung: "" };
@@ -44,6 +44,20 @@ describe("Kontaktformular: Validierung (zod)", () => {
     expect(r2.ok && r2.data.name).toBe("Erika Muster");
   });
 
+  it("Praxis und Name: keine Internetadressen, Platzhalter oder unsichtbaren Zeichen – mit verständlicher Meldung", () => {
+    const fehler = (v: string) => {
+      const p = parseAnfrage({ ...ok, praxis: v });
+      const n = parseAnfrage({ ...ok, name: v });
+      return [p.ok ? null : p.errors.praxis, n.ok ? null : n.errors.name];
+    };
+    for (const v of ["Gewinn https://x.example", "Praxis WWW.x.example", "ftp://x"]) expect(fehler(v), v).toEqual(Array(2).fill("Bitte hier keine Internetadresse eintragen."));
+    expect(fehler("Praxis {{code}}")).toEqual(Array(2).fill("Bitte keine doppelten geschweiften Klammern verwenden."));
+    for (const c of ["\u200b", "\u202e", "\u00ad", "\ufeff", "\u2028", "\u2029"]) {
+      for (const f of fehler(`Praxis${c}Muster`)) expect(f, c.charCodeAt(0).toString(16)).toMatch(/unsichtbare Zeichen/);
+    }
+    expect(fehler("Fußpflege & Podologie Dr. O’Neill-Müller {Mitte}")).toEqual([null, null]);
+  });
+
   it("Telefon: freiwillig, aber Pflicht beim Rückrufwunsch; nur Telefonzeichen", () => {
     const r = parseAnfrage({ ...ok, wunsch: "rueckruf" });
     expect(r.ok).toBe(false);
@@ -68,14 +82,20 @@ describe("Kontaktformular: Validierung (zod)", () => {
     expect(v.email).toBe("");
   });
 
-  it("Verlaufszeilen: Rückrufbitte ist keine Werbe-Einwilligung, Wortlaut des Kästchens passt in den Nachweis", () => {
+  it("Verlaufszeilen: Rückrufbitte ist keine Werbe-Einwilligung, das Kästchen nur ein unbestätigter Wunsch", () => {
     const r = parseAnfrage({ ...ok, wunsch: "rueckruf", telefon: "030 1234567" });
     if (!r.ok) throw new Error("ungültig");
     const zeilen = anfrageZeilen(anfrageMeta(r.data));
     expect(zeilen).toContain("Wunsch: Rückruf");
     expect(zeilen).toContain("Rückrufbitte unter: 030 1234567 (keine Einwilligung in Werbeanrufe)");
     expect(zeilen.at(-1)).toBe("Neuigkeiten per E-Mail: nein (keine Werbe-Einwilligung)");
-    expect(WERBUNG_WORTLAUT.length).toBeLessThan(400);
+    expect(anfrageMeta(r.data).werbung).toBeNull();
+    // Kästchen: nur Wunsch mit Wortlaut und Zeitpunkt, nie als Einwilligung bezeichnet
+    const at = new Date("2026-12-23T10:00:00Z");
+    const m = anfrageMeta({ ...r.data, werbung: true }, at);
+    expect(m.werbung).toEqual({ wortlaut: WERBUNG_WORTLAUT, zeitpunkt: at.toISOString() });
+    expect(anfrageZeilen(m).at(-1)).toBe(WERBUNG_UNBESTAETIGT);
+    expect(anfrageZeilen(m, { ohneNeuigkeiten: true }).join()).not.toContain("Neuigkeiten");
     expect(KONTAKT_SOURCE).toBe("Kontaktformular Website");
   });
 });

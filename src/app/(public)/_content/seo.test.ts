@@ -3,8 +3,9 @@ import { GET, llmsText } from "../../llms.txt/route";
 import { ARTICLES, relatedArticles } from "./articles";
 import { COMPETITORS } from "./competitors";
 import { FEATURE_GROUPS } from "./features";
-import { webSiteLd } from "./json-ld";
+import { softwareApplicationLd, webSiteLd } from "./json-ld";
 import { PUBLIC_PLANS } from "./plans";
+import { SHOTS } from "./screenshots";
 import { pageMeta } from "./site";
 
 describe("Website: Titel und Beschreibungen", () => {
@@ -58,11 +59,13 @@ describe("Website: Rechtsvorgaben in den Texten (R5/R6)", () => {
     // Überschrift und Einleitung eines Bereichs stehen direkt untereinander und zählen als ein Text
     ...FEATURE_GROUPS.flatMap((g) => [`${g.title} – ${g.lead}`, ...g.items.map((i) => i.text)]),
     ...PUBLIC_PLANS.flatMap((p) => [p.therapists, p.note ?? ""]),
+    ...softwareApplicationLd().featureList,
+    ...Object.values(SHOTS).map((s) => s.caption),
     ...COMPETITORS.flatMap((c) => [...c.podoDifferent, ...c.rows.map((r) => r.podo)]),
   ];
 
   it("„Kasse“ als Funktion von PodoHero nie ohne TSE-Hinweis im selben Text", () => {
-    const hits = texts.filter((t) => /\bKasse(nbuch)?\b/.test(t) && !/Zuzahlung|Kasse vs\. privat|Kassenpatient|Krankenkasse/.test(t) && !/TSE/.test(t));
+    const hits = texts.filter((t) => /\bKasse(nbuch(ung)?)?\b/.test(t) && !/Kasse vs\. privat|Krankenkasse/.test(t) && !/TSE/.test(t));
     expect(hits).toEqual([]);
   });
 
