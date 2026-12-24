@@ -318,6 +318,22 @@ describe("Review-Runde 2 Paket D", () => {
 });
 
 describe("GKV Paket C: Verordnungsart, Verordnungsbesonderheit und Genehmigung aus der Verordnung", () => {
+  it("zweiter ICD-10, Unfallfolgen und BVG gehen in DIA und ZHE", () => {
+    const seg = (v: DaVerordnung) => {
+      const p = erzeugeTestpaket(praxis(), [v], KOTR, JETZT, new Nummernkreis(leererZaehlerstand(), "T"));
+      return zerlegeEdifact(ausLatin1(p.dateien.find((d) => d.name.endsWith("/TSOL0000"))!.bytes));
+    };
+    const voll = seg(vo({ icd10Second: "G63.2", accident: true, bvg: true }));
+    expect(voll.filter((s) => s.kennung === "DIA").map((s) => s.elemente[0][0])).toEqual(["E11.74", "G63.2"]);
+    // ZHE: 8. Feld Unfallkennzeichen (Anlage 3 8.1.2), 9. Feld BVG/SER (8.1.2.1)
+    expect(voll.find((s) => s.kennung === "ZHE")!.elemente.slice(7, 9).map((e) => e[0])).toEqual(["2", "6"]);
+    const ohne = seg(vo({ icd10Second: "E11.74" }));
+    expect(ohne.filter((s) => s.kennung === "DIA")).toHaveLength(1);
+    expect(ohne.find((s) => s.kennung === "ZHE")!.elemente.slice(7, 9).map((e) => e[0] ?? "")).toEqual(["", ""]);
+    // Muster 13 kennt nur „Unfallfolgen“: Annahme „2“ sichtbar machen
+    expect(pruefeFaelle(praxis(), [vo({ accident: true })], KOTR, JETZT.datum).faelle[0].hinweise).toContainEqual(expect.stringMatching(/Unfall/));
+  });
+
   it("bestätigte Angaben gehen in ZHE und SKZ (Art B2); ohne Genehmigung kein SKZ", () => {
     const p = erzeugeTestpaket(
       praxis(),

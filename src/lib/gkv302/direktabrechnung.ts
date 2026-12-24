@@ -63,6 +63,9 @@ export interface DaVerordnung {
   doctorBsnr: string | null;
   diagnosisGroup: string;
   icd10: string | null;
+  icd10Second?: string | null;
+  accident?: boolean;
+  bvg?: boolean;
   diagnosisText: string | null;
   leitsymptomatik: string | null;
   leitsymptomatikText: string | null;
@@ -318,6 +321,9 @@ function bildeIntern(praxisDaten: DaPraxis, verordnungen: DaVerordnung[], kotr: 
       doctorBsnr: v.doctorBsnr,
       diagnosisGroup: v.diagnosisGroup,
       icd10: v.icd10,
+      icd10Second: v.icd10Second,
+      accident: v.accident,
+      bvg: v.bvg,
       homeVisit: v.homeVisit,
       urgent: v.urgent,
       copaymentExempt: v.copaymentExempt,

@@ -19,6 +19,11 @@ export interface PodoHeroVerordnung {
   doctorBsnr?: string | null;
   diagnosisGroup: string;
   icd10?: string | null;
+  icd10Second?: string | null;
+  /** „Unfallfolgen“ auf Muster 13 angekreuzt */
+  accident?: boolean;
+  /** „BVG“ auf Muster 13 angekreuzt */
+  bvg?: boolean;
   homeVisit: boolean;
   urgent: boolean;
   copaymentExempt: boolean;
@@ -483,7 +488,8 @@ export function bildeAbrechnungsfall(
   if (!ergaenzung.leitsymptomatik) fehlend.push("Leitsymptomatik (a/b/c/patientenindividuell)");
   if (!patient.insuranceStatus) fehlend.push("Versichertenstatus von der Verordnung");
   if (!patient.insurerIk) fehlend.push("IK der Krankenkasse von der Verordnung");
-  if (!vo.icd10 && !ergaenzung.diagnosetext) fehlend.push("ICD-10-Code oder Diagnosetext");
+  const icds = [...new Set([vo.icd10, vo.icd10Second].map((x) => x?.trim()).filter((x): x is string => !!x))];
+  if (!icds.length && !ergaenzung.diagnosetext) fehlend.push("ICD-10-Code oder Diagnosetext");
   if (!sortiert.length) fehlend.push("mindestens eine erbrachte Behandlung");
   // Hinweis 3: echte Kalenderdaten (2026-02-30 → fehlende Angabe); Geburtsdatum darf Tag/Monat „00“ haben
   if (!istDatum(vo.issuedAt)) fehlend.push("Verordnungsdatum im Format JJJJ-MM-TT (gültiges Kalenderdatum)");
@@ -541,7 +547,11 @@ export function bildeAbrechnungsfall(
     dringlicherBehandlungsbedarf: vo.urgent,
     heilmittelbereich: "2",
     therapiefrequenz: 0,
-    diagnosen: [{ icd10: vo.icd10 ?? undefined, text: vo.icd10 ? undefined : ergaenzung.diagnosetext }],
+    // Muster 13 kennt nur „Unfallfolgen“; Arbeitsunfälle („1“) trägt die Unfallversicherung → „2“ (docs/GKV-302.md)
+    ...(vo.accident ? { unfallkennzeichen: "2" as const } : {}),
+    ...(vo.bvg ? { bvgSer: true } : {}),
+    // DIA 1–n: je ICD-10-Code ein Segment, ohne Code der Klartext
+    diagnosen: icds.length ? icds.map((icd10) => ({ icd10 })) : [{ text: ergaenzung.diagnosetext }],
   };
   const leistungen: Einzelleistung[] = sortiert.map((z, i) => ({
     positionsnummer: nummern[i],
@@ -580,6 +590,7 @@ export function bildeAbrechnungsfall(
 
   // S4/S5: Hinweise (sperren nicht), erst nach der Gegenrechnung, damit alle Abweichungen bekannt sind
   const hinweise: string[] = Array.isArray(snapshot?.notes) ? snapshot.notes.filter((n) => typeof n === "string") : [];
+  if (vo.accident) hinweise.push("Unfallfolgen angekreuzt: Übermittelt wird „sonstige Unfallfolgen“ (Kennzeichen 2). Bei einem Arbeits- oder Wegeunfall ist die Unfallversicherung zuständig – bitte prüfen.");
   const zeitraeume = befreiungszeitraeume(ergaenzung) ?? [];
   const enthaelt = (b: Befreiungszeitraum) => sortiert.some((x) => b.von <= x.date && x.date <= b.bis);
   // L1/Hinweis 5: „als zuzahlungspflichtig abgerechnet“ nur, wenn wirklich ein Termin zuzahlungspflichtig ist (laut
