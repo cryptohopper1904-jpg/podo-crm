@@ -17,6 +17,37 @@ export function keepValues(dispatch: (fd: FormData) => void) {
   };
 }
 
+export const NOTHING_SAVED = "Keine Verbindung – es wurde nichts gespeichert. Deine Eingaben stehen noch hier. Bitte speichere erneut, sobald du wieder Internet hast.";
+export const SAVE_UNCLEAR = "Die Verbindung ist abgebrochen. Bitte prüfe, ob gespeichert wurde, bevor du es erneut versuchst. Deine Eingaben stehen noch hier.";
+
+/**
+ * Kam die Antwort der Server Action nicht an? Meldungen der Browser für ein gescheitertes `fetch` (Chrome, Firefox, Safari),
+ * abgerissene Antwort und Fehlerseite eines Vorschalt-Servers. Weiterleitungen (redirect/notFound) und Fehler aus der
+ * Anwendung tragen `digest` und zählen nie dazu.
+ */
+export function isConnectionError(e: unknown): boolean {
+  if (!(e instanceof Error) || "digest" in e) return false;
+  if (e instanceof TypeError) return /failed to fetch|networkerror|network error|load failed|connection was lost|internet connection|error in input stream/i.test(e.message);
+  return /^connection closed|unexpected response was received from the server/i.test(e.message);
+}
+
+/**
+ * Server Action, bei der ein Verbindungsabbruch als Meldung im Formular erscheint, statt die Seite samt Eingaben durch die
+ * Fehlerseite zu ersetzen. War das Gerät beim Absenden offline, wurde sicher nichts gespeichert; sonst ist der Ausgang
+ * offen (`unclear`: eigener Text, wenn ein zweiter Versuch gefahrlos ist). Alles andere wird durchgereicht.
+ */
+export function withConnection<S extends { error?: string } | undefined>(action: (s: S, f: FormData) => Promise<S>, unclear = SAVE_UNCLEAR) {
+  return async (s: S, f: FormData): Promise<S> => {
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    try {
+      return await action(s, f);
+    } catch (e) {
+      if (!isConnectionError(e)) throw e;
+      return { error: offline ? NOTHING_SAVED : unclear } as S;
+    }
+  };
+}
+
 type SubmitHandler = (e: FormEvent<HTMLFormElement>) => void;
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { keepValues, useSubmitLock } from "@/lib/forms";
+import { keepValues, useSubmitLock, withConnection } from "@/lib/forms";
 import { useActionState, type ComponentProps, type ReactNode } from "react";
 import { Button, FormActions, FormError, FormSuccess } from "./ui";
 
@@ -11,6 +11,7 @@ type State = { error?: string; ok?: string } | undefined;
  * Fehler: oben im Formular (wird beim Absenden angesprungen, auch bei gleicher Meldung) und kurz neben dem Knopf.
  * Beim Speichern bleibt der Knopf fokussierbar (aria-disabled), sonst fiele der Tastatur-Fokus auf die Seite zurück;
  * ein zweites Absenden sperrt useSubmitLock.
+ * Bricht die Verbindung ab, bleiben Formular und Eingaben stehen (withConnection).
  * `stickyActions`: Knopfleiste bei langen Formularen am unteren Rand halten (FormActions).
  */
 export function ActionForm({
@@ -41,7 +42,7 @@ export function ActionForm({
   /** ohne eigenen Knopf (wird über `form={id}` von außen abgeschickt); Meldungen erscheinen trotzdem hier */
   hideSubmit?: boolean;
 }) {
-  const [state, run, pending] = useActionState(action, undefined);
+  const [state, run, pending] = useActionState(withConnection(action), undefined);
   const locked = useSubmitLock(pending);
   return (
     <form id={id} onSubmit={locked(keepValues(run))} className={className} aria-busy={pending || undefined}>

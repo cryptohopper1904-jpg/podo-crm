@@ -1,6 +1,6 @@
 "use client";
 
-import { keepValues } from "@/lib/forms";
+import { keepValues, withConnection } from "@/lib/forms";
 import { useActionState, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Button, Card, Checkbox, Field, FieldSlot, FormActions, FormError, Input, LinkButton, Select, Textarea } from "@/components/ui";
@@ -52,7 +52,7 @@ export function AppointmentForm({
   gkv?: boolean;
 }) {
   const dialog = variant === "dialog";
-  const [state, action, pending] = useActionState((dialog ? createAppointmentInDialogAction : createAppointmentAction) as (s: DialogApptState, f: FormData) => Promise<DialogApptState>, undefined);
+  const [state, action, pending] = useActionState(withConnection((dialog ? createAppointmentInDialogAction : createAppointmentAction) as (s: DialogApptState, f: FormData) => Promise<DialogApptState>), undefined);
   const [picked, setPicked] = useState<string[]>(defaults.serviceIds);
   const formRef = useRef<HTMLFormElement>(null);
   const duration = useMemo(() => services.filter((s) => picked.includes(s.id)).reduce((a, s) => a + s.durationMin, 0) || defaults.durationMin, [picked, services, defaults.durationMin]);

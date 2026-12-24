@@ -12,7 +12,7 @@ import { gkvGuard } from "@/lib/features";
 import { parseFootPoints } from "@/lib/foot3d-schema";
 import { chainHash } from "@/lib/records";
 import { BRACE_RULES_VERSION, braceEndProblem, checkBracePhotos, type BraceAction } from "@/lib/rules/brace";
-import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain, recordAuditMeta, type SavedTreatment } from "@/server/records";
+import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain, recordAuditMeta, savedAttempt, type SavedTreatment } from "@/server/records";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, prepareSignature, signatureFields, type PendingSignatureFiles } from "@/server/signatures";
 import { berlinDateIso } from "@/lib/format";
 import { isIsoDay } from "@/lib/treatment-date";
@@ -23,6 +23,8 @@ export type DokuFormState = { error?: string; deviationText?: string | null } | 
 const text = z.string().trim().max(5000).optional().transform((v) => (v ? v : null));
 
 const schema = z.object({
+  /** Kennung je geöffnetem Formular = ID des Eintrags: erneutes Senden nach einem Verbindungsabbruch legt nichts doppelt an */
+  recordId: z.string().uuid().optional(),
   patientId: z.string().uuid(),
   appointmentId: z.string().uuid().optional(),
   /** „– ohne Termin –“ ausdrücklich gewählt */
@@ -79,10 +81,14 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
   let savedSignature: { id: string; prescriptionId: string } | null = null;
 
   const ctx = { org, userId: auth.user.id, role: auth.role };
-  let recordId: SavedTreatment | { error: string };
+  let recordId: SavedTreatment | { error: string } | { existing: string };
   try {
     recordId = await withOrg(org, async (tx) => {
       await lockPatientChain(tx, d.patientId);
+      if (d.recordId) {
+        const before = await savedAttempt(tx, ctx, { ...d, recordId: d.recordId, footPoints, mediaIds, signed: !!signature });
+        if (before) return before;
+      }
       const refError = await checkTreatmentRefs(tx, ctx, { patientId: d.patientId, appointmentId: d.appointmentId, prescriptionId: d.prescriptionId, treatedOn: d.treatedOn });
       if (refError) return { error: refError } as const;
       if (d.braceEpisodeId) {
@@ -116,6 +122,7 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
       }
 
       const rec = await insertTreatmentRecord(tx, ctx, {
+        id: d.recordId,
         patientId: d.patientId,
         appointmentId: d.appointmentId ?? null,
         withoutAppointment: d.withoutAppointment === "1",
@@ -156,11 +163,13 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
     await cleanupSignatureFiles(pendingFiles);
     return { error: recordId.error };
   }
+  // „replace“: „Zurück“ führt danach nicht mehrfach auf das leere Formular (zusätzlicher Verlaufseintrag, src/lib/unsaved.ts)
+  if ("existing" in recordId) redirect(`/kunden/${d.patientId}/doku/${recordId.existing}?gespeichert=1`, "replace");
   await audit({ organizationId: org, userId: auth.user.id, action: "record.create", entity: "treatment_record", entityId: recordId.id, meta: { patientId: d.patientId, prescriptionId: d.prescriptionId ?? null, ...recordAuditMeta(recordId) } });
   if (savedSignature && signature) await auditSignature(org, auth.user.id, savedSignature, recordId.id, signature.kind, signature.signerRole, false);
   if (d.prescriptionId) revalidatePath(`/kunden/${d.patientId}/verordnungen`);
   revalidatePath(`/kunden/${d.patientId}`);
-  redirect(`/kunden/${d.patientId}/doku/${recordId.id}?gespeichert=1${recordId.appointmentNotLinked ? `&ohneTermin=${recordId.appointmentNotLinked.id}` : ""}`);
+  redirect(`/kunden/${d.patientId}/doku/${recordId.id}?gespeichert=1${recordId.appointmentNotLinked ? `&ohneTermin=${recordId.appointmentNotLinked.id}` : ""}`, "replace");
 }
 
 export async function addAddendumAction(form: FormData) {

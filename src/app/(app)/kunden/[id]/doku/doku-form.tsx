@@ -1,6 +1,6 @@
 "use client";
 
-import { keepValues } from "@/lib/forms";
+import { keepValues, withConnection } from "@/lib/forms";
 import { useActionState, useRef, useState, type FormEvent } from "react";
 import { deviationHint } from "@/lib/deviation-hint";
 import { Camera, Check, ChevronDown, Loader2, Mic, ScanLine, Square, Trash2 } from "lucide-react";
@@ -30,6 +30,20 @@ const PURPOSES: Record<string, string> = {
   wound: "Wunde/Ulkus",
   document: "Dokument",
 };
+
+/** Ausgang unklar: der Eintrag trägt eine feste Kennung (recordId), ein zweites Speichern legt ihn nicht doppelt an */
+const save = withConnection<DokuFormState>(
+  saveTreatmentAction,
+  "Die Verbindung ist abgebrochen – unklar, ob schon gespeichert wurde. Deine Eingaben stehen noch hier. Speichere bitte noch einmal: Ein doppelter Eintrag entsteht dabei nicht.",
+);
+
+/** Zufalls-Kennung; `crypto.randomUUID` fehlt ohne https (Praxis-Netz) */
+function newRecordId() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+}
 
 const VIEWS = ["plantar", "dorsal", "medial", "lateral", "Nahaufnahme"];
 
@@ -67,7 +81,7 @@ export function DokuForm({
   /** darf Textbausteine anlegen/ändern (Inhaber:in, Podolog:in) */
   canEditSnippets?: boolean;
 }) {
-  const [state, action, pending] = useActionState<DokuFormState, FormData>(saveTreatmentAction, undefined);
+  const [state, action, pending] = useActionState<DokuFormState, FormData>(save, undefined);
   const [treatedOnValue, setTreatedOnValue] = useState(treatedOn.value);
   const [points, setPoints] = useState<FootPoint[]>([]);
   const [uploads, setUploads] = useState<Uploaded[]>([]);
@@ -133,7 +147,11 @@ export function DokuForm({
   // Pflicht-Bestätigung: eigene Meldung am Feld statt der flüchtigen Browser-Blase (Systemsprache)
   const confirmRef = useRef<HTMLInputElement>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const submit = keepValues(action);
+  const [recordId] = useState(newRecordId);
+  const submit = keepValues((fd) => {
+    fd.set("recordId", recordId);
+    action(fd);
+  });
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     if (!confirmRef.current?.checked) {
       e.preventDefault();
