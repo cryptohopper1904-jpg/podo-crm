@@ -561,6 +561,13 @@
       "when": 1795090459152,
       "tag": "0080_haertung_dezember",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795090659152,
+      "tag": "0081_doppelt_abgeschickt",
+      "breakpoints": true
     }
   ]
 }

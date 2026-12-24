@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
-import { keepValues } from "@/lib/forms";
+import { useState } from "react";
+import { useBooking } from "@/lib/booking";
 import { Button, Card, Field, FormError, Input, Select, Textarea } from "@/components/ui";
 import { DEPOSIT_METHODS, PAYMENT_METHOD_LABEL, type DepositMethod } from "@/lib/invoice-labels";
 import { PRAXISKASSE_BON_PATTERN } from "@/lib/kasse/labels";
@@ -33,10 +33,10 @@ export function DepositForm({
   /** Anzahlung ohne Termin: Leistung selbst beschreiben (Pflichtfeld ohne Vorgabe) */
   descriptionPlaceholder?: string;
 }) {
-  const [state, action, pending] = useActionState(createDepositAction, undefined);
+  const [state, submit, pending] = useBooking(createDepositAction);
   const [method, setMethod] = useState<DepositMethod>("cash");
   return (
-    <form onSubmit={keepValues(action)} className="flex flex-col gap-6">
+    <form onSubmit={submit} className="flex flex-col gap-6">
       <input type="hidden" name="patientId" value={defaults.patientId} />
       <input type="hidden" name="appointmentId" value={defaults.appointmentId ?? ""} />
       <input type="hidden" name="treatmentRecordId" value={defaults.treatmentRecordId ?? ""} />
@@ -45,7 +45,7 @@ export function DepositForm({
           {state.error} <Link href={state.link.href} className="underline">{state.link.label}</Link>
         </p>
       ) : (
-        <FormError message={state?.error} />
+        <FormError message={state?.error} revealKey={state} />
       )}
       <Card>
         <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">

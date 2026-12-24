@@ -3,6 +3,7 @@
  * nur für Erbrachtes, Leistungen je Behandlungstag bestätigen, Höchstmenge, Korrektur der Abrechnungsangaben, Storno mit
  * Rückweg, „Erbrachtes abrechnen“ nach Fristablauf.
  */
+import { legacyReopen } from "@/lib/rules/prescription-history";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
@@ -226,6 +227,38 @@ type Position = { position?: string; label: string; units: number };
       expect(vo.copaymentDue.expectedCents).toBe(4114);
       // die Rücknahme setzt keine neue Frist
       expect((await w.row(id)).reopened_at).toBeNull();
+    });
+
+    it("zweimal wieder aufgenommen: beide Begründungen in der Akte, keine im Protokoll", async () => {
+      const w = await world();
+      const id = await w.vo({ status: "expired", expiredReason: "manual", issuedAt: addDaysIso(today, -5) });
+      const expire = () => w.q("update prescriptions set status = 'expired', expired_reason = 'manual' where id = $1", [id]);
+      expect(await w.to(id, "open")).toMatchObject({ error: expect.stringMatching(/egründ/) });
+      expect((await w.listed(id)).history).toEqual([]);
+      expect(await w.to(id, "open", { interruptionNote: "Krankenhaus wegen Fußwunde" })).toMatchObject({ ok: true });
+      expect(await w.lastAudit(id, "prescription.status")).toEqual({ from: "expired", to: "open", reopen: true, noted: true, expiredReason: "manual" });
+      await expire();
+      expect(await w.to(id, "open", { interruptionNote: "Kasse hat zugestimmt" })).toMatchObject({ ok: true });
+      const vo = await w.listed(id);
+      expect(vo.history.map((h) => [h.kind, h.note])).toEqual([["reopen", "Krankenhaus wegen Fußwunde"], ["reopen", "Kasse hat zugestimmt"]]);
+      expect(vo.reopenedAt).toBe(today);
+      expect(legacyReopen(vo)).toBeNull(); // nicht doppelt
+      const logs = await w.q("select meta from audit_log where entity_id = $1", [id]);
+      expect(JSON.stringify(logs)).not.toMatch(/Krankenhaus|zugestimmt/);
+      // Rollen ohne Gesundheitsangaben sehen auch den alten Vermerk nicht
+      expect(presc.redact({ ...vo, reopenNote: "alt" })).toMatchObject({ reopenNote: null });
+    });
+
+    it("Begründung von früher (nur an der Verordnung) bleibt nach erneuter Wiederaufnahme sichtbar", async () => {
+      const w = await world();
+      const id = await w.vo({ status: "expired", expiredReason: "manual", issuedAt: addDaysIso(today, -5) });
+      await w.q("update prescriptions set reopened_at = '2026-12-01', reopen_note = 'Alter Vermerk' where id = $1", [id]);
+      expect(legacyReopen(await w.listed(id))).toEqual({ on: "2026-12-01", note: "Alter Vermerk" });
+      expect(await w.to(id, "open", { interruptionNote: "Neuer Vermerk" })).toMatchObject({ ok: true });
+      const vo = await w.listed(id);
+      expect(vo.history.map((h) => h.note)).toEqual(["Neuer Vermerk"]);
+      // reopened_at gehört jetzt zur neuen Wiederaufnahme – der alte Vermerk steht ohne Datum
+      expect(legacyReopen(vo)).toEqual({ on: null, note: "Alter Vermerk" });
     });
 
     it("ohne Behandlung: stornieren und mit Begründung zurück auf „offen“; abgelaufene Frist bleibt abgelaufen", async () => {

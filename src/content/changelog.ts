@@ -25,6 +25,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-24-i",
+    date: "2026-12-24",
+    title: "Kassieren auch bei wackligem Internet",
+    items: [
+      { tag: "verbessert", text: "Bricht die Verbindung ab, während du eine Rechnung, eine Anzahlung oder einen Gutschein ausstellst, eine Zahlung oder Zuzahlung buchst, stornierst oder das Kassenbuch führst, bleiben deine Eingaben stehen und PodoHero sagt dir, was los ist. Lade die Seite nicht neu, sondern sende das Formular noch einmal ab: Es wird nichts doppelt gebucht." },
+      { tag: "verbessert", text: "Verordnung nach abgelaufener Frist wieder aufgenommen: Jede Begründung steht jetzt dauerhaft in der Akte, auch wenn du das mehrmals machst." },
+      { tag: "behoben", text: "Doku: PodoHero warnt nicht mehr vor ungespeicherten Eingaben, wenn du gar nichts geändert hast." },
+    ],
+  },
+  {
     id: "2026-12-24-h",
     date: "2026-12-24",
     title: "Mehr Schutz für Gesundheitsangaben",

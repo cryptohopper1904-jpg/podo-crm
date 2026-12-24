@@ -666,7 +666,7 @@ async function pgCode(p: Promise<unknown>): Promise<{ code?: string; message: st
     const lookups: string[] = [];
     client.on("notice", (n) => {
       // nur die Lookups von podo_fk_same_org (Alias „t“), nicht die von podo_user_in_org (memberships m)
-      if (/SELECT EXISTS \(SELECT 1 FROM public\.\w+ t WHERE/.test(n.message ?? "")) lookups.push(n.message ?? "");
+      if (/SELECT t\.id FROM public\.\w+ t WHERE/.test(n.message ?? "")) lookups.push(n.message ?? "");
     });
     let ms = 0;
     try {
@@ -695,7 +695,7 @@ async function pgCode(p: Promise<unknown>): Promise<{ code?: string; message: st
     const tableOf = (m: string) => /FROM public\.(\w+) t/.exec(m)?.[1] ?? "?";
     expect([...new Set(lookups.map(tableOf))].sort()).toEqual(["invoices", "patients", "services", "vouchers"]);
     // Formulierung wie der Index: Lookup filtert auf (organization_id, id)
-    for (const m of lookups) expect(m).toMatch(/WHERE t\.organization_id = \$1 AND t\.id = \$2/);
+    for (const m of lookups) expect(m).toMatch(/WHERE t\.organization_id = \$1 AND t\.id >= \$2 AND t\.id <= \$2 ORDER BY t\.id LIMIT 1/);
     // Die Rechnungstabelle wächst während des Imports: Sobald sie nicht mehr winzig ist, muss jeder Lookup über
     // invoices_org_id laufen. (Vorher Gleichstand möglich: Bei ein paar Zeilen schätzt der Planer jeden Index auf eine
     // Zeile.) Früher lief er über invoices_org_issued – nur organization_id, dann Filter auf id: je Zeile alle bisherigen
@@ -705,6 +705,35 @@ async function pgCode(p: Promise<unknown>): Promise<{ code?: string; message: st
     expect(late.length).toBeGreaterThanOrEqual(N);
     for (const m of late) expect(m).toMatch(/Index Only Scan using invoices_org_id on invoices t/);
   }, 120_000);
+
+  it("Statistik passt nicht (viele kleine Praxen, eine stark gewachsene): Prüfung liest trotzdem nur den einen Beleg", async () => {
+    const pool = new Pool({ connectionString: ownerUrl, max: 1 });
+    const c = await pool.connect();
+    const plans: string[] = [];
+    c.on("notice", (n) => {
+      if (/FROM public\.invoices t WHERE/.test(n.message ?? "")) plans.push(n.message ?? "");
+    });
+    try {
+      await c.query("load 'auto_explain'");
+      await c.query("begin");
+      const add = "insert into invoices (organization_id, kind, status, issued_at) select $1::uuid, 'invoice', 'draft', current_date from generate_series(1, 3000)";
+      await c.query("with o as (insert into organizations (name, slug) select 'Klein', 'klein-' || gen_random_uuid() from generate_series(1, 3000) returning id) insert into invoices (organization_id, kind, status, issued_at) select id, 'invoice', 'draft', current_date from o");
+      await c.query("analyze invoices");
+      const org = (await c.query("insert into organizations (name, slug) values ('Neu', 'neu-' || gen_random_uuid()) returning id")).rows[0].id;
+      await c.query("select set_config('app.org_id', $1, true)", [org]);
+      await c.query(add, [org]);
+      const last = (await c.query("select id from invoices where organization_id = $1 order by ctid desc limit 1", [org])).rows[0].id;
+      await c.query("set local auto_explain.log_min_duration = 0; set local auto_explain.log_analyze = on; set local auto_explain.log_nested_statements = on; set local auto_explain.log_level = notice");
+      await c.query("insert into invoice_lines (organization_id, invoice_id, position, description, quantity, unit_price_cents, vat_rate, total_cents) values ($1,$2,1,'Test',1,100,0,100)", [org, last]);
+      expect(plans).toHaveLength(1);
+      expect(plans[0]).toMatch(/Index (Only )?Scan using invoices_(org_id|pkey) on invoices t/);
+      expect(plans[0]).not.toMatch(/Rows Removed/);
+    } finally {
+      await c.query("rollback").catch(() => undefined);
+      c.release(true);
+      await pool.end();
+    }
+  });
 
   it("App: Terminanlage mit fremder Patient:in → verständliche Meldung, nichts angelegt; eigene funktioniert", async () => {
     const a = await world();

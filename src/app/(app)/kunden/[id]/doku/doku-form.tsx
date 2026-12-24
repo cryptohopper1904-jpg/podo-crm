@@ -97,7 +97,7 @@ export function DokuForm({
   const [picked, setPicked] = useState<string[]>([]);
   // Textbausteine: Ziel ist das zuletzt angeklickte Freitextfeld (Befund, solange noch keines angeklickt wurde)
   const formRef = useRef<HTMLFormElement>(null);
-  useUnsavedGuard(formRef, pending);
+  const reload = useUnsavedGuard(formRef, pending);
   const [snippetTarget, setSnippetTarget] = useState<SnippetField>("findings");
   function insertDocSnippet(s: DocSnippet): string | null {
     const el = formRef.current?.elements.namedItem(snippetTarget);
@@ -463,7 +463,7 @@ export function DokuForm({
       </Card>
 
       <Card>
-        <SnippetPicker snippets={snippets} target={snippetTarget} canEdit={canEditSnippets} onInsert={insertDocSnippet} />
+        <SnippetPicker reload={reload} snippets={snippets} target={snippetTarget} canEdit={canEditSnippets} onInsert={insertDocSnippet} />
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Befund">
             <Textarea name="findings" value={fields.findings} onChange={(e) => setFields({ ...fields, findings: e.target.value })} rows={4} />

@@ -22,6 +22,7 @@ import {
 } from "@/server/invoices";
 import { pushInvoiceToAccounting, resolveAccounting } from "@/server/accounting";
 import { createPaymentLink, sendPaymentLink, simulateTestPayment, startTerminalPayment } from "@/server/card-payments";
+import { requestIdField } from "@/server/form-request";
 import { sendInvoiceEmail } from "@/server/invoice-delivery";
 import { ArchiveIntegrityError } from "@/server/document-archive";
 import { createMissingPaymentReceipt, PaymentReceiptError, sendPaymentReceiptEmail } from "@/server/payment-receipts";
@@ -68,6 +69,7 @@ export async function createInvoiceAction(_: InvoiceFormState, form: FormData): 
     receiptIds: parseJson(form.get("receiptIds")),
     collectiveYear: form.get("collectiveYear") ?? undefined,
     duplicateAck: form.get("duplicateAck"),
+    requestId: form.get("requestId"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   let id: string;
@@ -110,6 +112,7 @@ export async function createDepositAction(_: InvoiceFormState, form: FormData): 
     method: form.get("method"),
     notes: form.get("notes"),
     registerReceiptNo: form.get("registerReceiptNo"),
+    requestId: form.get("requestId"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   let id: string;
@@ -130,10 +133,12 @@ export async function addPaymentAction(_: SimpleState, form: FormData): Promise<
   const invoiceId = String(form.get("invoiceId") ?? "");
   const parsed = z.array(paymentInput).min(1, "Bitte eine Zahlung angeben.").safeParse(parseJson(form.get("payments")));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const requestId = requestIdField.safeParse(form.get("requestId"));
+  if (!requestId.success) return { error: requestId.error.issues[0]?.message };
   let receipts: { id: string }[] = [];
   let receiptFailed = false;
   try {
-    const r = await addPayments(auth, invoiceId, parsed.data);
+    const r = await addPayments(auth, invoiceId, parsed.data, { requestId: requestId.data });
     receipts = r.receipts;
     receiptFailed = r.receiptFailed;
   } catch (e) {
@@ -168,11 +173,13 @@ export async function cancelInvoiceAction(_: SimpleState, form: FormData): Promi
   const auth = await requireAuth("invoices.write");
   const invoiceId = String(form.get("invoiceId") ?? "");
   const reason = String(form.get("reason") ?? "").trim().slice(0, 300);
+  const requestId = requestIdField.safeParse(form.get("requestId"));
+  if (!requestId.success) return { error: requestId.error.issues[0]?.message };
   let creditId: string;
   try {
     // „Ware zurück ins Lager?“ je Produktposition – ohne Auswahlfeld (Beleg ohne Produkte) alle
     const restockLineIds = form.get("restockChoice") === "1" ? form.getAll("restockLine").map(String) : undefined;
-    creditId = (await cancelInvoice(auth, invoiceId, reason, { restockLineIds })).id;
+    creditId = (await cancelInvoice(auth, invoiceId, reason, { restockLineIds, requestId: requestId.data })).id;
   } catch (e) {
     return { error: errorMessage(e) };
   }

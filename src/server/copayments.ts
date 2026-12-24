@@ -20,6 +20,7 @@ import { confirmedDistribution, distributionQuestion } from "@/lib/rules/positio
 import { TREATMENT_START_UNCLEAR, isImportedPrescription, possibleStartDays, startedElsewhereOn, treatmentStart, treatmentStartEditable, treatmentStartProblem, treatmentStartUnclear, withTreatmentStart } from "@/lib/rules/treatment-start";
 import { positionInfo } from "@/lib/rules/podologie-verguetung";
 import { withArchiveCleanup } from "./document-archive";
+import { alreadyBooked, earlierRequest, formRequest, requestAudit, requestIdField } from "./form-request";
 import { InvoiceError, addPayments, applyPayments, archiveIssued, cancelInvoice, issuedSnapshot, loadOrg, reportInvoiceArchivePending } from "./invoices";
 
 /**
@@ -52,6 +53,8 @@ export const copaymentReceiptInput = z.object({
     emptyToNull,
     z.string().trim().max(40, "Bon-Nr. der Praxiskasse: höchstens 40 Zeichen.").regex(PRAXISKASSE_BON_RE, "Bon-Nr. der Praxiskasse: nur Buchstaben, Ziffern, „-“ und „/“.").nullable().optional(),
   ),
+  /** Kennung des geöffneten Formulars: erneutes Absenden quittiert nur einmal (form-request.ts) */
+  requestId: requestIdField,
 });
 export type CopaymentReceiptInput = z.infer<typeof copaymentReceiptInput>;
 
@@ -359,9 +362,13 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
   const input = parsed.data;
   const org = auth.organization.id;
   const today = berlinDateIso();
+  const request = formRequest(input.requestId, { ...input, confirmOverpay: null });
   try {
-    const result = await withArchiveCleanup(org, (pending) =>
+    const { repeated, ...result } = await withArchiveCleanup(org, (pending) =>
       withOrg(org, async (tx) => {
+        const earlier = await earlierRequest(tx, org, "prescription.copayment_receipt", request);
+        if (earlier && !earlier.same) throw new InvoiceError(alreadyBooked(`die Zuzahlungsquittung ${earlier.meta.number} erstellt`, "Bitte die Seite neu laden und die Quittung prüfen."));
+        if (earlier) return { ...(earlier.result as typeof booked), repeated: true };
         const [vo] = await tx
           .select()
           .from(prescriptions)
@@ -481,6 +488,7 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
         );
         const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
         const expected = manual ? null : exp.breakdown.totalCents;
+        const booked = { id: draft.id, number, amountCents: totals.totalCents, archived, expected, already };
         // in derselben Transaktion: Am protokollierten Behandlungsbeginn hängt die weitere Berechnung (receiptStarts) –
         // eine Quittung ohne diesen Eintrag darf es nicht geben
         await audit(
@@ -490,14 +498,14 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
             action: "prescription.copayment_receipt",
             entity: "prescription",
             entityId: input.prescriptionId,
-            meta: { invoiceId: draft.id, number, cents: totals.totalCents, method: input.method, expectedCents: expected, estimated: exp.estimated, manual, ...(usedStart ? { startedOn: usedStart } : {}), overpayConfirmed: !!input.confirmOverpay },
+            meta: { invoiceId: draft.id, number, cents: totals.totalCents, method: input.method, expectedCents: expected, estimated: exp.estimated, manual, ...(usedStart ? { startedOn: usedStart } : {}), overpayConfirmed: !!input.confirmOverpay, ...requestAudit(request, booked) },
           },
           tx,
         );
-        return { id: draft.id, number, amountCents: totals.totalCents, archived, expected, already };
+        return { ...booked, repeated: false };
       }),
     );
-    await reportInvoiceArchivePending(org, result);
+    if (!repeated) await reportInvoiceArchivePending(org, result);
     return { id: result.id, number: result.number, amountCents: result.amountCents, warning: copaymentPaidHint(result.already + result.amountCents, result.expected) };
   } catch (e) {
     if (e instanceof InvoiceError) return { error: e.message };
@@ -556,6 +564,7 @@ export const copaymentRefundInput = z.object({
   method: z.enum(COPAYMENT_RECEIPT_METHODS, { message: "Bitte die Zahlungsart der Erstattung wählen." }),
   registerReceiptNo: copaymentReceiptInput.shape.registerReceiptNo,
   reason: z.string().trim().min(5, "Bitte einen Grund angeben (mind. 5 Zeichen).").max(300),
+  requestId: requestIdField,
 });
 export type CopaymentRefundInput = z.infer<typeof copaymentRefundInput>;
 
@@ -578,20 +587,28 @@ export async function refundCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
       .where(and(eq(invoices.organizationId, org), eq(invoices.id, input.invoiceId))),
   );
   if (!inv || inv.kind !== "copayment" || inv.patientId !== input.patientId) return { error: "Zuzahlungsquittung nicht gefunden." };
-  if (inv.status === "cancelled") return { error: "Die Quittung ist bereits storniert." };
+  const { requestId, method, registerReceiptNo = null } = input;
+  // Storno und Erstattung sind zwei Buchungen. Mit derselben Formular-Kennung holt ein zweiter Versuch eine fehlende
+  // Erstattung nach; was schon gebucht ist, liefern cancelInvoice und addPayments nur zurück.
+  if (inv.status === "cancelled" && !(await withOrg(org, (tx) => earlierRequest(tx, org, "invoice.cancel", formRequest(requestId, {}))))) return { error: "Die Quittung ist bereits storniert." };
   try {
-    const storno = await cancelInvoice(auth, input.invoiceId, `Erstattung der Zuzahlung: ${input.reason}`);
+    const storno = await cancelInvoice(auth, input.invoiceId, `Erstattung der Zuzahlung: ${input.reason}`, { requestId, requestContent: { method, registerReceiptNo } });
     let refundError: string | null = null;
     if (storno.refundCents > 0) {
       try {
-        await addPayments(auth, storno.id, [{ method: input.method, amountCents: -storno.refundCents, voucherCode: null, externalRef: null, registerReceiptNo: input.registerReceiptNo ?? null }]);
+        await addPayments(auth, storno.id, [{ method, amountCents: -storno.refundCents, voucherCode: null, externalRef: null, registerReceiptNo }], { requestId });
       } catch (e) {
         // Storno steht; die Erstattung kann am Stornobeleg nachgetragen werden
         if (!(e instanceof InvoiceError)) throw e;
         refundError = e.message;
       }
     }
-    await audit({ organizationId: org, userId: auth.user.id, action: "prescription.copayment_refund", entity: "prescription", entityId: inv.prescriptionId ?? undefined, meta: { invoiceId: input.invoiceId, creditNoteId: storno.id, cents: storno.refundCents, method: input.method, refundError: !!refundError } });
+    // je Formular und Ausgang nur ein Eintrag (zweiter Versuch)
+    const logged = formRequest(requestId, { creditNoteId: storno.id, refundError: !!refundError });
+    await withOrg(org, async (tx) => {
+      if ((await earlierRequest(tx, org, "prescription.copayment_refund", logged))?.same) return;
+      await audit({ organizationId: org, userId: auth.user.id, action: "prescription.copayment_refund", entity: "prescription", entityId: inv.prescriptionId ?? undefined, meta: { invoiceId: input.invoiceId, creditNoteId: storno.id, cents: storno.refundCents, method, refundError: !!refundError, ...requestAudit(logged) } }, tx);
+    });
     return { creditNoteId: storno.id, number: storno.number, refundedCents: refundError ? 0 : storno.refundCents, refundError };
   } catch (e) {
     if (e instanceof InvoiceError) return { error: e.message };

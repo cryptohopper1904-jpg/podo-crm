@@ -2,11 +2,23 @@
 
 import { useActionState, useState } from "react";
 import { Button, FormError } from "@/components/ui";
+import { useBooking } from "@/lib/booking";
 import { EURO_INPUT_MAX_LENGTH } from "@/lib/euro-input";
 import { copaymentLegacyResetAction, copaymentReceiptAction, copaymentRefundAction, copaymentStartAction, type CopaymentPaidState } from "./actions";
 
 const METHODS: Record<string, string> = { cash: "bar", card: "Karte", transfer: "Überweisung" };
 const inputCls = "h-11 rounded-lg border border-border-input bg-surface px-2 text-sm";
+
+/** Zahlungsart; nach einer Bestätigung wieder „bar“ wie das geleerte Formular */
+function useMethod(state: CopaymentPaidState) {
+  const [method, setMethod] = useState("cash");
+  const [seen, setSeen] = useState(state);
+  if (seen !== state) {
+    setSeen(state);
+    if (state && !state.error) setMethod("cash");
+  }
+  return [method, setMethod] as const;
+}
 
 /**
  * „Zuzahlung quittieren“: erzeugt die Zuzahlungsquittung (Beleg ZZ…) mit Kassenbuchung – PodoHero-Kasse mit TSE bzw.
@@ -14,11 +26,11 @@ const inputCls = "h-11 rounded-lg border border-border-input bg-surface px-2 tex
  * Positionsnummer (`manual`) lässt sich nichts berechnen – dann ist der erhaltene Betrag Pflicht.
  */
 export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, manual, external, estimated = false, askStart }: { prescriptionId: string; patientId: string; openCents: number | null; manual: boolean; external: boolean; /** noch keine Behandlung: Betrag ist geschätzt */ estimated?: boolean; /** Tag der ersten Behandlung mit abfragen (abgerechnete Übernahme) */ askStart?: { min: string; max: string } }) {
-  const [state, action, pending] = useActionState<CopaymentPaidState, FormData>(copaymentReceiptAction, undefined);
-  const [method, setMethod] = useState("cash");
+  const [state, submit, pending] = useBooking(copaymentReceiptAction, { reset: true });
+  const [method, setMethod] = useMethod(state);
   const register = method === "cash" || method === "card";
   return (
-    <form action={action} className="flex w-full flex-col gap-1">
+    <form onSubmit={submit} className="flex w-full flex-col gap-1">
       <input type="hidden" name="prescriptionId" value={prescriptionId} />
       <input type="hidden" name="patientId" value={patientId} />
       <FormError message={state?.error} revealKey={state} />
@@ -104,12 +116,12 @@ export function CopaymentStartForm({ prescriptionId, patientId, startedOn, min, 
 
 /** Zuzahlungsquittung stornieren und den Betrag erstatten (z. B. Überzahlung) – danach ggf. neu quittieren */
 export function CopaymentRefundForm({ invoiceId, patientId, external }: { invoiceId: string; patientId: string; external: boolean }) {
-  const [state, action, pending] = useActionState<CopaymentPaidState, FormData>(copaymentRefundAction, undefined);
-  const [method, setMethod] = useState("cash");
+  const [state, submit, pending] = useBooking(copaymentRefundAction, { reset: true });
+  const [method, setMethod] = useMethod(state);
   return (
     <details className="text-xs">
       <summary className="min-h-11 cursor-pointer content-center font-semibold text-primary">stornieren/erstatten</summary>
-      <form action={action} className="mt-2 flex flex-col gap-1">
+      <form onSubmit={submit} className="mt-2 flex flex-col gap-1">
         <input type="hidden" name="invoiceId" value={invoiceId} />
         <input type="hidden" name="patientId" value={patientId} />
         <FormError message={state?.error} revealKey={state} />

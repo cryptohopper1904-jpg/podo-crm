@@ -1,9 +1,8 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
-import { auditLog, invoiceLines, invoices, organizations, patients, payments, vouchers } from "@/db/schema";
+import { invoiceLines, invoices, organizations, patients, payments, vouchers } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
@@ -13,8 +12,8 @@ import { computeTotals, defaultVoucherValidUntil, effectiveVatRate, isVatRate, v
 import { SMALL_INVOICE_CENTS } from "@/lib/invoice-required";
 import { nextNumber } from "@/lib/numbering";
 import { isoDateField } from "@/lib/form-fields";
-import { REQUEST_ID } from "@/lib/request-id";
 import { withArchiveCleanup } from "./document-archive";
+import { earlierRequest, formRequest, requestAudit, requestIdField, type FormRequest } from "./form-request";
 import { withHashJoins } from "./hash-joins";
 import { applyPayments, archiveIssued, assertPracticeData, InvoiceError, issuedSnapshot, loadOrg, reportInvoiceArchivePending } from "./invoices";
 
@@ -40,7 +39,7 @@ export const voucherInput = z
     /** Bon-Nr. der eigenen Praxiskasse (Prüfung in applyPayments) */
     registerReceiptNo: optText(40),
     /** Kennung des geöffneten Formulars: Doppelklick und erneutes Absenden verkaufen nur einmal */
-    requestId: z.string().regex(REQUEST_ID, "Formular abgelaufen – bitte neu öffnen.").optional(),
+    requestId: requestIdField,
   })
   .superRefine((v, ctx) => {
     const fail = (message: string, path: string) => ctx.addIssue({ code: "custom", message, path: [path] });
@@ -54,26 +53,18 @@ export type VoucherInput = z.infer<typeof voucherInput>;
 
 export { defaultVoucherValidUntil };
 
-/** Alle Angaben des Formulars als Prüfsumme – so steht im Protokoll kein Freitext */
-const fingerprint = (input: VoucherInput) => createHash("sha256").update(JSON.stringify({ ...input, requestId: null })).digest("hex");
-
-/**
- * Mit derselben Formular-Kennung schon ausgestellt (Muster wie insertPatient)? Sperre bis zum Ende der Transaktion: Ein
- * paralleler Aufruf wartet und findet dann den Audit-Eintrag, der zusammen mit dem Gutschein geschrieben wird.
- */
-async function issuedByRequest(tx: Tx, org: string, userId: string, input: VoucherInput) {
-  if (!input.requestId) return null;
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"voucher:" + org + input.requestId}))`);
+/** Mit derselben Formular-Kennung schon ausgestellt? (src/server/form-request.ts) */
+async function issuedByRequest(tx: Tx, org: string, request: FormRequest | null) {
+  const earlier = await earlierRequest(tx, org, "voucher.create", request);
+  if (!earlier) return null;
   const [row] = await tx
-    .select({ voucher: vouchers, fingerprint: sql<string | null>`${auditLog.meta} ->> 'fingerprint'`, saleNumber: invoices.number })
-    .from(auditLog)
-    .innerJoin(vouchers, and(eq(vouchers.organizationId, org), sql`${vouchers.id}::text = ${auditLog.entityId}`))
+    .select({ voucher: vouchers, saleNumber: invoices.number })
+    .from(vouchers)
     .leftJoin(invoices, and(eq(invoices.organizationId, org), eq(invoices.id, vouchers.soldInvoiceId)))
-    .where(and(eq(auditLog.organizationId, org), eq(auditLog.action, "voucher.create"), eq(auditLog.userId, userId), sql`${auditLog.meta} ->> 'requestId' = ${input.requestId}`, sql`${auditLog.at} > now() - interval '1 day'`))
-    .limit(1);
+    .where(and(eq(vouchers.organizationId, org), eq(vouchers.id, earlier.entityId!)));
   if (!row) return null;
   // dieselbe Kennung, aber etwas geändert (z. B. „Karte“ statt „bar“): nicht still den alten Verkauf als Erfolg zeigen
-  if (row.fingerprint !== fingerprint(input)) {
+  if (!earlier.same) {
     throw new InvoiceError(`Mit diesem Formular wurde schon Gutschein ${row.voucher.code} ausgestellt, mit anderen Angaben. Bitte dort prüfen und bei Bedarf stornieren. Für einen weiteren Gutschein „Neuer Gutschein“ öffnen.`);
   }
   return { ...row.voucher, saleNumber: row.saleNumber };
@@ -92,6 +83,7 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
   const org = auth.organization.id;
   const today = berlinDateIso();
   const input = voucherInput.parse(raw);
+  const request = formRequest(input.requestId, input);
   if (input.origin !== "sold" && (auth.role !== "owner" || auth.support)) {
     throw new InvoiceError("Verschenkte und ältere Gutscheine kann nur die Inhaberin bzw. der Inhaber der Praxis ausstellen.");
   }
@@ -106,17 +98,17 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
   const base = (code: string) => ({ organizationId: org, code, issuedAt, validUntil: input.validUntil, amountCents: input.amountCents, purpose: input.purpose, note: input.note ?? (single ? (input.serviceText ?? null) : null), origin: input.origin });
   if (input.origin !== "sold") {
     return withOrg(org, async (tx) => {
-      const prev = await issuedByRequest(tx, org, auth.user.id, input);
+      const prev = await issuedByRequest(tx, org, request);
       if (prev) return prev;
       const [v] = await tx.insert(vouchers).values(base(await nextNumber(tx, org, "voucher", Number(issuedAt.slice(0, 4))))).returning();
-      await audit({ organizationId: org, userId: auth.user.id, action: "voucher.create", entity: "voucher", entityId: v.id, meta: { code: v.code, amountCents: v.amountCents, origin: v.origin, requestId: input.requestId, fingerprint: input.requestId ? fingerprint(input) : undefined } }, tx);
+      await audit({ organizationId: org, userId: auth.user.id, action: "voucher.create", entity: "voucher", entityId: v.id, meta: { code: v.code, amountCents: v.amountCents, origin: v.origin, ...requestAudit(request) } }, tx);
       return { ...v, saleNumber: null as string | null };
     });
   }
 
   const result = await withArchiveCleanup(org, (pending) =>
     withOrg(org, async (tx) => {
-      const prev = await issuedByRequest(tx, org, auth.user.id, input);
+      const prev = await issuedByRequest(tx, org, request);
       if (prev) return { voucher: prev, sale: null };
       const o = await loadOrg(tx, org);
       if (input.patientId) {
@@ -166,7 +158,7 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
           action: "voucher.create",
           entity: "voucher",
           entityId: v.id,
-          meta: { code, amountCents: v.amountCents, origin: v.origin, purpose: v.purpose, invoiceId: draft.id, number, method: input.method, requestId: input.requestId, fingerprint: input.requestId ? fingerprint(input) : undefined },
+          meta: { code, amountCents: v.amountCents, origin: v.origin, purpose: v.purpose, invoiceId: draft.id, number, method: input.method, ...requestAudit(request) },
         },
         tx,
       );

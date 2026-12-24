@@ -5,10 +5,11 @@ export function CareHomeFields({ home }: { home?: { id: string; name: string; st
   return (
     <>
       {home ? <input type="hidden" name="id" value={home.id} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Name der Einrichtung" className="sm:col-span-2"><Input name="name" required defaultValue={home?.name} /></Field>
+      {/* Spalten nach verfügbarem Platz, nicht nach Fensterbreite: Das Formular steht auch in der schmalen Seitenspalte */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-4">
+        <Field label="Name der Einrichtung" className="col-span-full"><Input name="name" required defaultValue={home?.name} /></Field>
         <Field label="Straße"><AddressAutocomplete name="street" defaultValue={home?.street ?? ""} /></Field>
-        <div className="grid grid-cols-[110px_1fr] gap-3">
+        <div className="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
           <Field label="PLZ"><ZipInput name="zip" defaultValue={home?.zip ?? ""} /></Field>
           <Field label="Ort"><Input name="city" defaultValue={home?.city ?? ""} /></Field>
         </div>

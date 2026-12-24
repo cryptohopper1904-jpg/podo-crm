@@ -9,7 +9,8 @@
 | Einwilligungen | Dauer der Verarbeitung + Nachweis (3 J.) | Art. 7 Abs. 1 DSGVO | versioniert, append-only |
 | Kommunikation (Nachrichten) | 3 Jahre | Verjährung § 195 BGB | Löschlauf |
 | Audio der Sprachberichte | nicht gespeichert | Datensparsamkeit | nur flüchtig im Arbeitsspeicher |
-| Audit-Log | 2 Jahre (prüfen) | Art. 32 | Löschlauf |
+| Audit-Log: IP-Adressen | 2 Jahre (prüfen) | Art. 32 | täglicher Löschlauf (Cron `/api/cron/aufbewahrung`, DB-Funktion `podo_audit_ip_retention`) leert nur die IP-Adresse |
+| Audit-Log: Einträge ohne IP-Adresse | Dauer festlegen (rechtlich prüfen) | Art. 32 | unveränderbar; bisher kein Löschlauf |
 | Vertrieb: Praxen (Leads) samt Verlauf | 6–12 Monate ab Erhebung (Standard 12), gelöscht am Löschdatum; mit gültiger Einwilligung 24 Monate nach letzter Antwort, Formular-Anfrage oder Einwilligung; bei Widerspruch/Abmeldung sofort | Art. 5 Abs. 1 lit. e, Art. 21 Abs. 3 DSGVO | nächtlicher Löschlauf `purgeStaleLeads` (Cron `/api/cron/lead-search`); Bestandskunden ausgenommen |
 | Anfragen über das Kontaktformular (auch Telefonnummer, unbestätigtes Häkchen „Neuigkeiten“) | mit dem Lead, höchstens 12 Monate ab Anlage; eine neue Anfrage oder das Häkchen verlängert nicht | Art. 5 Abs. 1 lit. e DSGVO | Verlaufseintrag `inquiry`, wird mit dem Lead gelöscht; Hinweis in der Lead-Ansicht ab 30 Tagen vor der Löschung |
 | E-Mail mit Anfrage einer gesperrten Adresse (nur Postfach des Betreibers) | nach Erledigung, spätestens nach 12 Monaten | Art. 5 Abs. 1 lit. e DSGVO | **von Hand** im Postfach löschen (Hinweis steht in der E-Mail) |

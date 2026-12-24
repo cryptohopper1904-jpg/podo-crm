@@ -99,3 +99,7 @@ describe("deploy/docker-compose.yml – Umgebung des App-Containers", () => {
     for (const s of ["app", "cron", "caddy"]) expect(serviceBlock(s)).not.toContain("DB_OWNER_PASSWORD");
   });
 });
+
+it("Datenbank-Log ohne Feldinhalte (log_error_verbosity=terse)", () => {
+  expect(compose).toContain('command: ["postgres", "-c", "log_error_verbosity=terse"]');
+});
