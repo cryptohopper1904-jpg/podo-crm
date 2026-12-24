@@ -46,6 +46,7 @@ const bundle = (name: string) => readFileSync(path.join(__dirname, "../lib/evero
       external_ref: "170.000.000.000.001.01",
       diagnosis_group: "DF",
       icd10: "E11.74",
+      icd10_second: "G63.2",
       units: 6,
       doctor_lanr: "999999901",
       doctor_bsnr: "999999900",
@@ -60,6 +61,25 @@ const bundle = (name: string) => readFileSync(path.join(__dirname, "../lib/evero
     expect(await evo.importEverordnung(auth, bundle("hmv-df-komplett.json"), { patientId: p })).toEqual({ error: "Diese eVerordnung wurde bereits importiert." });
     const again = await evo.previewEverordnung(auth, bundle("hmv-df-komplett.json"));
     expect("duplicate" in again && again.duplicate).toEqual({ prescriptionId: res.id, patientId: p });
+  });
+
+  it("mehr als zwei Diagnosen: zwei werden übernommen, der Rest wird in Vorschau und Ergebnis genannt", async () => {
+    const org = await f.org();
+    const user = await f.user(org);
+    const p = await f.patient(org, { lastName: "Musterfrau", firstName: "Erika" });
+    const auth = authFor(org, user);
+    const b = JSON.parse(bundle("hmv-df-komplett.json"));
+    const dx = (code: string) => ({ resource: { resourceType: "Condition", id: code, code: { coding: [{ system: "http://fhir.de/CodeSystem/bfarm/icd-10-gm", code }] } } });
+    b.entry.push(dx("L84"), dx("I70.24"));
+    const text = JSON.stringify(b);
+    const pre = await evo.previewEverordnung(auth, text);
+    if ("error" in pre) throw new Error(pre.error);
+    expect(pre.summary.warnings).toContainEqual(expect.stringMatching(/L84, I70\.24/));
+    const res = await evo.importEverordnung(auth, text, { patientId: p });
+    if ("error" in res) throw new Error(res.error);
+    expect(res.warnings).toContainEqual(expect.stringMatching(/L84, I70\.24/));
+    const row = (await f.asOrg(org, (c) => c.query("select icd10, icd10_second from prescriptions where id = $1", [res.id]))).rows[0];
+    expect(row).toEqual({ icd10: "E11.74", icd10_second: "G63.2" });
   });
 
   it("parallele Importe: Unique-Index greift, genau eine Verordnung", async () => {
