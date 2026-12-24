@@ -43,7 +43,7 @@ und die KBV-Richtlinie zur Vergabe der Betriebsstättennummer.
 | Frequenzabweichung darüber | nur nach Absprache mit der Ärztin/dem Arzt, auf der VO dokumentieren → Begründung je Behandlung Pflicht; zwei Einträge am **selben Tag** (z. B. Befundung + Behandlung) sind keine Abweichung | HeilM-RL § 16 Abs. 3; Anlage 3 Buchst. i a); Vertrag § 7 Abs. 6 (Abstand zwischen Behandlungen) | `frequencyDeviation`, `prescriptionGate` |
 | Keine Frequenz auf der VO | Katalog-Frequenz gilt (DF/NF/QF: alle 4–6 Wochen) | Anlage 3 Buchst. i b); Heilmittelkatalog | `DIAGNOSIS_GROUPS[].defaultFrequency` |
 | UI1/UI2-Frequenz | nur Empfehlung, keine Begründung nötig | Anlage 3 Buchst. i | `frequencyBinding: false` |
-| Höchstmenge je VO | DF/NF/QF 6, UI1 8, UI2 4 (darüber: nur Höchstmenge abrechenbar, Arzt informieren) | Heilmittelkatalog; Anlage 3 Buchst. f b) | `maxUnitsPerPrescription` |
+| Höchstmenge je VO | DF/NF/QF 6, UI1 8, UI2 4 (darüber: neutraler Hinweis „bitte klären“; bei Verordnungsart 03 bewusste Bestätigung vor „abrechnungsreif“, bei 04 – § 7 Abs. 6 HeilM-RL – kein Hinweis; PodoHero kürzt nicht, offener Punkt 60) | Heilmittelkatalog; Anlage 3 Buchst. f b) | `maxUnitsPerPrescription` |
 | ICD-10 DF | muss DFS oder diabetische Neuropathie deklarieren: E10–E14 mit „.4“ (neurologische Komplikationen, inkl. G63.2*) oder „.74“/„.75“ (diabetisches Fußsyndrom); andere → **Hinweis „bitte prüfen“** | Anlage 3 Buchst. k a); ICD-10-GM 2026 | `icdMatchesGroup` |
 | ICD-10 UI1/UI2 | ausschließlich L60.0, sonst Korrektur nötig (Fehler vor Abrechnung) | Anlage 3 Buchst. k c); Heilmittelkatalog | `icdMatchesGroup` |
 | ICD-10 NF/QF | keine Schlüsselliste belegt → nur Format | – | – |
@@ -312,13 +312,26 @@ Erinnerung an die Folgeverordnung.
 - Ob die Podologie-Preise (Anlage 2) zum 01.01.2027 steigen, ist nicht geprüft; hinterlegt ist der Stand ab 01.07.2026.
 - Technische Anlage 1 zu § 302: siehe docs/GKV-302.md, Abschnitt 2 „Auslegungen“.
 
+## Ablauf nach der ersten Behandlung
+
+| Fall | Verhalten | Quelle | Code |
+|---|---|---|---|
+| Angaben berichtigen | bis „abrechnungsreif“ mit Begründung. Nur ärztlich änderbar: Ausstellungsdatum, KVNR, Kassen-IK, LANR, Diagnosegruppe, Diagnose, Heilmittel, Einheiten, Hausbesuch auf „ja“, Dringlichkeit weg, Stempel/Unterschrift → „ärztlich geändert am …“ oder „auf der Verordnung steht es richtig, nur hier war es falsch“. Einheiten nie unter die erbrachten. Ändern sich Positionen, Einheiten oder Kasse, entfällt der Preisstand; die Zuzahlung wird neu gerechnet (Hinweis auf Überzahlung/Rest). Protokoll: nur Feldnamen; Begründung als Vermerk an der Verordnung (`import_data.history`) | Anlage 3 Ziff. 4, 5 Buchst. a–n | `prescription-correction.ts`, `prescription-history.ts`, `savePrescription` |
+| Kassen-IK ärztlich geändert | Hinweis: handschriftliche Änderung der Kasse ist nicht zulässig, ggf. neue Verordnung | Anlage 3 Ziff. 5 Buchst. a | `savePrescription` |
+| Zuzahlung nach Ablauf, Abbruch, Storno | nur erbrachte Behandlungen + Pauschale | Vertrag § 8 | `copaymentDue` |
+| Vorzeitiges Ende | sind die Leistungen je Tag nicht eindeutig, vor „abrechnungsreif“ je Behandlungstag bestätigen; nichts wird automatisch angesetzt | Vertrag § 8, offener Punkt 2 | `position-days.ts` |
+| Fristablauf | „Erbrachtes abrechnen“: `expired` → `billing_ready` mit Vermerk; Zurücknehmen führt wieder zu `expired` | Vertrag § 7 Abs. 7 | `canTransition`, `EXPIRED_BILLING_NOTE` |
+| Storno | immer Rückfrage; mit Behandlungen Bestätigung und Begründung. Rückweg mit Begründung, ohne neue Frist (`reopened_at` bleibt) | Produktentscheidung | `changePrescriptionStatus` |
+| Doku ohne Verordnung | nachträglich zuordnen (`record_prescription_links`, Migration 0079): einmalig, append-only, mit Begründung; der Eintrag und seine Hash-Kette bleiben unverändert; gleiche Prüfungen wie beim Buchen; mit gültigem privatem Beleg abgelehnt. Behandlungen einer Verordnung immer über `record-prescription-sql.ts` lesen | Produktentscheidung | `record-prescription.ts` |
+
 ## Offene Punkte (fachlich prüfen)
 
 1. **Werktage** in Vertrag § 7 Abs. 6: PodoHero zählt Montag–Samstag ohne Feiertage (eher streng). Ob Samstage und
    Feiertage zählen, bitte mit dem Verband/Abrechnungszentrum klären.
 2. **Zuordnung der Positionen zu Behandlungstagen**: PodoHero erfasst je Behandlung nicht, welche Position abgegeben
    wurde, und ordnet die Einheiten je Position in zeitlicher Reihenfolge zu (je Tag eine Einheit jeder Position). Für
-   Verordnungen mit Befundungs-/Hausbesuchspositionen kann das vom tatsächlichen Ablauf abweichen.
+   Verordnungen mit Befundungs-/Hausbesuchspositionen kann das vom tatsächlichen Ablauf abweichen. Bei vorzeitigem Ende
+   fragt PodoHero die Leistungen je Tag ab, wenn die Verteilung nicht eindeutig ist.
 3. **Rundung der Zuzahlung**: verwendet wird der nachrichtliche Betrag je Position aus Anlage 2 (10 %, kaufmännisch
    gerundet, je Einheit). Ob Abrechnungszentren auf die Summe runden, ist nicht belegt.
 4. **LANR-Ersatzwerte** (z. B. Krankenhaus-/Vertretungsnummern) folgen nicht zwingend der Prüfziffer – deshalb nur Hinweis.
@@ -703,3 +716,9 @@ Erfassungszeit steht getrennt in `created_at` (auch Reihenfolge der Hash-Kette).
 55. **Nachgetragene frühere Behandlung und Frequenz**: Wird zwischen zwei dokumentierten Behandlungen eine frühere
     nachgetragen, prüft PodoHero deren Abstand zur vorherigen – nicht rückwirkend den Abstand der späteren zur
     nachgetragenen. Eine dadurch entstehende Frequenzabweichung der späteren Behandlung bleibt ohne Begründung.
+60. **Mehr Einheiten als die Höchstmenge (Verordnungsart 03)**: Muss gekürzt, ärztlich korrigiert oder nur informiert
+    werden (Anlage 3 Ziff. 5 Buchst. f b)? PodoHero kürzt nicht und lässt die Praxis bewusst bestätigen.
+61. **„Tippfehler in PodoHero“**: Steht die Angabe auf der Verordnung richtig und war sie nur falsch erfasst, verlangt
+    PodoHero keine ärztliche Änderung, nur die Begründung. Die Verantwortung liegt bei der Praxis.
+62. **Nachträglich zugeordnete Behandlung**: Reicht Kassen die Zuordnung mit Begründung neben dem unveränderten Eintrag,
+    wenn die Verordnung beim Speichern der Doku nicht gewählt war?
