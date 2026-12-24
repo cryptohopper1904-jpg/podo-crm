@@ -84,7 +84,7 @@ const sfx = () => Math.random().toString(36).slice(2, 10);
   const row = async (org: string) => (await f.pool.query("select deletion_requested_at, settings from organizations where id=$1", [org])).rows[0];
   const inbox = async (org: string) =>
     f.asOrg(org, async (c) => (await c.query("select subject, body, thread_key from messages where organization_id=$1 order by received_at, subject", [org])).rows);
-  const audits = async (org: string, action: string) => f.asOrg(org, async (c) => (await c.query("select meta from audit_log where organization_id=$1 and action=$2", [org, action])).rows);
+  const audits = async (org: string, action: string) => f.asOrg(org, async (c) => (await c.query("select meta from audit_log where organization_id=$1 and action=$2 order by id", [org, action])).rows);
   const run = (ids: string[], now: Date) => mod.runReadonlyExpiry({ now, mail, organizationIds: ids });
 
   it("Testphase: Ankündigung genau einmal (auch bei parallelen Läufen), Antrag erst ab 30 Tagen vor dem Termin, Erinnerung genau einmal", async () => {
