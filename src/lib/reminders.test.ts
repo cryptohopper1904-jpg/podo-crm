@@ -60,6 +60,15 @@ describe("Einwilligungen und Kanalwahl", () => {
     expect(chooseChannel(pat("c", { noReminders: true }), new Set(["sms_reminders"]))).toBeNull();
   });
 
+  it("nicht eingerichteter Kanal wird übersprungen, der nächste erlaubte genommen", () => {
+    const p = pat("k", { preferredChannel: "email" });
+    const both = new Set(["email_reminders", "sms_reminders"]);
+    expect(chooseChannel(p, both, new Set(["email", "sms"]))?.channel).toBe("email");
+    expect(chooseChannel(p, both, new Set(["sms"]))?.channel).toBe("sms");
+    // ohne Einwilligung für SMS wird nicht dorthin ausgewichen
+    expect(chooseChannel(p, new Set(["email_reminders"]), new Set(["sms"]))).toBeNull();
+  });
+
   it("Einstellungen sind standardmäßig aus und werden begrenzt", () => {
     expect(parseReminderSettings(undefined)).toEqual({ r24: false, recall: false, braceCheck: false, recallAfterWeeks: 6 });
     expect(parseReminderSettings({ r24: true, recallAfterWeeks: 999 }).recallAfterWeeks).toBe(6);
@@ -92,6 +101,12 @@ describe("24-h-Erinnerung", () => {
       base({ now: new Date(NOW.getTime() + 24 * 3600_000), patients: new Map([["p1", pat("p1")]]), consents: new Map([["p1", new Set(["sms_reminders"])]]), appointments: [{ id: "a", patientId: "p1", startsAt: new Date(NOW.getTime() + 48 * 3600_000), status: "planned" }] }),
     ).planned[0]?.dedupeKey;
     expect(later).toBe("r24:a:2026-11-10");
+  });
+
+  it("kein eingerichteter Kanal: geplant mit Kennzeichen „blocked“ (wird aufgeschoben), nicht übersprungen", () => {
+    const c = { patients: new Map([["p1", pat("p1")]]), consents: new Map([["p1", new Set(["email_reminders"])]]), appointments: [appt("a", 24)] };
+    expect(planReminders(base({ ...c, available: new Set(["sms"]) })).planned).toMatchObject([{ channel: "email", blocked: true }]);
+    expect(planReminders(base({ ...c, available: new Set(["email"]) })).planned[0].blocked).toBeUndefined();
   });
 
   it("überspringt Personen ohne Einwilligung", () => {
@@ -129,12 +144,12 @@ describe("Rückholung und Spangen-Kontrolle", () => {
     expect(run(["recall_notices", "sms_reminders"]).planned.map((x) => x.channel)).toEqual(["sms"]);
   });
 
-  it("Spangen-Kontrolle gehört zur laufenden Behandlung – nach 12 Wochen ohne Doku zählt sie als Rückholung", () => {
+  it("Spangen-Kontrolle immer nur mit der Einwilligung für Folgetermine", () => {
     const run = (weeks: number, granted: string[]) =>
       planReminders(base({ settings: { ...all, recall: false }, patients, consents: new Map([["p1", new Set(granted)]]), braceEpisodes: [{ id: "e1", patientId: "p1", startedAt: "2026-01-01", lastRecordAt: weeksAgo(weeks) }] })).planned.map((x) => x.kind);
-    expect(run(5, ["email_reminders"])).toEqual(["brace_check"]);
-    expect(run(12, ["email_reminders"])).toEqual(["brace_check"]);
+    expect(run(5, ["email_reminders"])).toEqual([]);
     expect(run(13, ["email_reminders"])).toEqual([]);
+    expect(run(5, ["email_reminders", "recall_notices"])).toEqual(["brace_check"]);
     expect(run(13, ["email_reminders", "recall_notices"])).toEqual(["brace_check"]);
   });
 

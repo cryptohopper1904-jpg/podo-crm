@@ -5,7 +5,9 @@ import { appointments, braceEpisodes, consents, messages, organizations, patient
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
+import { CONSENT_LABELS, declinedConsents, silentWithdrawals } from "@/lib/consents";
 import {
+  BRACE_CHECK_DAYS,
   chooseChannel,
   grantedConsents,
   parseReminderSettings,
@@ -28,6 +30,7 @@ import { log } from "@/lib/log";
 import { describeError } from "@/integrations/test-connection";
 import type { MessagingPort, MessagingProvider } from "@/integrations/types";
 import { adapterFor, logSync } from "./integrations";
+import { availableChannels, channelMissingReason, isNotConfigured } from "./message-channels";
 import { isDeceased, notDeceased } from "./patient-deceased";
 import { isMailQuotaError, mailMessagingPort, MailRecipientLimitError, type MailQuota } from "./mail";
 
@@ -62,6 +65,22 @@ async function lastVisits(tx: Tx, org: string, only?: SQLWrapper) {
     if (!prev || last > prev.last) out.set(r.patientId, { patientId: r.patientId, last, interval: r.interval });
   }
   return [...out.values()];
+}
+
+/** Laufende Spangen-Episoden mit dem Datum der letzten Doku (keine Inhalte) */
+async function activeBraceEpisodes(tx: Tx, org: string) {
+  const eps = await tx
+    .select({ id: braceEpisodes.id, patientId: braceEpisodes.patientId, startedAt: braceEpisodes.startedAt })
+    .from(braceEpisodes)
+    .where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.status, "active"), isNull(braceEpisodes.endedAt)));
+  if (!eps.length) return [];
+  const last = await tx
+    .select({ patientId: treatmentRecords.patientId, at: max(treatmentRecords.treatedAt) })
+    .from(treatmentRecords)
+    .where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.patientId, [...new Set(eps.map((e) => e.patientId))])))
+    .groupBy(treatmentRecords.patientId);
+  const lastBy = new Map(last.map((l) => [l.patientId, l.at ? new Date(l.at) : null]));
+  return eps.map((e) => ({ ...e, lastRecordAt: lastBy.get(e.patientId) ?? null }));
 }
 
 /** Personen mit künftigem Termin (geplant/bestätigt) */
@@ -156,23 +175,9 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
   }
 
   if (settings.braceCheck) {
-    const eps = await tx
-      .select({ id: braceEpisodes.id, patientId: braceEpisodes.patientId, startedAt: braceEpisodes.startedAt })
-      .from(braceEpisodes)
-      .where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.status, "active"), isNull(braceEpisodes.endedAt)));
-    if (eps.length) {
-      const pids = [...new Set(eps.map((e) => e.patientId))];
-      // nur das Datum der letzten Doku – keine Inhalte
-      const last = await tx
-        .select({ patientId: treatmentRecords.patientId, at: max(treatmentRecords.treatedAt) })
-        .from(treatmentRecords)
-        .where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.patientId, pids)))
-        .groupBy(treatmentRecords.patientId);
-      const lastBy = new Map(last.map((l) => [l.patientId, l.at ? new Date(l.at) : null]));
-      for (const e of eps) {
-        c.braceEpisodes.push({ ...e, lastRecordAt: lastBy.get(e.patientId) ?? null });
-        ids.add(e.patientId);
-      }
+    for (const e of await activeBraceEpisodes(tx, org)) {
+      c.braceEpisodes.push(e);
+      ids.add(e.patientId);
     }
   }
 
@@ -216,7 +221,7 @@ export type ReminderRunSummary = {
   failed: number;
   /** an den Anbieter übergeben, Ausgang unbekannt – womöglich zugestellt, wird nicht wiederholt */
   unclear: number;
-  /** Tageslimit des Plattform-Mailservers erreicht: nicht versendet, wird erneut versucht (zählt nicht als Fehlversuch) */
+  /** Tageslimit erreicht oder kein erlaubter Versandweg eingerichtet: nicht versendet, wird erneut versucht (kein Fehlversuch) */
   deferred: number;
   duplicates: number;
   skipped: number;
@@ -239,7 +244,7 @@ export const REMINDER_STALE_PENDING_MINUTES = 30;
  * seit REMINDER_STALE_PENDING_MINUTES „in Versand“ hängt – wird nach der Wartezeit erneut beansprucht, höchstens
  * REMINDER_MAX_ATTEMPTS Versuche. „Gesendet“ bleibt gesendet, „Versand unklar“ wird nie wiederholt. Nach Terminbeginn gibt es keinen Versuch mehr: Geplant
  * wird die 24-h-Erinnerung nur im Fenster R24_WINDOW vor dem Termin (planReminders).
- * „deferred“ (Mail-Kontingent erreicht, nichts übergeben) wird ebenso erneut beansprucht, verbraucht aber keinen Versuch:
+ * „deferred“ (Mail-Kontingent erreicht oder Versandweg nicht eingerichtet, nichts übergeben) wird ebenso erneut beansprucht, verbraucht aber keinen Versuch:
  * deferReminder nimmt die Zählung zurück. Solche Erinnerungen gehen noch bis R24_DEFERRED_MIN_HOURS vor dem Termin raus.
  */
 export async function claimReminder(org: string, r: PlannedReminder): Promise<{ id: string; attempts: number } | null> {
@@ -271,7 +276,11 @@ export async function claimReminder(org: string, r: PlannedReminder): Promise<{ 
   });
 }
 
-type SendDeps = { getPort?: (org: string, provider: MessagingProvider, quota: MailQuota) => Promise<MessagingPort> };
+type SendDeps = {
+  /** eingerichtete Versandwege (Standard: aus den Schnittstellen der Praxis; mit eigenem getPort: alle) */
+  available?: ReadonlySet<ReminderChannel>;
+  getPort?: (org: string, provider: MessagingProvider, quota: MailQuota) => Promise<MessagingPort>;
+};
 
 /**
  * Versendet geplante Erinnerungen einer Praxis: erst Log-Zeile (Dedupe), dann Versand, dann Status, zuletzt der Verlauf.
@@ -320,6 +329,13 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
       await deferReminder(id, limitDetail, r);
       continue;
     }
+    // Weg nicht eingerichtet: kein Fehlversuch – sobald er eingerichtet ist, geht die Nachricht im nächsten Lauf raus
+    const deferMissing = () =>
+      deferReminder(id, `${channelMissingReason(r.channel)} ${r.kind === "reminder_24h" ? `Wird bis ${R24_DEFERRED_MIN_HOURS} Stunden vor dem Termin automatisch erneut versucht.` : "Wird automatisch erneut versucht."}`, r);
+    if (r.blocked) {
+      await deferMissing();
+      continue;
+    }
     const portKey = `${provider}:${quota}`;
     let port: MessagingPort;
     let externalId: string;
@@ -331,6 +347,10 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
       await setLog(id, "unclear", "an den Anbieter übergeben, Ergebnis nicht gespeichert – wird nicht wiederholt");
       externalId = (await port.send({ to: r.to, body: r.body, subject: r.channel === "email" ? r.subject : undefined })).externalId;
     } catch (e) {
+      if (isNotConfigured(e)) {
+        await deferMissing();
+        continue;
+      }
       if (quota === "appointment_reminder" && isMailQuotaError(e)) {
         const detail = `${e.message} Wird bis ${R24_DEFERRED_MIN_HOURS} Stunden vor dem Termin automatisch erneut versucht.`.slice(0, 500);
         // nur das Kontingent der Praxis betrifft auch die übrigen – das je Empfängeradresse nicht
@@ -384,7 +404,8 @@ export async function runRemindersForOrg(org: { id: string; name: string; phone:
     .where(eq(organizations.id, org.id));
   if (!state || state.deletionRequestedAt || entitlements(state, now).readOnly) return { ...empty, blocked: "org" };
   const candidates = await withOrg(org.id, (tx) => loadReminderCandidates(tx, org.id, settings, { name: org.name, phone: org.phone }, now));
-  const plan = planReminders(candidates);
+  const available = deps.available ?? (deps.getPort ? undefined : await availableChannels(org.id));
+  const plan = planReminders({ ...candidates, available });
   if (!plan.planned.length) return { ...empty, skipped: plan.skipped.length };
   const res = await sendPlannedReminders(org.id, plan.planned, deps);
   const summary = { organizationId: org.id, planned: plan.planned.length, skipped: plan.skipped.length, ...res };
@@ -472,39 +493,86 @@ export async function listReminderLog(auth: AuthContext, limit = 50) {
 export type RecallGap = { patientId: string; name: string; last: Date; reason: "consent" | "channel" };
 
 /**
- * Überfällige Personen, die KEINE Rückholung bekommen: Einwilligung „Hinweise auf fällige Folgetermine“ fehlt („consent“)
- * oder es gibt keinen erlaubten Versandweg mit Adresse („channel“). Wer keine Erinnerungen möchte, fehlt bewusst –
- * dort soll niemand nachfragen. Älteste Besuche zuletzt, höchstens `limit` Zeilen; `total` zählt alle.
+ * Personen, die eine Rückholung bzw. Spangen-Erinnerung bekämen (je nach eingeschalteter Art), aber nicht erreichbar sind:
+ * Einwilligung „Hinweise auf fällige Folgetermine“ wurde noch nicht erfragt („consent“) oder es gibt keinen erlaubten Weg
+ * mit Adresse („channel“). Wer ausdrücklich abgelehnt hat, steht nicht in der Liste, nur als Anzahl (`declined`) – dort soll
+ * niemand nachfragen; ebenso wenig bei „keine Erinnerungen“. Älteste zuletzt, höchstens `limit` Zeilen; `total` zählt alle.
  */
-export async function recallGaps(auth: AuthContext, now = new Date(), limit = 50): Promise<{ total: number; rows: RecallGap[] }> {
+export async function recallGaps(auth: AuthContext, now = new Date(), limit = 50): Promise<{ total: number; declined: number; rows: RecallGap[] }> {
   assertCan(auth, "settings.manage");
   const org = auth.organization.id;
+  let declined = 0;
   const rows = await withOrg(org, async (tx) => {
     const [o] = await tx.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, org));
-    const weeks = parseReminderSettings((o?.settings as Record<string, unknown> | undefined)?.reminders).recallAfterWeeks;
+    const s = parseReminderSettings((o?.settings as Record<string, unknown> | undefined)?.reminders);
     const upcoming = await withUpcoming(tx, org, now);
-    const overdue = new Map(
-      (await lastVisits(tx, org)).filter((v) => !upcoming.has(v.patientId) && patientStatus(v.last, v.interval ?? weeks, now) === "overdue").map((v) => [v.patientId, v.last]),
-    );
-    if (!overdue.size) return [];
-    const ids = [...overdue.keys()];
+    const due = new Map<string, Date>();
+    if (s.recall) {
+      for (const v of await lastVisits(tx, org)) {
+        if (!upcoming.has(v.patientId) && patientStatus(v.last, v.interval ?? s.recallAfterWeeks, now) === "overdue") due.set(v.patientId, v.last);
+      }
+    }
+    if (s.braceCheck) {
+      for (const e of await activeBraceEpisodes(tx, org)) {
+        const ref = e.lastRecordAt ?? new Date(`${e.startedAt}T12:00:00Z`);
+        if (!upcoming.has(e.patientId) && !due.has(e.patientId) && now.getTime() - ref.getTime() > BRACE_CHECK_DAYS * 86400_000) due.set(e.patientId, ref);
+      }
+    }
+    if (!due.size) return [];
+    const ids = [...due.keys()];
     const ps = await tx
       .select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, email: patients.email, phoneMobile: patients.phoneMobile, preferredChannel: patients.preferredChannel, extra: patients.extra })
       .from(patients)
-      .where(and(eq(patients.organizationId, org), inArray(patients.id, ids)));
+      .where(and(eq(patients.organizationId, org), inArray(patients.id, ids), isNull(patients.archivedAt), notDeceased()));
     const cons = await tx
-      .select({ patientId: consents.patientId, type: consents.type, granted: consents.granted, recordedAt: consents.recordedAt })
+      .select({ patientId: consents.patientId, type: consents.type, granted: consents.granted, recordedAt: consents.recordedAt, via: consents.via })
       .from(consents)
       .where(and(eq(consents.organizationId, org), inArray(consents.patientId, ids), inArray(consents.type, [...REMINDER_CONSENTS])));
     const byPatient = Map.groupBy(cons, (r) => r.patientId);
     return ps.flatMap((p): RecallGap[] => {
       if (noRemindersFlag(p.extra)) return [];
-      const granted = grantedConsents(byPatient.get(p.id) ?? []);
+      const own = byPatient.get(p.id) ?? [];
+      const granted = grantedConsents(own);
+      const no = declinedConsents(own);
+      const channels = REMINDER_CONSENTS.filter((t) => t !== RECALL_CONSENT);
+      if (no.has(RECALL_CONSENT) || (channels.some((t) => no.has(t)) && !channels.some((t) => granted.has(t)))) {
+        declined++;
+        return [];
+      }
       const reason = !granted.has(RECALL_CONSENT) ? "consent" : chooseChannel(p, granted) ? null : "channel";
-      return reason ? [{ patientId: p.id, name: [p.firstName, p.lastName].filter(Boolean).join(" "), last: overdue.get(p.id)!, reason }] : [];
+      return reason ? [{ patientId: p.id, name: [p.firstName, p.lastName].filter(Boolean).join(" "), last: due.get(p.id)!, reason }] : [];
     });
   });
   rows.sort((a, b) => b.last.getTime() - a.last.getTime());
   await audit({ organizationId: org, userId: auth.user.id, action: "reminders.recall_gaps_read", meta: { n: Math.min(rows.length, limit) } });
+  return { total: rows.length, declined, rows: rows.slice(0, limit) };
+}
+
+export type SilentWithdrawal = { patientId: string; name: string; labels: string[] };
+
+/**
+ * Altbestand: Personen, deren „ja“ nur durch ein leeres Kästchen im früheren Online-Anamnesebogen zu „nein“ wurde. Reine
+ * Anzeige – die Einträge bleiben, wie sie sind; die Praxis fragt nach und trägt das Ergebnis in der Akte ein.
+ */
+export async function possibleSilentWithdrawals(auth: AuthContext, limit = 50): Promise<{ total: number; rows: SilentWithdrawal[] }> {
+  assertCan(auth, "settings.manage");
+  const org = auth.organization.id;
+  const rows = await withOrg(org, async (tx) => {
+    const touched = tx
+      .selectDistinct({ patientId: consents.patientId })
+      .from(consents)
+      .where(and(eq(consents.organizationId, org), eq(consents.granted, false), eq(consents.via, "online-anamnese")));
+    const list = await tx
+      .select({ patientId: consents.patientId, firstName: patients.firstName, lastName: patients.lastName, type: consents.type, granted: consents.granted, recordedAt: consents.recordedAt, via: consents.via })
+      .from(consents)
+      .innerJoin(patients, eq(patients.id, consents.patientId))
+      .where(and(eq(consents.organizationId, org), eq(patients.organizationId, org), inArray(consents.patientId, touched), isNull(patients.archivedAt), notDeceased()));
+    return [...Map.groupBy(list, (r) => r.patientId)].flatMap(([patientId, own]): SilentWithdrawal[] => {
+      const types = silentWithdrawals(own);
+      return types.length ? [{ patientId, name: [own[0].firstName, own[0].lastName].filter(Boolean).join(" "), labels: types.map((t) => CONSENT_LABELS[t] ?? t) }] : [];
+    });
+  });
+  rows.sort((a, b) => a.name.localeCompare(b.name, "de"));
+  if (rows.length) await audit({ organizationId: org, userId: auth.user.id, action: "consents.silent_withdrawals_read", meta: { n: Math.min(rows.length, limit) } });
   return { total: rows.length, rows: rows.slice(0, limit) };
 }

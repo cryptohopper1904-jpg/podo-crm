@@ -206,6 +206,7 @@ function futureWeekday(minDays: number) {
       }));
       expect(rows.log, c.key).toEqual([{ status: c.status }]);
       expect(rows.inbox[0].body, c.key).toContain(c.summary);
+      if (c.key === "abgelehnt") expect(rows.inbox[0].body).toMatch(/Grund: .+ Bitte ruf diese Personen an\./);
     }
   });
 
@@ -462,6 +463,37 @@ function futureWeekday(minDays: number) {
       const booked = (await f.asOrg(org, (c) => c.query("select count(*)::int n from appointments where organization_id=$1 and status='planned' and id <> $2", [org, mine]))).rows[0].n;
       expect(booked).toBe(0);
     }
+  });
+
+  it("kein E-Mail-Konto: Anruf-Vorschlag mit Grund statt Fehlversand; Vorschau zählt gleich", async () => {
+    const org = await f.org();
+    const p = await f.patient(org, { firstName: "Olga", lastName: "Ohnepostfach", email: "olga@example.org", phoneMobile: "0151 4444444", preferredChannel: "email" });
+    await f.consent(org, p, "email_reminders");
+    await waitFor(org, p, null, 3);
+    const auth = { organization: { id: org }, user: { id: "x", name: "Test" }, support: null, can: () => true } as never;
+    const bodies = async () => (await f.asOrg(org, (c) => c.query("select body from messages where organization_id = $1", [org]))).rows.map((r) => r.body as string).join("\n");
+    const freed = await appt(org, null, berlinToUtc(futureWeekday(4), "10:00"), 40, "cancelled");
+    vi.stubEnv("INTEGRATIONS_MODE", "");
+    vi.stubEnv("SMTP_URL", "smtps://u:p@mail.example:465");
+    vi.stubEnv("SMTP_FROM", "noreply@example.org");
+    vi.stubEnv("PATIENT_MAIL_VIA_PLATFORM", "");
+    try {
+      expect(await wl.previewFreedSlot(auth, freed, { baseUrl: deps.baseUrl })).toEqual({ offers: 0, calls: 1 });
+      expect(await wl.offerFreedSlot(org, freed, { baseUrl: deps.baseUrl })).toMatchObject({ offered: 0, manual: 1 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const text = await bodies();
+    expect(text).toMatch(/eigenes E-Mail-Konto/);
+    expect(text).toMatch(/anrufen/);
+    expect(text).not.toMatch(/keine Einwilligung/);
+
+    // SMS eingerichtet und erlaubt: Angebot geht dorthin
+    await f.consent(org, p, "sms_reminders");
+    const second = await appt(org, null, berlinToUtc(futureWeekday(5), "10:00"), 40, "cancelled");
+    sent.length = 0;
+    expect(await wl.offerFreedSlot(org, second, { ...deps, available: new Set(["sms"]) })).toMatchObject({ offered: 1 });
+    expect(sent.at(-1)?.to).toMatch(/4444444/);
   });
 
   it("A-01/A-02: Vorschau nach der Absage trifft dieselbe Auswahl wie der Versand; Übersicht zeigt Wartende und laufende Angebote", async () => {

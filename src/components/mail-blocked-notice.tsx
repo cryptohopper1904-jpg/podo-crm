@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Notice } from "@/components/ui";
 
-/** Automatische Erinnerungen sind an, aber es ist kein E-Mail-Konto der Praxis verbunden. */
+/** Automatische Erinnerungen oder die Warteliste sind in Gebrauch, aber es ist kein E-Mail-Konto der Praxis verbunden. */
 export function MailBlockedNotice({ canConnect }: { canConnect: boolean }) {
   return (
     <Notice tone="accent">
-      <strong>E-Mail-Erinnerungen gehen gerade nicht raus.</strong> Dafür braucht deine Praxis ein eigenes E-Mail-Konto.{" "}
+      <strong>E-Mails an deine Patient:innen gehen gerade nicht raus.</strong> Das betrifft Erinnerungen und Angebote der Warteliste. Dafür braucht deine Praxis ein eigenes E-Mail-Konto.{" "}
       {canConnect ? (
         <Link href="/einstellungen/schnittstellen" className="font-semibold underline">E-Mail-Konto verbinden</Link>
       ) : (

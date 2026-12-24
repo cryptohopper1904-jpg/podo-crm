@@ -7,7 +7,7 @@
 | 3 | Abrechnung | Rechnung, Buchhaltung | Art. 6 Abs. 1 lit. b, c (AO/HGB) | Rechnungsdaten (ohne Befunde) | lexoffice, Steuerberatung | 8/10 J. (AO) |
 | 4 | Kartenzahlung | Zahlung | Art. 6 Abs. 1 lit. b | Betrag, Referenz | SumUp | nach AO |
 | 5 | Erinnerungen | Termintreue | Art. 6 Abs. 1 lit. b/a | Kontakt, Termin | SMS-/WhatsApp-Anbieter (AVV) | bis Widerruf |
-| 5a | Hinweise auf fällige Folgetermine (Rückholung) | Wiedervorstellung überfälliger Patient:innen | Art. 6 Abs. 1 lit. a (eigene Einwilligung `recall_notices`, eigene Textversion; anwaltlich zu prüfen) | Kontakt, Datum des letzten Besuchs | wie Nr. 5 | bis Widerruf |
+| 5a | Hinweise auf fällige Folgetermine (Rückholung, Spangen-Erinnerung) | Wiedervorstellung überfälliger Patient:innen | Art. 6 Abs. 1 lit. a (eigene Einwilligung `recall_notices`, eigene Textversion; anwaltlich zu prüfen) | Kontakt, Datum des letzten Besuchs | wie Nr. 5 | bis Widerruf |
 | 5b | Warteliste | Angebot frei gewordener Termine auf Wunsch der Person | Art. 6 Abs. 1 lit. b/a (Wunsch wird beim Eintragen festgehalten) | Kontakt, Terminwünsche | wie Nr. 5 | bis erledigt |
 | 6 | Marketing/Newsletter | Werbung | Art. 6 Abs. 1 lit. a, § 7 UWG | Kontakt | E-Mail-Dienst | bis Widerruf |
 | 7 | Bewertungen | Reputation | Art. 6 Abs. 1 lit. f/a | öffentliches Profil | Google | – |
