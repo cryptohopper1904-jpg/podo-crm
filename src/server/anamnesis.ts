@@ -157,18 +157,19 @@ export async function publicLinkInfo(token: string) {
     .where(and(eq(patientLinks.tokenHash, hashLinkToken(token)), eq(patientLinks.purpose, "anamnesis")));
   if (!link || linkState(link) !== "valid") return null;
   return withOrg(link.organizationId, async (tx) => {
-    const [org] = await tx.select({ name: organizations.name, phone: organizations.phone }).from(organizations).where(eq(organizations.id, link.organizationId));
+    const [org] = await tx.select({ name: organizations.name, phone: organizations.phone, deletionRequestedAt: organizations.deletionRequestedAt }).from(organizations).where(eq(organizations.id, link.organizationId));
     const [p] = await tx
       .select({ firstName: patients.firstName, extra: patients.extra })
       .from(patients)
       .where(and(eq(patients.organizationId, link.organizationId), eq(patients.id, link.patientId), isNull(patients.archivedAt)));
-    if (!org || !p || isDeceased(p.extra)) return null;
+    // Löschung der Praxis beantragt: keine neuen Gesundheitsdaten mehr annehmen
+    if (!org || org.deletionRequestedAt || !p || isDeceased(p.extra)) return null;
     return { organizationId: link.organizationId, practiceName: org.name, practicePhone: org.phone, firstName: p.firstName };
   });
 }
 
 /** Version der Einwilligungstexte im Online-Bogen (wird je Einwilligung gespeichert; eigene Version: consentVersion) */
-export const ONLINE_CONSENT_VERSION = "online-2026-12";
+export const ONLINE_CONSENT_VERSION = "online-2026-12-b";
 
 class LinkRejected extends Error {}
 
@@ -197,8 +198,9 @@ export async function submitOnlineAnamnesis(token: string, data: AnamnesisData, 
       .select({ number: patients.number, archivedAt: patients.archivedAt, riskFlags: patients.riskFlags, extra: patients.extra })
       .from(patients)
       .where(and(eq(patients.organizationId, org), eq(patients.id, link.patientId)));
-    // archivierte Akte: nichts speichern, Link NICHT verbrauchen (Rollback)
-    if (!p || p.archivedAt || isDeceased(p.extra)) throw new LinkRejected();
+    const [o] = await tx.select({ deletionRequestedAt: organizations.deletionRequestedAt }).from(organizations).where(eq(organizations.id, org));
+    // archivierte Akte oder Löschung der Praxis beantragt: nichts speichern, Link NICHT verbrauchen (Rollback)
+    if (!o || o.deletionRequestedAt || !p || p.archivedAt || isDeceased(p.extra)) throw new LinkRejected();
     const [a] = await tx.insert(anamneses).values({ organizationId: org, patientId: link.patientId, data: { ...data, source: "online" }, authorId: null }).returning({ id: anamneses.id });
     // Nur Angekreuztes speichern: Ein leeres Kästchen ist kein Widerruf (Text im Bogen: „Bereits erteilte Einwilligungen
     // bleiben bestehen“). Widerrufen wird über die Praxis (Akte → Einwilligungen).
@@ -228,7 +230,7 @@ export async function submitOnlineAnamnesis(token: string, data: AnamnesisData, 
       entity: "patient",
       entityId: link.patientId,
       ip: meta.ip ?? null,
-      meta: { anamnesisId: a.id, linkId: link.id, consentVersion: ONLINE_CONSENT_VERSION, consents: Object.fromEntries(consentTypes.map((type) => [type, true])) },
+      meta: { anamnesisId: a.id, linkId: link.id, consentVersions: Object.fromEntries(consentRows.map((c) => [c.type, c.version])), consents: Object.fromEntries(consentTypes.map((type) => [type, true])) },
     });
     return true;
   }));

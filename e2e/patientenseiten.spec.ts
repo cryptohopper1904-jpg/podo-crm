@@ -40,8 +40,8 @@ async function expectStructure(page: Page) {
 
 async function expectLegal(page: Page) {
   const nav = page.getByRole("navigation", { name: /^Rechtliches/ });
-  await expect(nav.getByRole("link", { name: /^Impressum/ })).toHaveAttribute("href", `/buchen/${slug}/impressum`);
-  await expect(nav.getByRole("link", { name: /^Datenschutz/ })).toHaveAttribute("href", `/buchen/${slug}/datenschutz`);
+  await expect(nav.getByRole("link", { name: /^Impressum/ })).toHaveAttribute("href", new RegExp(`^/buchen/${slug}/impressum\\?h=`));
+  await expect(nav.getByRole("link", { name: /^Datenschutz/ })).toHaveAttribute("href", new RegExp(`^/buchen/${slug}/datenschutz\\?h=`));
 }
 
 test("Anamnesebogen: Hinweise bei der Pflichtbestätigung, HbA1c am Feld erklärt, Danke fokussiert", async ({ page }) => {
@@ -52,6 +52,8 @@ test("Anamnesebogen: Hinweise bei der Pflichtbestätigung, HbA1c am Feld erklär
 
   await page.getByRole("checkbox", { name: /Diabetes/ }).first().check();
   await expectStructure(page);
+  // WhatsApp ist in dieser Praxis nicht eingerichtet
+  await expect(page.getByRole("checkbox", { name: /WhatsApp/ })).toHaveCount(0);
   const hba1c = page.getByLabel(/HbA1c/);
   await hba1c.fill("55");
 
@@ -101,6 +103,11 @@ test("Portal: Absage bestätigt und fokussiert, Buchung angesagt, Hinweise verli
 
   await page.getByRole("link", { name: "Datenschutz" }).click();
   await expect(page.getByText("podo_portal")).toBeVisible();
+  // Verweis bleibt beim Wechsel zum Impressum erhalten; ohne Verweis gibt es die Seite nicht
+  await expectLegal(page);
+  await page.getByRole("link", { name: "Impressum" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Impressum" })).toBeVisible();
+  expect((await page.request.get(`/buchen/${slug}/impressum`)).status()).toBe(404);
 });
 
 test("Wartelisten-Angebot: vergeben, abgelaufen und ungültig haben Überschrift, main und Hinweise", async ({ page }) => {
@@ -117,7 +124,8 @@ test("Wartelisten-Angebot: vergeben, abgelaufen und ungültig haben Überschrift
   await practice.asOrg((c) => c.query("update patient_links set expires_at = now() - interval '1 minute' where token_hash = $1", [hashPortalToken(token)]));
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Angebot abgelaufen" })).toBeVisible();
-  await expectLegal(page);
+  // abgelaufener Link: kein neuer Verweis auf die Hinweise einer nicht öffentlichen Praxis
+  await expect(page.getByRole("navigation", { name: /^Rechtliches/ })).toHaveCount(0);
   await practice.asOrg((c) => c.query("update patient_links set revoked_at = now() where token_hash = $1", [hashPortalToken(token)]));
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Leider schon vergeben" })).toBeVisible();

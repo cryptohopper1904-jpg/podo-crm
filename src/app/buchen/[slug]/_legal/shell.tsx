@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { Empty } from "@/components/ui";
 import { practiceLegalLinks, type PracticeLegal } from "@/server/website";
 
 /** Schlanke Hülle für Impressum/Datenschutz der Online-Buchung und der Patientenseiten (Praxen ohne Website) */
-export function BookingLegalShell({ legal, children }: { legal: PracticeLegal; children: React.ReactNode }) {
+export function BookingLegalShell({ legal, children }: { legal: PracticeLegal & { legalRef: string | null }; children: React.ReactNode }) {
   const links = practiceLegalLinks(legal);
   return (
     <div className="flex min-h-screen flex-col">
@@ -27,6 +28,15 @@ export function BookingLegalShell({ legal, children }: { legal: PracticeLegal; c
   );
 }
 
+/** Zu viele Aufrufe von einer Adresse (Drosselung in load.ts) */
+export function LegalRateLimited() {
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-12">
+      <Empty titleAs="h1" title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
+    </main>
+  );
+}
+
 /**
  * Fußzeile mit Impressum und Datenschutzhinweisen der Praxis (Online-Buchung, Portal, Anamnesebogen, Angebot).
  * `newTab`: in neuem Tab öffnen – auf Seiten mit Formular, damit eingetragene Angaben nicht verloren gehen.
@@ -38,8 +48,8 @@ export function BookingLegalFooter({ links, name, newTab }: { links: { imprint: 
   return (
     <footer className="border-t border-border">
       <nav aria-label={`Rechtliches ${name}`} className="mx-auto flex max-w-3xl flex-wrap gap-x-6 py-4 text-sm pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
-        <Link href={links.imprint} className={cls} {...tab}>Impressum{hint}</Link>
-        <Link href={links.privacy} className={cls} {...tab}>Datenschutz{hint}</Link>
+        <Link href={links.imprint} prefetch={false} className={cls} {...tab}>Impressum{hint}</Link>
+        <Link href={links.privacy} prefetch={false} className={cls} {...tab}>Datenschutz{hint}</Link>
       </nav>
     </footer>
   );

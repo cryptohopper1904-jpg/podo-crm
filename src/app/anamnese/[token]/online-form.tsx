@@ -39,7 +39,7 @@ function DoneCard({ className, children }: { className?: string; children: React
   );
 }
 
-export function OnlineAnamnesisForm({ token, onSite = false, privacyHref }: { token: string; /** Übergabe-Modus am Praxis-Gerät */ onSite?: boolean; /** Datenschutzhinweise der Praxis */ privacyHref: string | null }) {
+export function OnlineAnamnesisForm({ token, onSite = false, whatsapp = false, privacyHref }: { token: string; /** Übergabe-Modus am Praxis-Gerät */ onSite?: boolean; /** Praxis nutzt WhatsApp */ whatsapp?: boolean; /** Datenschutzhinweise der Praxis */ privacyHref: string | null }) {
   const [state, action, pending] = useActionState<OnlineAnamnesisState, FormData>(submitOnlineAnamnesisAction, undefined);
   // Pflicht-Einwilligung: Meldung direkt am Feld (statt der flüchtigen Browser-Blase in Systemsprache), Fokus dorthin
   const privacyRef = useRef<HTMLInputElement>(null);
@@ -108,7 +108,7 @@ export function OnlineAnamnesisForm({ token, onSite = false, privacyHref }: { to
         <Checkbox name="consent_photo_documentation" label="Fotos meiner Füße zur Behandlungsdokumentation (nur intern)" />
         <Checkbox name="consent_email_reminders" label="Terminerinnerungen per E-Mail" />
         <Checkbox name="consent_sms_reminders" label="Terminerinnerungen per SMS" />
-        <Checkbox name="consent_whatsapp" label="Terminabsprachen per WhatsApp (nur Organisatorisches, keine Gesundheitsinformationen; WhatsApp ist ein Dienst von Meta)" />
+        {whatsapp ? <Checkbox name="consent_whatsapp" label="Terminabsprachen per WhatsApp (nur Organisatorisches, keine Gesundheitsinformationen; WhatsApp ist ein Dienst von Meta, Daten können auch außerhalb der EU verarbeitet werden)" /> : null}
         <Checkbox name="consent_recall_notices" label={RECALL_CONSENT_TEXT} />
       </Card>
       {/* Meldung oben (wird angesprungen und vorgelesen); hier nur die Kurzfassung neben dem Knopf */}

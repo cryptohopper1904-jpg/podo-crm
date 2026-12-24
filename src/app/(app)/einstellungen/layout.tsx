@@ -3,13 +3,13 @@ import { pendingAvvPrevious } from "@/server/avv-notice";
 import { AvvBanner } from "./avv-banner";
 import { requireAuth } from "@/lib/auth/session";
 import { settingsGroupsFor } from "@/server/features";
-import { bookingBlockedByImprint } from "@/server/portal-booking";
+import { imprintWarning } from "@/server/website";
 import { SettingsNav } from "./settings-nav";
 
 export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
   const auth = await requireAuth();
-  // Online-Buchung eingeschaltet, aber wegen fehlender Impressumsangaben gesperrt → Hinweis über allen Bereichen
-  const imprintMissing = auth.can("settings.manage") ? await bookingBlockedByImprint(auth.organization.id) : null;
+  // Impressum unvollständig (Online-Buchung gesperrt bzw. Patientenseiten betroffen) → Hinweis über allen Bereichen
+  const imprintMissing = auth.can("settings.manage") ? await imprintWarning(auth.organization.id) : null;
   // Aktualisierte AVV noch nicht akzeptiert → Hinweis für die Inhaber:in (nicht per Support-Freigabe)
   const avvPrevious = await pendingAvvPrevious(auth);
   return (
@@ -20,7 +20,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
         <SettingsNav groups={await settingsGroupsFor(auth)} />
         <div className="min-w-0">
           {avvPrevious !== undefined ? <div className="mb-6"><AvvBanner previous={avvPrevious} /></div> : null}
-          {imprintMissing ? <div className="mb-6"><BookingImprintNotice missing={imprintMissing} /></div> : null}
+          {imprintMissing ? <div className="mb-6"><BookingImprintNotice {...imprintMissing} /></div> : null}
           {children}
         </div>
       </div>

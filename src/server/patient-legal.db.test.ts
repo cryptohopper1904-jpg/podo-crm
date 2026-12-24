@@ -1,7 +1,7 @@
 /**
  * Impressum und Datenschutzhinweise auf den Patientenseiten (Portal, Anamnesebogen, Wartelisten-Angebot):
- * erreichbar auch ohne Praxis-Website und ohne Online-Buchung – aber nur für Praxen, die solche Links verschickt haben
- * (sonst ließen sich über erratene Kürzel Stammdaten beliebiger Praxen abrufen).
+ * erreichbar auch ohne Praxis-Website und ohne Online-Buchung – aber nur mit signiertem Verweis aus einem gültigen
+ * persönlichen Link (sonst ließen sich über erratene Kürzel Stammdaten von Praxen abrufen).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
@@ -32,21 +32,47 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     f.pool.query("insert into patient_links (organization_id, patient_id, purpose, token_hash, expires_at) values ($1,$2,$3, md5(random()::text) || md5(random()::text), now() + interval '1 day')", [org, patient, purpose]);
   const privacy = async (slug: string) => renderToStaticMarkup(createElement(PrivacyContent, { site: (await web.loadPracticeLegal(slug))! }));
 
-  it("ohne Website und ohne Online-Buchung: erst erreichbar, wenn die Praxis Patienten-Links nutzt", async () => {
-    const org = await f.org({});
+  const refOf = (href: string) => new URL(href, "http://x").searchParams.get("h");
+
+  it("ohne Website und ohne Online-Buchung: nur mit signiertem Verweis, ohne Freitexte der unveröffentlichten Website", async () => {
+    const org = await f.org({ settings: { website: { enabled: false, imprint: "Entwurf-Impressum", privacy: "Entwurf-Datenschutz" } } });
+    const other = await f.org({});
     const slug = await slugOf(org);
-    expect(await load(slug)).toBeNull();
     await link(org, await f.patient(org), "portal");
-    expect(await load(slug)).toMatchObject({ slug, onlineBooking: false });
-    expect(await web.patientPageLegal(org)).toEqual({ name: "Testpraxis Fuß", links: { imprint: `/buchen/${slug}/impressum`, privacy: `/buchen/${slug}/datenschutz` } });
+    // auch wenn Patienten-Links genutzt werden: über das Kürzel allein nichts
+    expect(await load(slug)).toBeNull();
+    const legal = (await web.patientPageLegal(org))!;
+    const ref = refOf(legal.links.privacy)!;
+    expect(legal).toEqual({ name: "Testpraxis Fuß", links: { imprint: `/buchen/${slug}/impressum?h=${ref}`, privacy: `/buchen/${slug}/datenschutz?h=${ref}` } });
+    expect(await load(slug, ref)).toMatchObject({ slug, onlineBooking: false, imprint: "", privacy: "", legalRef: ref });
+    expect(await load(slug, refOf((await web.patientPageLegal(other))!.links.privacy))).toBeNull();
+    expect(await load(slug, `${ref}x`)).toBeNull();
+    // abgelaufener persönlicher Link: kein neuer Verweis
+    expect(await web.patientPageLegal(org, false)).toBeNull();
   });
 
-  it("nach beantragter Löschung keine Links (die Seiten gibt es dann nicht mehr)", async () => {
-    const org = await f.org({});
+  it("Website veröffentlicht: öffentliche Seiten ohne Verweis, auch bei abgelaufenem Link", async () => {
+    const org = await f.org({ settings: { website: { enabled: true } } });
+    const slug = await slugOf(org);
+    expect((await web.patientPageLegal(org, false))?.links).toEqual({ imprint: `/p/${slug}/impressum`, privacy: `/p/${slug}/datenschutz` });
+  });
+
+  it("Warnung bei unvollständigem Impressum auch ohne Online-Buchung, sobald Patientenseiten genutzt werden", async () => {
+    const org = await f.org({ settings: { onlineBooking: { enabled: false } } });
+    expect(await web.imprintWarning(org)).toBeNull();
+    await link(org, await f.patient(org), "anamnesis");
+    expect(await web.imprintWarning(org)).toMatchObject({ blocks: "patientPages", missing: expect.arrayContaining(["owner"]) });
+  });
+
+  it("nach beantragter Löschung: Hinweise nur noch über den Verweis, auch bei veröffentlichter Website", async () => {
+    const org = await f.org({ settings: { website: { enabled: true } } });
     await link(org, await f.patient(org), "portal");
     await f.pool.query("update organizations set deletion_requested_at = now() where id = $1", [org]);
-    expect(await web.patientPageLegal(org)).toBeNull();
-    expect(await load(await slugOf(org))).toBeNull();
+    const slug = await slugOf(org);
+    const { links } = (await web.patientPageLegal(org))!;
+    expect(links.privacy).toMatch(new RegExp(`^/buchen/${slug}/datenschutz\\?h=`));
+    expect(await load(slug)).toBeNull();
+    expect(await load(slug, refOf(links.privacy))).toMatchObject({ slug });
   });
 
   it("Datenschutztext nennt nur genutzte Patientenseiten – Portal mit Cookie, Anamnese, Warteliste", async () => {
@@ -68,9 +94,30 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     t = await privacy(slug);
     expect(t).toContain("Online-Anamnesebogen");
     expect(t).toContain("Art. 9 Abs. 2 lit. h DSGVO");
-    expect(t).toContain("IP-Adresse");
+    expect(t).toContain("Art. 6 Abs. 1 lit. b DSGVO und für");
+    expect(t).toMatch(/IP-Adresse der Bogen abgesendet wurde \(Art\. 6 Abs\. 1 lit\. f DSGVO/);
+    expect(t).toContain(">Nachrichten<");
+    expect(t).toContain("Der Widerruf gilt für die Zukunft");
     expect(t).toContain("Warteliste");
     expect(t).toContain("höchstens 24 Stunden");
+  });
+
+  it("WhatsApp nur bei Nutzung und mit Garantie; E-Mail-Versand über PodoHero wird genannt", async () => {
+    const org = await f.org({});
+    const slug = await slugOf(org);
+    await link(org, await f.patient(org), "portal");
+    let t = await privacy(slug);
+    expect(t).not.toContain("WhatsApp");
+    expect(t).toContain("E-Mail-Anbieter der Praxis");
+    await f.asOrg(org, (c) => c.query("insert into integration_connections (organization_id, provider, status) values ($1,'whatsapp','connected')", [org]));
+    vi.stubEnv("INTEGRATIONS_MODE", "");
+    vi.stubEnv("SMTP_URL", "smtps://u:p@mail.example:465");
+    vi.stubEnv("SMTP_FROM", "noreply@example.org");
+    vi.stubEnv("PATIENT_MAIL_VIA_PLATFORM", "1");
+    t = await privacy(slug);
+    vi.unstubAllEnvs();
+    expect(t).toMatch(/WhatsApp von Meta.*Art\. 45 DSGVO.*Art\. 46 Abs\. 2 lit\. c DSGVO/);
+    expect(t).toContain("E-Mails verschickt PodoHero im Auftrag der Praxis");
   });
 
   it("SMS-Anbieter nur genannt, wenn die Praxis einen verbunden hat; Telefonnummer statt Mobilnummer", async () => {

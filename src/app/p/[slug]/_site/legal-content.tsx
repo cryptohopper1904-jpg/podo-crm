@@ -5,7 +5,7 @@ import { PORTAL_COOKIE, PORTAL_SESSION_SECONDS } from "@/lib/portal-session";
 import { OFFER_TTL_HOURS } from "@/lib/waitlist";
 import type { PracticeLegal } from "@/server/website";
 
-type Legal = Omit<PracticeLegal, "websitePublished" | "slug">;
+type Legal = Omit<PracticeLegal, "websitePublished" | "slug" | "organizationId">;
 
 /**
  * Aufbewahrung der Server-Protokolle von PodoHero (Container-Logs, deploy/log-retention.sh) – bei Änderung dort
@@ -86,6 +86,13 @@ const controllerOf = (site: Legal) =>
 
 const SMS_RECIPIENT = "Für Nachrichten per SMS nutzt die Praxis einen Anbieter mit Sitz in Deutschland.";
 
+/** Garantie für Übermittlungen außerhalb der EU (Art. 13 Abs. 1 lit. f DSGVO) */
+const TRANSFER_SAFEGUARD =
+  "stützt sich auf einen Angemessenheitsbeschluss (Art. 45 DSGVO) oder Standardvertragsklauseln nach Art. 46 Abs. 2 lit. c DSGVO; eine Kopie der Garantien erhalten Sie bei der Praxis.";
+
+const mailRecipient = (viaPlatform: boolean) =>
+  viaPlatform ? "E-Mails verschickt PodoHero im Auftrag der Praxis über seinen E-Mail-Dienstleister." : "Für E-Mails gilt ergänzend der E-Mail-Anbieter der Praxis.";
+
 function RightsParagraph({ withdrawal }: { withdrawal?: boolean }) {
   return (
     <p className="mt-3">
@@ -102,7 +109,7 @@ function RightsParagraph({ withdrawal }: { withdrawal?: boolean }) {
  * Laufzeiten kommen aus den Konstanten im Code. Entwurf, vor dem Einsatz anwaltlich prüfen.
  */
 export function PatientPagesPrivacyBlock({ site }: { site: Legal }) {
-  const { portal, anamnesis, offer, sms, whatsapp } = site.patientPages;
+  const { portal, anamnesis, offer, sms, whatsapp, mailViaPlatform } = site.patientPages;
   if (!portal && !anamnesis && !offer) return null;
   const dpo = site.imprintInfo.dpo;
   return (
@@ -134,9 +141,11 @@ export function PatientPagesPrivacyBlock({ site }: { site: Legal }) {
           <h3 className="mt-5 font-semibold">Online-Anamnesebogen</h3>
           <p className="mt-2">
             Im Anamnesebogen fragen wir Angaben zu Ihrer Gesundheit ab, die wir für eine sichere Behandlung brauchen (z. B. Diabetes, Medikamente,
-            Allergien). Sie werden in Ihrer Patientenakte gespeichert. Rechtsgrundlage ist Art. 9 Abs. 2 lit. h DSGVO i. V. m. § 22 Abs. 1 Nr. 1
-            lit. b BDSG; die freiwilligen Punkte am Ende beruhen auf Ihrer Einwilligung (Art. 6 Abs. 1 lit. a, Art. 9 Abs. 2 lit. a DSGVO). Zum
-            Nachweis speichern wir, wann und von welcher IP-Adresse der Bogen abgesendet wurde. Der Link gilt höchstens {LINK_TTL_DAYS} Tage und
+            Allergien). Sie werden in Ihrer Patientenakte gespeichert. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO und für
+            Gesundheitsdaten Art. 9 Abs. 2 lit. h DSGVO i. V. m. § 22 Abs. 1 Nr. 1 lit. b BDSG; die freiwilligen Punkte am Ende beruhen auf Ihrer Einwilligung (Art. 6 Abs. 1 lit. a, Art. 9 Abs. 2 lit. a DSGVO). Zum
+            Nachweis speichern wir, wann und von welcher IP-Adresse der Bogen abgesendet wurde (Art. 6 Abs. 1 lit. f DSGVO: Nachweis und
+            Schutz vor Missbrauch; für Einwilligungen auch Art. 7 Abs. 1 DSGVO). Die IP-Adresse bleibt gespeichert, solange dieser Nachweis
+            gebraucht wird. Der Link gilt höchstens {LINK_TTL_DAYS} Tage und
             nur einmal. Sie müssen den Bogen nicht online ausfüllen – Sie können die Fragen auch in der Praxis beantworten.
           </p>
         </>
@@ -145,19 +154,27 @@ export function PatientPagesPrivacyBlock({ site }: { site: Legal }) {
         <>
           <h3 className="mt-5 font-semibold">Warteliste</h3>
           <p className="mt-2">
-            Stehen Sie auf der Warteliste, speichern wir Ihre Terminwünsche. Wird ein passender Termin frei und haben Sie Nachrichten dazu
-            gewünscht, schicken wir Ihnen einen Link mit dem Angebot. Er gilt höchstens {OFFER_TTL_HOURS} Stunden. Rechtsgrundlage ist Art. 6
+            Stehen Sie auf der Warteliste, speichern wir Ihre Terminwünsche. Wird ein passender Termin frei, können wir Ihnen
+            einen Link mit dem Angebot schicken – nur auf einem Weg, dem Sie zugestimmt haben, und nicht, wenn Sie keine Nachricht möchten. Er gilt höchstens {OFFER_TTL_HOURS} Stunden. Rechtsgrundlage ist Art. 6
             Abs. 1 lit. b DSGVO und, soweit Sie eingewilligt haben, Art. 6 Abs. 1 lit. a DSGVO. Die Praxis streicht Sie auf Wunsch jederzeit von
             der Warteliste. Nehmen Sie ein Angebot an, merkt sich Ihr Browser das bis zum Schließen des Tabs, damit die Seite die richtige
             Bestätigung zeigt.
           </p>
         </>
       ) : null}
+      <h3 className="mt-5 font-semibold">Nachrichten</h3>
+      <p className="mt-2">
+        Automatische Terminerinnerungen und Hinweise auf fällige Folgetermine schicken wir Ihnen nur, wenn Sie eingewilligt haben, und nur auf den
+        Wegen, denen Sie zugestimmt haben. Zweck ist, dass Sie Termine nicht versäumen und an fällige Folgetermine denken. Die Texte enthalten keine
+        Gesundheitsangaben. Rechtsgrundlage ist Ihre Einwilligung (Art. 6 Abs. 1 lit. a DSGVO; soweit sich ein Gesundheitsbezug ergibt, Art. 9 Abs. 2
+        lit. a DSGVO). Sie können sie jederzeit in der Praxis widerrufen. Der Widerruf gilt für die Zukunft; was bis dahin geschehen ist, bleibt
+        rechtmäßig.
+      </p>
       <p className="mt-3">
         <strong>Empfänger:</strong> Die Praxis nutzt die Praxissoftware PodoHero als Auftragsverarbeiter nach Art. 28 DSGVO; die Daten werden auf
         Servern in Deutschland gespeichert. {sms ? `${SMS_RECIPIENT} ` : null}
-        {whatsapp ? "Nachrichten per WhatsApp erhalten Sie nur mit Ihrer Einwilligung; sie laufen über den Dienst WhatsApp von Meta, dabei können Daten auch außerhalb der EU verarbeitet werden. " : null}
-        Für E-Mails gilt ergänzend der E-Mail-Anbieter der Praxis.
+        {whatsapp ? `Nachrichten per WhatsApp erhalten Sie nur mit Ihrer Einwilligung; sie laufen über den Dienst WhatsApp von Meta, dabei können Daten auch außerhalb der EU verarbeitet werden, z. B. in den USA. Diese Übermittlung ${TRANSFER_SAFEGUARD} ` : null}
+        {mailRecipient(mailViaPlatform)}
       </p>
       <p className="mt-3">
         <strong>Speicherdauer:</strong> Angaben in Ihrer Patientenakte bewahrt die Praxis 10 Jahre nach Abschluss der Behandlung auf (§ 630f Abs. 3
@@ -203,15 +220,14 @@ export function BookingPrivacyBlock({ site }: { site: Legal }) {
             jedem Fall erkannt werden.
             {ai.thirdCountry ? (
               <>
-                {" "}Die Übermittlung in dieses Land außerhalb der EU bzw. des EWR stützt sich auf einen Angemessenheitsbeschluss (Art. 45 DSGVO) oder
-                Standardvertragsklauseln nach Art. 46 Abs. 2 lit. c DSGVO; eine Kopie der Garantien erhalten Sie bei der Praxis.
+                {" "}Die Übermittlung in dieses Land außerhalb der EU bzw. des EWR {TRANSFER_SAFEGUARD}
               </>
             ) : null}
           </>
         ) : (
           "PodoHero übermittelt Ihre Daten nicht in Länder außerhalb der EU bzw. des EWR."
         )}{" "}
-        Antwortet die Praxis per E-Mail, gilt dafür ergänzend der E-Mail-Anbieter der Praxis.
+        {site.patientPages.mailViaPlatform ? mailRecipient(true) : "Antwortet die Praxis per E-Mail, gilt dafür ergänzend der E-Mail-Anbieter der Praxis."}
       </p>
       <p className="mt-3">
         <strong>Speicherdauer:</strong>{" "}

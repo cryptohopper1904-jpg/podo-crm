@@ -3,7 +3,7 @@ import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BookingLegalFooter } from "@/app/buchen/[slug]/_legal/shell";
 import { publicLinkInfo } from "@/server/anamnesis";
-import { patientPageLegal } from "@/server/website";
+import { patientPageLegal, patientPagesUse } from "@/server/website";
 import { OnlineAnamnesisForm, PracticeExitLink } from "./online-form";
 
 // Token steht in der URL: nicht indexieren, nicht als Referrer weitergeben
@@ -20,6 +20,8 @@ export default async function OnlineAnamnesisPage(props: PageProps<"/anamnese/[t
   const onSite = sp["vor-ort"] === "1";
   const info = await publicLinkInfo(token);
   const legal = info ? await patientPageLegal(info.organizationId) : null;
+  // WhatsApp nur anbieten, wenn die Praxis es wirklich nutzt
+  const whatsapp = info ? (await patientPagesUse(info.organizationId)).whatsapp : false;
   return (
     <main className="mx-auto min-h-screen max-w-3xl px-4 py-8">
       <header className="mb-8 flex items-center justify-between">
@@ -38,7 +40,7 @@ export default async function OnlineAnamnesisPage(props: PageProps<"/anamnese/[t
             Ihre Angaben werden verschlüsselt übertragen und nur in Ihrer Patientenakte gespeichert. Der Link funktioniert nur einmal.
             Wenn Sie etwas nicht wissen, lassen Sie das Feld einfach leer.
           </p>
-          <OnlineAnamnesisForm token={token} onSite={onSite} privacyHref={legal?.links.privacy ?? null} />
+          <OnlineAnamnesisForm token={token} onSite={onSite} whatsapp={whatsapp} privacyHref={legal?.links.privacy ?? null} />
           {onSite ? (
             <p className="mt-8 flex justify-center">
               <PracticeExitLink />

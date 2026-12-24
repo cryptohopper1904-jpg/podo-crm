@@ -30,7 +30,7 @@ export default async function OfferPage(props: PageProps<"/portal/angebot/[token
   if (offer.state === "invalid") portalFailLimiter.limited(key);
   const tel = offer.state !== "invalid" && offer.practice.phone ? ` Telefon: ${offer.practice.phone}` : "";
   return (
-    <PortalShell legal={offer.state === "invalid" ? null : await patientPageLegal(offer.organizationId)}>
+    <PortalShell legal={offer.state === "invalid" ? null : await patientPageLegal(offer.organizationId, offer.state === "valid" || offer.linkValid)}>
       {offer.state === "valid" ? (
         <Card>
           <p className="text-sm text-muted">{offer.practice.name}</p>
@@ -39,7 +39,7 @@ export default async function OfferPage(props: PageProps<"/portal/angebot/[token
             {offer.firstName ? `Guten Tag ${offer.firstName}, ` : ""}Sie stehen auf unserer Warteliste. Frei ist:
           </p>
           <p className="my-4 text-xl font-semibold">{weekdayLong(offer.startsAt)}, {timeDe(offer.startsAt)} Uhr</p>
-          <p className="mb-4 text-sm text-muted">Das Angebot ging an mehrere Personen – wer zuerst bestätigt, bekommt den Termin.</p>
+          <p className="mb-4 text-sm text-muted">Das Angebot kann an mehrere Personen gegangen sein – wer zuerst bestätigt, bekommt den Termin.</p>
           <AcceptOfferForm token={token} label={`${dateDe(offer.startsAt)}, ${timeDe(offer.startsAt)} Uhr`} />
         </Card>
       ) : offer.state === "taken" ? (

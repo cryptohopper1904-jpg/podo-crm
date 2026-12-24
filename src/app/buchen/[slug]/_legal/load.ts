@@ -1,16 +1,36 @@
 import "server-only";
 import { cache } from "react";
-import { loadPracticeLegal } from "@/server/website";
+import { requestMeta } from "@/lib/auth/session";
+import { LEGAL_REF_PARAM, verifyLegalRef } from "@/lib/legal-ref";
+import { clientKey, createRateLimiter } from "@/lib/rate-limit";
+import { loadPracticeLegal, type PracticeLegal } from "@/server/website";
 
 /**
- * Impressum/Datenschutz für Praxen ohne veröffentlichte Website: erreichbar, solange /buchen/<slug> erreichbar ist oder
- * die Praxis Patientenseiten nutzt (Portal, Anamnesebogen, Wartelisten-Angebot verlinken hierher). Sonst dieselbe 404
- * wie bei unbekannter Praxis – über erratene Kürzel sind keine Stammdaten abrufbar. Mit Website gelten die Seiten
- * unter /p/<slug>/….
+ * Impressum/Datenschutz unter /buchen/<slug>/…: öffentlich nur, solange die Online-Buchung der Praxis erreichbar ist.
+ * Sonst nur mit signiertem Verweis (?h=…, src/lib/legal-ref.ts), den Portal, Anamnesebogen und Wartelisten-Angebot
+ * ausstellen, solange der persönliche Link gilt – auch noch nach beantragter Löschung. Ohne beides dieselbe 404 wie bei
+ * unbekannter Praxis; ob eine Praxis Patientenseiten nutzt, ist über das Kürzel nicht zu erkennen. Freitexte der Website
+ * (Impressum, Datenschutz) gehören zu einer nicht öffentlichen Website und fehlen deshalb beim Zugriff über den Verweis.
  */
-export const loadBookingLegal = cache(async (slug: string) => {
-  const legal = await loadPracticeLegal(slug);
+export const loadBookingLegal = cache(async (slug: string, ref: string | null = null): Promise<(PracticeLegal & { legalRef: string | null }) | null> => {
+  const legal = await loadPracticeLegal(slug, true);
   if (!legal) return null;
-  const { portal, anamnesis, offer } = legal.patientPages;
-  return legal.onlineBooking || portal || anamnesis || offer ? legal : null;
+  if (legal.onlineBooking) return { ...legal, legalRef: null };
+  if (!ref || !verifyLegalRef(legal.organizationId, ref)) return null;
+  return { ...legal, imprint: "", privacy: "", legalRef: ref };
 });
+
+/** gegen Ausprobieren von Praxis-Kürzeln: je IP */
+const limiter = createRateLimiter({ windowMs: 10 * 60_000, max: 60, maxKeys: 10_000 });
+const loadLimited = cache(async (slug: string, ref: string | null) => {
+  if (limiter.limited(clientKey(await requestMeta()))) return "limited" as const;
+  return loadBookingLegal(slug, ref);
+});
+
+type LegalPageProps = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+/** Für Seite und Metadaten (je Anfrage einmal gezählt und geladen) */
+export async function loadLegalPage(props: LegalPageProps) {
+  const ref = (await props.searchParams)[LEGAL_REF_PARAM];
+  return loadLimited((await props.params).slug, typeof ref === "string" ? ref : null);
+}

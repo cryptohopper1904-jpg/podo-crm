@@ -110,6 +110,31 @@ const url = process.env.TEST_DATABASE_URL;
     ]);
   });
 
+  it("Nachweis nennt die Textversion je Einwilligung", async () => {
+    const { RECALL_CONSENT_VERSION } = await import("@/lib/consents");
+    const { ONLINE_CONSENT_VERSION } = await import("@/server/anamnesis");
+    const p = (await asOrg<{ id: string }>("insert into patients (organization_id, number, last_name) values ($1, 52, 'Nachweis') returning id", [orgId]))[0].id;
+    const { token, tokenHash } = generateLinkToken();
+    await pool.query("insert into patient_links (organization_id, patient_id, purpose, token_hash, expires_at) values ($1,$2,'anamnesis',$3, now() + interval '1 day')", [orgId, p, tokenHash]);
+    expect(await submit(token, data, ["recall_notices"])).toEqual({ ok: true });
+    const [log] = await asOrg<{ meta: { consentVersions: unknown } }>("select meta from audit_log where action = 'anamnesis.online.submit' and entity_id = $1", [p]);
+    expect(log.meta.consentVersions).toEqual({ privacy_notice: ONLINE_CONSENT_VERSION, recall_notices: RECALL_CONSENT_VERSION });
+  });
+
+  it("nach beantragter Löschung der Praxis: Bogen gesperrt, Link wird nicht verbraucht", async () => {
+    const { publicLinkInfo } = await import("@/server/anamnesis");
+    const token = await newLink();
+    expect(await publicLinkInfo(token)).not.toBeNull();
+    await pool.query("update organizations set deletion_requested_at = now() where id = $1", [orgId]);
+    try {
+      expect(await publicLinkInfo(token)).toBeNull();
+      expect(await submit(token, data, [])).toEqual({ ok: false });
+    } finally {
+      await pool.query("update organizations set deletion_requested_at = null where id = $1", [orgId]);
+    }
+    expect(await submit(token, data, [])).toEqual({ ok: true });
+  });
+
   it("parallele Einlösung: genau eine gewinnt", async () => {
     const token = await newLink();
     const results = await Promise.all([submit(token, data, []), submit(token, data, []), submit(token, data, [])]);
