@@ -123,6 +123,11 @@ Was das Skript macht (gleich für eigenen Server und Subdomain-Modus):
 5. **Neustart**: `migrate` spielt neue Datenbank-Migrationen ein, dann startet `app`; `backup`, `cron` und – mit eigenem Caddy – `caddy` werden neu erstellt (sie binden Dateien aus dem Checkout ein).
 6. **Health-Check**: wartet bis zu 240 s (`--timeout`) auf `/api/health`.
 
+**Unbekannte Adressen (404):** Der App-Server muss mit `HOSTNAME=0.0.0.0` laufen (im `Dockerfile` so gesetzt, nicht überschreiben). Mit `HOSTNAME=127.0.0.1` können Aufrufe unbekannter Adressen hängen bleiben. Nach dem Update kurz prüfen, erwartet wird `404`:
+```bash
+curl -s -o /dev/null -m 10 -w '%{http_code}\n' https://<domain>/gibt-es-nicht
+```
+
 Wird die neue Version nicht gesund, setzt das Skript den Code auf den vorherigen Commit zurück, baut und startet neu und gibt aus, wie die Sicherung von vor dem Update eingespielt wird. Das ist nötig, wenn Migrationen schon gelaufen sind und die alte Version nicht mit dem neuen Schema startet:
 ```bash
 bash /opt/podo-crm/deploy/restore.sh --db db-preupdate-<zeit>.dump.gpg

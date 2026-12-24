@@ -2,7 +2,7 @@
 
 export const KONTAKT_TITLE = "Testzugang oder Demo anfragen";
 export const KONTAKT_DESCRIPTION =
-  "Testzugang für PodoHero anfragen, eine Vorführung per Video (20 Minuten) vereinbaren oder um Rückruf bitten – direkt über unsere Website, ohne Captcha- oder Kalenderdienst.";
+  "Testzugang für PodoHero anfragen, eine Vorführung per Video (20 Minuten) vereinbaren oder um Rückruf bitten – direkt über unser Kontaktformular.";
 export const KONTAKT_H1 = "Testzugang anfragen";
 export const KONTAKT_INTRO =
   "Wir schalten Praxen derzeit schrittweise frei. Schreiben Sie uns kurz, wie Ihre Praxis arbeitet – wir melden uns mit Ihrem Zugang oder einem Termin für eine kurze Vorführung per Video.";

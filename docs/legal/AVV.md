@@ -38,7 +38,7 @@ und Pitt Petruschke, Einzelunternehmer, handelnd unter „PodoHero“, Veltener 
 
 ## § 5 Technische und organisatorische Maßnahmen
 
-1. Der Auftragsverarbeiter trifft die Maßnahmen nach **Art. 32 DSGVO**, die in der Anlage **„Technische und organisatorische Maßnahmen (TOM)“** beschrieben sind. Die Anlage ist Bestandteil dieses Vertrags.
+1. Der Auftragsverarbeiter trifft die Maßnahmen nach **Art. 32 DSGVO**, die in der Anlage **[Technische und organisatorische Maßnahmen (TOM)](/tom)** beschrieben sind. Die Anlage ist Bestandteil dieses Vertrags.
 2. Wesentliche Maßnahmen sind u. a.: Verschlüsselung der Übertragung (TLS) und der gespeicherten Fotos/Dokumente (AES-256-GCM, eigener Schlüssel je Praxis), Mandantentrennung in der Anwendung und per Row-Level-Security der Datenbank, Rollen- und Rechtekonzept, Zwei-Faktor-Anmeldung, unveränderbares Zugriffsprotokoll, verschlüsselte Datensicherungen.
 3. Die Maßnahmen dürfen an den technischen Fortschritt angepasst werden, sofern das Schutzniveau nicht unterschritten wird. Wesentliche Änderungen werden dokumentiert und dem Verantwortlichen mitgeteilt.
 
@@ -81,5 +81,5 @@ und Pitt Petruschke, Einzelunternehmer, handelnd unter „PodoHero“, Veltener 
 
 ## Anlagen
 
-1. Technische und organisatorische Maßnahmen (TOM) – Fassung: Entwurf, Stand 13.11.2026
+1. [Technische und organisatorische Maßnahmen (TOM)](/tom) – Fassung: Entwurf, Stand 24.12.2026
 2. [Liste der Unterauftragnehmer](/unterauftragnehmer)

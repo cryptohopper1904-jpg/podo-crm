@@ -11,7 +11,7 @@ import { pageMeta } from "../_content/site";
 import { TrialButton } from "../_content/trial-cta";
 
 export const metadata = pageMeta({
-  title: "Funktionen: Terminplanung, Doku, Rechnungen, GKV-Verordnungen",
+  title: "Funktionen für die Podologie: Termine, Doku, GKV",
   description:
     "Alle Funktionen von PodoHero mit Bildschirmfotos: Termine, Doku am iPad, GKV-Verordnungen, Rechnungen, Kassenbuch (TSE in Vorbereitung), Hygiene – mit Status.",
   path: "/funktionen",
@@ -71,7 +71,7 @@ export default function FeaturesPage() {
       <JsonLd data={breadcrumbLd(trail)} />
       <Breadcrumbs trail={trail} />
       <header className="mt-6 max-w-3xl">
-        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Funktionen</h1>
+        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Funktionen für die Podologie-Praxis</h1>
         <p className="mt-4 text-lg text-muted">
           Was PodoHero heute kann, mit Bildschirmfotos. Was im Testmodus läuft oder noch in Vorbereitung ist, steht dabei.
         </p>
