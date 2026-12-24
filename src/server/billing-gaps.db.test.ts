@@ -5,6 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/audit", async (orig) => ({ audit: vi.fn((await orig<typeof import("@/lib/audit")>()).audit) }));
 import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinToUtc } from "@/lib/format";
 import { RULES_VERSION } from "@/lib/rules/prescription";
@@ -577,6 +578,186 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const r = (await c.receipt("2026-12-15")) as { id: string };
     expect(await copay.refundCopaymentReceipt(c.w.auth, { invoiceId: r.id, patientId: c.w.patient, method: "transfer", reason: "Beginn war falsch" })).not.toHaveProperty("error");
     expect((await c.w.due(c.vo)).copaymentDue).toMatchObject({ startUnclear: true, openCents: 2019, restIfLater: null });
+  });
+
+  it("7: Protokoll der Quittung (mit Behandlungsbeginn) in derselben Transaktion – scheitert es, gibt es keine Quittung", async () => {
+    const w = await world();
+    in2027();
+    const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+    await treatedAt(w, vo, "2027-01-14");
+    const receipt = () => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents: null, method: "transfer", startedOn: "2026-12-15" });
+    const { audit } = await import("@/lib/audit");
+    const real = vi.mocked(audit).getMockImplementation()!;
+    vi.mocked(audit).mockImplementation(async (e, tx) => {
+      if (e.action === "prescription.copayment_receipt") throw new Error("Protokoll nicht erreichbar");
+      return real(e, tx);
+    });
+    try {
+      await expect(receipt()).rejects.toThrow(/Protokoll nicht erreichbar/);
+    } finally {
+      vi.mocked(audit).mockImplementation(real);
+    }
+    expect(await w.q("select 1 from invoices where prescription_id = $1", [vo])).toHaveLength(0);
+    expect(await receipt()).toMatchObject({ amountCents: 1519 });
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 0, startedOn: "2026-12-15" });
+  });
+
+  describe("7: Befreiung wechselt zum Jahreswechsel (abgerechnete Übernahme, Beginn unbekannt)", () => {
+    const setup = async (validFrom: string, validTo: string) => {
+      const w = await world();
+      in2027();
+      const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+      await treatedAt(w, vo, "2027-01-14");
+      await w.q("update patients set copayment_exemptions = $2 where id = $1", [w.patient, JSON.stringify([{ id: "e1", validFrom, validTo }])]);
+      const receipt = (startedOn: string, amountCents: number | null = null, confirmOverpay = false) => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents, method: "transfer", startedOn, confirmOverpay });
+      return { w, vo, receipt, due: async () => (await w.due(vo)).copaymentDue };
+    };
+
+    it("ab 2027 befreit: bei Beginn 2026 sind 10 € fällig – sichtbar und quittierbar; bei Beginn 2027 nichts", async () => {
+      const a = await setup("2027-01-01", "2027-12-31");
+      expect(await a.due()).toMatchObject({ expectedCents: 0, openCents: 0, startAtReceipt: true, restIfLater: { cents: 1000, startedOn: null, exemption: true } });
+      expect(await a.receipt("2027-01-14")).toEqual({ error: expect.stringMatching(/keine Zuzahlung fällig/) });
+      expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 1000 });
+      expect(await a.due()).toMatchObject({ expectedCents: 1000, openCents: 0, overpaidCents: 0, restIfLater: null });
+    });
+
+    it("ab 2027 befreit, 15,19 € quittiert: auch ohne Angabe zum Beginn sind mindestens 5,19 € zu viel", async () => {
+      const a = await setup("2027-01-01", "2027-12-31");
+      await a.w.q("update patients set copayment_exemptions = '[]' where id = $1", [a.w.patient]);
+      expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 1519 });
+      await a.w.q("update patients set copayment_exemptions = $2 where id = $1", [a.w.patient, JSON.stringify([{ id: "e1", validFrom: "2027-01-01", validTo: "2027-12-31" }])]);
+      expect(await a.due()).toMatchObject({ expectedCents: 1000, overpaidCents: 519 });
+      // Beginn nie protokolliert: sicher zu viel ist nur, was über jeder möglichen Zuzahlung liegt
+      const { importData, ...row } = await a.w.due(a.vo);
+      const due = copay.copaymentDue({ ...row, importData }, { birthDate: "1950-03-01", copaymentExemptions: [{ id: "e1", validFrom: "2027-01-01", validTo: "2027-12-31" }] }, row.dates, row.copaymentReceipts);
+      expect(due).toMatchObject({ startUnclear: true, openCents: 0, overpaidCents: 519 });
+      expect(copay.overpaidText(due)).toMatch(/neu quittieren/);
+    });
+
+    it("bis Ende 2026 befreit: bei Beginn 2026 nur der 10-%-Anteil, mehr ist überzahlt; bei Beginn 2027 15 € dazu", async () => {
+      const a = await setup("2026-01-01", "2026-12-31");
+      expect(await a.due()).toMatchObject({ openCents: 2019 });
+      expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 519 });
+      expect(await a.due()).toMatchObject({ expectedCents: 519, openCents: 0, overpaidCents: 0, restIfLater: { cents: 1500, startedOn: "2026-12-15" } });
+      vi.useRealTimers();
+      const b = await setup("2026-01-01", "2026-12-31");
+      expect(await b.receipt("2026-12-15", 1519, true)).toMatchObject({ amountCents: 1519 });
+      expect(await b.due()).toMatchObject({ expectedCents: 519, openCents: 0, overpaidCents: 1000 });
+    });
+
+    it("Befreiung wechselt schon im Dezember: der höchste mögliche Betrag zählt für den Hinweis", async () => {
+      const a = await setup("2026-12-20", "2027-12-31");
+      expect(await a.due()).toMatchObject({ openCents: 0, restIfLater: { cents: 1000 } });
+    });
+  });
+
+  describe("7: Behandlungsbeginn ohne Storno berichtigen (abgerechnete Übernahme)", () => {
+    const setup = async () => {
+      const w = await world();
+      in2027();
+      const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+      await treatedAt(w, vo, "2027-01-14");
+      const receipt = (startedOn: string, amountCents: number | null = null) => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents, method: "transfer", startedOn });
+      const correct = (startedOn: string) => copay.correctCopaymentStart(w.auth, { prescriptionId: vo, patientId: w.patient, startedOn });
+      return { w, vo, receipt, correct, due: async () => (await w.due(vo)).copaymentDue };
+    };
+
+    it("irrtümlich 2027 angegeben, 10 € kassiert → auf 2026 berichtigt: nichts mehr offen, alter und neuer Wert im Protokoll, keine neue Quittung", async () => {
+      const a = await setup();
+      expect(await a.receipt("2027-01-14", 1519)).toMatchObject({ amountCents: 1519 });
+      expect(await a.due()).toMatchObject({ openCents: 500, startedOn: "2027-01-14" });
+      expect(await a.correct("2026-12-01")).toEqual({ error: expect.stringMatching(/Ausstellungsdatum/) });
+      expect(await a.correct("2027-01-14")).toEqual({ error: expect.stringMatching(/schon so/) });
+      expect(await a.correct("2026-12-15")).toEqual({ ok: true });
+      expect(await a.w.meta("prescription.copayment_start", a.vo)).toEqual({ startedOn: "2026-12-15", previousStartedOn: "2027-01-14" });
+      expect(await a.due()).toMatchObject({ expectedCents: 1519, openCents: 0, overpaidCents: 0, startedOn: "2026-12-15" });
+      expect((await a.w.due(a.vo)).copaymentReceipts).toHaveLength(1);
+    });
+
+    it("bleibt danach etwas offen, geht es nur über eine Quittung; zu viel Gezahltes wird angezeigt", async () => {
+      const a = await setup();
+      expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 1519 });
+      expect(await a.correct("2027-01-14")).toEqual({ error: expect.stringMatching(/5,00 € offen/) });
+      expect(await a.due()).toMatchObject({ openCents: 0, startedOn: "2026-12-15" });
+      // eine spätere Quittung mit anderem Beginn gilt wieder
+      expect(await a.receipt("2027-01-14")).toMatchObject({ amountCents: 500 });
+      expect(await a.due()).toMatchObject({ startedOn: "2027-01-14", overpaidCents: 0 });
+      expect(await a.correct("2026-12-15")).toEqual({ ok: true });
+      expect(await a.due()).toMatchObject({ startedOn: "2026-12-15", openCents: 0, overpaidCents: 500 });
+    });
+
+    it("bar kassiert und Tag abgeschlossen: Berichtigung ändert weder Beleg, Zahlung, Kassenvorgang noch Tagesabschluss", async () => {
+      const a = await setup();
+      const r = await copay.createCopaymentReceipt(a.w.auth, { prescriptionId: a.vo, patientId: a.w.patient, amountCents: 1519, method: "cash", startedOn: "2027-01-14" });
+      expect(r).toMatchObject({ amountCents: 1519 });
+      const kasse = await import("./kasse");
+      await kasse.closeDay(a.w.auth, { businessDate: "2027-01-20", denominations: { "1": 1519 }, openingCents: 0 });
+      const id = (r as { id: string }).id;
+      const books = async () => ({
+        invoice: await a.w.q("select * from invoices where id = $1", [id]),
+        lines: await a.w.q("select * from invoice_lines where invoice_id = $1 order by position", [id]),
+        payments: await a.w.q("select * from payments order by id"),
+        fiscal: await a.w.q("select * from fiscal_transactions order by id"),
+        closings: await a.w.q("select * from cash_closings order by id"),
+      });
+      const before = await books();
+      expect(before.payments).toMatchObject([{ method: "cash", amount_cents: 1519, cash_closing_id: expect.any(String) }]);
+      expect(await a.correct("2026-12-15")).toEqual({ ok: true });
+      expect(await books()).toEqual(before);
+      expect(await a.due()).toMatchObject({ openCents: 0, overpaidCents: 0, startedOn: "2026-12-15" });
+    });
+
+    it("stornierte Verordnung: nichts offen gemeldet, Beginn nicht berichtigbar", async () => {
+      const w = await world();
+      in2027();
+      // abgerechnete sind unveränderbar, stornieren lässt sich nur vorher (abrechnungsreif)
+      const vo = await w.vo({ issuedAt: "2026-12-10", status: "billing_ready", rules: "import-tinana" });
+      await treatedAt(w, vo, "2027-01-15");
+      const input = { prescriptionId: vo, patientId: w.patient, startedOn: "2026-12-15" };
+      expect(await copay.createCopaymentReceipt(w.auth, { ...input, amountCents: 1000, method: "transfer" })).toMatchObject({ amountCents: 1000 });
+      expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 519, startAtReceipt: true });
+      await w.q("update prescriptions set status = 'cancelled' where id = $1", [vo]);
+      expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 0, restIfLater: null });
+      expect(await copay.correctCopaymentStart(w.auth, { ...input, startedOn: "2026-12-20" })).toEqual({ error: expect.stringMatching(/storniert/) });
+    });
+
+    describe("Leistungen je Tag nicht bestätigt bzw. storniert", () => {
+      const undecided = async () => {
+        const w = await world();
+        in2027();
+        const vo = await w.vo({ issuedAt: "2026-12-10", status: "billing_ready", rules: "import-tinana", units: 6 });
+        await treatedAt(w, vo, "2027-01-15");
+        await w.q("update patients set copayment_exemptions = $2 where id = $1", [w.patient, JSON.stringify([{ id: "e1", validFrom: "2027-01-01", validTo: "2027-12-31" }])]);
+        const input = { prescriptionId: vo, patientId: w.patient, startedOn: "2026-12-15" };
+        expect(await copay.createCopaymentReceipt(w.auth, { ...input, amountCents: 500, method: "transfer" })).toMatchObject({ amountCents: 500 });
+        // eindeutige Verteilung: Rest wird genannt
+        expect(copay.copaymentDue({ ...(await w.due(vo)) }, { birthDate: "1950-03-01", copaymentExemptions: [{ id: "e1", validFrom: "2027-01-01", validTo: "2027-12-31" }] } as never, ["2027-01-15"], (await w.due(vo)).copaymentReceipts)).toMatchObject({ distributionOpen: false, restIfLater: { cents: 500 } });
+        await w.q("update prescriptions set positions = $2 where id = $1", [vo, JSON.stringify([{ position: "78010", label: "klein", units: 3 }, { position: "78020", label: "groß", units: 3 }])]);
+        return { w, vo, input };
+      };
+
+      it("nicht bestätigt: nichts offen, überzahlt oder „käme dazu“; Beginn nicht berichtigbar", async () => {
+        const { w, vo, input } = await undecided();
+        expect((await w.due(vo)).copaymentDue).toMatchObject({ distributionOpen: true, openCents: 0, overpaidCents: 0, restIfLater: null });
+        expect(await copay.correctCopaymentStart(w.auth, { ...input, startedOn: "2026-12-20" })).toEqual({ error: copay.DISTRIBUTION_OPEN });
+      });
+
+      it("storniert: 0 € fällig, alles zu erstatten, kein „käme dazu“; Beginn nicht berichtigbar", async () => {
+        const { w, vo, input } = await undecided();
+        await w.q("update prescriptions set status = 'cancelled' where id = $1", [vo]);
+        expect((await w.due(vo)).copaymentDue).toMatchObject({ expectedCents: 0, openCents: 0, overpaidCents: 500, restIfLater: null });
+        expect(await copay.correctCopaymentStart(w.auth, { ...input, startedOn: "2026-12-20" })).toEqual({ error: expect.stringMatching(/storniert/) });
+      });
+    });
+
+    it("nur für abgerechnete Übernahmen, nur mit Recht auf Rechnungen und in der eigenen Praxis", async () => {
+      const a = await setup();
+      const active = await a.w.vo({ issuedAt: "2026-12-10", status: "active", rules: "import-tinana" });
+      expect(await copay.correctCopaymentStart(a.w.auth, { prescriptionId: active, patientId: a.w.patient, startedOn: "2026-12-15" })).toHaveProperty("error");
+      const b = await world();
+      expect(await copay.correctCopaymentStart(b.auth, { prescriptionId: a.vo, patientId: a.w.patient, startedOn: "2026-12-15" })).toEqual({ error: "Verordnung nicht gefunden." });
+      await expect(copay.correctCopaymentStart({ ...(a.w.auth as object), can: () => false } as never, { prescriptionId: a.vo, patientId: a.w.patient, startedOn: "2026-12-15" })).rejects.toThrow();
+    });
   });
 
   it("3: Hinweis auf Nachtragen nur, wenn Nachtragen möglich ist (automatisch abgelaufen, nicht von Hand)", async () => {

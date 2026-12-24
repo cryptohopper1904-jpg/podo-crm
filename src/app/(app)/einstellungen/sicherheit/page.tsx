@@ -1,5 +1,6 @@
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, CardTitle, Field, Input } from "@/components/ui";
+import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { organizations, users } from "@/db/schema";
@@ -14,7 +15,7 @@ export default async function SecuritySettings() {
   const auth = await requireAuth();
   const [org] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, auth.organization.id));
   const policy = securitySettingsOf(org?.settings);
-  const [me] = await db.select({ pin: users.unlockPinHash }).from(users).where(eq(users.id, auth.user.id));
+  const [me] = await db.select({ pin: users.unlockPinHash, verifiedAt: users.emailVerifiedAt }).from(users).where(eq(users.id, auth.user.id));
   const mandatory = twoFactorRequired({ role: auth.role, isPlatformAdmin: auth.user.isPlatformAdmin, orgSettings: org?.settings });
   return (
     <div className="flex flex-col gap-6">
@@ -59,6 +60,15 @@ export default async function SecuritySettings() {
             </ActionForm>
           </details>
         ) : null}
+      </Card>
+      <Card>
+        <CardTitle>E-Mail-Adresse {me?.verifiedAt ? <Badge tone="primary">bestätigt</Badge> : <Badge tone="warn">nicht bestätigt</Badge>}</CardTitle>
+        <p className="text-sm text-muted wrap-break-word">{auth.user.email}</p>
+        {me?.verifiedAt ? null : (
+          <p className="mt-2 text-sm">
+            <Link href="/login/email-bestaetigen" className="inline-flex min-h-11 items-center font-semibold text-primary">Jetzt bestätigen</Link>
+          </p>
+        )}
       </Card>
       <Card>
         <CardTitle>Passwort ändern</CardTitle>

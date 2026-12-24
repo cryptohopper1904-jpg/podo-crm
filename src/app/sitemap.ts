@@ -27,6 +27,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ["/datenschutz", "yearly", 0.2],
     ["/agb", "yearly", 0.2],
     ["/avv", "yearly", 0.2],
+    ["/tom", "yearly", 0.2],
     ["/unterauftragnehmer", "yearly", 0.2],
   ];
   return [

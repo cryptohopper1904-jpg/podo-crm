@@ -2,7 +2,7 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Card, CardTitle, Checkbox, Field, Input, Select } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { TRIP_LOG_DISCLAIMER } from "@/lib/routing/trip-log";
-import { routingStatus } from "@/server/routing";
+import { geocodingEnabled, routingStatus } from "@/server/routing";
 import { listStartLocations, loadTripSettings, practiceAddress } from "@/server/trips";
 import { removeStartLocationAction, saveStartLocationAction, saveTripSettingsAction } from "./actions";
 
@@ -30,20 +30,25 @@ export default async function TripSettingsPage() {
   const org = auth.organization.id;
   const [settings, locations, practice] = await Promise.all([loadTripSettings(org), listStartLocations(org), practiceAddress(org)]);
   const status = routingStatus();
+  const geocoding = geocodingEnabled();
   return (
     <div className="flex flex-col gap-6">
       <Card>
         <CardTitle>Routing-Dienst</CardTitle>
         <p className="text-sm">
-          {status.ok ? <Badge tone={status.demo ? "warn" : "primary"}>{status.demo ? "Entwicklung" : "aktiv"}</Badge> : <Badge tone="warn">nicht eingerichtet</Badge>} {status.message}
+          {status.ok ? <Badge tone={status.demo ? "warn" : "primary"}>{status.demo ? "Entwicklung" : "aktiv"}</Badge> : <Badge tone="neutral">nicht eingerichtet</Badge>} {status.ok ? status.message : null}
         </p>
-        {!status.ok || status.demo ? (
+        {!status.ok ? (
           <p className="mt-2 text-sm text-muted">
-            Ohne Routing-Dienst werden Strecken als Luftlinie × 1,3 geschätzt und als „geschätzt“ gekennzeichnet. Betrieb: <code>ROUTING_PROVIDER=osrm</code> mit
-            eigenem <code>OSRM_URL</code> oder <code>ROUTING_PROVIDER=ors</code> mit <code>ORS_API_KEY</code> (openrouteservice, Heidelberg). Übermittelt werden nur
-            Koordinaten, nie Namen; Ergebnisse werden 30 Tage zwischengespeichert. Adressen werden über Photon (OpenStreetMap) in Koordinaten umgewandelt.
+            Ohne Routing-Dienst werden Strecken als Luftlinie × 1,3 geschätzt und als „geschätzt“ gekennzeichnet. Es werden keine Daten an einen Dienst übermittelt.
           </p>
         ) : null}
+        {geocoding ? null : (
+          <p className="mt-2 text-sm text-muted">
+            Adressen gehen an keinen Kartendienst. Strecken schätzt PodoHero deshalb nur für Adressen, deren Lage schon gespeichert ist. Bei allen anderen
+            Fahrten trägst du die Kilometer bei der Ankunft ein – oder den Kilometerstand bei Abfahrt und Ankunft, dann rechnet PodoHero selbst.
+          </p>
+        )}
       </Card>
 
       <Card>
@@ -68,14 +73,14 @@ export default async function TripSettingsPage() {
 
       <Card>
         <CardTitle>Startorte</CardTitle>
-        <p className="mb-4 text-sm text-muted">Von hier aus startet ihr zu Hausbesuchen. Die Adresse wird einmalig in Koordinaten umgewandelt und gespeichert.</p>
+        <p className="mb-4 text-sm text-muted">Von hier aus startet ihr zu Hausbesuchen.{geocoding ? " Die Adresse wird einmalig in Koordinaten umgewandelt und gespeichert." : ""}</p>
         <div className="flex flex-col gap-4">
           {locations.map((l) => (
             <div key={l.id} className="rounded-xl border border-border p-4">
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <span className="font-semibold">{l.name}</span>
                 {l.isDefault ? <Badge tone="primary">Standard</Badge> : null}
-                {l.lat === null ? <Badge tone="warn">Adresse nicht gefunden</Badge> : <Badge tone="neutral">Koordinaten gespeichert</Badge>}
+                {l.lat === null ? <Badge tone={geocoding ? "warn" : "neutral"}>{geocoding ? "Adresse nicht gefunden" : "ohne Streckenberechnung"}</Badge> : <Badge tone="neutral">Koordinaten gespeichert</Badge>}
                 <form action={removeStartLocationAction} className="ml-auto">
                   <input type="hidden" name="id" value={l.id} />
                   <button className="h-10 rounded-xl border border-border px-3 text-sm font-semibold hover:bg-surface-2">Entfernen</button>
