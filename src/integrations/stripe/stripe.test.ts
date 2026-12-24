@@ -3,7 +3,7 @@ import { billingUpdateFromEvent, planFromItems } from "./events";
 import { getBillingPort } from "./index";
 import { StripeMock } from "./mock";
 import { parseVerifiedEvent, signStripePayload, verifyStripeSignature } from "./signature";
-import { checkoutParams, formEncode, StripeAdapter } from "./stripe";
+import { checkoutParams, formEncode, StripeAdapter, taxFromEnv } from "./stripe";
 import { WebhookSignatureError, type StripeEvent } from "./types";
 
 const secret = "whsec_test_123";
@@ -114,6 +114,73 @@ describe("Stripe-Events → Abo", () => {
   });
 });
 
+const tax = { automatic: false as const, rateId: "txr_19" };
+const rate19 = { id: "txr_19", active: true, inclusive: false, percentage: 19 };
+
+describe("Umsatzsteuer im Abo", () => {
+  const input = { organizationId: ORG, plan: "praxis" as const, seats: 4, customerId: "cus_1", successUrl: "https://x/ok", cancelUrl: "https://x/no" };
+  const adapter = (t: Parameters<typeof checkoutParams>[2], replies: Record<string, unknown>) => {
+    const calls: { method?: string; path: string; body: URLSearchParams }[] = [];
+    const a = new StripeAdapter({
+      secretKey: "sk_test_x", prices, tax: t,
+      fetch: async (url, init) => {
+        const path = new URL(url).pathname.replace("/v1", "");
+        calls.push({ method: init?.method, path, body: new URLSearchParams(String(init?.body ?? "")) });
+        return new Response(JSON.stringify(replies[path] ?? { id: "cs_1", url: "https://checkout.stripe.com/c/cs_1" }), { status: 200 });
+      },
+    });
+    return { a, calls };
+  };
+
+  it("Einstellung aus der Umgebung; ohne Einstellung kein Bezahlvorgang", async () => {
+    expect(taxFromEnv({})).toBeNull();
+    expect(taxFromEnv({ STRIPE_TAX_RATE_ID: "19" })).toBeNull();
+    expect(taxFromEnv({ STRIPE_TAX_RATE_ID: "txr_19" })).toEqual(tax);
+    expect(taxFromEnv({ STRIPE_AUTOMATIC_TAX: "true", STRIPE_TAX_RATE_ID: "txr_19" })).toEqual({ automatic: true });
+    const { a, calls } = adapter(null, {});
+    await expect(a.createCheckoutSession(input)).rejects.toThrow(/Umsatzsteuer fehlt/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("fester Satz gilt für das ganze Abo (auch Zusatzplätze); falscher Satz wird abgelehnt", async () => {
+    const { a, calls } = adapter(tax, { "/tax_rates/txr_19": rate19 });
+    await a.createCheckoutSession(input);
+    const b = calls.at(-1)!.body;
+    expect(b.get("subscription_data[default_tax_rates][0]")).toBe("txr_19");
+    expect(b.get("customer_update[address]")).toBe("auto");
+    expect(b.get("customer_update[name]")).toBe("auto");
+    for (const bad of [{ percentage: 7 }, { inclusive: true }, { active: false }]) {
+      const x = adapter(tax, { "/tax_rates/txr_19": { ...rate19, ...bad } });
+      await expect(x.a.createCheckoutSession(input)).rejects.toThrow(/19 %/);
+      expect(x.calls.some((c) => c.path === "/checkout/sessions")).toBe(false);
+    }
+  });
+
+  it("Stripe Tax nur mit deutscher Registrierung (sonst berechnet Stripe still 0 %)", async () => {
+    const ok = adapter({ automatic: true }, { "/tax/registrations": { data: [{ country: "DE" }] } });
+    await ok.a.createCheckoutSession(input);
+    expect(ok.calls.at(-1)!.body.get("automatic_tax[enabled]")).toBe("true");
+    const none = adapter({ automatic: true }, { "/tax/registrations": { data: [] } });
+    await expect(none.a.createCheckoutSession(input)).rejects.toThrow(/Registrierung/);
+  });
+
+  it("vor dem Kundenportal: laufende Abos ohne USt ergänzen, ohne Nachberechnung; offene Bezahlvorgänge beenden", async () => {
+    const subs = [
+      { id: "sub_alt", status: "active", items: { data: [{ tax_rates: [] }] } },
+      { id: "sub_neu", status: "active", default_tax_rates: [{ id: "txr_19" }] },
+      { id: "sub_ende", status: "canceled" },
+    ];
+    const { a, calls } = adapter(tax, { "/tax_rates/txr_19": rate19, "/subscriptions": { data: subs } });
+    expect(await a.ensureSubscriptionTax("cus_1")).toEqual(["sub_alt"]);
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.map((p) => p.path)).toEqual(["/subscriptions/sub_alt"]);
+    expect(Object.fromEntries(posts[0].body)).toEqual({ "default_tax_rates[0]": "txr_19", proration_behavior: "none" });
+    const o = adapter(tax, { "/checkout/sessions": { data: [{ id: "cs_a" }, { id: "cs_b" }] } });
+    await o.a.expireOpenCheckouts("cus_1");
+    expect(o.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/checkout/sessions/cs_a/expire", "/checkout/sessions/cs_b/expire"]);
+  });
+});
+
 describe("Stripe-Adapter (echt, mit Fake-fetch)", () => {
   it("formEncode im Stripe-Format", () => {
     expect(decodeURIComponent(formEncode({ a: 1, line_items: [{ price: "p", quantity: 2 }], m: { k: "v" } }))).toBe("a=1&line_items[0][price]=p&line_items[0][quantity]=2&m[k]=v");
@@ -123,7 +190,9 @@ describe("Stripe-Adapter (echt, mit Fake-fetch)", () => {
     const a = new StripeAdapter({
       secretKey: "sk_test_x",
       prices,
+      tax,
       fetch: async (url, init) => {
+        if (url.includes("/tax_rates/")) return new Response(JSON.stringify(rate19), { status: 200 });
         calls.push({ url, init });
         return new Response(JSON.stringify({ id: "cs_1", url: "https://checkout.stripe.com/c/cs_1" }), { status: 200 });
       },
@@ -238,7 +307,7 @@ describe("Stripe-Adapter (echt, mit Fake-fetch)", () => {
     expect(calls).toHaveLength(20);
   });
   it("fehlende Price-ID oder Schlüssel → nicht konfiguriert", () => {
-    expect(() => checkoutParams({ organizationId: ORG, plan: "plus", seats: 1, successUrl: "a", cancelUrl: "b" }, {})).toThrow(/STRIPE_PRICE_PLUS/);
+    expect(() => checkoutParams({ organizationId: ORG, plan: "plus", seats: 1, successUrl: "a", cancelUrl: "b" }, {}, tax)).toThrow(/STRIPE_PRICE_PLUS/);
     expect(() => new StripeAdapter({})).toThrow(/STRIPE_SECRET_KEY/);
   });
 });

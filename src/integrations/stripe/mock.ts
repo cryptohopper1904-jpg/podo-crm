@@ -73,6 +73,19 @@ export class StripeMock implements BillingPort {
     return { id, url: u.toString() };
   }
 
+  async createCustomer(input: { organizationId: string }) {
+    return { id: `cus_mock_${input.organizationId.replace(/-/g, "").slice(0, 12)}` };
+  }
+
+  async expireOpenCheckouts(_customerId: string) {
+    void _customerId;
+  }
+
+  async ensureSubscriptionTax(_customerId: string): Promise<string[]> {
+    void _customerId;
+    return [];
+  }
+
   async createPortalSession(input: { customerId: string; returnUrl: string }) {
     return { url: input.returnUrl };
   }

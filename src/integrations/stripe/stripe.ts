@@ -2,9 +2,12 @@
  * Echter Stripe-Adapter (REST, https://api.stripe.com/v1, form-encoded, Bearer STRIPE_SECRET_KEY).
  * Tarif-Preise als Price-IDs aus der Umgebung: STRIPE_PRICE_STARTER / _PRAXIS / _PLUS und STRIPE_PRICE_SEAT
  * (zusätzliche Plätze über die im Tarif enthaltenen hinaus, Menge = Anzahl Zusatzplätze).
+ * Alle Preise sind netto; die Umsatzsteuer kommt über STRIPE_TAX_RATE_ID oder STRIPE_AUTOMATIC_TAX dazu. Ohne beides wird
+ * kein Bezahlvorgang gestartet – sonst zahlte die Praxis nur den Nettobetrag.
  */
-import { randomUUID } from "node:crypto";
-import { PLANS } from "@/lib/plans";
+import { createHash, randomUUID } from "node:crypto";
+import { PLANS, VAT_RATE_PERCENT } from "@/lib/plans";
+import { STRIPE_LIVE_STATUSES } from "@/lib/subscription-cancel";
 import { parseVerifiedEvent } from "./signature";
 import {
   BillingHttpError,
@@ -24,6 +27,23 @@ export function priceIdsFromEnv(env: Record<string, string | undefined> = proces
   return { starter: env.STRIPE_PRICE_STARTER, praxis: env.STRIPE_PRICE_PRAXIS, plus: env.STRIPE_PRICE_PLUS, seat: env.STRIPE_PRICE_SEAT };
 }
 
+/** USt im Abo: Stripe Tax (automatisch) oder fester Steuersatz (Tax Rate, 19 %, zzgl. zum Preis) */
+export type TaxConfig = { automatic: true } | { automatic: false; rateId: string };
+
+export function taxFromEnv(env: Record<string, string | undefined> = process.env): TaxConfig | null {
+  if (env.STRIPE_AUTOMATIC_TAX?.trim().toLowerCase() === "true") return { automatic: true };
+  const rateId = env.STRIPE_TAX_RATE_ID?.trim() ?? "";
+  return /^txr_[A-Za-z0-9]+$/.test(rateId) ? { automatic: false, rateId } : null;
+}
+
+const requireTax = (tax: TaxConfig | null | undefined): TaxConfig => {
+  if (!tax) throw new BillingNotConfiguredError("Umsatzsteuer fehlt (STRIPE_TAX_RATE_ID oder STRIPE_AUTOMATIC_TAX).");
+  return tax;
+};
+
+/** Steuerangaben am Abo – gelten für alle Positionen, also auch für spätere Platz- und Tarifänderungen */
+const subscriptionTax = (tax: TaxConfig) => (tax.automatic ? { automatic_tax: { enabled: true } } : { default_tax_rates: [tax.rateId] });
+
 /** Verschachtelte Parameter im Stripe-Format: a[b][0][c]=… */
 export function formEncode(params: Record<string, unknown>): string {
   const out = new URLSearchParams();
@@ -37,16 +57,18 @@ export function formEncode(params: Record<string, unknown>): string {
   return out.toString();
 }
 
-export function checkoutParams(input: CheckoutInput, prices: PriceIds): Record<string, unknown> {
+export function checkoutParams(input: CheckoutInput, prices: PriceIds, taxConfig: TaxConfig | null): Record<string, unknown> {
   const base = prices[input.plan];
   if (!base) throw new BillingNotConfiguredError(`Price-ID für Tarif „${input.plan}“ fehlt (STRIPE_PRICE_${input.plan.toUpperCase()}).`);
   const extra = Math.max(0, input.seats - PLANS[input.plan].includedSeats);
   if (extra > 0 && !prices.seat) throw new BillingNotConfiguredError("Price-ID für Zusatzplätze fehlt (STRIPE_PRICE_SEAT).");
+  const tax = requireTax(taxConfig);
   const metadata = { organizationId: input.organizationId, plan: input.plan, seats: String(input.seats) };
   return {
     mode: "subscription",
     client_reference_id: input.organizationId,
-    ...(input.customerId ? { customer: input.customerId } : input.email ? { customer_email: input.email } : {}),
+    // bestehender Kunde: Name und Anschrift aus dem Bezahlvorgang übernehmen (Pflicht für USt-IdNr.-Abfrage und Stripe Tax)
+    ...(input.customerId ? { customer: input.customerId, customer_update: { name: "auto", address: "auto" } } : input.email ? { customer_email: input.email } : {}),
     line_items: [{ price: base, quantity: 1 }, ...(extra > 0 ? [{ price: prices.seat, quantity: extra }] : [])],
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
@@ -55,7 +77,8 @@ export function checkoutParams(input: CheckoutInput, prices: PriceIds): Record<s
     tax_id_collection: { enabled: true },
     allow_promotion_codes: true,
     metadata,
-    subscription_data: { metadata },
+    ...(tax.automatic ? subscriptionTax(tax) : {}),
+    subscription_data: { metadata, ...(tax.automatic ? {} : subscriptionTax(tax)) },
   };
 }
 
@@ -90,13 +113,22 @@ export function subscriptionInfo(raw: Record<string, unknown>): SubscriptionInfo
   };
 }
 
+/** Wird auf diesem Abo Umsatzsteuer berechnet (Stripe Tax, Satz am Abo oder an jeder Position)? */
+function hasTax(raw: Record<string, unknown>): boolean {
+  if ((raw.automatic_tax as { enabled?: unknown } | null)?.enabled === true) return true;
+  const some = (v: unknown) => Array.isArray(v) && v.length > 0;
+  if (some(raw.default_tax_rates)) return true;
+  const items = ((raw.items as { data?: unknown } | undefined)?.data ?? []) as Record<string, unknown>[];
+  return items.length > 0 && items.every((i) => some(i.tax_rates));
+}
+
 /** Höchstzahl Seiten (à 100) beim Lesen offener Posten – genug für jeden realistischen Kunden, begrenzt die Laufzeit */
 const LIST_MAX_PAGES = 10;
 
 const cents = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 0);
 
 /** Stripe-IDs landen im URL-Pfad: nur das erwartete Format zulassen */
-function stripeId(id: string, prefix: "sub_" | "cus_"): string {
+function stripeId(id: string, prefix: "sub_" | "cus_" | "cs_"): string {
   if (!new RegExp(`^${prefix}[A-Za-z0-9_]{1,250}$`).test(id)) throw new BillingHttpError(400, "Ungültige ID", prefix);
   return id;
 }
@@ -107,7 +139,7 @@ export class StripeAdapter implements BillingPort {
   private readonly baseUrl: string;
 
   constructor(
-    private readonly opts: { secretKey?: string; webhookSecret?: string; prices?: PriceIds; fetch?: FetchLike; baseUrl?: string },
+    private readonly opts: { secretKey?: string; webhookSecret?: string; prices?: PriceIds; tax?: TaxConfig | null; fetch?: FetchLike; baseUrl?: string },
   ) {
     if (!opts.secretKey) throw new BillingNotConfiguredError("STRIPE_SECRET_KEY fehlt.");
     this.fetch = opts.fetch ?? ((u, i) => fetch(u, i));
@@ -138,8 +170,48 @@ export class StripeAdapter implements BillingPort {
     return JSON.parse(text) as T;
   }
 
+  /** Steuereinstellung bei Stripe prüfen: Ein falscher Satz oder eine fehlende Registrierung kassierte still zu wenig. */
+  private async checkedTax(): Promise<TaxConfig> {
+    const tax = requireTax(this.opts.tax === undefined ? taxFromEnv() : this.opts.tax);
+    if (tax.automatic) {
+      const r = await this.request<{ data?: { country?: unknown }[] }>("GET", "/tax/registrations", { status: "active", limit: 100 });
+      if (!r.data?.some((x) => x.country === "DE")) throw new BillingNotConfiguredError("Stripe Tax hat keine aktive Registrierung für Deutschland – es würde keine Umsatzsteuer berechnet.");
+      return tax;
+    }
+    const rate = await this.request<{ active?: unknown; inclusive?: unknown; percentage?: unknown }>("GET", `/tax_rates/${tax.rateId}`);
+    if (rate.active !== true || rate.inclusive !== false || rate.percentage !== VAT_RATE_PERCENT) {
+      throw new BillingNotConfiguredError(`STRIPE_TAX_RATE_ID muss ein aktiver Steuersatz mit ${VAT_RATE_PERCENT} % sein, der zum Preis hinzukommt (exklusiv).`);
+    }
+    return tax;
+  }
+
+  async createCustomer(input: { organizationId: string; email: string | null }) {
+    // fester Schlüssel: doppelte Aufrufe (Doppelklick, Wiederholung) legen keinen zweiten Kunden an
+    const c = await this.post<{ id: string }>("/customers", { ...(input.email ? { email: input.email } : {}), metadata: { organizationId: input.organizationId } }, `podo-customer-${input.organizationId}-${createHash("sha256").update(input.email ?? "").digest("hex").slice(0, 12)}`);
+    return { id: stripeId(c.id, "cus_") };
+  }
+
+  async expireOpenCheckouts(customerId: string): Promise<void> {
+    const open = await this.listAll("/checkout/sessions", { customer: stripeId(customerId, "cus_"), status: "open" });
+    for (const s of open.data) await this.post(`/checkout/sessions/${stripeId(String(s.id), "cs_")}/expire`, {});
+  }
+
+  async ensureSubscriptionTax(customerId: string): Promise<string[]> {
+    const subs = (await this.listAll("/subscriptions", { customer: stripeId(customerId, "cus_"), status: "all" })).data.filter((s) => (STRIPE_LIVE_STATUSES as readonly unknown[]).includes(s.status) && !hasTax(s));
+    if (!subs.length) return [];
+    const tax = await this.checkedTax();
+    const done: string[] = [];
+    for (const s of subs) {
+      const id = stripeId(String(s.id), "sub_");
+      await this.post(`/subscriptions/${id}`, { ...subscriptionTax(tax), proration_behavior: "none" });
+      done.push(id);
+    }
+    return done;
+  }
+
   async createCheckoutSession(input: CheckoutInput) {
-    const s = await this.post<{ id: string; url: string }>("/checkout/sessions", checkoutParams(input, this.opts.prices ?? priceIdsFromEnv()), randomUUID());
+    const params = checkoutParams(input, this.opts.prices ?? priceIdsFromEnv(), await this.checkedTax());
+    const s = await this.post<{ id: string; url: string }>("/checkout/sessions", params, randomUUID());
     if (!s.url) throw new BillingHttpError(500, "Keine Checkout-URL erhalten", "/checkout/sessions");
     return { id: s.id, url: s.url };
   }
