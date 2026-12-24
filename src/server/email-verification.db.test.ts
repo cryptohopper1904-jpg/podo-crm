@@ -120,6 +120,19 @@ import { fixtures, TEST_DB, withMigratedDatabase } from "./__tests__/db-fixtures
     expect(await at(24.5)).toEqual({ status: "sent" });
   });
 
+  it("gescheiterter Versand verbraucht weder Stunden- noch Tageslimit", async () => {
+    const u = await unverified();
+    const broken = new MockMailAdapter();
+    broken.send = async () => {
+      throw new Error("Mailserver nicht erreichbar");
+    };
+    for (let i = 0; i < 7; i++) expect(await ev.sendEmailVerification(u.id, meta(), { port: broken })).toEqual({ status: "failed" });
+    expect((await f.pool.query("select 1 from email_verifications where user_id = $1", [u.id])).rowCount).toBe(0);
+    const port = new MockMailAdapter();
+    for (let i = 0; i < 3; i++) expect(await ev.sendEmailVerification(u.id, meta(), { port })).toEqual({ status: "sent" });
+    expect(await ev.confirmEmail(tokenFrom(port), u.id)).toBe(true);
+  });
+
   it("Protokoll der Bestätigung in derselben Transaktion: scheitert es, bleibt der Link gültig und die Adresse unbestätigt", async () => {
     const u = await unverified();
     const port = new MockMailAdapter();

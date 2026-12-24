@@ -3,9 +3,14 @@
  * Rechtliche/steuerliche Aussagen nur mit Quelle (Gesetzestext, G-BA, Behörden); keine Rechts- oder Steuerberatung.
  * Vor Änderungen Quellen erneut prüfen und `modified` anpassen.
  */
+import { PRACTICE_ARTICLES } from "./articles-praxis";
+import { G, PODOLOGY_ADMISSION, PODOLOGY_CONTRACT } from "./article-sources";
 import type { Source } from "./competitors";
 
-export type ArticleSection = { heading: string; paragraphs?: string[]; list?: string[]; ordered?: boolean; /** interne Links unter dem Abschnitt */ links?: { href: string; label: string }[] };
+export type ArticleSection = { heading: string; paragraphs?: string[]; list?: string[]; ordered?: boolean; /** Absätze nach der Liste */ after?: string[]; /** Links unter dem Abschnitt; https-Adressen öffnen in neuem Tab */ links?: { href: string; label: string }[] };
+
+/** Checkliste zum Ausdrucken (print-checklist.tsx) */
+export type PrintChecklist = { title: string; note: string; groups: { heading: string; items: string[] }[] };
 
 export type Article = {
   slug: string;
@@ -23,18 +28,25 @@ export type Article = {
   published: string;
   modified: string;
   minutes: number;
-  topic: "Abrechnung" | "Steuern" | "Verordnungen" | "Hygiene" | "Organisation";
+  topic: "Abrechnung" | "Steuern" | "Verordnungen" | "Hygiene" | "Organisation" | "Telematikinfrastruktur" | "Gründung";
   intro: string;
   sections: ArticleSection[];
+  /** Druckbare Checkliste nach den Abschnitten */
+  print?: PrintChecklist;
   sources: Source[];
   /** Weiterführend in PodoHero */
   feature?: { href: string; label: string };
   legal: boolean;
 };
 
-const G = (path: string) => `https://www.gesetze-im-internet.de/${path}`;
+const FRAME_PLAN = "https://www.gesunde.sachsen.de/download/Rahmenhygieneplan-Podologie.pdf";
+const FRAME_PLAN_BERLIN =
+  "https://www.berlin.de/ba-tempelhof-schoeneberg/_assets/politik-und-verwaltung/aemter/gesundheitsamt/hygiene-und-umweltmedizin/rahmenhygieneplan-podologie.pdf";
+const FRAME_PLAN_BAYERN = "https://www.podo-deutschland.de/wp-content/uploads/2026/11/Rahmenhygieneplan_Stand_11_2023.pdf";
+const INSPECTION_FORM = "https://www.gesunde.sachsen.de/download/Begehungsbogen-Podologie.pdf";
 
 export const ARTICLES: Article[] = [
+  ...PRACTICE_ARTICLES,
   {
     slug: "sammelrechnung-und-quittung-podologie",
     title: "Sammelrechnung und Quittung in der Podologie",
@@ -204,12 +216,12 @@ export const ARTICLES: Article[] = [
     faq: [
       ["Bis wann muss die podologische Behandlung beginnen?", "Grundsätzlich innerhalb von 28 Kalendertagen nach der Verordnung, bei dringlichem Behandlungsbedarf innerhalb von 14 Kalendertagen (§ 15 HeilM-RL). Sonst verliert die Verordnung ihre Gültigkeit."],
       ["Wofür stehen DF, NF, QF und UI?", "DF steht für das diabetische Fußsyndrom, NF für Schädigungen am Fuß infolge einer sensiblen oder sensomotorischen Neuropathie, QF für Schädigungen am Fuß infolge eines Querschnittsyndroms. UI1 und UI2 betreffen den eingewachsenen Zehennagel zur Behandlung mit Nagelkorrekturspange."],
-      ["Wird eine podologische Verordnung durch eine Unterbrechung ungültig?", "Grundsätzlich verliert eine Verordnung ihre Gültigkeit, wenn die Behandlung länger als 14 Kalendertage ohne angemessene Begründung unterbrochen wird (§ 16 Abs. 4 HeilM-RL). Für Maßnahmen der podologischen Therapie gilt das ausdrücklich nicht. Ergänzende Regeln können sich aus Ihrem Vertrag nach § 125 SGB V ergeben."],
-      ["Wie lange gilt eine Blankoverordnung in der Podologie?", "Verordnungen mit erweiterter Versorgungsverantwortung sind bei Maßnahmen der podologischen Therapie höchstens 40 Wochen ab Verordnungsdatum gültig (§ 13a Abs. 2 HeilM-RL)."],
+      ["Wird eine podologische Verordnung durch eine Unterbrechung ungültig?", "Ja, aber erst nach 12 Kalenderwochen ohne Behandlung: Dann verliert sie nach dem Vertrag nach § 125 SGB V für die Podologie ihre Gültigkeit (§ 7 Abs. 7). Gezählt wird ab dem letzten Behandlungstag, bei Nagelspangen auch ab dem letzten Kontrolltermin. Die 14-Tage-Regel aus § 16 Abs. 4 HeilM-RL gilt für die podologische Therapie ausdrücklich nicht."],
+      ["Gibt es die Blankoverordnung in der Podologie?", "Nach unserem Stand vom 24.12.2026 noch nicht. § 13a Abs. 2 HeilM-RL nennt zwar für die podologische Therapie schon eine Höchstdauer von 40 Wochen ab Verordnungsdatum. Die Blankoverordnung gilt aber nur für Diagnosen, die ein Vertrag nach § 125a SGB V festlegt. Einen solchen Vertrag für die Podologie führt der GKV-Spitzenverband nicht auf, nur für Ergotherapie und Physiotherapie."],
     ],
     related: ["hausbesuche-und-pflegeheime-organisieren", "sammelrechnung-und-quittung-podologie", "hygieneplan-podologie-checkliste"],
     published: "2026-11-13",
-    modified: "2026-12-23",
+    modified: "2026-12-24",
     minutes: 5,
     topic: "Verordnungen",
     intro:
@@ -229,9 +241,15 @@ export const ARTICLES: Article[] = [
         heading: "Fristen im Blick behalten",
         list: [
           "Behandlungsbeginn: grundsätzlich innerhalb von 28 Kalendertagen nach Verordnung, bei dringlichem Behandlungsbedarf innerhalb von 14 Kalendertagen (§ 15 HeilM-RL). Sonst verliert die Verordnung ihre Gültigkeit.",
-          "Blankoverordnung: Verordnungen mit erweiterter Versorgungsverantwortung sind bei Maßnahmen der podologischen Therapie höchstens 40 Wochen ab Verordnungsdatum gültig (§ 13a Abs. 2 HeilM-RL).",
-          "Unterbrechungen: Grundsätzlich verliert eine Verordnung ihre Gültigkeit, wenn die Behandlung länger als 14 Kalendertage ohne angemessene Begründung unterbrochen wird (§ 16 Abs. 4 HeilM-RL). Für Maßnahmen der podologischen Therapie gilt das ausdrücklich nicht – Unterbrechungen machen die Verordnung hier nicht ungültig. Ergänzende Regeln können sich aus Ihrem Vertrag nach § 125 SGB V ergeben.",
+          "Unterbrechung: Nach 12 Kalenderwochen ohne Behandlung verliert die Verordnung ihre Gültigkeit (§ 7 Abs. 7 des Vertrags nach § 125 SGB V für die Podologie). Gezählt wird ab dem letzten Behandlungstag, bei Nagelspangen auch ab dem letzten Kontrolltermin. Die 14-Tage-Regel aus § 16 Abs. 4 HeilM-RL gilt für die podologische Therapie nicht.",
           "Frequenz und Einheiten: verbrauchte und offene Einheiten je Position mitzählen; Hinweis rechtzeitig vor der letzten Einheit (Folgeverordnung).",
+        ],
+      },
+      {
+        heading: "Blankoverordnung: für die Podologie noch ohne Vertrag",
+        paragraphs: [
+          "Bei einer Blankoverordnung legt die Praxis Heilmittel, Menge und Frequenz selbst fest. Die Heilmittel-Richtlinie nennt dafür in der podologischen Therapie eine Höchstdauer von 40 Wochen ab Verordnungsdatum (§ 13a Abs. 2). Diese Zahl allein reicht nicht: Für welche Diagnosen die Blankoverordnung gilt, muss ein Vertrag nach § 125a SGB V regeln.",
+          "Für die Podologie gibt es bisher nur eine Vereinbarung vom 27. September 2021, in der GKV-Spitzenverband und Berufsverbände angekündigt haben, diesen Vertrag zu schließen. Auf der Vertragsseite des GKV-Spitzenverbands standen am 24. Dezember 2026 Verträge für Ergotherapie und Physiotherapie, keiner für die Podologie. Fragen Sie im Zweifel Ihren Berufsverband nach dem Stand.",
         ],
       },
       {
@@ -249,7 +267,7 @@ export const ARTICLES: Article[] = [
       {
         heading: "So unterstützt PodoHero",
         links: [
-          { href: "/funktionen#verordnungen", label: "GKV-Verordnungen in PodoHero" },
+          { href: "/funktionen/verordnungen", label: "GKV-Verordnungen in PodoHero" },
           { href: "/wissen/hausbesuche-und-pflegeheime-organisieren", label: "Hausbesuche und Pflegeheime organisieren" },
         ],
         paragraphs: [
@@ -263,6 +281,10 @@ export const ARTICLES: Article[] = [
       { label: "G-BA – Verordnung von Heilmitteln", url: "https://www.g-ba.de/themen/veranlasste-leistungen/heilmittel/verordnung-heilmittel-vertragsaerzte/" },
       { label: "G-BA – Beschluss Podologische Therapie (NF/QF), 2020", url: "https://www.g-ba.de/downloads/39-261-4179/2020-02-20_HeilM-RL_Podologische-Therapie.pdf" },
       { label: "KVBW – FAQ Heilmittel", url: "https://www.kvbawue.de/praxis/verordnungen/heilmittel/faq" },
+      { label: "GKV-Spitzenverband – Vertrag nach § 125 Abs. 1 SGB V Podologie, Lesefassung vom 17.06.2025 (PDF)", url: PODOLOGY_CONTRACT },
+      { label: "§ 125a SGB V – Heilmittelversorgung mit erweiterter Versorgungsverantwortung", url: G("sgb_5/__125a.html") },
+      { label: "GKV-Heilmittel – Verträge nach § 125a SGB V (abgerufen am 24.12.2026)", url: "https://www.gkv-heilmittel.de/fuer_heilmittelerbringer/vertraege/vertraege.jsp" },
+      { label: "GKV-Spitzenverband – Vereinbarung zum Abschluss eines Vertrags nach § 125a SGB V, Podologie, 27.09.2021 (PDF)", url: "https://www.gkv-spitzenverband.de/media/dokumente/krankenversicherung/ambulante-leistungen/heilmittel/vertraege-125abs1/podologie/20210927-heilmittel-podologie-125a-blanko-vereinbarung-bf.pdf" },
       { label: "§ 125 SGB V – Verträge mit Leistungserbringern von Heilmitteln", url: G("sgb_5/__125.html") },
       { label: "§ 302 SGB V – Abrechnung der sonstigen Leistungserbringer", url: G("sgb_5/__302.html") },
     ],
@@ -277,18 +299,31 @@ export const ARTICLES: Article[] = [
     summary:
       "Ein Hygieneplan für die Podologie regelt Flächen- und Händedesinfektion, die Aufbereitung der Instrumente mit validierten Verfahren (§ 8 MPBetreibV), die Freigabe jeder Sterilgut-Charge sowie Wartungs- und Prüffristen der Geräte – und hält das nachvollziehbar fest.",
     faq: [
+      ["Gibt es eine Vorlage für den Hygieneplan?", "Ja. Rahmenhygienepläne für die Podologie haben unter anderem der Länder-Arbeitskreis, Berlin und Bayern veröffentlicht; die Links stehen im Artikel. Sie müssen die Vorlage an Ihre Praxis anpassen und aktuell halten."],
       ["Was gehört in einen Hygieneplan für die Podologie?", "Flächen- und Händehygiene, die Aufbereitung der Instrumente (Reinigung, Desinfektion, Verpackung, Sterilisation), die Freigabe jeder Sterilgut-Charge, Wartungs-, Validierungs- und Prüffristen der Geräte sowie die Dokumentation."],
       ["Was muss ich zu einer Sterilgut-Charge dokumentieren?", "Datum, Gerät, Zyklusnummer, Ergebnis der Indikatoren und die Freigabe durch eine berechtigte Person. Die Chargennummer wird in der Behandlungsdoku vermerkt – so lässt sich nachvollziehen, bei welchen Behandlungen welche Instrumente verwendet wurden."],
       ["Welche Vorschriften gelten für die Aufbereitung der Instrumente?", "§ 8 MPBetreibV verlangt geeignete validierte Verfahren, § 5 MPBetreibV die nötige Sachkenntnis. Eine ordnungsgemäße Aufbereitung wird vermutet, wenn die gemeinsame Empfehlung von KRINKO und BfArM von 2012 beachtet wird. Für den Arbeitsschutz gilt die TRBA 250; viele Bundesländer haben zusätzlich eigene Hygieneverordnungen."],
     ],
-    related: ["hausbesuche-und-pflegeheime-organisieren", "verordnung-df-nf-qf-praxissoftware", "umsatzsteuer-podologie-paragraf-4-nr-14-ustg"],
+    related: ["podologie-praxis-gruenden", "hausbesuche-und-pflegeheime-organisieren", "ti-anbindung-podologie"],
     published: "2026-11-13",
-    modified: "2026-12-23",
-    minutes: 6,
+    modified: "2026-12-24",
+    minutes: 7,
     topic: "Hygiene",
     intro:
       "In der Podologie wird mit Instrumenten gearbeitet, die Haut und Nägel durchdringen oder verletzen können. Die Aufbereitung dieser Medizinprodukte und ein gelebter Hygieneplan gehören deshalb zu den wichtigsten Pflichten der Praxis.",
     sections: [
+      {
+        heading: "Vorlagen: Rahmenhygienepläne der Gesundheitsämter",
+        paragraphs: [
+          "Sie müssen nicht bei null anfangen. Rahmenhygienepläne beschreiben, was ein Hygieneplan enthalten sollte. Sie sind eine Grundlage, kein fertiger Plan: Räume, Geräte, Mittel und Zuständigkeiten Ihrer Praxis tragen Sie selbst ein. Fragen Sie Ihr Gesundheitsamt, welche Fassung in Ihrem Land gilt.",
+          "Ohne einen Hygieneplan, den das ganze Team unterschrieben hat, gibt es keine Kassenzulassung (Anlage 5 zum Podologie-Vertrag, Ziffer 3.3.3).",
+        ],
+        links: [
+          { href: FRAME_PLAN, label: "Rahmenhygieneplan Podologie des Länder-Arbeitskreises (PDF)" },
+          { href: FRAME_PLAN_BERLIN, label: "Rahmenhygieneplan Berlin (PDF)" },
+          { href: FRAME_PLAN_BAYERN, label: "Rahmenhygieneplan Bayern, Stand 11/2023 (PDF)" },
+        ],
+      },
       {
         heading: "Rechtlicher Rahmen (Überblick)",
         paragraphs: [
@@ -341,10 +376,63 @@ export const ARTICLES: Article[] = [
         ],
       },
     ],
+    print: {
+      title: "Hygieneplan prüfen: Checkliste zum Drucken",
+      note: "Damit sehen Sie, ob Ihr Hygieneplan vollständig ist und gelebt wird. Die Punkte folgen dem Begehungsbogen des Landes Sachsen und Anlage 5 zum Podologie-Vertrag; Ihr Gesundheitsamt kann mehr verlangen.",
+      groups: [
+        {
+          heading: "Hygieneplan und Team",
+          items: [
+            "Hygieneplan ist vorhanden, aktuell und für alle einsehbar",
+            "Vom gesamten Team unterschrieben",
+            "Reinigungs- und Desinfektionsplan hängt aus",
+            "Belehrung des Teams mindestens einmal im Jahr, schriftlich festgehalten",
+            "Hausbesuche sind im Plan geregelt",
+          ],
+        },
+        {
+          heading: "Hände, Flächen, Wäsche, Abfall",
+          items: [
+            "Flüssigseife, Händedesinfektionsmittel, Einmalhandtücher und Hautpflege sind da",
+            "Für jedes Desinfektionsmittel stehen Konzentration und Einwirkzeit im Plan",
+            "Kontaktflächen werden nach jeder Person desinfiziert",
+            "Fußboden wird an jedem Arbeitstag gereinigt",
+            "Einmalhandschuhe, Mundschutz und Schutzbrille liegen bereit",
+            "Spitze und scharfe Gegenstände kommen in durchstichsichere Behälter",
+          ],
+        },
+        {
+          heading: "Instrumente aufbereiten",
+          items: [
+            "Mindestens fünf Instrumentensätze vorhanden",
+            "Schriftliche Arbeitsanweisung für die Aufbereitung",
+            "Rein und unrein sind getrennt",
+            "Desinfektion der Instrumente wirkt viruzid",
+            "Sterilisation im Dampfsterilisator oder Vertrag mit einer Aufbereitungsstelle",
+            "Jede Charge ist kontrolliert, freigegeben und dokumentiert",
+            "Verfahren sind validiert, der nächste Termin steht fest",
+            "Aufbereitete Instrumente sind verpackt und geschützt gelagert",
+          ],
+        },
+        {
+          heading: "Geräte und Hausbesuche",
+          items: [
+            "Wartung und Funktionsprüfung von Sterilisator und Ultraschallbad sind erledigt",
+            "Für jede besuchte Person ist ein eigener Instrumentensatz eingepackt",
+            "Transportbehälter für benutzte Instrumente und Abwurfbehälter sind dabei",
+          ],
+        },
+      ],
+    },
     sources: [
       { label: "§ 8 MPBetreibV – Aufbereitung von Medizinprodukten", url: G("mpbetreibv_2025/__8.html") },
       { label: "§ 5 MPBetreibV – Besondere Anforderungen (Sachkenntnis)", url: G("mpbetreibv_2025/__5.html") },
       { label: "RKI (edoc) – KRINKO/BfArM: Anforderungen an die Hygiene bei der Aufbereitung von Medizinprodukten (2012)", url: "https://edoc.rki.de/handle/176904/12400" },
+      { label: "Länder-Arbeitskreis – Rahmenhygieneplan Podologie, Juni 2009 (PDF)", url: FRAME_PLAN },
+      { label: "Berlin – Rahmenhygieneplan Podologie (PDF)", url: FRAME_PLAN_BERLIN },
+      { label: "Bayern – Rahmenhygieneplan, Stand 11/2023 (PDF)", url: FRAME_PLAN_BAYERN },
+      { label: "Sachsen – Begehungsbogen Medizinische Fußpflege/Podologie (PDF)", url: INSPECTION_FORM },
+      { label: "GKV-Heilmittel – Anlage 5: Zulassungsvoraussetzungen (PDF)", url: PODOLOGY_ADMISSION },
       { label: "BAuA – TRBA 250", url: "https://www.baua.de/DE/Angebote/Regelwerk/TRBA/TRBA-250" },
     ],
     feature: { href: "/funktionen/hygiene", label: "Hygiene & Gerätebuch in PodoHero" },
@@ -404,7 +492,7 @@ export const ARTICLES: Article[] = [
       {
         heading: "So unterstützt PodoHero",
         links: [
-          { href: "/funktionen#praxis", label: "Pflegeheim-Modus und Touren in PodoHero" },
+          { href: "/funktionen/mobile-podologie", label: "Pflegeheim-Modus und Touren in PodoHero" },
           { href: "/wissen/sammelrechnung-und-quittung-podologie", label: "Sammelrechnung und Quittung" },
         ],
         paragraphs: [

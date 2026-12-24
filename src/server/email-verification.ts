@@ -98,6 +98,8 @@ export async function sendEmailVerification(
     });
   } catch (e) {
     log.warn("email_verification.mail_failed", { error: e });
+    // nichts verschickt: Link wieder entfernen, sonst zählte der Versuch für Stunden- und Tageslimit (Bremse je IP bleibt)
+    await db.delete(emailVerifications).where(eq(emailVerifications.tokenHash, sha256(token)));
     return { status: "failed" };
   }
   await audit({ userId, action: "email.verification_requested" }).catch(() => undefined);

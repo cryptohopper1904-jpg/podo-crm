@@ -17,7 +17,7 @@ import { SHOTS, type Screenshot } from "./_content/screenshots";
 import { OG_IMAGE, PILOT_NOTE } from "./_content/site";
 import { TrialButton, TrialText } from "./_content/trial-cta";
 
-const HOME_TITLE = "PodoHero – Praxissoftware für Podologie mit GKV-Verordnungsprüfung";
+const HOME_TITLE = "PodoHero – Praxissoftware für Podologie mit Verordnungsprüfung";
 const HOME_DESCRIPTION =
   "Praxissoftware für Podologie: Termine mit Online-Buchung, GKV-Verordnungen mit Prüfung und Export fürs Abrechnungszentrum, Doku am iPad. Hosting in Deutschland.";
 

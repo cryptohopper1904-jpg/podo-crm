@@ -12,7 +12,7 @@ export type EmailState = { error?: string; ok?: string } | undefined;
 const SEND_MESSAGES: Record<SendStatus, NonNullable<EmailState>> = {
   sent: { ok: "E-Mail verschickt. Öffne den Link darin in diesem Browser (30 Minuten gültig)." },
   verified: { ok: "Deine E-Mail-Adresse ist bereits bestätigt." },
-  limited: { error: "Zu viele Anfragen. Bitte versuche es in einer Stunde noch einmal." },
+  limited: { error: "Zu viele Anfragen. Bitte versuche es später noch einmal, spätestens morgen geht es wieder." },
   start_password: { error: "Lege zuerst ein eigenes Passwort fest." },
   unconfigured: { error: "Auf diesem Server ist kein E-Mail-Versand eingerichtet. Bitte wende dich an den Betreiber von PodoHero – er kann deine Adresse nach einer Rückfrage bei dir freischalten." },
   failed: { error: "Die E-Mail konnte nicht verschickt werden. Bitte versuche es später noch einmal." },
