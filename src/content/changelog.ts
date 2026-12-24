@@ -25,6 +25,20 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-24-b",
+    date: "2026-12-24",
+    title: "Einwilligungen klarer, Hinweise auf allen Patientenseiten",
+    items: [
+      { tag: "neu", text: "Rückholung braucht jetzt eine eigene, freiwillige Einwilligung: „Hinweise auf fällige Folgetermine“. Die Zustimmung zu Terminerinnerungen reicht dafür nicht mehr. Bis die neue Einwilligung vorliegt, schreibt PodoHero diese Personen nicht an. Wen das betrifft und wie du die Einwilligung nachholst, siehst du unter Erinnerungen.", href: "/einstellungen/erinnerungen" },
+      { tag: "neu", text: "E-Mails an deine Patient:innen gehen über das E-Mail-Konto deiner Praxis. Ist noch keines verbunden, sagt dir PodoHero das auf „Heute“ und beim Senden.", href: "/einstellungen/schnittstellen" },
+      { tag: "neu", text: "Patientenportal, Online-Anamnesebogen und Terminangebote der Warteliste zeigen unten Impressum und Datenschutzhinweise deiner Praxis – auch wenn du keine Website mit PodoHero hast." },
+      { tag: "verbessert", text: "Warteliste: Beim Eintragen hältst du fest, ob die Person über freie Termine benachrichtigt werden möchte." },
+      { tag: "verbessert", text: "Anamnesebogen: Der Langzeitzucker (HbA1c) lässt sich auch mit Prozentzeichen eingeben. Steht dort ein Wert in mmol/mol, erklärt der Bogen, welche Angabe gebraucht wird." },
+      { tag: "verbessert", text: "Patientenportal und Anamnesebogen melden nach dem Absagen, Buchen oder Absenden deutlich, dass es geklappt hat – auch für Menschen, die sich die Seite vorlesen lassen." },
+      { tag: "behoben", text: "Online-Anamnese: Kreuzt jemand eine Einwilligung nicht an, bleibt eine früher erteilte Einwilligung bestehen. Vorher galt das als Widerruf. Schau bei Bedarf in der Akte unter „Einwilligungen“ nach." },
+    ],
+  },
+  {
     id: "2026-12-23-h",
     date: "2026-12-23",
     title: "Abrechnung: weniger doppelt, weniger übersehen",
