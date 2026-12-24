@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { cx } from "@/components/ui";
 import { SUGGEST_MAX_CHARS, SUGGEST_MIN_CHARS } from "@/lib/patient-search";
+import { leaveAllowed } from "@/lib/unsaved";
 
 const ENDPOINT = "/api/patienten/vorschlaege";
 const DEBOUNCE_MS = 200;
@@ -141,6 +142,7 @@ function SearchBox({
       return;
     }
     const href = o.kind === "patient" ? (pickHref ? `${pickHref}${encodeURIComponent(o.p.id)}` : `/kunden/${o.p.id}`) : resultsUrl(value);
+    if (!leaveAllowed()) return;
     reset();
     if (o.kind === "patient") {
       setValue("");
@@ -201,7 +203,7 @@ function SearchBox({
       className="relative w-full"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!q || pickHref) return;
+        if (!q || pickHref || !leaveAllowed()) return;
         reset();
         onDone?.();
         router.push(resultsUrl(q));

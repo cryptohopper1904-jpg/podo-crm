@@ -11,6 +11,7 @@ import { serializeFootPoints } from "@/lib/foot3d";
 import { bookableOn, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
 import { BACKDATE_MAX_DAYS } from "@/lib/treatment-date";
 import { Badge, Button, Card, Checkbox, Field, FormActions, FormError, Input, Select, Textarea, cx } from "@/components/ui";
+import { useUnsavedGuard } from "@/lib/unsaved";
 import { SignatureField } from "@/components/signature-field";
 import { insertSnippet, isSnippetField, SNIPPET_FIELD_LABEL, type DocSnippet, type SnippetField } from "@/lib/doc-snippets";
 import { saveTreatmentAction, type DokuFormState } from "./actions";
@@ -79,6 +80,7 @@ export function DokuForm({
   const [picked, setPicked] = useState<string[]>([]);
   // Textbausteine: Ziel ist das zuletzt angeklickte Freitextfeld (Befund, solange noch keines angeklickt wurde)
   const formRef = useRef<HTMLFormElement>(null);
+  useUnsavedGuard(formRef, pending);
   const [snippetTarget, setSnippetTarget] = useState<SnippetField>("findings");
   function insertDocSnippet(s: DocSnippet): string | null {
     const el = formRef.current?.elements.namedItem(snippetTarget);
