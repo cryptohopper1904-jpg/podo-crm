@@ -10,10 +10,10 @@ describe("net-guard (SSRF)", () => {
     }
     for (const ip of ["8.8.8.8", "172.32.0.1", "1.1.1.1", "2a00:1450:4001::1"]) expect(isPrivateIp(ip), ip).toBe(false);
     // ausgeschriebene/ungekürzte IPv6-Formen, Zonen-IDs, gemappte und eingebettete IPv4
-    for (const ip of ["0:0:0:0:0:0:0:1", "0000:0000:0000:0000:0000:0000:0000:0001", "[::1]", "fe80::1%eth0", "febf::1", "fc00::1", "FD12:3456::1", "::ffff:10.0.0.1", "0:0:0:0:0:ffff:a9fe:a9fe", "::ffff:169.254.169.254", "::127.0.0.1", "2002:7f00:1::", "64:ff9b::a00:1", "ff02::1"]) {
+    for (const ip of ["0:0:0:0:0:0:0:1", "0000:0000:0000:0000:0000:0000:0000:0001", "[::1]", "fe80::1%eth0", "febf::1", "fc00::1", "FD12:3456::1", "::ffff:10.0.0.1", "0:0:0:0:0:ffff:a9fe:a9fe", "::ffff:169.254.169.254", "::127.0.0.1", "2002:7f00:1::", "64:ff9b::a00:1", "ff02::1", "2001::1", "2001:0:7f00:1::", "::ffff:0:127.0.0.1", "::ffff:0:808:808", "192.88.99.1", "::ffff:192.88.99.1"]) {
       expect(isPrivateIp(ip), ip).toBe(true);
     }
-    for (const ip of ["::ffff:8.8.8.8", "2001:4860:4860::8888"]) expect(isPrivateIp(ip), ip).toBe(false);
+    for (const ip of ["::ffff:8.8.8.8", "2001:4860:4860::8888", "192.88.98.1", "2001:1::1"]) expect(isPrivateIp(ip), ip).toBe(false);
   });
 
   it("prüft URL-Syntax", () => {
