@@ -8,7 +8,7 @@ const MEDICAL_EXTRA = "crucialInfo";
 /**
  * Gesundheitsangaben einer Patient:in (Risiken, Allergien) nur mit medizinischem Leserecht. Jede Abfrage, die
  * `riskFlags` lädt, gibt ihr Ergebnis hier hindurch – so verlassen die Angaben den Server für den Empfang nie
- * (Listen, Akte, Kalender, „Heute“, Pflegeheim). Zusage auf der Website: „Empfang (ohne medizinische Inhalte)“.
+ * (Listen, Akte, Kalender, „Heute“, Pflegeheim). Zusage auf der Website (/sicherheit, „Rollen & Rechte“).
  */
 export function medicalView<T extends { riskFlags: RiskFlags; extra?: Record<string, unknown>; copaymentExemptions?: CopaymentExemptionRow[] }>(auth: Pick<AuthContext, "can">, p: T): T {
   if (auth.can("medical.read")) return p;

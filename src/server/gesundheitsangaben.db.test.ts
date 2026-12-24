@@ -97,6 +97,24 @@ const SECRET = /Erfund|erfunden|"diabetes":true|"mrsa":true|"anticoagulation":tr
     expect((await dbm.withOrg(org, (tx) => lastFinding(auth("therapist"), tx, patient)))?.findings).toBe("Befund erfunden");
   });
 
+  it("Verordnungen: Empfang sieht Frist und Restmenge, aber weder Diagnose noch Diagnosegruppe (Liste und Terminplanung)", async () => {
+    await dbm.withOrg(org, (tx) => tx.insert(schema.prescriptions).values({ organizationId: org, patientId: patient, issuedAt: berlinDateIso(), diagnosisGroup: "DF", icd10: "E11.74", diagnosisText: "Diagnose erfunden", units: 6, startBy: "2099-01-01", status: "open" }));
+    const { listRunningPrescriptions } = await import("./prescriptions");
+    const { planningForPatient } = await import("./appointment-prescriptions");
+    const load = async (role: Role) => {
+      const { vo, evaluation } = (await listRunningPrescriptions(auth(role))).find((r) => r.p.id === patient)!;
+      return { vo, evaluation, planning: await planningForPatient(auth(role), { patientId: patient, dates: [berlinDateIso()] }) };
+    };
+    const reception = await load("reception");
+    expect(reception.evaluation.unitsRemaining).toBe(6);
+    expect(reception.vo).toMatchObject({ units: 6, diagnosisGroup: "", icd10: null, diagnosisText: null });
+    expect(reception.planning.options).toHaveLength(1);
+    expect(JSON.stringify(reception)).not.toMatch(/"DF|\bDF\b|E11|erfunden/);
+    const therapist = await load("therapist");
+    expect(therapist.vo).toMatchObject({ diagnosisGroup: "DF", icd10: "E11.74" });
+    expect(therapist.planning.options[0].label).toMatch(/DF/);
+  });
+
   it("Bearbeiten-Formular bekommt nur seine Felder (keine Befreiungen, keine Importdaten)", async () => {
     const { patientFormValues } = await import("@/app/(app)/kunden/patient-form-values");
     const p = patientFormValues(await stored());

@@ -11,7 +11,7 @@ import { recordConsentAction } from "../actions";
  */
 export function ConsentButton({ patientId, type, label, person, granted }: { patientId: string; type: string; label: string; person: string; granted: boolean }) {
   // nur für ein Absenden, bevor die Seite fertig geladen ist – sonst übernimmt `submit`
-  const [, fallback] = useActionState(recordConsentAction, undefined);
+  const [early, fallback] = useActionState(recordConsentAction, undefined);
   const [pending, start] = useTransition();
   const busy = useRef(false);
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -43,6 +43,7 @@ export function ConsentButton({ patientId, type, label, person, granted }: { pat
       <Button type="submit" variant="secondary" className="min-w-28 px-3 text-sm" aria-disabled={pending || undefined} aria-label={`${label}: ${granted ? "Widerrufen" : "Erfassen"}`}>
         {pending ? "Speichert …" : granted ? "Widerrufen" : "Erfassen"}
       </Button>
+      {early?.error ? <p role="alert" className="mt-1 text-sm text-accent-soft-text">{early.error}</p> : null}
     </form>
   );
 }
