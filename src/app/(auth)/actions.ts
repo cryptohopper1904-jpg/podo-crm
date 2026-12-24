@@ -11,6 +11,7 @@ import { hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/passwo
 import { createSession, destroySession, getSession, markSessionVerified, OWN_PASSWORD_PATH, requestMeta, revokeUserSessions, rotateSession } from "@/lib/auth/session";
 import { legalAcceptance } from "@/lib/legal";
 import { setupTokenRejected } from "@/lib/setup-token";
+import { NEW_PRACTICE_ONLINE_BOOKING } from "@/lib/portal-booking";
 import { PLANS, TRIAL_DAYS } from "@/lib/plans";
 import { clientKey, createRateLimiter } from "@/lib/rate-limit";
 import { generateTotpSecret, matchTotpStep } from "@/lib/auth/totp";
@@ -295,6 +296,7 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
         subscriptionStatus: n === 0 ? "active" : "trialing",
         trialEndsAt: n === 0 ? null : new Date(Date.now() + TRIAL_DAYS * 86_400_000),
         seats: n === 0 ? 1 : PLANS.trial.includedSeats,
+        settings: NEW_PRACTICE_ONLINE_BOOKING,
       })
       .returning();
     const [user] = await tx
@@ -303,7 +305,7 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
       .values({ email: d.email, name: d.name, passwordHash, isPlatformAdmin: n === 0, prefs: { view: NEW_PRACTICE_VIEW_LEVEL } })
       .returning();
     if (n > 0) {
-      await tx.update(organizations).set({ settings: { legalAcceptance: legalAcceptance(user.id) } }).where(eq(organizations.id, org.id));
+      await tx.update(organizations).set({ settings: { ...NEW_PRACTICE_ONLINE_BOOKING, legalAcceptance: legalAcceptance(user.id) } }).where(eq(organizations.id, org.id));
     }
     await tx.insert(memberships).values({ organizationId: org.id, userId: user.id, role: "owner" });
     await tx.execute(sql`select set_config('app.org_id', ${org.id}, true)`);

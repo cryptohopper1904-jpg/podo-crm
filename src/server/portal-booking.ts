@@ -5,6 +5,8 @@ import { z } from "zod";
 import { db, withOrg, type Tx } from "@/db";
 import { absences, appointmentServices, appointments, messages, organizations, patients, services, workingHours } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { assertCan } from "@/lib/auth/assert";
+import type { AuthContext } from "@/lib/auth/session";
 import { computeAvailability, mergeRanges, type TimeRange } from "@/lib/availability";
 import { berlinDateIso, berlinToUtc, dateDe, timeDe } from "@/lib/format";
 import { holidayOn, type StateCode } from "@/lib/holidays";
@@ -522,6 +524,19 @@ export async function checkPublicSlot(organizationId: string, serviceId: string,
 export async function publicBookingAvailable(organizationId: string, now = new Date()): Promise<boolean> {
   const o = await loadOrg(organizationId);
   return !!o && !publicBookingBlocked(o, now);
+}
+
+/** Online-Buchung ein-/ausschalten (Einstellungen → Praxis); übrige Angaben (freigegebene Leistungen …) bleiben. */
+export async function setOnlineBookingEnabled(auth: AuthContext, enabled: boolean): Promise<void> {
+  assertCan(auth, "settings.manage");
+  const org = auth.organization.id;
+  await withOrg(org, async (tx) => {
+    await tx
+      .update(organizations)
+      .set({ settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) || jsonb_build_object('onlineBooking', coalesce(${organizations.settings} -> 'onlineBooking', '{}'::jsonb) || ${JSON.stringify({ enabled })}::jsonb)` })
+      .where(eq(organizations.id, org));
+    await audit({ organizationId: org, userId: auth.user.id, action: enabled ? "settings.online_booking.on" : "settings.online_booking.off", entity: "organization", entityId: org }, tx);
+  });
 }
 
 /**

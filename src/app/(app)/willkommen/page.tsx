@@ -9,6 +9,7 @@ import { denyAccess, requireAuth } from "@/lib/auth/session";
 import { STATES } from "@/lib/holidays";
 import { currentStep, nextStep, ONBOARDING_STEPS, stepBySlug, type OnboardingKey, type OnboardingProgress } from "@/lib/onboarding";
 import { OpeningHoursEditor } from "@/components/opening-hours-editor";
+import { parseOnlineBookingSettings } from "@/lib/portal-booking";
 import { DEFAULT_WEEK, storedPracticeHours } from "@/lib/opening-hours";
 import { NEW_PRACTICE_VIEW_LEVEL, VIEW_LEVEL_HINTS, VIEW_LEVEL_LABELS, VIEW_LEVELS } from "@/lib/view-level";
 import { currentViewLevel } from "@/server/view-level";
@@ -185,6 +186,12 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
           <>
             <h2 className="mb-2 font-display text-xl font-semibold">Fertig!</h2>
             <p className="text-sm text-muted">Deine Praxis ist eingerichtet. Tipp: Aktiviere unter Einstellungen → Sicherheit die Zwei-Faktor-Anmeldung.</p>
+            {parseOnlineBookingSettings(org.settings).enabled ? null : (
+              <p className="mt-3 text-sm text-muted">
+                Die Online-Buchung ist noch aus. Sollen Patient:innen selbst Termine buchen, schalte sie unter{" "}
+                <Link href="/einstellungen/praxis#online-buchung" className="font-semibold text-primary underline underline-offset-2">Einstellungen → Praxis</Link> ein.
+              </p>
+            )}
             <NextButton step="done" label="Zur Startseite" />
           </>
         )}
