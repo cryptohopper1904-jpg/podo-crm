@@ -26,16 +26,20 @@ import { previewFreedSlot } from "@/server/waitlist";
 import { durationFromServices } from "@/lib/appointment-duration";
 import { feature } from "@/lib/features";
 import { fieldErrorsOf, isoDateField, timeField } from "@/lib/form-fields";
+import { isValidIsoDate } from "@/lib/iso-date";
 
 /** `fieldErrors`: Meldung je Feldname – das Formular zeigt sie am Feld (aria-invalid, aria-describedby), zusätzlich zur Sammelmeldung */
 export type ApptFormState = { error?: string; conflict?: boolean; fieldErrors?: Record<string, string> } | undefined;
+
+/** Datum, das es gibt: „30.02.“ würde sonst still zum 02.03. */
+const apptDate = (missing: string) => z.string({ error: missing }).min(1, missing).refine((v) => isValidIsoDate(v), "Dieses Datum gibt es nicht. Bitte prüfen.");
 
 // Meldungen auf Deutsch: das Formular prüft nicht im Browser (noValidate – dessen Blasen sind in der Systemsprache,
 // verschwinden wieder und erscheinen auf dem Handy oft außerhalb des Sichtfelds), sondern hier.
 const schema = z.object({
   patientId: z.uuid("Bitte eine Patient:in aus der Liste wählen.").optional(),
   title: z.string().trim().max(200, "Titel höchstens 200 Zeichen.").optional(),
-  date: isoDateField("Bitte ein gültiges Datum angeben."),
+  date: apptDate("Bitte ein Datum angeben."),
   time: timeField("Bitte eine Uhrzeit angeben."),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten.").max(480, "Dauer höchstens 480 Minuten.").optional(),
   therapistId: z.uuid("Bitte eine Behandler:in wählen.").optional(),
@@ -221,7 +225,7 @@ export type RescheduleState = { error?: string; conflict?: boolean; ok?: string 
 
 const rescheduleSchema = z.object({
   id: z.uuid("Termin nicht gefunden."),
-  date: isoDateField("Datum fehlt oder ist ungültig"),
+  date: apptDate("Datum fehlt"),
   time: timeField("Uhrzeit fehlt oder ist ungültig"),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten").max(480, "Dauer höchstens 480 Minuten"),
   therapistId: z.uuid("Bitte Behandler:in wählen"),
