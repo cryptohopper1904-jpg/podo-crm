@@ -22,7 +22,7 @@ export function PracticeExitLink({ label = "Praxis: Übergabe beenden" }: { labe
   );
 }
 
-export function OnlineAnamnesisForm({ token, onSite = false }: { token: string; /** Übergabe-Modus am Praxis-Gerät */ onSite?: boolean }) {
+export function OnlineAnamnesisForm({ token, onSite = false, privacyHref }: { token: string; /** Übergabe-Modus am Praxis-Gerät */ onSite?: boolean; /** Datenschutzhinweise der Praxis */ privacyHref: string | null }) {
   const [state, action, pending] = useActionState<OnlineAnamnesisState, FormData>(submitOnlineAnamnesisAction, undefined);
   // Pflicht-Einwilligung: Meldung direkt am Feld (statt der flüchtigen Browser-Blase in Systemsprache), Fokus dorthin
   const privacyRef = useRef<HTMLInputElement>(null);
@@ -81,6 +81,13 @@ export function OnlineAnamnesisForm({ token, onSite = false }: { token: string; 
         />
         {privacyError ? (
           <p id="privacy-fehler" className="mb-2 ml-8 text-[13px] leading-5 font-medium text-danger">{privacyError}</p>
+        ) : null}
+        {privacyHref ? (
+          <p className="mb-2 ml-8">
+            <a href={privacyHref} target="_blank" rel="noopener" className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-2">
+              Datenschutzhinweise lesen (öffnet in neuem Tab)
+            </a>
+          </p>
         ) : null}
         <p className="mb-2 mt-1 text-[13px] leading-5 text-muted">Die Behandlung und ihre Dokumentation benötigen keine Einwilligung (Art. 9 Abs. 2 lit. h DSGVO). Die folgenden Punkte sind freiwillig und jederzeit in der Praxis widerrufbar. Bereits erteilte Einwilligungen bleiben bestehen.</p>
         <Checkbox name="consent_photo_documentation" label="Fotos meiner Füße zur Behandlungsdokumentation (nur intern)" />

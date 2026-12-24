@@ -2,11 +2,13 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, withOrg } from "@/db";
-import { organizations, services } from "@/db/schema";
+import { integrationConnections, organizations, patientLinks, services } from "@/db/schema";
 import { isPrivateOnly } from "@/lib/features";
 import { imprintSettings, type ImprintSettings } from "@/lib/imprint";
 import { aiReplyDisclosure, type AiReplyDisclosure } from "@/lib/ai-replies";
 import { avvAcceptedAtLeast, RETENTION_MIN_AVV } from "@/lib/legal";
+import { OFFER_PURPOSE } from "@/lib/waitlist";
+import { PORTAL_PURPOSE } from "@/lib/portal";
 import { publicBookingAvailable } from "@/server/portal-booking";
 import { defaultServiceDescription, homeVisitAreas, safeUrl, websiteOpeningHours, websitePublished, websiteSettings, type OpeningHour } from "@/lib/website";
 
@@ -40,6 +42,8 @@ export type PublicSite = {
    * dieselbe Prüfung wie der Löschlauf, src/server/online-request-retention.ts); sonst kein fester Zeitraum im Text
    */
   onlineRequestRetention: boolean;
+  /** genutzte Patientenseiten und Nachrichtendienste – die Datenschutzhinweise nennen nur, was die Praxis wirklich nutzt */
+  patientPages: PatientPagesUse;
   showPrices: boolean;
   onlineBooking: boolean;
   /** Praxis nur für Privatpatient:innen & Selbstzahler (src/lib/features.ts): Badge, keine Kassen-Hinweise */
@@ -48,6 +52,28 @@ export type PublicSite = {
   homeVisitAreas: string[];
   services: { name: string; description: string; durationMin: number; priceCents: number | null; category: string }[];
 };
+
+/** Welche Patientenseiten (persönliche Links) und Nachrichtendienste nutzt die Praxis? */
+export type PatientPagesUse = { portal: boolean; anamnesis: boolean; offer: boolean; sms: boolean; whatsapp: boolean };
+
+/** Hat die Praxis je einen persönlichen Link dieser Art erzeugt? (patient_links hat keine RLS, daher immer mit Mandant) */
+async function usedLinkPurposes(organizationId: string): Promise<Set<string>> {
+  const rows = await db.selectDistinct({ purpose: patientLinks.purpose }).from(patientLinks).where(eq(patientLinks.organizationId, organizationId));
+  return new Set(rows.map((r) => r.purpose));
+}
+
+async function patientPagesUse(organizationId: string): Promise<PatientPagesUse> {
+  const purposes = await usedLinkPurposes(organizationId);
+  // nur eingerichtete Anbieter: „disconnected“ und Testmodus („mock“) versenden nichts
+  const active = await withOrg(organizationId, (tx) =>
+    tx
+      .select({ provider: integrationConnections.provider, status: integrationConnections.status })
+      .from(integrationConnections)
+      .where(and(eq(integrationConnections.organizationId, organizationId), inArray(integrationConnections.provider, ["sms", "whatsapp"]))),
+  );
+  const uses = (p: string) => active.some((c) => c.provider === p && c.status !== "disconnected" && c.status !== "mock");
+  return { portal: purposes.has(PORTAL_PURPOSE), anamnesis: purposes.has("anamnesis"), offer: purposes.has(OFFER_PURPOSE), sms: uses("sms"), whatsapp: uses("whatsapp") };
+}
 
 const PUBLIC_CATEGORIES = ["treatment", "brace", "cosmetic", "travel"];
 
@@ -85,6 +111,7 @@ export const loadPublicSite = cache(async (slug: string): Promise<PublicSite | n
     privacy: w.privacy,
     aiReplies: aiReplyDisclosure(settings),
     onlineRequestRetention: avvAcceptedAtLeast(settings, RETENTION_MIN_AVV),
+    patientPages: await patientPagesUse(o.id),
     showPrices: w.showPrices,
     // „Termin online buchen“ nur, wenn /buchen wirklich erreichbar ist (eingeschaltet, Impressum vollständig, kein
     // Nur-Lesen/Löschantrag) – gleiche Regel wie Buchungsseite und Datenschutzblock (src/server/portal-booking.ts)
@@ -104,7 +131,7 @@ export const loadPublicSite = cache(async (slug: string): Promise<PublicSite | n
 });
 
 /** Angaben für Impressum und Datenschutzhinweise einer Praxis (Website /p und Online-Buchung /buchen) */
-export type PracticeLegal = Pick<PublicSite, "slug" | "name" | "legalName" | "street" | "zip" | "city" | "phone" | "email" | "vatId" | "imprint" | "imprintInfo" | "privacy" | "aiReplies" | "onlineRequestRetention" | "onlineBooking"> & {
+export type PracticeLegal = Pick<PublicSite, "slug" | "name" | "legalName" | "street" | "zip" | "city" | "phone" | "email" | "vatId" | "imprint" | "imprintInfo" | "privacy" | "aiReplies" | "onlineRequestRetention" | "patientPages" | "onlineBooking"> & {
   /** Praxis-Website veröffentlicht → Impressum/Datenschutz unter /p/<slug>/…, sonst Ersatzseiten unter /buchen/<slug>/… */
   websitePublished: boolean;
 };
@@ -133,6 +160,7 @@ export const loadPracticeLegal = cache(async (slug: string): Promise<PracticeLeg
     privacy: w.privacy,
     aiReplies: aiReplyDisclosure(o.settings ?? {}),
     onlineRequestRetention: avvAcceptedAtLeast(o.settings ?? {}, RETENTION_MIN_AVV),
+    patientPages: await patientPagesUse(o.id),
     onlineBooking: await publicBookingAvailable(o.id),
     websitePublished: websitePublished(o),
   };
@@ -142,4 +170,16 @@ export const loadPracticeLegal = cache(async (slug: string): Promise<PracticeLeg
 export function practiceLegalLinks(p: Pick<PracticeLegal, "slug" | "websitePublished">) {
   const base = p.websitePublished ? `/p/${p.slug}` : `/buchen/${p.slug}`;
   return { imprint: `${base}/impressum`, privacy: `${base}/datenschutz` };
+}
+
+export type PatientPageLegal = { name: string; links: { imprint: string; privacy: string } };
+
+/**
+ * Impressum/Datenschutz für die Fußzeile der Patientenseiten (Portal, Anamnesebogen, Wartelisten-Angebot) – die Praxis
+ * ist dort über den persönlichen Link bekannt. null nach beantragter Löschung (die Seiten gibt es dann nicht mehr).
+ */
+export async function patientPageLegal(organizationId: string): Promise<PatientPageLegal | null> {
+  const [o] = await db.select().from(organizations).where(eq(organizations.id, organizationId));
+  if (!o || o.deletionRequestedAt) return null;
+  return { name: o.name, links: practiceLegalLinks({ slug: o.slug, websitePublished: websitePublished(o) }) };
 }

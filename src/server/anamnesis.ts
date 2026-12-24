@@ -163,7 +163,7 @@ export async function publicLinkInfo(token: string) {
       .from(patients)
       .where(and(eq(patients.organizationId, link.organizationId), eq(patients.id, link.patientId), isNull(patients.archivedAt)));
     if (!org || !p || isDeceased(p.extra)) return null;
-    return { practiceName: org.name, practicePhone: org.phone, firstName: p.firstName };
+    return { organizationId: link.organizationId, practiceName: org.name, practicePhone: org.phone, firstName: p.firstName };
   });
 }
 

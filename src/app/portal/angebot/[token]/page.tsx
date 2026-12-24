@@ -4,6 +4,7 @@ import { dateDe, timeDe, weekdayLong } from "@/lib/format";
 import { clientKey } from "@/lib/rate-limit";
 import { portalFailLimiter, portalLimiter } from "@/server/portal-core";
 import { loadOffer } from "@/server/waitlist";
+import { patientPageLegal } from "@/server/website";
 import { PortalShell } from "../../shell";
 import { AcceptOfferForm, OfferAcceptedNotice } from "./accept-form";
 import { AcceptedNotice } from "./accepted-notice";
@@ -20,7 +21,7 @@ export default async function OfferPage(props: PageProps<"/portal/angebot/[token
   const key = clientKey(await requestMeta());
   if (portalFailLimiter.exceeded(key) || portalLimiter.limited(`offer-view:${key}`)) {
     return (
-      <PortalShell>
+      <PortalShell legal={null}>
         <Empty title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
       </PortalShell>
     );
@@ -29,7 +30,7 @@ export default async function OfferPage(props: PageProps<"/portal/angebot/[token
   if (offer.state === "invalid") portalFailLimiter.limited(key);
   const tel = offer.state !== "invalid" && offer.practice.phone ? ` Telefon: ${offer.practice.phone}` : "";
   return (
-    <PortalShell>
+    <PortalShell legal={offer.state === "invalid" ? null : await patientPageLegal(offer.organizationId)}>
       {offer.state === "valid" ? (
         <Card>
           <p className="text-sm text-muted">{offer.practice.name}</p>

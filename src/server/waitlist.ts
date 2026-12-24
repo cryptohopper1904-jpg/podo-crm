@@ -387,8 +387,8 @@ export async function offerFreedSlotSafe(org: string, appointmentId: string) {
 // ───────────── Angebot annehmen (öffentlich, Einmal-Link) ─────────────
 
 export type OfferView =
-  | { state: "valid"; startsAt: Date; endsAt: Date; practice: { name: string; phone: string | null }; firstName: string | null }
-  | { state: "taken" | "expired" | "accepted"; practice: { name: string; phone: string | null }; startsAt?: Date }
+  | { state: "valid"; organizationId: string; startsAt: Date; endsAt: Date; practice: { name: string; phone: string | null }; firstName: string | null }
+  | { state: "taken" | "expired" | "accepted"; organizationId: string; practice: { name: string; phone: string | null }; startsAt?: Date }
   | { state: "invalid" };
 
 async function findOffer(token: string, now: Date) {
@@ -425,10 +425,11 @@ export async function loadOffer(token: string, now = new Date()): Promise<OfferV
   const f = await findOffer(token, now);
   if (!f) return { state: "invalid" };
   const { link, practice, slot } = f;
-  if (f.blocked) return { state: "expired", practice };
-  if (link.usedAt) return { state: "accepted", practice, startsAt: slot.startsAt };
-  if (link.revokedAt) return { state: "taken", practice };
-  if (link.expiresAt <= now || slot.startsAt <= now) return { state: "expired", practice };
+  const { organizationId } = link;
+  if (f.blocked) return { state: "expired", organizationId, practice };
+  if (link.usedAt) return { state: "accepted", organizationId, practice, startsAt: slot.startsAt };
+  if (link.revokedAt) return { state: "taken", organizationId, practice };
+  if (link.expiresAt <= now || slot.startsAt <= now) return { state: "expired", organizationId, practice };
   const taken = await withOrg(link.organizationId, async (tx) => {
     const rows = await tx
       .select({ id: appointments.id, status: appointments.status })
@@ -436,9 +437,9 @@ export async function loadOffer(token: string, now = new Date()): Promise<OfferV
       .where(and(eq(appointments.organizationId, link.organizationId), lt(appointments.startsAt, slot.endsAt), gt(appointments.endsAt, slot.startsAt)));
     return rows.some((r) => r.id !== slot.id && r.status !== "cancelled");
   });
-  if (taken) return { state: "taken", practice };
+  if (taken) return { state: "taken", organizationId, practice };
   const [p] = await withOrg(link.organizationId, (tx) => tx.select({ firstName: patients.firstName }).from(patients).where(and(eq(patients.organizationId, link.organizationId), eq(patients.id, link.patientId))));
-  return { state: "valid", startsAt: slot.startsAt, endsAt: slot.endsAt, practice, firstName: p?.firstName ?? null };
+  return { state: "valid", organizationId, startsAt: slot.startsAt, endsAt: slot.endsAt, practice, firstName: p?.firstName ?? null };
 }
 
 export type AcceptResult = { ok: true; message: string; appointmentId: string } | { ok: false; state: "taken" | "expired" | "invalid" | "accepted"; error: string };

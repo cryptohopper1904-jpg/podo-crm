@@ -5,12 +5,11 @@ import { dateDe, money, timeDe, weekdayLong } from "@/lib/format";
 import { dueLabel } from "@/lib/invoice-view";
 import { clientKey } from "@/lib/rate-limit";
 import { currentPortalLink, loadPortalView, portalFailLimiter, portalLimiter } from "@/server/portal-core";
+import { patientPageLegal } from "@/server/website";
 import { CancelAppointmentButton } from "./cancel-button";
 import { PortalShell } from "./shell";
 
 export const metadata = { title: "Patientenportal", robots: { index: false, follow: false }, referrer: "no-referrer" as const };
-
-const Shell = PortalShell;
 
 /**
  * Öffentliches Patientenportal. Zugang nur über die kurzlebige Sitzung (Cookie), die beim Öffnen des
@@ -21,16 +20,16 @@ export default async function PortalPage() {
   const key = clientKey(await requestMeta());
   if (portalFailLimiter.exceeded(key) || portalLimiter.limited(`view:${key}`)) {
     return (
-      <Shell>
+      <PortalShell legal={null}>
         <Empty title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
-      </Shell>
+      </PortalShell>
     );
   }
   const link = await currentPortalLink();
   const view = link ? await loadPortalView(link) : null;
   if (!link || !view) {
     return (
-      <Shell>
+      <PortalShell legal={null}>
         {/* Ohne gültigen Link kennen wir die Praxis nicht – deshalb konkrete nächste Schritte statt Kontaktdaten */}
         <Empty title="Sitzung abgelaufen oder Link ungültig">
           <ol className="mx-auto mt-1 flex max-w-sm list-decimal flex-col gap-2 pl-5 text-left text-[15px]">
@@ -38,13 +37,13 @@ export default async function PortalPage() {
             <li>Ist der Link abgelaufen, rufen Sie bitte Ihre Praxis an – dort erhalten Sie einen neuen.</li>
           </ol>
         </Empty>
-      </Shell>
+      </PortalShell>
     );
   }
   const { practice } = view;
 
   return (
-    <Shell>
+    <PortalShell legal={await patientPageLegal(link.organizationId)}>
       <div>
         <p className="text-sm text-muted">{practice.name}</p>
         <h1 className="font-display text-3xl font-semibold tracking-tight">Hallo{view.firstName ? ` ${view.firstName}` : ""}!</h1>
@@ -133,6 +132,6 @@ export default async function PortalPage() {
         Ihre Sitzung endet nach spätestens 2 Stunden; den persönlichen Link können Sie bis zu seinem Ablauf erneut öffnen. Bitte nicht weitergeben.
         {practice.phone ? ` Fragen? ${practice.phone}` : ""}{practice.email ? ` · ${practice.email}` : ""}
       </p>
-    </Shell>
+    </PortalShell>
   );
 }

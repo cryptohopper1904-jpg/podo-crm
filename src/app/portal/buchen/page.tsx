@@ -5,6 +5,7 @@ import { dateDe, timeDe } from "@/lib/format";
 import { clientKey } from "@/lib/rate-limit";
 import { portalBookingOptions } from "@/server/portal-booking";
 import { currentPortalLink, portalFailLimiter, portalLimiter } from "@/server/portal-core";
+import { patientPageLegal } from "@/server/website";
 import { PortalShell } from "../shell";
 import { PortalBookingForm } from "./booking-form";
 
@@ -20,7 +21,7 @@ export default async function PortalBookingPage(props: PageProps<"/portal/buchen
   const key = clientKey(await requestMeta());
   if (portalFailLimiter.exceeded(key) || portalLimiter.limited(`view:${key}`)) {
     return (
-      <PortalShell>
+      <PortalShell legal={null}>
         <Empty title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
       </PortalShell>
     );
@@ -29,7 +30,7 @@ export default async function PortalBookingPage(props: PageProps<"/portal/buchen
   const opts = link ? await portalBookingOptions(link, { rescheduleId }) : null;
   if (!link || !opts) {
     return (
-      <PortalShell>
+      <PortalShell legal={null}>
         <Empty title="Sitzung abgelaufen oder Link ungültig">Bitte öffnen Sie den persönlichen Link aus der Nachricht Ihrer Praxis erneut.</Empty>
       </PortalShell>
     );
@@ -40,7 +41,7 @@ export default async function PortalBookingPage(props: PageProps<"/portal/buchen
     </Link>
   );
   return (
-    <PortalShell>
+    <PortalShell legal={await patientPageLegal(link.organizationId)}>
       <div>
         {back}
         <p className="mt-3 text-sm text-muted">{opts.practice.name}</p>
