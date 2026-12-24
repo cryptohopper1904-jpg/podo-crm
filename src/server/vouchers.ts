@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
-import { auditLog, invoiceLines, invoices, organizations, patients, payments, vouchers } from "@/db/schema";
+import { invoiceLines, invoices, organizations, patients, payments, vouchers } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
