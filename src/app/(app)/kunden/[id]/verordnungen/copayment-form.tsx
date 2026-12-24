@@ -1,12 +1,12 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { FormError } from "@/components/ui";
+import { Button, FormError } from "@/components/ui";
 import { EURO_INPUT_MAX_LENGTH } from "@/lib/euro-input";
 import { copaymentLegacyResetAction, copaymentReceiptAction, copaymentRefundAction, type CopaymentPaidState } from "./actions";
 
 const METHODS: Record<string, string> = { cash: "bar", card: "Karte", transfer: "Überweisung" };
-const inputCls = "h-11 rounded-lg border border-border bg-surface px-2 text-sm";
+const inputCls = "h-11 rounded-lg border border-border-input bg-surface px-2 text-sm";
 
 /**
  * „Zuzahlung quittieren“: erzeugt die Zuzahlungsquittung (Beleg ZZ…) mit Kassenbuchung – PodoHero-Kasse mit TSE bzw.
@@ -18,7 +18,7 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
   const [method, setMethod] = useState("cash");
   const register = method === "cash" || method === "card";
   return (
-    <form action={action} className="flex flex-col gap-1">
+    <form action={action} className="flex w-full flex-col gap-1">
       <input type="hidden" name="prescriptionId" value={prescriptionId} />
       <input type="hidden" name="patientId" value={patientId} />
       <FormError message={state?.error} revealKey={state} />
@@ -42,10 +42,10 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
           {Object.entries(METHODS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
         </select>
         {external && register ? <input name="registerReceiptNo" maxLength={40} autoComplete="off" placeholder="Bon-Nr. Praxiskasse" aria-label="Bon-Nr. der Praxiskasse" className={`${inputCls} w-36`} /> : null}
-        <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-semibold text-primary hover:bg-surface-2 disabled:opacity-60">{pending ? "Wird gespeichert …" : "Zuzahlung quittieren"}</button>
+        <Button type="submit" disabled={pending}>{pending ? "Wird gespeichert …" : "Zuzahlung quittieren"}</Button>
       </div>
-      <label className="flex items-center gap-2 text-xs text-muted">
-        <input type="checkbox" name="confirmOverpay" className="size-4 accent-[var(--primary)]" />{" "}
+      <label className="flex min-h-11 items-center gap-2 text-xs text-muted">
+        <input type="checkbox" name="confirmOverpay" className="size-5 shrink-0 accent-[var(--primary)]" />{" "}
         {manual ? "Ungewöhnlich hohen Betrag (insgesamt über 200 €) geprüft und bestätigt" : "Betrag über der offenen Zuzahlung ausdrücklich bestätigen (Überzahlung)"}
       </label>
       {manual ? <p className="text-xs font-medium text-warn-soft-text">Preis bzw. Positionsnummer fehlt – die Zuzahlung lässt sich nicht berechnen. Bitte den erhaltenen Betrag eingeben.</p> : null}
@@ -75,7 +75,7 @@ export function CopaymentRestForm({ rest, startedOnText, ...form }: { rest: stri
       <p className={startedOnText ? "text-muted" : "font-medium text-warn-soft-text"}>
         {startedOnText ? `Erste Behandlung laut Quittung: ${startedOnText}` : `Quittiert mit 10 € Pauschale. Beginn erst ab 01.01.2027? Dann ${rest} offen.`}
       </p>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2">{open ? "Abbrechen" : startedOnText ? "Datum falsch? Rest quittieren" : "Rest quittieren"}</button>
+      <Button type="button" variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Abbrechen" : startedOnText ? "Datum falsch? Rest quittieren" : "Rest quittieren"}</Button>
       {open ? <CopaymentReceiptForm {...form} openCents={null} manual={false} /> : null}
     </div>
   );
@@ -87,7 +87,7 @@ export function CopaymentRefundForm({ invoiceId, patientId, external }: { invoic
   const [method, setMethod] = useState("cash");
   return (
     <details className="text-xs">
-      <summary className="cursor-pointer font-semibold text-primary">stornieren/erstatten</summary>
+      <summary className="min-h-11 cursor-pointer content-center font-semibold text-primary">stornieren/erstatten</summary>
       <form action={action} className="mt-2 flex flex-col gap-1">
         <input type="hidden" name="invoiceId" value={invoiceId} />
         <input type="hidden" name="patientId" value={patientId} />
@@ -98,7 +98,7 @@ export function CopaymentRefundForm({ invoiceId, patientId, external }: { invoic
             {Object.entries(METHODS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </select>
           {external && (method === "cash" || method === "card") ? <input name="registerReceiptNo" maxLength={40} autoComplete="off" placeholder="Bon-Nr. Storno" aria-label="Bon-Nr. des Storno-Bons der Praxiskasse" className={`${inputCls} w-32`} /> : null}
-          <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-danger hover:bg-surface-2 disabled:opacity-60">{pending ? "Wird gespeichert …" : "Quittung stornieren und erstatten"}</button>
+          <Button type="submit" variant="danger" disabled={pending}>{pending ? "Wird gespeichert …" : "Quittung stornieren und erstatten"}</Button>
         </div>
         <p className="text-muted">Die Erstattung wird als negative Zahlung auf dem Stornobeleg gebucht. Den richtigen Betrag danach neu quittieren.</p>
         {state?.ok ? <p role="status" className="font-medium text-primary">{state.ok}</p> : null}
@@ -117,13 +117,13 @@ export function CopaymentLegacyReset({ id, patientId }: { id: string; patientId:
   if (state?.ok) return <p role="status" className="text-xs font-medium text-primary">{state.ok}</p>;
   return (
     <details className="text-xs">
-      <summary className="cursor-pointer font-semibold text-primary">Vermerk war falsch – nichts erhalten</summary>
+      <summary className="min-h-11 cursor-pointer content-center font-semibold text-primary">Vermerk war falsch – nichts erhalten</summary>
       <form action={action} className="mt-2 flex flex-wrap items-center gap-2">
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="patientId" value={patientId} />
         <FormError message={state?.error} revealKey={state} />
         <input name="reason" required minLength={5} maxLength={300} placeholder="Begründung (Pflicht)" aria-label="Begründung" className={`${inputCls} min-w-0 flex-1 basis-48`} />
-        <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-danger hover:bg-surface-2 disabled:opacity-60">{pending ? "Wird gespeichert …" : "Vermerk entfernen"}</button>
+        <Button type="submit" variant="danger" disabled={pending}>{pending ? "Wird gespeichert …" : "Vermerk entfernen"}</Button>
       </form>
     </details>
   );

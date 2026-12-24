@@ -37,7 +37,7 @@ export function GkvBillingSection({ vo, patientId, canWrite, canBilling, today }
       </div>
       {canWrite && editable ? (
         <details open={!vo.prescriptionKind}>
-          <summary className="cursor-pointer text-xs font-semibold text-primary">{vo.prescriptionKind ? "Abrechnungsangaben ändern" : "Kennzeichen Verordnungsart wählen"}</summary>
+          <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-primary">{vo.prescriptionKind ? "Abrechnungsangaben ändern" : "Kennzeichen Verordnungsart wählen"}</summary>
           <div className="mt-2">
             <BillingDetailsForm
               prescriptionId={vo.id}
