@@ -526,6 +526,13 @@
       "when": 1795089459152,
       "tag": "0074_sicherheit_review",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795089659152,
+      "tag": "0076_einwilligung_folgetermine",
+      "breakpoints": true
     }
   ]
 }

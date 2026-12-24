@@ -4,6 +4,7 @@ import { db, withOrg } from "@/db";
 import { anamneses, appointments, auditLog, consents, messages, organizations, patientLinks, patients, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
+import { consentVersion } from "@/lib/consents";
 import { isDeceased } from "@/lib/patient-deceased";
 import { mergeRiskFlagsAdditive, riskFlagsFromAnamnesis, type AnamnesisData } from "@/lib/anamnesis";
 import { assertCan } from "./authz";
@@ -166,12 +167,12 @@ export async function publicLinkInfo(token: string) {
   });
 }
 
-/** Version des Einwilligungstextes im Online-Bogen (wird je Einwilligung gespeichert) */
-export const ONLINE_CONSENT_VERSION = "online-2026-11";
+/** Version der Einwilligungstexte im Online-Bogen (wird je Einwilligung gespeichert; eigene Version: consentVersion) */
+export const ONLINE_CONSENT_VERSION = "online-2026-12";
 
 class LinkRejected extends Error {}
 
-export const ONLINE_CONSENTS = ["photo_documentation", "email_reminders", "sms_reminders", "whatsapp"] as const;
+export const ONLINE_CONSENTS = ["photo_documentation", "email_reminders", "sms_reminders", "whatsapp", "recall_notices"] as const;
 export type OnlineConsent = (typeof ONLINE_CONSENTS)[number];
 
 /**
@@ -202,7 +203,7 @@ export async function submitOnlineAnamnesis(token: string, data: AnamnesisData, 
     // Nur Angekreuztes speichern: Ein leeres Kästchen ist kein Widerruf (Text im Bogen: „Bereits erteilte Einwilligungen
     // bleiben bestehen“). Widerrufen wird über die Praxis (Akte → Einwilligungen).
     const consentTypes = ["privacy_notice" as const, ...ONLINE_CONSENTS.filter((type) => granted.includes(type))];
-    const consentRows = consentTypes.map((type) => ({ type, granted: true, organizationId: org, patientId: link.patientId, via: "online-anamnese", version: ONLINE_CONSENT_VERSION, recordedBy: null }));
+    const consentRows = consentTypes.map((type) => ({ type, granted: true, organizationId: org, patientId: link.patientId, via: "online-anamnese", version: consentVersion(type, ONLINE_CONSENT_VERSION), recordedBy: null }));
     await tx.insert(consents).values(consentRows);
     // Sicherheitsrelevante Risiken (Diabetes, Blutverdünner …) sofort sichtbar machen – nur ergänzend,
     // Online-Angaben entfernen nie bestehende Merkmale (Bestätigung durch die Praxis-Version)

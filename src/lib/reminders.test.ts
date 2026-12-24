@@ -107,7 +107,7 @@ describe("24-h-Erinnerung", () => {
 });
 
 describe("Rückholung und Spangen-Kontrolle", () => {
-  const consents = new Map([["p1", new Set(["email_reminders"])]]);
+  const consents = new Map([["p1", new Set(["email_reminders", "recall_notices"])]]);
   const patients = new Map([["p1", pat("p1")]]);
   const weeksAgo = (w: number) => new Date(NOW.getTime() - w * 7 * 86400_000);
 
@@ -116,6 +116,26 @@ describe("Rückholung und Spangen-Kontrolle", () => {
     expect(plan.planned).toHaveLength(1);
     expect(plan.planned[0]).toMatchObject({ kind: "recall", dedupeKey: "recall:p1:2026-11", channel: "email" });
     expect(plan.planned[0].body).not.toMatch(/Spange|Nagel|Behandlung/);
+  });
+
+  it("Rückholung nur mit eigener Einwilligung „Hinweise auf fällige Folgetermine“ UND einem erlaubten Versandweg", () => {
+    const run = (granted: string[]) => planReminders(base({ settings: { ...all, braceCheck: false }, patients, consents: new Map([["p1", new Set(granted)]]), lastVisit: new Map([["p1", weeksAgo(9)]]) }));
+    // Terminerinnerungen allein decken die Rückholung nicht ab
+    const only = run(["email_reminders", "sms_reminders", "whatsapp"]);
+    expect(only.planned).toHaveLength(0);
+    expect(only.skipped).toEqual([{ kind: "recall", patientId: "p1", reason: "keine Einwilligung für Hinweise auf Folgetermine" }]);
+    // die neue Einwilligung ersetzt nicht die für den Versandweg
+    expect(run(["recall_notices"])).toMatchObject({ planned: [], skipped: [{ reason: "keine Einwilligung/Adresse" }] });
+    expect(run(["recall_notices", "sms_reminders"]).planned.map((x) => x.channel)).toEqual(["sms"]);
+  });
+
+  it("Spangen-Kontrolle gehört zur laufenden Behandlung – nach 12 Wochen ohne Doku zählt sie als Rückholung", () => {
+    const run = (weeks: number, granted: string[]) =>
+      planReminders(base({ settings: { ...all, recall: false }, patients, consents: new Map([["p1", new Set(granted)]]), braceEpisodes: [{ id: "e1", patientId: "p1", startedAt: "2026-01-01", lastRecordAt: weeksAgo(weeks) }] })).planned.map((x) => x.kind);
+    expect(run(5, ["email_reminders"])).toEqual(["brace_check"]);
+    expect(run(12, ["email_reminders"])).toEqual(["brace_check"]);
+    expect(run(13, ["email_reminders"])).toEqual([]);
+    expect(run(13, ["email_reminders", "recall_notices"])).toEqual(["brace_check"]);
   });
 
   it("keine Rückholung, wenn nicht überfällig, Termin geplant oder in den letzten 30 Tagen schon erinnert", () => {
@@ -167,7 +187,7 @@ describe("Rückholung und Spangen-Kontrolle: gleichlautender Text nur einmal", (
   const c = (patch: Partial<ReminderCandidates>) =>
     base({
       patients: new Map([["p1", pat("p1")]]),
-      consents: new Map([["p1", new Set(["sms_reminders"])]]),
+      consents: new Map([["p1", new Set(["sms_reminders", "recall_notices"])]]),
       lastVisit: new Map([["p1", ago(80)]]),
       braceEpisodes: [{ id: "b1", patientId: "p1", startedAt: "2026-06-01", lastRecordAt: ago(80) }],
       ...patch,

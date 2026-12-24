@@ -90,6 +90,26 @@ const url = process.env.TEST_DATABASE_URL;
     expect(rows.filter((r) => r.via === "online-anamnese").map((r) => r.type).sort()).toEqual(["privacy_notice", "sms_reminders"]);
   });
 
+  it("Hinweise auf Folgetermine: eigene Einwilligung mit eigener Textversion – online wie in der Akte", async () => {
+    const { RECALL_CONSENT_VERSION } = await import("@/lib/consents");
+    const { recordConsent } = await import("@/server/consents");
+    const userId = (await pool.query("insert into users (email, name, password_hash) values ($1, 'T', 'x') returning id", [`ein-${Date.now()}@example.org`])).rows[0].id;
+    await pool.query("insert into memberships (organization_id, user_id, role) values ($1,$2,'owner')", [orgId, userId]);
+    const p = (await asOrg<{ id: string }>("insert into patients (organization_id, number, last_name) values ($1, 51, 'Folge') returning id", [orgId]))[0].id;
+    const { token, tokenHash } = generateLinkToken();
+    await pool.query("insert into patient_links (organization_id, patient_id, purpose, token_hash, expires_at) values ($1,$2,'anamnesis',$3, now() + interval '1 day')", [orgId, p, tokenHash]);
+    expect(await submit(token, data, ["email_reminders", "recall_notices"])).toEqual({ ok: true });
+    expect(await recordConsent(orgId, { patientId: p, type: "recall_notices", granted: true, via: "praxis", recordedBy: userId })).toEqual({ ok: true });
+    const rows = await asOrg<{ type: string; via: string; version: string }>("select type::text, via, version from consents where patient_id = $1 order by via, type::text", [p]);
+    const { ONLINE_CONSENT_VERSION } = await import("@/server/anamnesis");
+    expect(rows).toEqual([
+      { type: "email_reminders", via: "online-anamnese", version: ONLINE_CONSENT_VERSION },
+      { type: "privacy_notice", via: "online-anamnese", version: ONLINE_CONSENT_VERSION },
+      { type: "recall_notices", via: "online-anamnese", version: RECALL_CONSENT_VERSION },
+      { type: "recall_notices", via: "praxis", version: RECALL_CONSENT_VERSION },
+    ]);
+  });
+
   it("parallele Einlösung: genau eine gewinnt", async () => {
     const token = await newLink();
     const results = await Promise.all([submit(token, data, []), submit(token, data, []), submit(token, data, [])]);

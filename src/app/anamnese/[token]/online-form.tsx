@@ -5,6 +5,7 @@ import { useActionState, useRef, useState, type FormEvent } from "react";
 import { Lock } from "lucide-react";
 import { AnamnesisFields } from "@/components/anamnesis-fields";
 import { Button, Card, Checkbox, FormActions, FormError } from "@/components/ui";
+import { RECALL_CONSENT_TEXT } from "@/lib/consents";
 import { submitOnlineAnamnesisAction, type OnlineAnamnesisState } from "./actions";
 
 const PRIVACY_MISSING = "Bitte bestätigen Sie, dass Sie die Datenschutzhinweise erhalten und gelesen haben.";
@@ -86,6 +87,7 @@ export function OnlineAnamnesisForm({ token, onSite = false }: { token: string; 
         <Checkbox name="consent_email_reminders" label="Terminerinnerungen per E-Mail" />
         <Checkbox name="consent_sms_reminders" label="Terminerinnerungen per SMS" />
         <Checkbox name="consent_whatsapp" label="Terminabsprachen per WhatsApp (nur Organisatorisches, keine Gesundheitsinformationen; WhatsApp ist ein Dienst von Meta)" />
+        <Checkbox name="consent_recall_notices" label={RECALL_CONSENT_TEXT} />
       </Card>
       {/* Meldung oben (wird angesprungen und vorgelesen); hier nur die Kurzfassung neben dem Knopf */}
       <FormActions sticky={false} error={pending ? null : state?.error}>

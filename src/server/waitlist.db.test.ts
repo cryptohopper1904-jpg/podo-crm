@@ -81,6 +81,26 @@ function futureWeekday(minDays: number) {
   /** Token aus der (Mock-)Nachricht an eine Adresse – das Ergebnis von offerFreedSlot enthält keine Links */
   const tokenFor = (to: string) => sent.filter((m) => m.to === to).pop()!.body.match(/\/portal\/angebot\/([A-Za-z0-9_-]+)/)![1];
 
+  it("Eintragen hält den Wunsch nach einer Nachricht fest; ohne Wunsch nur Anruf-Vorschlag, Altbestand (nicht festgehalten) unverändert", async () => {
+    const org = await f.org();
+    const user = await f.user(org);
+    const { can } = await import("@/lib/auth/permissions");
+    const auth = { user: { id: user }, organization: { id: org }, role: "owner", can: (x: Parameters<typeof can>[1]) => can("owner", x), readOnly: false } as unknown as Parameters<typeof wl.addWaitlistEntry>[0];
+    const [yes, no, before] = [await f.patient(org, { firstName: "Ja", email: "ja@example.org" }), await f.patient(org, { firstName: "Nein", email: "nein@example.org" }), await f.patient(org, { firstName: "Alt", email: "alt@example.org" })];
+    for (const p of [yes, no, before]) await f.consent(org, p, "email_reminders");
+    await wl.addWaitlistEntry(auth, yes, {}, true);
+    await wl.addWaitlistEntry(auth, no, {}, false);
+    await waitFor(org, before, null, 3);
+    expect(Object.fromEntries((await wl.waitlistOverview(auth)).map((e) => [e.patientId, e.notifyWanted]))).toEqual({ [yes]: true, [no]: false, [before]: null });
+    const id = await appt(org, null, berlinToUtc(futureWeekday(3), "10:00"), 40, "cancelled");
+    sent.length = 0;
+    expect(await wl.offerFreedSlot(org, id, deps)).toMatchObject({ offered: 2, manual: 1 });
+    expect(sent.map((s) => s.to).sort()).toEqual(["alt@example.org", "ja@example.org"]);
+    const call = (await f.asOrg(org, (c) => c.query("select patient_id, body from messages where organization_id=$1 and status='suggested'", [org]))).rows;
+    expect(call).toHaveLength(1);
+    expect(call[0].patient_id).toBe(no);
+  });
+
   it("Absage → Angebot an passende Personen mit Einwilligung; erste Annahme gewinnt, andere „schon vergeben“", async () => {
     const org = await f.org();
     const pk = await service(org, "PK");

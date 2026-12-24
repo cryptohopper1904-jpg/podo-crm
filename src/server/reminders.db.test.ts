@@ -273,6 +273,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
       const old = new Date(Date.now() - 70 * 86400_000);
       const q = await f.patient(org, { lastName: "Rückhol", phoneMobile: "+49 170 5555556" });
       await f.consent(org, q, "sms_reminders");
+      await f.consent(org, q, "recall_notices");
       await f.asOrg(org, async (c) => {
         await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned')", [org, p, start, new Date(start.getTime() + 30 * 60_000)]);
         await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'done')", [org, q, old, new Date(old.getTime() + 30 * 60_000)]);
@@ -304,6 +305,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const mk = async (lastName: string, phone: string) => {
       const p = await f.patient(org, { lastName, phoneMobile: phone });
       await f.consent(org, p, "sms_reminders");
+      await f.consent(org, p, "recall_notices");
       return p;
     };
     const rec = (p: string, daysAgo: number) =>
@@ -381,6 +383,39 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(l.log.detail).toMatch(/nicht wiederholt/);
     await backdate(org, 600);
     expect(await mod.sendPlannedReminders(org, list, { getPort: async () => port() })).toMatchObject({ sent: 0, duplicates: 1 });
+  });
+
+  it("Rückholung nur mit eigener Einwilligung; Übersicht zeigt, wem sie fehlt (alte Einwilligungen werden nicht umgedeutet)", async () => {
+    const settings = { reminders: { recall: true } };
+    const org = await f.org({ settings });
+    const user = await f.user(org);
+    const o = { id: org, name: "Testpraxis Fuß", phone: null, settings };
+    const mk = async (lastName: string, consents: [string, boolean?][], phone: string | null = "+49 170 8888881", daysAgo = 70) => {
+      const p = await f.patient(org, { lastName, phoneMobile: phone });
+      for (const [type, granted] of consents) await f.consent(org, p, type, granted ?? true);
+      const s = new Date(Date.now() - daysAgo * 86400_000);
+      await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'done')", [org, p, s, new Date(s.getTime() + 30 * 60_000)]));
+      return p;
+    };
+    const ok = await mk("Beides", [["sms_reminders"], ["recall_notices"]]);
+    const old = await mk("Alt", [["sms_reminders"]]);
+    const revoked = await mk("Widerrufen", [["sms_reminders"], ["recall_notices", true], ["recall_notices", false]]);
+    const noWay = await mk("OhneWeg", [["recall_notices"]]);
+    const none = await mk("Nichts", []);
+    await mk("Neulich", [], null, 7); // nicht überfällig
+    const wish = await mk("Wunsch", []); // möchte keine Erinnerungen → nicht nachfragen
+    await f.asOrg(org, (c) => c.query("update patients set extra = '{\"no_reminders\": true}'::jsonb where id = $1", [wish]));
+
+    const { can } = await import("@/lib/auth/permissions");
+    const auth = { user: { id: user }, organization: { id: org }, role: "owner", can: (x: Parameters<typeof can>[1]) => can("owner", x), readOnly: false } as unknown as Parameters<typeof mod.recallGaps>[0];
+    const gaps = await mod.recallGaps(auth);
+    expect(gaps.total).toBe(4);
+    expect(Object.fromEntries(gaps.rows.map((r) => [r.patientId, r.reason]))).toEqual({ [old]: "consent", [revoked]: "consent", [none]: "consent", [noWay]: "channel" });
+
+    const before = sent.length;
+    expect(await mod.runRemindersForOrg(o, new Date(), { getPort: async () => port() })).toMatchObject({ sent: 1 });
+    expect(sent.length).toBe(before + 1);
+    expect((await mod.reminderLogFor(org)).map((l) => l.log.patientId)).toEqual([ok]);
   });
 
   it("hängendes „in Versand“ zählt nur 30 Minuten als letzte Rückholung", async () => {

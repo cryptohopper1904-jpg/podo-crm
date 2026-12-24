@@ -5,8 +5,13 @@
  * Datenschutz:
  *  - Texte enthalten KEINE medizinischen Angaben (keine Leistung, kein Befund, kein „Kontrolle der Spange“).
  *  - Versand nur mit Einwilligung für den Kanal: email_reminders → E-Mail, sms_reminders → SMS, whatsapp → WhatsApp.
- *  - Terminerinnerung/Rückholung im bestehenden Behandlungsverhältnis ist keine Werbung (§ 7 UWG) –
- *    trotzdem nur mit Erinnerungs-Einwilligung; Newsletter/Kampagnen bleiben an „marketing“ gebunden.
+ *  - Rückholung (überfällig, kein Termin vereinbart) zusätzlich nur mit der eigenen Einwilligung recall_notices
+ *    („Hinweise auf fällige Folgetermine“): Der Text der Terminerinnerungen nennt sie nicht. Der Kanal richtet sich
+ *    weiter nach der Einwilligung für den Kanal.
+ *  - Spangen-Kontrolle: Organisation einer laufenden Behandlung (aktive Spangen-Episode, regelmäßige Kontrolle gehört
+ *    dazu) – Kanal-Einwilligung genügt. Ist seit BRACE_TREATMENT_DAYS nichts dokumentiert, wird die Behandlung offenbar
+ *    nicht mehr fortgeführt; dann ist die Nachricht eine Rückholung und braucht recall_notices. (Anwaltlich zu prüfen.)
+ *  - Newsletter/Kampagnen bleiben an „marketing“ gebunden.
  */
 import { berlinDateIso, dateDe, timeDe } from "./format";
 import { patientStatus } from "./patient-status";
@@ -34,6 +39,9 @@ export const R24_WINDOW = { fromHours: 20, toHours: 28 };
 export const R24_DEFERRED_MIN_HOURS = 3;
 export const RECALL_MIN_DAYS = 30;
 export const BRACE_CHECK_DAYS = 28;
+/** so lange nach der letzten Doku gilt eine aktive Spangen-Episode als laufende Behandlung (12 Wochen) */
+export const BRACE_TREATMENT_DAYS = 84;
+export const RECALL_CONSENT = "recall_notices";
 
 const CONSENT_FOR: Record<ReminderChannel, "email_reminders" | "sms_reminders" | "whatsapp"> = {
   email: "email_reminders",
@@ -164,11 +172,14 @@ export function planReminders(c: ReminderCandidates): PlanResult {
   const skipped: PlanResult["skipped"] = [];
   const now = c.now.getTime();
   const seen = new Set<string>();
-  const push = (r: Omit<PlannedReminder, "channel" | "to">) => {
+  const push = (r: Omit<PlannedReminder, "channel" | "to">, needsRecallConsent = false) => {
     if (seen.has(r.dedupeKey)) return;
     const p = c.patients.get(r.patientId);
     if (!p) return void skipped.push({ kind: r.kind, patientId: r.patientId, reason: "Person nicht gefunden" });
-    const ch = chooseChannel(p, c.consents.get(r.patientId) ?? new Set());
+    const granted = c.consents.get(r.patientId) ?? new Set<string>();
+    if (needsRecallConsent && !p.deceased && !p.noReminders && !granted.has(RECALL_CONSENT))
+      return void skipped.push({ kind: r.kind, patientId: r.patientId, reason: "keine Einwilligung für Hinweise auf Folgetermine" });
+    const ch = chooseChannel(p, granted);
     if (!ch) return void skipped.push({ kind: r.kind, patientId: r.patientId, reason: p.deceased ? "verstorben" : p.noReminders ? "keine Erinnerungen gewünscht" : "keine Einwilligung/Adresse" });
     seen.add(r.dedupeKey);
     planned.push({ ...r, ...ch });
@@ -200,7 +211,7 @@ export function planReminders(c: ReminderCandidates): PlanResult {
       if (status !== "overdue") continue;
       if (neutralContact(pid, RECALL_MIN_DAYS)) continue;
       const p = c.patients.get(pid);
-      push({ kind: "recall", dedupeKey: `recall:${pid}:${monthKey(c.now)}`, patientId: pid, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) });
+      push({ kind: "recall", dedupeKey: `recall:${pid}:${monthKey(c.now)}`, patientId: pid, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) }, true);
     }
   }
 
@@ -213,7 +224,7 @@ export function planReminders(c: ReminderCandidates): PlanResult {
       if (now - ref <= BRACE_CHECK_DAYS * 86400_000) continue;
       if (neutralContact(e.patientId, BRACE_CHECK_DAYS)) continue;
       const p = c.patients.get(e.patientId);
-      push({ kind: "brace_check", dedupeKey: `brace:${e.patientId}:${monthKey(c.now)}`, patientId: e.patientId, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) });
+      push({ kind: "brace_check", dedupeKey: `brace:${e.patientId}:${monthKey(c.now)}`, patientId: e.patientId, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) }, now - ref > BRACE_TREATMENT_DAYS * 86400_000);
     }
   }
   return { planned, skipped };

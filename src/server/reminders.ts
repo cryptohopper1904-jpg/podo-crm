@@ -1,16 +1,18 @@
 import "server-only";
-import { and, desc, eq, exists, gt, gte, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, inArray, isNull, lt, max, or, sql, type SQLWrapper } from "drizzle-orm";
 import { db, withOrg, type Tx } from "@/db";
 import { appointments, braceEpisodes, consents, messages, organizations, patients, reminderLog, treatmentRecords } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
 import {
+  chooseChannel,
   grantedConsents,
   parseReminderSettings,
   planReminders,
   R24_DEFERRED_MIN_HOURS,
   R24_WINDOW,
+  RECALL_CONSENT,
   r24LegacyKey,
   type PlannedReminder,
   type ReminderCandidates,
@@ -19,6 +21,7 @@ import {
   type ReminderSettings,
   noRemindersFlag,
 } from "@/lib/reminders";
+import { patientStatus } from "@/lib/patient-status";
 import { entitlements } from "@/lib/plans";
 import { deliveryUnclear } from "@/integrations/delivery";
 import { log } from "@/lib/log";
@@ -31,7 +34,44 @@ import { isMailQuotaError, mailMessagingPort, MailRecipientLimitError, type Mail
 export * from "@/lib/reminders";
 
 const PROVIDER: Record<ReminderChannel, MessagingProvider> = { email: "email_imap", sms: "sms", whatsapp: "whatsapp" };
-const REMINDER_CONSENTS = ["email_reminders", "sms_reminders", "whatsapp"] as const;
+const REMINDER_CONSENTS = ["email_reminders", "sms_reminders", "whatsapp", RECALL_CONSENT] as const;
+
+/**
+ * Letzter Besuch je Person (nicht archiviert, nicht verstorben), optional nur für `only`. Auch dokumentierte Behandlungen
+ * ohne Kalendertermin sind ein Besuch (Doku ohne Terminbezug ist möglich) – sonst käme die Rückholung kurz nach einer
+ * Behandlung. Es zählt das spätere Datum; nur das Datum, keine Inhalte (L-8).
+ */
+async function lastVisits(tx: Tx, org: string, only?: SQLWrapper) {
+  const out = new Map<string, { patientId: string; last: Date; interval: number | null }>();
+  const visits = await tx
+    .select({ patientId: appointments.patientId, last: max(appointments.startsAt), interval: patients.visitIntervalWeeks })
+    .from(appointments)
+    .innerJoin(patients, eq(patients.id, appointments.patientId))
+    .where(and(eq(appointments.organizationId, org), eq(appointments.status, "done"), isNull(patients.archivedAt), notDeceased(), only ? inArray(appointments.patientId, only) : undefined))
+    .groupBy(appointments.patientId, patients.visitIntervalWeeks);
+  const treated = await tx
+    .select({ patientId: treatmentRecords.patientId, last: max(treatmentRecords.treatedAt), interval: patients.visitIntervalWeeks })
+    .from(treatmentRecords)
+    .innerJoin(patients, eq(patients.id, treatmentRecords.patientId))
+    .where(and(eq(treatmentRecords.organizationId, org), eq(patients.organizationId, org), isNull(patients.archivedAt), notDeceased(), only ? inArray(treatmentRecords.patientId, only) : undefined))
+    .groupBy(treatmentRecords.patientId, patients.visitIntervalWeeks);
+  for (const r of [...visits, ...treated]) {
+    if (!r.patientId || !r.last) continue;
+    const last = new Date(r.last);
+    const prev = out.get(r.patientId);
+    if (!prev || last > prev.last) out.set(r.patientId, { patientId: r.patientId, last, interval: r.interval });
+  }
+  return [...out.values()];
+}
+
+/** Personen mit künftigem Termin (geplant/bestätigt) */
+async function withUpcoming(tx: Tx, org: string, now: Date) {
+  const rows = await tx
+    .selectDistinct({ patientId: appointments.patientId })
+    .from(appointments)
+    .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, now), inArray(appointments.status, ["planned", "confirmed"])));
+  return new Set(rows.flatMap((r) => (r.patientId ? [r.patientId] : [])));
+}
 
 /** Lädt alle Kandidaten einer Praxis (innerhalb von withOrg; Abfragen nacheinander – eine Verbindung pro Transaktion). */
 export async function loadReminderCandidates(tx: Tx, org: string, settings: ReminderSettings, practice: { name: string; phone: string | null }, now = new Date()): Promise<ReminderCandidates> {
@@ -84,11 +124,7 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
   }
 
   if (settings.recall || settings.braceCheck) {
-    const upcoming = await tx
-      .selectDistinct({ patientId: appointments.patientId })
-      .from(appointments)
-      .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, now), inArray(appointments.status, ["planned", "confirmed"])));
-    for (const u of upcoming) if (u.patientId) c.hasUpcoming.add(u.patientId);
+    c.hasUpcoming = await withUpcoming(tx, org, now);
     // „unklar“ zählt wie gesendet; „in Versand“ nur, solange der Versuch noch laufen kann (danach gilt er als gescheitert)
     const contacted = or(
       inArray(reminderLog.status, ["sent", "unclear"]),
@@ -106,46 +142,16 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
   }
 
   if (settings.recall) {
-    // nur Personen mit Erinnerungs-Einwilligung laden (spart Arbeit bei großen Praxen)
+    // nur Personen laden, die Hinweisen auf Folgetermine (irgendwann) zugestimmt haben – den aktuellen Stand prüft
+    // planReminders; wem die Einwilligung fehlt, zeigt recallGaps (Einstellungen → Erinnerungen)
     const consenting = tx
       .selectDistinct({ patientId: consents.patientId })
       .from(consents)
-      .where(and(eq(consents.organizationId, org), inArray(consents.type, [...REMINDER_CONSENTS]), eq(consents.granted, true)));
-    const rows = await tx
-      .select({ patientId: appointments.patientId, last: max(appointments.startsAt), interval: patients.visitIntervalWeeks })
-      .from(appointments)
-      .innerJoin(patients, eq(patients.id, appointments.patientId))
-      .where(
-        and(
-          eq(appointments.organizationId, org),
-          eq(appointments.status, "done"),
-          isNull(patients.archivedAt),
-          notDeceased(),
-          inArray(appointments.patientId, consenting),
-        ),
-      )
-      .groupBy(appointments.patientId, patients.visitIntervalWeeks);
-    for (const r of rows) {
-      if (!r.patientId) continue;
-      c.lastVisit.set(r.patientId, r.last ? new Date(r.last) : null);
-      c.visitIntervalWeeks.set(r.patientId, r.interval);
-      ids.add(r.patientId);
-    }
-    // Auch dokumentierte Behandlungen ohne Kalendertermin sind ein Besuch (Doku ohne Terminbezug ist möglich) – sonst
-    // käme die Rückholung kurz nach einer Behandlung. Es zählt das spätere Datum; nur das Datum, keine Inhalte (L-8).
-    const treated = await tx
-      .select({ patientId: treatmentRecords.patientId, last: max(treatmentRecords.treatedAt), interval: patients.visitIntervalWeeks })
-      .from(treatmentRecords)
-      .innerJoin(patients, eq(patients.id, treatmentRecords.patientId))
-      .where(and(eq(treatmentRecords.organizationId, org), eq(patients.organizationId, org), isNull(patients.archivedAt), notDeceased(), inArray(treatmentRecords.patientId, consenting)))
-      .groupBy(treatmentRecords.patientId, patients.visitIntervalWeeks);
-    for (const r of treated) {
-      if (!r.last) continue;
-      const last = new Date(r.last);
-      const prev = c.lastVisit.get(r.patientId);
-      if (!prev || last > prev) c.lastVisit.set(r.patientId, last);
-      c.visitIntervalWeeks.set(r.patientId, r.interval);
-      ids.add(r.patientId);
+      .where(and(eq(consents.organizationId, org), eq(consents.type, RECALL_CONSENT), eq(consents.granted, true)));
+    for (const v of await lastVisits(tx, org, consenting)) {
+      c.lastVisit.set(v.patientId, v.last);
+      c.visitIntervalWeeks.set(v.patientId, v.interval);
+      ids.add(v.patientId);
     }
   }
 
@@ -461,4 +467,44 @@ export async function listReminderLog(auth: AuthContext, limit = 50) {
   const rows = await reminderLogFor(auth.organization.id, limit);
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "reminders.log_read", meta: { n: rows.length } });
   return rows;
+}
+
+export type RecallGap = { patientId: string; name: string; last: Date; reason: "consent" | "channel" };
+
+/**
+ * Überfällige Personen, die KEINE Rückholung bekommen: Einwilligung „Hinweise auf fällige Folgetermine“ fehlt („consent“)
+ * oder es gibt keinen erlaubten Versandweg mit Adresse („channel“). Wer keine Erinnerungen möchte, fehlt bewusst –
+ * dort soll niemand nachfragen. Älteste Besuche zuletzt, höchstens `limit` Zeilen; `total` zählt alle.
+ */
+export async function recallGaps(auth: AuthContext, now = new Date(), limit = 50): Promise<{ total: number; rows: RecallGap[] }> {
+  assertCan(auth, "settings.manage");
+  const org = auth.organization.id;
+  const rows = await withOrg(org, async (tx) => {
+    const [o] = await tx.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, org));
+    const weeks = parseReminderSettings((o?.settings as Record<string, unknown> | undefined)?.reminders).recallAfterWeeks;
+    const upcoming = await withUpcoming(tx, org, now);
+    const overdue = new Map(
+      (await lastVisits(tx, org)).filter((v) => !upcoming.has(v.patientId) && patientStatus(v.last, v.interval ?? weeks, now) === "overdue").map((v) => [v.patientId, v.last]),
+    );
+    if (!overdue.size) return [];
+    const ids = [...overdue.keys()];
+    const ps = await tx
+      .select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, email: patients.email, phoneMobile: patients.phoneMobile, preferredChannel: patients.preferredChannel, extra: patients.extra })
+      .from(patients)
+      .where(and(eq(patients.organizationId, org), inArray(patients.id, ids)));
+    const cons = await tx
+      .select({ patientId: consents.patientId, type: consents.type, granted: consents.granted, recordedAt: consents.recordedAt })
+      .from(consents)
+      .where(and(eq(consents.organizationId, org), inArray(consents.patientId, ids), inArray(consents.type, [...REMINDER_CONSENTS])));
+    const byPatient = Map.groupBy(cons, (r) => r.patientId);
+    return ps.flatMap((p): RecallGap[] => {
+      if (noRemindersFlag(p.extra)) return [];
+      const granted = grantedConsents(byPatient.get(p.id) ?? []);
+      const reason = !granted.has(RECALL_CONSENT) ? "consent" : chooseChannel(p, granted) ? null : "channel";
+      return reason ? [{ patientId: p.id, name: [p.firstName, p.lastName].filter(Boolean).join(" "), last: overdue.get(p.id)!, reason }] : [];
+    });
+  });
+  rows.sort((a, b) => b.last.getTime() - a.last.getTime());
+  await audit({ organizationId: org, userId: auth.user.id, action: "reminders.recall_gaps_read", meta: { n: Math.min(rows.length, limit) } });
+  return { total: rows.length, rows: rows.slice(0, limit) };
 }

@@ -35,7 +35,7 @@ import { mailMessagingPort } from "./mail";
 const PROVIDER: Record<ReminderChannel, MessagingProvider> = { email: "email_imap", sms: "sms", whatsapp: "whatsapp" };
 const REMINDER_CONSENTS = ["email_reminders", "sms_reminders", "whatsapp"] as const;
 export const offerKey = (linkId: string) => `wloffer:${linkId}`;
-const wlCols = { wishes: waitlist.wishes, serviceIds: waitlist.serviceIds, weekdays: waitlist.weekdays, dayparts: waitlist.dayparts, note: waitlist.note };
+const wlCols = { wishes: waitlist.wishes, serviceIds: waitlist.serviceIds, weekdays: waitlist.weekdays, dayparts: waitlist.dayparts, note: waitlist.note, notifyWanted: waitlist.notifyWanted };
 
 /**
  * Basis-URL für Angebots-Links: absolut und HTTPS (Token im Link = Annahme im Namen der Person). http nur für
@@ -144,8 +144,11 @@ async function selectForSlot(tx: Tx, org: string, a: Slot, now: Date) {
     .from(consents)
     .where(and(eq(consents.organizationId, org), inArray(consents.patientId, ids), inArray(consents.type, [...REMINDER_CONSENTS])))
     .orderBy(desc(consents.recordedAt));
+  // ausdrücklich keine Nachricht gewünscht (null = Altbestand, nicht festgehalten → wie bisher)
+  const callOnly = new Set(entries.filter((e) => e.notifyWanted === false && picked.some((c) => c.id === e.id)).map((e) => e.patientId));
   /** Versandweg mit Einwilligung, sonst null (→ Anruf-Vorschlag) */
   const channelOf = (p: (typeof ps)[number]) => {
+    if (callOnly.has(p.id)) return null;
     const extra = (p.extra ?? {}) as Record<string, unknown>;
     return chooseChannel(
       { id: p.id, firstName: p.firstName, email: p.email, phoneMobile: p.phoneMobile, preferredChannel: p.preferredChannel, noReminders: noRemindersFlag(extra), deceased: isDeceased(extra) },
@@ -208,7 +211,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
         // auch ohne Versand protokollieren → beim nächsten Aufruf nicht erneut vorschlagen
         await tx
           .insert(reminderLog)
-          .values({ organizationId: org, patientId: p.id, appointmentId: a.id, kind: OFFER_KIND, channel: "none", status: "skipped", detail: "keine Einwilligung/Adresse – Vorschlag im Posteingang", dedupeKey: `wloffer-manual:${a.id}:${p.id}` })
+          .values({ organizationId: org, patientId: p.id, appointmentId: a.id, kind: OFFER_KIND, channel: "none", status: "skipped", detail: "keine Einwilligung/Adresse oder keine Nachricht gewünscht – Vorschlag im Posteingang", dedupeKey: `wloffer-manual:${a.id}:${p.id}` })
           .onConflictDoNothing({ target: [reminderLog.organizationId, reminderLog.dedupeKey] });
         continue;
       }
@@ -316,7 +319,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
           unclear.length ? `Versand unklar, womöglich zugestellt (der Link gilt): ${unclear.join(", ")}.` : null,
           testOnly.length ? `Testmodus, nicht versendet: ${testOnly.join(", ")}.` : null,
           failed.length ? `Versand fehlgeschlagen: ${failed.join(", ")}.` : null,
-          manual.length ? `${manual.length} passende Person(en) ohne Einwilligung für Nachrichten – Anruf-Vorschläge stehen als eigene Nachrichten bei der jeweiligen Akte.` : null,
+          manual.length ? `${manual.length} passende Person(en) ohne Einwilligung für Nachrichten oder ohne Wunsch danach – Anruf-Vorschläge stehen als eigene Nachrichten bei der jeweiligen Akte.` : null,
         ]
           .filter(Boolean)
           .join("\n"),
@@ -336,7 +339,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
           channel: "none" as const,
           direction: "inbound" as const,
           subject: `Warteliste: bitte anrufen – freier Termin ${when}`,
-          body: `Der freie Termin am ${when} passt zum Wartelisten-Wunsch (${m.wishes}) von ${m.name}. Für Nachrichten liegt keine Einwilligung vor – bitte ggf. anrufen (Telefon in der Akte).`,
+          body: `Der freie Termin am ${when} passt zum Wartelisten-Wunsch (${m.wishes}) von ${m.name}. Eine Nachricht ist nicht gewünscht oder nicht erlaubt (keine Einwilligung) – bitte ggf. anrufen (Telefon in der Akte).`,
           status: "suggested" as const,
           aiSuggestion: "Vorschlag: Person anrufen und den freien Termin anbieten.",
           threadKey: `waitlist:${slot.id}:${m.patientId}`,
@@ -553,12 +556,13 @@ export async function listWaitlist(auth: AuthContext, patientId?: string) {
       .orderBy(asc(waitlist.createdAt));
     return rows.map((r) => {
       const w = wishesOfRow(r, svc);
-      return { id: r.id, patientId: r.patientId, createdAt: r.createdAt, firstName: r.firstName, lastName: r.lastName, label: describeWishes(w, svc), note: r.wishes?.trim() && !r.wishes.trim().startsWith("{") ? r.wishes : w.note };
+      return { id: r.id, patientId: r.patientId, createdAt: r.createdAt, firstName: r.firstName, lastName: r.lastName, notifyWanted: r.notifyWanted, label: describeWishes(w, svc), note: r.wishes?.trim() && !r.wishes.trim().startsWith("{") ? r.wishes : w.note };
     });
   });
 }
 
-export async function addWaitlistEntry(auth: AuthContext, patientId: string, wishes: Partial<WaitlistWishes>) {
+/** `notify`: Die Person hat beim Eintragen darum gebeten, bei einem freien Termin eine Nachricht zu bekommen. */
+export async function addWaitlistEntry(auth: AuthContext, patientId: string, wishes: Partial<WaitlistWishes>, notify: boolean) {
   assertCan(auth, "appointments.write");
   const org = auth.organization.id;
   if (!z.uuid().safeParse(patientId).success) throw new Error("Person nicht gefunden.");
@@ -569,11 +573,11 @@ export async function addWaitlistEntry(auth: AuthContext, patientId: string, wis
     const w = normalizeWishes(wishes);
     const [row] = await tx
       .insert(waitlist)
-      .values({ organizationId: org, patientId, wishes: null, serviceIds: w.serviceIds, weekdays: w.weekdays, dayparts: w.dayparts, note: w.note })
+      .values({ organizationId: org, patientId, wishes: null, serviceIds: w.serviceIds, weekdays: w.weekdays, dayparts: w.dayparts, note: w.note, notifyWanted: notify })
       .returning({ id: waitlist.id });
     return row.id;
   });
-  await audit({ organizationId: org, userId: auth.user.id, action: "waitlist.add", entity: "patient", entityId: patientId });
+  await audit({ organizationId: org, userId: auth.user.id, action: "waitlist.add", entity: "patient", entityId: patientId, meta: { notifyWanted: notify } });
   return id;
 }
 
@@ -609,6 +613,7 @@ export async function waitlistOverview(auth: AuthContext) {
         id: r.id,
         patientId: r.patientId,
         createdAt: r.createdAt,
+        notifyWanted: r.notifyWanted,
         name: [r.firstName, r.lastName].filter(Boolean).join(" "),
         wishes: describeWishes(w, svc),
         note: r.wishes?.trim() && !r.wishes.trim().startsWith("{") ? r.wishes : w.note,
