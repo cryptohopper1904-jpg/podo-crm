@@ -33,7 +33,7 @@ async function main() {
       .insert(s.organizations)
       .values({ name: "Podologie Demo", slug: `demo-${Date.now().toString(36)}`, ...DEMO_PRACTICE_FIELDS, settings: { imprint: DEMO_IMPRINT } })
       .returning();
-    const [user] = await tx.insert(s.users).values({ email, name: "Dana Demo", passwordHash: await hash(demo.password) }).returning();
+    const [user] = await tx.insert(s.users).values({ email, name: "Dana Demo", passwordHash: await hash(demo.password), emailVerifiedAt: new Date() }).returning();
     await tx.insert(s.memberships).values({ organizationId: org.id, userId: user.id, role: "owner" });
     await seedDemoPracticeData(tx, org.id, user.id);
   });

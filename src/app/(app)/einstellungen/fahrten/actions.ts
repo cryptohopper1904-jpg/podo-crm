@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
 import { parseMoney } from "@/lib/format";
+import { geocodingEnabled } from "@/server/routing";
 import { deactivateStartLocation, saveStartLocation, saveTripSettings, startLocationInput, TripError } from "@/server/trips";
 
 export type FahrtenState = { error?: string; ok?: string } | undefined;
@@ -45,7 +46,7 @@ export async function saveStartLocationAction(_: FahrtenState, form: FormData): 
   try {
     const r = await saveStartLocation(auth, d.data);
     revalidatePath(PATH);
-    return r.geocoded ? { ok: "Startort gespeichert." } : { ok: "Gespeichert – die Adresse wurde aber nicht gefunden (keine Koordinaten). Bitte Schreibweise prüfen." };
+    return r.geocoded || !geocodingEnabled() ? { ok: "Startort gespeichert." } : { ok: "Gespeichert – die Adresse wurde aber nicht gefunden (keine Koordinaten). Bitte Schreibweise prüfen." };
   } catch (e) {
     if (e instanceof TripError) return { error: e.message };
     throw e;

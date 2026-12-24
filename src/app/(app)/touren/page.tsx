@@ -26,6 +26,7 @@ export default async function ToursPage(props: PageProps<"/touren">) {
   const mine = one("wer") === "ich";
   const tour = await dayTour(auth, { date, start, returnTo, optimize, mine });
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "tour.view", meta: { date, visits: tour.visits.length, optimize } });
+  const noDistance = tour.legs.every((l) => !l.leg);
   const canDrive = auth.can("appointments.write");
   const qs = (patch: Record<string, string>) => {
     const p = new URLSearchParams({ datum: date, ...(startParam ? { start: startParam } : {}), ...(one("rueck") ? { rueck: one("rueck") } : {}), ...(mine ? { wer: "ich" } : {}), ...(optimize ? { opt: "1" } : {}), ...patch });
@@ -82,14 +83,14 @@ export default async function ToursPage(props: PageProps<"/touren">) {
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-3">
             <Stat label="Hausbesuche" value={tour.visits.length} tone="primary" />
-            <Stat label="Strecke gesamt" value={kmDe(tour.totals.distanceM)} sub={tour.totals.estimated ? "teilweise geschätzt (Luftlinie × 1,3)" : tour.totals.missing ? `${tour.totals.missing} Etappe(n) ohne Adresse` : "berechnet"} tone="info" />
-            <Stat label="Fahrzeit gesamt" value={minDe(tour.totals.durationSec)} sub="ohne Behandlungszeit" tone="neutral" />
+            <Stat label="Strecke gesamt" value={noDistance ? "–" : kmDe(tour.totals.distanceM)} sub={noDistance ? "nicht berechnet" : tour.totals.missing ? `ohne ${tour.totals.missing} Etappe(n), Strecke unbekannt` : tour.totals.estimated ? "teilweise geschätzt (Luftlinie × 1,3)" : "berechnet"} tone="info" />
+            <Stat label="Fahrzeit gesamt" value={noDistance ? "–" : minDe(tour.totals.durationSec)} sub="ohne Behandlungszeit" tone="neutral" />
           </div>
 
           <div className="mb-6 flex flex-wrap gap-2">
             {optimize ? (
               <LinkButton href={qs({ opt: "" })} variant="secondary">Reihenfolge nach Uhrzeit</LinkButton>
-            ) : (
+            ) : noDistance ? null : (
               <LinkButton href={qs({ opt: "1" })} variant="secondary">Reihenfolge optimieren</LinkButton>
             )}
             {optimize ? <p className="self-center text-sm text-muted">Vorschlag nach kürzester Strecke – feste Terminzeiten bitte prüfen.</p> : null}
@@ -124,7 +125,7 @@ export default async function ToursPage(props: PageProps<"/touren">) {
                           ) : null}
                         </>
                       ) : (
-                        <span>Strecke unbekannt (Adresse fehlt)</span>
+                        <span>Strecke unbekannt</span>
                       )}
                     </div>
                   ) : null}
@@ -140,7 +141,7 @@ export default async function ToursPage(props: PageProps<"/touren">) {
                             <Link href={`/kunden/${v.patientId}`} className="hover:text-primary">{v.patientName}</Link>{" "}
                             <span className="text-sm font-normal text-muted">(K-{v.patientNumber})</span>
                           </p>
-                          <p className="text-sm text-muted">{v.address || "Adresse fehlt"}{v.point ? "" : " · nicht gefunden"}</p>
+                          <p className="text-sm text-muted">{v.address || "Adresse fehlt"}{v.point || !v.address || !tour.geocoding ? "" : " · nicht gefunden"}</p>
                         </>
                       ) : (
                         <>
@@ -167,7 +168,7 @@ export default async function ToursPage(props: PageProps<"/touren">) {
             })}
           </ol>
           <p className="mt-6 text-xs text-muted">
-            Keine eingebettete Karte (Datenschutz): Kartendienste öffnen sich erst auf Klick. An den Routing-Dienst gehen nur Koordinaten, keine Namen.
+            Keine eingebettete Karte (Datenschutz): Kartendienste öffnen sich erst auf Klick. An einen Routing-Dienst, falls eingerichtet, gehen nur Koordinaten, keine Namen.
           </p>
         </>
       )}

@@ -1,7 +1,7 @@
 /**
  * Adress-Vorschläge (Patientenanlage, Praxisdaten, Pflegeheime) über Photon.
- *  - ADDRESS_PROVIDER=photon (Standard) | off
- *  - PHOTON_URL: eigene Photon-Instanz (Standard: öffentliche Instanz von Komoot, https://photon.komoot.io)
+ *  - Standard: aus. An nur mit ADDRESS_PROVIDER=photon UND PHOTON_URL (eigene Photon-Instanz); die öffentliche
+ *    Instanz von Komoot wird nicht genutzt (kein Vertrag zur Auftragsverarbeitung), siehe ownPhotonUrl.
  * Es verlässt nur der eingetippte Adresstext den Server – keine Namen/IDs, keine Client-IP.
  * Ziel wird per net-guard geprüft (https, öffentliche Adresse, keine Weiterleitungen), Zeitlimit 3 s.
  * Gleiche Anfragen werden 10 min im Prozessspeicher gehalten.
@@ -16,7 +16,7 @@ import {
   expandAbbreviations,
   firstCoordinate,
   normalizePhoton,
-  PHOTON_DEFAULT_URL,
+  ownPhotonUrl,
   USER_AGENT,
   type AddressSuggestion,
 } from "@/lib/address/photon";
@@ -35,11 +35,7 @@ export const addressLimiter = createRateLimiter({ windowMs: 60_000, max: 60, max
 export type AddressProvider = "photon" | "off";
 
 export function addressProvider(env: Record<string, string | undefined> = process.env): AddressProvider {
-  return (env.ADDRESS_PROVIDER ?? "photon").trim().toLowerCase() === "off" ? "off" : "photon";
-}
-
-export function photonBaseUrl(env: Record<string, string | undefined> = process.env): string {
-  return env.PHOTON_URL?.trim() || PHOTON_DEFAULT_URL;
+  return ownPhotonUrl(env) ? "photon" : "off";
 }
 
 // ───────── Cache (LRU nach Einfügereihenfolge, TTL) ─────────
@@ -117,22 +113,26 @@ async function cachedPhoton(kind: string, url: string, now: number): Promise<unk
 }
 
 export async function suggestAddresses(q: string, bias: Bias | null, now = Date.now()): Promise<AddressSuggestion[]> {
-  if (addressProvider() === "off") return [];
-  const url = buildPhotonUrl(photonBaseUrl(), { q: expandAbbreviations(q), lat: bias?.lat, lon: bias?.lon });
+  const base = ownPhotonUrl();
+  if (!base) return [];
+  const url = buildPhotonUrl(base, { q: expandAbbreviations(q), lat: bias?.lat, lon: bias?.lon });
   const json = await cachedPhoton("q", url, now);
   return json === null ? [] : normalizePhoton(json);
 }
 
 export async function citiesByZip(zip: string, now = Date.now()): Promise<string[]> {
-  if (addressProvider() === "off") return [];
-  const url = buildPhotonUrl(photonBaseUrl(), { q: zip, layers: ["city", "district", "locality", "street"], limit: 15 });
+  const base = ownPhotonUrl();
+  if (!base) return [];
+  const url = buildPhotonUrl(base, { q: zip, layers: ["city", "district", "locality", "street"], limit: 15 });
   const json = await cachedPhoton("zip", url, now);
   return json === null ? [] : citiesForZip(json, zip);
 }
 
 /** Koordinate zu einem freien Ortstext (z. B. „14467 Potsdam“) – für die Ortsgewichtung. */
 export async function geocodePlace(text: string, now = Date.now()): Promise<Bias | null> {
-  const url = buildPhotonUrl(photonBaseUrl(), { q: text, layers: ["house", "street", "city", "district", "locality"], limit: 1 });
+  const base = ownPhotonUrl();
+  if (!base) return null;
+  const url = buildPhotonUrl(base, { q: text, layers: ["house", "street", "city", "district", "locality"], limit: 1 });
   const json = await cachedPhoton("geo", url, now);
   return json === null ? null : firstCoordinate(json);
 }

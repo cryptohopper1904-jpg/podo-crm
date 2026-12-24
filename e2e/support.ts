@@ -63,7 +63,7 @@ export async function createOwnPractice(): Promise<OwnPractice> {
       [DEMO_EMAIL, `e2e-${sfx}`],
     )
   ).rows[0].id as string;
-  const user = (await pool.query("insert into users (email, name, password_hash) select $2, 'Eva Test', password_hash from users where email = $1 returning id", [DEMO_EMAIL, email])).rows[0].id as string;
+  const user = (await pool.query("insert into users (email, name, password_hash, email_verified_at) select $2, 'Eva Test', password_hash, now() from users where email = $1 returning id", [DEMO_EMAIL, email])).rows[0].id as string;
   await pool.query("insert into memberships (organization_id, user_id, role) values ($1, $2, 'owner')", [org, user]);
   return {
     org,

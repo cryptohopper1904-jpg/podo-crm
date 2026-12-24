@@ -85,13 +85,15 @@ export type EffectiveTrip = TripRow & {
   corrected: boolean;
   /** ursprünglich berechnete Strecke (bei Korrektur) */
   originalDistanceM: number;
+  /** bei der Abfahrt konnte keine Strecke berechnet werden */
+  originalOpen: boolean;
   corrections: CorrectionRow[];
 };
 
 /** Wendet die Nachträge in zeitlicher Reihenfolge an (spätere Angaben überschreiben frühere). */
 export function applyCorrections(trip: TripRow, all: CorrectionRow[]): EffectiveTrip {
   const list = all.filter((c) => c.tripId === trip.id).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  const e: EffectiveTrip = { ...trip, odometerEnd: null, arrivedAt: null, voided: false, corrected: false, originalDistanceM: trip.distanceM, corrections: list };
+  const e: EffectiveTrip = { ...trip, odometerEnd: null, arrivedAt: null, voided: false, corrected: false, originalDistanceM: trip.distanceM, originalOpen: isDistanceOpen(trip), corrections: list };
   for (const c of list) {
     if (c.distanceM !== null) {
       e.distanceM = c.distanceM;
@@ -108,6 +110,11 @@ export function applyCorrections(trip: TripRow, all: CorrectionRow[]): Effective
   return e;
 }
 
+/** Strecke konnte nicht berechnet werden (keine Koordinaten) und die km sind noch nicht nachgetragen. */
+export const isDistanceOpen = (t: Pick<TripRow, "distanceSource">) => t.distanceSource === "open";
+/** Kilometer für die Anzeige – „km offen“ statt 0,0 km */
+export const tripKm = (t: Pick<TripRow, "distanceSource" | "distanceM">) => (isDistanceOpen(t) ? "km offen" : kmDe(t.distanceM));
+
 export function monthTotals(list: EffectiveTrip[]) {
   const valid = list.filter((t) => !t.voided);
   return {
@@ -115,10 +122,12 @@ export function monthTotals(list: EffectiveTrip[]) {
     distanceM: valid.reduce((s, t) => s + t.distanceM, 0),
     durationSec: valid.reduce((s, t) => s + (t.durationSec ?? 0), 0),
     estimated: valid.filter((t) => t.distanceSource === "estimate").length,
+    /** Fahrten ohne berechnete Strecke, bei denen die km noch fehlen */
+    open: valid.filter(isDistanceOpen).length,
   };
 }
 
-const SOURCE_LABEL: Record<string, string> = { route: "berechnet", estimate: "geschätzt", manual: "manuell" };
+const SOURCE_LABEL: Record<string, string> = { route: "berechnet", estimate: "geschätzt", manual: "manuell", open: "km offen" };
 export const distanceSourceLabel = (s: string) => SOURCE_LABEL[s] ?? s;
 
 const dateDe = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
@@ -132,7 +141,7 @@ export function tripLogRows(list: EffectiveTrip[]): string[][] {
     t.fromLabel,
     t.toLabel,
     t.purpose,
-    kmNum(t.distanceM),
+    isDistanceOpen(t) ? "" : kmNum(t.distanceM),
     distanceSourceLabel(t.distanceSource),
     t.plate ?? "",
     t.odometerStart?.toString() ?? "",

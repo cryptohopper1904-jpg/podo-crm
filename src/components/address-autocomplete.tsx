@@ -11,7 +11,7 @@ import { typedHouseNumber, type AddressSuggestion } from "@/lib/address/photon";
 
 const ENDPOINT = "/api/adresse/vorschlaege";
 const DEBOUNCE_MS = 250;
-/** Für die Sitzung abschalten, wenn der Dienst deaktiviert ist (ADDRESS_PROVIDER=off) */
+/** Für die Sitzung abschalten, wenn der Dienst aus ist (Standard; an nur mit eigener Photon-Instanz) */
 let providerDisabled = false;
 
 function formField(input: HTMLInputElement | null, name: string): HTMLInputElement | null {

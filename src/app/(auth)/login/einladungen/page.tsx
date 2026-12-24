@@ -22,6 +22,8 @@ export default async function InvitesPage() {
   const invites = await pendingInvites(row.user.id);
   const hasPractice = !!row.session.organizationId;
   const startPassword = row.user.mustChangePassword;
+  // wie respondToInvite: nur die Einladung, für die das Konto angelegt wurde (auto), geht ohne bestätigte Adresse
+  const unverified = !startPassword && !row.user.emailVerifiedAt;
   return (
     <>
       <h1 className="font-display text-2xl font-semibold">Einladungen</h1>
@@ -38,6 +40,11 @@ export default async function InvitesPage() {
               Du nutzt noch das Startpasswort der Praxis. Annehmen geht erst, wenn du ein eigenes Passwort festgelegt hast. Lehnst du die letzte Einladung ab, wird dein Konto gelöscht.
             </p>
           ) : null}
+          {unverified && invites.some((i) => !i.auto) ? (
+            <p className="mb-4 rounded-xl bg-warn-soft p-3 text-sm text-warn-soft-text">
+              Bevor du annehmen kannst, bestätige kurz deine E-Mail-Adresse. So kann niemand anderes Einladungen annehmen, die an dich gerichtet sind.
+            </p>
+          ) : null}
           <ul className="flex flex-col gap-3">
             {invites.map((i) => (
               <li key={i.id} className="rounded-xl border border-border p-4">
@@ -48,6 +55,8 @@ export default async function InvitesPage() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   {startPassword ? (
                     <Link href={OWN_PASSWORD_PATH} className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover">Eigenes Passwort festlegen</Link>
+                  ) : unverified && !i.auto ? (
+                    <Link href="/login/email-bestaetigen" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover">E-Mail-Adresse bestätigen</Link>
                   ) : (
                     <form action={respondInviteAction}>
                       <input type="hidden" name="id" value={i.id} />

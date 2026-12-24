@@ -25,7 +25,7 @@ export async function startTripAction(_: TripState, form: FormData): Promise<Tri
   if (odometerStart !== null && (!Number.isFinite(odometerStart) || odometerStart < 0)) return { error: "Kilometerstand ungültig." };
   const start =
     startRaw === "here"
-      ? { kind: "here", lat: form.get("lat"), lon: form.get("lon") }
+      ? { kind: "here", lat: form.get("lat") ?? undefined, lon: form.get("lon") ?? undefined }
       : startRaw === "last"
         ? { kind: "last" }
         : startRaw.startsWith("loc:")

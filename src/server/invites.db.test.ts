@@ -35,7 +35,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   it("bestehendes Konto: ausstehend bis zur ausdrücklichen Bestätigung, Passwort und Name bleiben unverändert", async () => {
     const org = await paidOrg();
     const email = `vorhanden-${sfx()}@example.org`;
-    const existing = (await fx.pool.query("insert into users (email, name, password_hash) values ($1, 'Echter Name', 'alt-hash') returning id", [email])).rows[0].id as string;
+    const existing = (await fx.pool.query("insert into users (email, name, password_hash, email_verified_at) values ($1, 'Echter Name', 'alt-hash', now()) returning id", [email])).rows[0].id as string;
     const r = await inv.inviteMember(org, { name: "Falscher Name", email, role: "therapist", password: PW });
     expect(r).toEqual({ ok: true, userId: existing, membershipId: (await membership(org, existing)).id });
     expect(await membership(org, existing)).toMatchObject({ active: false, invite_pending: true, invite_auto: false, role: "therapist" });

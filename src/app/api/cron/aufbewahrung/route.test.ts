@@ -9,6 +9,7 @@ vi.mock("@/server/online-request-retention", () => ({
     return run.result;
   }),
 }));
+vi.mock("@/server/link-retention", () => ({ purgeOldLinks: vi.fn(async () => 4) }));
 const logged = vi.hoisted(() => ({ errors: [] as string[] }));
 vi.mock("@/lib/log", () => ({ log: { error: vi.fn((e: string) => logged.errors.push(e)), info: vi.fn(), warn: vi.fn() } }));
 
@@ -47,7 +48,7 @@ describe("POST /api/cron/aufbewahrung", () => {
   it("richtiges Token: 200 nur mit Zählern", async () => {
     const r = await req(`Bearer ${SECRET}`);
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, organizations: 2, skipped: 0, appointments: 3, messages: 3, errors: 0 });
+    expect(await r.json()).toEqual({ ok: true, organizations: 2, skipped: 0, appointments: 3, messages: 3, errors: 0, links: 4 });
   });
 
   it("Fehlschlag einer Praxis: 500 (kein Zeitstempel im cron-Container → Alarm) und Fehler-Log", async () => {

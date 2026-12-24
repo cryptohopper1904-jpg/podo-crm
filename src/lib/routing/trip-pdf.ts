@@ -16,7 +16,7 @@ export async function renderTripLogPdf(data: {
   vehicle: string | null;
   plate: string | null;
   trips: EffectiveTrip[];
-  totals: { count: number; distanceM: number; estimated: number };
+  totals: { count: number; distanceM: number; estimated: number; open?: number };
   createdAt: Date;
 }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -73,7 +73,7 @@ export async function renderTripLogPdf(data: {
   }
   y -= 6;
   page.drawLine({ start: { x: M, y: y + 10 }, end: { x: PAGE[0] - M, y: y + 10 }, thickness: 0.6, color: rgb(0.6, 0.6, 0.6) });
-  text(`Summe: ${data.totals.count} Fahrt(en), ${kmDe(data.totals.distanceM)}${data.totals.estimated ? ` (davon ${data.totals.estimated} geschätzt)` : ""}`, M, y, 10, bold);
+  text(`Summe: ${data.totals.count} Fahrt(en), ${kmDe(data.totals.distanceM)}${data.totals.estimated ? ` (davon ${data.totals.estimated} geschätzt)` : ""}${data.totals.open ? `, bei ${data.totals.open} Fahrt(en) fehlen die km` : ""}`, M, y, 10, bold);
   y -= 22;
   // Hinweis umbrechen
   const words = safe(TRIP_LOG_DISCLAIMER).split(" ");
