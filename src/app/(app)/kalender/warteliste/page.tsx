@@ -4,6 +4,7 @@ import { Badge, Button, Card, CardTitle, Empty, LinkButton, PageHeader, contentN
 import { requireAuth } from "@/lib/auth/session";
 import { dateDe, timeDe } from "@/lib/format";
 import { CHANNEL_LABEL } from "@/lib/reminders";
+import { notifyLabel } from "@/lib/waitlist";
 import { telHref } from "@/lib/website";
 import { openOffers, waitlistOverview } from "@/server/waitlist";
 import { resolveWaitlistAction } from "../../kunden/[id]/waitlist-actions";
@@ -44,7 +45,7 @@ export default async function WaitlistPage() {
       <Card>
         <CardTitle>Wer wartet</CardTitle>
         {entries.length === 0 ? (
-          <Empty title="Niemand auf der Warteliste">Eintragen kannst du in der Akte unter „Warteliste“. Wird ein passender Termin frei, geht automatisch ein Angebot raus.</Empty>
+          <Empty title="Niemand auf der Warteliste">Eintragen kannst du in der Akte unter „Warteliste“. Wird ein passender Termin frei, geht automatisch ein Angebot raus, wenn die Person das möchte.</Empty>
         ) : (
           <ul>
             {entries.map((e) => {
@@ -58,6 +59,7 @@ export default async function WaitlistPage() {
                     </div>
                     <p className="text-sm">{e.wishes}</p>
                     <p className="text-sm text-muted">wartet seit {dateDe(e.createdAt)}{e.note ? ` · ${e.note}` : ""}</p>
+                    <p className="text-sm text-muted">{notifyLabel(e.notifyWanted)}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {tel ? (
@@ -79,7 +81,7 @@ export default async function WaitlistPage() {
           </ul>
         )}
       </Card>
-      <p className="mt-4 text-sm text-muted">Angebote gehen nur an Personen, die Erinnerungen per E-Mail, SMS oder WhatsApp zugestimmt haben. Alle anderen erscheinen als Anruf-Vorschlag im Posteingang.</p>
+      <p className="mt-4 text-sm text-muted">Angebote gehen nur an Personen, die um eine Nachricht gebeten und dem Weg (E-Mail, SMS oder WhatsApp) zugestimmt haben. Bei älteren Einträgen ist der Wunsch nicht festgehalten; sie bekommen weiter Angebote, wenn eine Einwilligung vorliegt. Alle anderen erscheinen als Anruf-Vorschlag im Posteingang.</p>
     </div>
   );
 }

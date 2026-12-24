@@ -76,7 +76,7 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
   {
     provider: "email_imap",
     label: "E-Mail (SMTP/IMAP)",
-    description: "Versand (Rechnungen, Erinnerungen, Antworten) über das Praxispostfach per SMTP. Ohne eigene Zugangsdaten nutzt PodoHero – falls eingerichtet – den Plattform-Server.",
+    description: "Versand (Rechnungen, Erinnerungen, Antworten) über das Praxispostfach per SMTP. Ohne eigenes E-Mail-Konto gehen in der Regel keine E-Mails an Patient:innen raus.",
     privacy: "Postfach bei einem Anbieter mit AVV und Serverstandort EU. Gesundheitsdaten nur verschlüsselt (TLS) übertragen.",
     secretFields: [{ name: "password", label: "Passwort / App-Passwort" }],
     configFields: [

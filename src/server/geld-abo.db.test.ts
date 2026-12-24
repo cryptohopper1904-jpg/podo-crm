@@ -92,7 +92,7 @@ describe.skipIf(!TEST_DB)("Bezahlvorgang (DB, Attrappe)", () => {
     expect(s.taxed).toBe(0);
     expect(await platform.subscriptionsWithoutTax(port)).toMatchObject({ practices: [{ id: org }], unknown: 1, error: false });
     expect(await platform.addSubscriptionTax(admin, org, port)).toHaveProperty("ok");
-    const log = async () => (await f.pool.query("select action, user_id, meta from audit_log where organization_id=$1 and action like 'platform.subscription_tax%' order by id", [org])).rows;
+    const log = async () => (await f.asOrg(org, (c) => c.query("select action, user_id, meta from audit_log where organization_id=$1 and action like 'platform.subscription_tax%' order by id", [org]))).rows;
     expect(await log()).toMatchObject([{ action: "platform.subscription_tax_added", user_id: admin, meta: { subscriptions: ["sub_alt"] } }]);
     expect(await platform.subscriptionsWithoutTax(port)).toMatchObject({ practices: [] });
     s.taxError = new Error("Zeitüberschreitung");

@@ -77,5 +77,5 @@ export function AcceptedNotice({ token, titleId, children }: { token: string; ti
     () => readAccepted(token),
     () => false,
   );
-  return <Empty titleId={titleId} title={justNow ? "Termin angenommen" : "Termin bereits angenommen"}>{children}</Empty>;
+  return <Empty titleAs="h1" titleId={titleId} title={justNow ? "Termin angenommen" : "Termin bereits angenommen"}>{children}</Empty>;
 }

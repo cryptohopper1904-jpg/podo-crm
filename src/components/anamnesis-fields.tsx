@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
-import type { AnamnesisData } from "@/lib/anamnesis";
+import type { AnamnesisData, AnamnesisFieldError } from "@/lib/anamnesis";
 import { IWGDF_LABEL, IWGDF_REFERENCE } from "@/lib/anamnesis";
 import { Card, Checkbox, Field, Input, Select, Textarea } from "./ui";
 
@@ -69,8 +69,11 @@ const T = {
 
 const SENS: [string, string][] = [["", "–"], ["normal", "normal"], ["reduced", "vermindert"], ["absent", "aufgehoben"]];
 
-export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Partial<AnamnesisData> | null }) {
+export function AnamnesisFields({ mode, initial, error }: { mode: Mode; initial?: Partial<AnamnesisData> | null; /** Meldung direkt am Feld */ error?: AnamnesisFieldError | null }) {
   const t = T[mode];
+  const at = (field: string) => (error?.field === field ? error.message : null);
+  // Online-Bogen: eigene Seite mit h1 „Anamnesebogen“ → Abschnitte sind h2; in der Akte stehen sie unter einer h2
+  const H = mode === "online" ? "h2" : "h3";
   const i = initial ?? {};
   // Zustand nur für das Ein-/Ausblenden von Feldern. Aus den Angaben wird nichts errechnet (kein Klassen-Vorschlag,
   // kein abgeleitetes Merkmal) – siehe docs/compliance/MDR-ABGRENZUNG.md.
@@ -84,7 +87,7 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
   return (
     <div className="flex flex-col gap-5">
       <Card>
-        <h3 className="mb-2 font-display text-lg font-semibold">{t.base}</h3>
+        <H className="mb-2 font-display text-lg font-semibold">{t.base}</H>
         <div className="grid gap-x-6 sm:grid-cols-2">
           <Checkbox name="diabetes" checked={v.diabetes} onChange={toggle("diabetes")} label={t.diabetes} />
           <Checkbox name="pavk" defaultChecked={i.pavk} label={t.pavk} />
@@ -106,7 +109,7 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
 
       {v.diabetes ? (
         <Card>
-          <h3 className="mb-3 font-display text-lg font-semibold">{t.diabetesBlock}</h3>
+          <H className="mb-3 font-display text-lg font-semibold">{t.diabetesBlock}</H>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label={t.diabetesType}>
               <Select name="diabetesType" defaultValue={i.diabetesType ?? "unknown"}>
@@ -116,15 +119,15 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
                 <option value="unknown">{mode === "online" ? "weiß ich nicht" : "unbekannt"}</option>
               </Select>
             </Field>
-            <Field label={t.diabetesSince}><Input name="diabetesSince" inputMode="numeric" maxLength={4} defaultValue={i.diabetesSince} placeholder="JJJJ" /></Field>
-            <Field label={t.hba1c}><Input name="hba1c" inputMode="decimal" defaultValue={i.hba1c !== undefined ? String(i.hba1c).replace(".", ",") : ""} placeholder="z. B. 7,2" /></Field>
+            <Field label={t.diabetesSince} error={at("diabetesSince")}><Input name="diabetesSince" inputMode="numeric" maxLength={4} defaultValue={i.diabetesSince} placeholder="JJJJ" /></Field>
+            <Field label={t.hba1c} error={at("hba1c")}><Input name="hba1c" inputMode="decimal" defaultValue={i.hba1c !== undefined ? String(i.hba1c).replace(".", ",") : ""} placeholder="z. B. 7,2" /></Field>
           </div>
           <Checkbox name="insulin" defaultChecked={i.insulin} label={t.insulin} />
         </Card>
       ) : null}
 
       <Card>
-        <h3 className="mb-2 font-display text-lg font-semibold">{t.history}</h3>
+        <H className="mb-2 font-display text-lg font-semibold">{t.history}</H>
         <div className="grid gap-x-6 sm:grid-cols-2">
           <Checkbox name="ulcerHistory" defaultChecked={i.ulcerHistory} label={t.ulcerHistory} />
           <Checkbox name="amputation" defaultChecked={i.amputation} label={t.amputation} />
@@ -134,7 +137,7 @@ export function AnamnesisFields({ mode, initial }: { mode: Mode; initial?: Parti
       </Card>
 
       <Card>
-        <h3 className="mb-2 font-display text-lg font-semibold">{t.shoes}</h3>
+        <H className="mb-2 font-display text-lg font-semibold">{t.shoes}</H>
         <div className="grid items-end gap-4 sm:grid-cols-2">
           <Field label={t.footwear}><Input name="footwear" defaultValue={i.footwear} maxLength={300} /></Field>
           <Checkbox name="insoles" defaultChecked={i.insoles} label={t.insoles} />
