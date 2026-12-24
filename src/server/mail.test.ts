@@ -7,11 +7,23 @@ const state = vi.hoisted(() => ({
   audits: [] as { action: string; meta?: Record<string, unknown> }[],
   sync: [] as { ok: boolean; message?: string }[],
   resolved: [] as string[],
+  quota: new Map<string, number>(),
   billing: {} as { plan?: string; subscriptionStatus?: string },
 }));
 
 vi.mock("@/db", () => ({
   db: { select: () => ({ from: () => ({ where: async () => [{ name: "Testpraxis", email: "info@praxis.example", ...state.billing }] }) }) },
+}));
+// Tageszähler im Arbeitsspeicher (die echte Tabelle prüft mail-quota.db.test.ts)
+vi.mock("./mail-quota", () => ({
+  ownerAddressVerified: async () => true,
+  takeDailyQuota: async (org: string, quota: string, max: number) => {
+    const key = `${org}:${quota}:${new Date().toISOString().slice(0, 10)}`;
+    const n = state.quota.get(key) ?? 0;
+    if (n >= max) return false;
+    state.quota.set(key, n + 1);
+    return true;
+  },
 }));
 vi.mock("./integrations", () => ({
   loadConnection: async () => (state.conn ? { provider: "email_imap", organizationId: "org-1", ...state.conn } : null),
@@ -48,6 +60,7 @@ describe("server/mail", () => {
     state.audits = [];
     state.sync = [];
     state.billing = {};
+    state.quota.clear();
     _resetMailRateLimit();
     delete process.env.INTEGRATIONS_MODE;
     delete process.env.SMTP_URL;
@@ -204,6 +217,7 @@ describe("server/mail", () => {
     // Web-Adresse im Text (z. B. als Praxisname eingetragen): nur das kleine Kontingent
     for (const text of ["Ihr Termin bei Gewinn https://x.example/a", "Ihr Termin bei gewinn-spiel.com am 05.01.2027"]) {
       _resetMailRateLimit();
+      state.quota.clear();
       for (let i = 0; i < MAIL_RELAY_TRIAL_PER_DAY; i++) await reminder("org-l", i, text);
       await expect(reminder("org-l", "x", text)).rejects.toMatchObject({ code: "RELAY_LIMIT" });
     }

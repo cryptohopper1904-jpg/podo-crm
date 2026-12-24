@@ -49,6 +49,13 @@ export function createRateLimiter(opts: { windowMs: number; max: number; maxKeys
       api.limited(key, now);
       return true;
     },
+    /** Einen mit `take` belegten Platz zurückgeben (z. B. weil eine andere Grenze die Nachricht ablehnt). */
+    giveBack(key: string) {
+      const list = hits.get(key);
+      if (!list) return;
+      list.pop();
+      if (!list.length) hits.delete(key);
+    },
     /** Zähler eines Schlüssels löschen (z. B. nach erfolgreicher Anmeldung) */
     clear(key: string) {
       hits.delete(key);

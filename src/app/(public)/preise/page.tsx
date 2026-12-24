@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { Badge, LinkButton } from "@/components/ui";
 import { FREE_MAX_PATIENTS, TRIAL_DAYS } from "@/lib/plans";
 import { faqLd, JsonLd, softwareApplicationLd } from "../_content/json-ld";
-import { ADDONS, PRICE_NOTE, PRICE_PRELIMINARY_TEXT, PUBLIC_PLANS, SEATS_FAQ } from "../_content/plans";
+import { ADDONS, EXTRAS_BY_PLAN, PRICE_NOTE, PRICE_PRELIMINARY_TEXT, PUBLIC_PLANS, SEATS_FAQ } from "../_content/plans";
 import { DemoDataNote, ScreenshotFrame } from "../_content/screenshot-frame";
 import { SHOTS } from "../_content/screenshots";
 import { FaqList } from "../_content/faq-list";
@@ -27,7 +27,7 @@ const INCLUDED = [
 ];
 
 const FAQ = [
-  ["Gibt es eine kostenlose Version?", "Ja. Der Tarif „Kostenlos“ kostet 0 € und ist unbefristet; beide Seiten können ihn mit drei Monaten Frist zum Monatsende kündigen (AGB § 3a). Er gilt für bis zu 20 Patient:innen (archivierte zählen mit) und eine Person und umfasst Termine, Behandlungsdoku, Rechnungen und Kassenbuch (TSE-Anbindung in Vorbereitung – bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen). Patientenportal und Praxis-Website gibt es in den bezahlten Tarifen; das KI-Telefon ist als Pilot in Vorbereitung. Änderungen am kostenlosen Tarif kündigen wir mindestens drei Monate vorher an (AGB § 3a). Ihre Daten bleiben bis zur Löschung nach AGB § 9 exportierbar."],
+  ["Gibt es eine kostenlose Version?", `Ja. Der Tarif „Kostenlos“ kostet 0 € und ist unbefristet; beide Seiten können ihn mit drei Monaten Frist zum Monatsende kündigen (AGB § 3a). Er gilt für bis zu 20 Patient:innen (archivierte zählen mit) und eine Person und umfasst Termine, Behandlungsdoku, Rechnungen und Kassenbuch (TSE-Anbindung in Vorbereitung – bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen). ${EXTRAS_BY_PLAN} Das KI-Telefon ist als Pilot in Vorbereitung. Änderungen am kostenlosen Tarif kündigen wir mindestens drei Monate vorher an (AGB § 3a). Ihre Daten bleiben bis zur Löschung nach AGB § 9 exportierbar.`],
   ["Was passiert nach der Testphase?", "Die Testphase endet nach 30 Tagen automatisch. Es wird nichts berechnet, solange Sie keinen Tarif buchen. Kleine Praxen können danach kostenlos weitermachen: bis zu 20 Patient:innen, 1 Person."],
   ["Kostet der Empfang extra?", SEATS_FAQ],
   ["Gelten die Preise netto oder brutto?", "PodoHero richtet sich ausschließlich an Unternehmer, also Praxen. Maßgeblich sind die Nettopreise zuzüglich der gesetzlichen Umsatzsteuer (derzeit 19 %). Den Bruttobetrag zeigen wir zur Orientierung daneben."],

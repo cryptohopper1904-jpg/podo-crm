@@ -24,6 +24,7 @@ import { brandedMailHtml, LOGO_CID } from "@/lib/mail-html";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { decryptSecret } from "@/lib/secrets";
 import { loadConnection, logSync } from "./integrations";
+import { ownerAddressVerified, takeDailyQuota } from "./mail-quota";
 import { loadLogo } from "./practice-logos";
 
 /**
@@ -52,7 +53,6 @@ export class MailRateLimitError extends MailSendError {
  * gilt nur die allgemeine Drosselung. Konto-Mails der Plattform (Passwort vergessen …) sind nicht betroffen.
  */
 export const MAIL_RELAY_TRIAL_PER_DAY = Math.max(1, Number(process.env.MAIL_RELAY_TRIAL_PER_DAY) || 20);
-const relayLimiter = createRateLimiter({ windowMs: 24 * 3600_000, max: MAIL_RELAY_TRIAL_PER_DAY });
 export const relayRestricted = (o: { plan: string; subscriptionStatus: string }) => o.plan === "trial" || o.plan === "free" || o.subscriptionStatus === "trialing";
 
 /**
@@ -65,15 +65,21 @@ export const relayRestricted = (o: { plan: string; subscriptionStatus: string })
  */
 export const MAIL_RELAY_TRIAL_REMINDERS_PER_DAY = Math.max(1, Number(process.env.MAIL_RELAY_TRIAL_REMINDERS_PER_DAY) || 100);
 export const REMINDERS_PER_RECIPIENT = 20;
-const reminderRelayLimiter = createRateLimiter({ windowMs: 24 * 3600_000, max: MAIL_RELAY_TRIAL_REMINDERS_PER_DAY });
+/**
+ * Strengeres Limit, solange keine Inhaber:in ihre E-Mail-Adresse bestätigt hat (nur selbst registrierte Praxen): Sonst
+ * bekäme eine mit einer erfundenen Adresse angelegte Praxis sofort das große Kontingent. Nie höher als das normale Limit.
+ */
+export const MAIL_RELAY_UNVERIFIED_REMINDERS_PER_DAY = Math.min(MAIL_RELAY_TRIAL_REMINDERS_PER_DAY, Math.max(1, Number(process.env.MAIL_RELAY_UNVERIFIED_REMINDERS_PER_DAY) || 20));
 const reminderRecipientLimiter = createRateLimiter({ windowMs: 24 * 3600_000, max: REMINDERS_PER_RECIPIENT, maxKeys: 50_000 });
 const LINK_RE = /https?:|www\.|[a-z0-9-]\.[a-z]{2,}\/\S|[a-z0-9-]\.(?:com|net|org|info|biz|io|de|eu|at|ch|ru|xyz|top|shop|site|online|app|link|me|co)\b/i;
 export type MailQuota = "default" | "appointment_reminder";
 
 export class MailRelayLimitError extends MailSendError {
-  constructor(quota: MailQuota = "default") {
+  constructor(quota: MailQuota = "default", unverified = false) {
     super(
-      quota === "appointment_reminder"
+      quota === "appointment_reminder" && unverified
+        ? `Solange die E-Mail-Adresse der Inhaberin oder des Inhabers nicht bestätigt ist, sind über den PodoHero-Mailserver höchstens ${MAIL_RELAY_UNVERIFIED_REMINDERS_PER_DAY} Terminerinnerungen je Tag möglich. Bestätigen: Einstellungen → Sicherheit.`
+        : quota === "appointment_reminder"
         ? `In der Testphase und im Kostenlos-Tarif sind über den PodoHero-Mailserver höchstens ${MAIL_RELAY_TRIAL_REMINDERS_PER_DAY} Terminerinnerungen je Tag möglich. Für mehr bitte einen eigenen E-Mail-Zugang hinterlegen (Einstellungen → Schnittstellen → E-Mail) oder einen Tarif buchen.`
         : `In der Testphase und im Kostenlos-Tarif sind über den PodoHero-Mailserver höchstens ${MAIL_RELAY_TRIAL_PER_DAY} E-Mails je Tag möglich. Für mehr bitte einen eigenen E-Mail-Zugang hinterlegen (Einstellungen → Schnittstellen → E-Mail) oder einen Tarif buchen.`,
       "RELAY_LIMIT",
@@ -90,11 +96,11 @@ export class MailRecipientLimitError extends MailSendError {
   }
 }
 
+/** nur für Tests: belegte Plätze der Stundengrenze */
+export const _hourlyCount = (org: string) => limiter.stored(org);
 /** nur für Tests */
 export const _resetMailRateLimit = () => {
   limiter.reset();
-  relayLimiter.reset();
-  reminderRelayLimiter.reset();
   reminderRecipientLimiter.reset();
 };
 /** Versand nur wegen eines Kontingents abgelehnt (nichts übergeben) – später erneut versuchen, kein Fehlversuch */
@@ -184,16 +190,31 @@ export type MailContext = {
   entityId?: string;
 };
 
-/** Tageskontingent auf dem Plattform-Server belegen; wirft, wenn es erreicht ist (dann wird nichts gezählt) */
-function takeRelay(org: string, quota: MailQuota, to?: string): void {
-  if (quota !== "appointment_reminder") {
-    if (!relayLimiter.take(org)) throw new MailRelayLimitError();
-    return;
+/**
+ * Kontingente für genau eine Mail belegen: Stundengrenze der Praxis, auf dem Plattform-Server (`relay`) dazu Grenze je
+ * Empfänger (nur Erinnerungen) und Tageskontingent (dauerhaft gezählt). Lehnt eine Grenze ab, zählt keine: Die beiden im
+ * Arbeitsspeicher werden zusammen ohne Unterbrechung geprüft und belegt und bei erreichtem Tageskontingent zurückgegeben.
+ */
+async function takeLimits(org: string, relay: boolean, quota: MailQuota, to?: string): Promise<void> {
+  const reminder = relay && quota === "appointment_reminder";
+  const recipient = reminder ? `${org}:${(to ?? "").trim().toLowerCase()}` : null;
+  const verified = reminder ? await ownerAddressVerified(org) : true;
+  // ab hier bis zum Tageskontingent kein await – parallele Mails können sich nicht dazwischenschieben
+  if (limiter.exceeded(org)) throw new MailRateLimitError();
+  if (recipient && !reminderRecipientLimiter.take(recipient)) throw new MailRecipientLimitError();
+  limiter.take(org);
+  if (!relay) return;
+  const max = !reminder ? MAIL_RELAY_TRIAL_PER_DAY : verified ? MAIL_RELAY_TRIAL_REMINDERS_PER_DAY : MAIL_RELAY_UNVERIFIED_REMINDERS_PER_DAY;
+  let taken = false;
+  try {
+    taken = await takeDailyQuota(org, reminder ? quota : "default", max);
+  } finally {
+    if (!taken) {
+      limiter.giveBack(org);
+      if (recipient) reminderRecipientLimiter.giveBack(recipient);
+    }
   }
-  const recipient = `${org}:${(to ?? "").trim().toLowerCase()}`;
-  if (reminderRelayLimiter.exceeded(org)) throw new MailRelayLimitError(quota);
-  if (!reminderRecipientLimiter.take(recipient)) throw new MailRecipientLimitError();
-  reminderRelayLimiter.take(org);
+  if (!taken) throw reminder ? new MailRelayLimitError(quota, !verified) : new MailRelayLimitError();
 }
 
 /**
@@ -222,10 +243,7 @@ export async function prepareMail(org: string, ctx: MailContext, opts: { branded
   try {
     const r = await mailPortWithPractice(org);
     port = r.port;
-    // ab hier synchron: Stundengrenze (ggf. inzwischen durch parallele Mails erreicht) vor der Tagesgrenze, erst dann zählen
-    if (limiter.exceeded(org)) throw new MailRateLimitError();
-    if (!port.isMock && port.source === "platform" && relayRestricted(r.practice)) takeRelay(org, ctx.quota ?? "default", opts.to);
-    limiter.take(org);
+    await takeLimits(org, !port.isMock && port.source === "platform" && relayRestricted(r.practice), ctx.quota ?? "default", opts.to);
   } catch (e) {
     throw await fail(e instanceof MailNotConfiguredError || e instanceof MailSendError ? e : toMailError(e));
   }

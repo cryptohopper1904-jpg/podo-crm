@@ -22,6 +22,8 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   beforeAll(async () => {
     process.env.DATABASE_URL = TEST_DB;
     process.env.ROUTING_PROVIDER = "off";
+    delete process.env.ADDRESS_PROVIDER;
+    delete process.env.PHOTON_URL;
     trips = await import("./trips");
     orgA = await f.org();
     orgB = await f.org();
@@ -135,5 +137,51 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const tour = await trips.dayTour(auth(org), { date: berlinDateIso(start) });
     expect(tour.visits.map((v) => v.appointmentId)).toContain(appt);
     expect(tour.notes.join(" ")).toMatch(/Kein Startort/);
+  });
+
+  it("Adresssuche aus (Standard): gespeicherte Koordinaten gelten weiter, ohne Koordinaten bleibt die Fahrt mit offenen km möglich", async () => {
+    const org = await f.org();
+    await f.pool.query("insert into memberships (organization_id, user_id, role) values ($1,$2,'owner')", [org, user]);
+    const known = { street: "Altbekannt 1", zip: "14467", city: "Potsdam" };
+    const mk = async (addr: { street: string; zip: string; city: string }, minutes: number) => {
+      const patientId = await f.patient(org, { lastName: "Beispiel" });
+      const start = new Date(Date.now() + minutes * 60_000);
+      return f.asOrg(org, async (c) => {
+        await c.query("update patients set street=$2, zip=$3, city=$4, insurance_type='self' where id=$1", [patientId, addr.street, addr.zip, addr.city]);
+        const id = (await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, home_visit) values ($1,$2,$3,$4,true) returning id", [org, patientId, start, new Date(start.getTime() + 30 * 60_000)])).rows[0].id as string;
+        return { id, patientId, start };
+      });
+    };
+    // vor über 90 Tagen gespeichert: ohne Dienst gibt es keinen neueren Wert, also weiter nutzen
+    await f.asOrg(org, (c) => c.query("insert into geocode_cache (organization_id, address_hash, lat, lon, created_at) values ($1, $2, 52.399, 13.051, now() - interval '200 days')", [org, addrHash(known)]));
+    const a = await mk(known, 1);
+    const b = await mk({ street: "Neu 2", zip: "14467", city: "Potsdam" }, 2);
+    const loc = await trips.saveStartLocation(auth(org), { name: "Praxis", street: "Unbekannt 3", zip: "14467", city: "Potsdam", isDefault: true });
+    expect(loc.geocoded).toBe(false);
+
+    const ra = await trips.startTrip(auth(org), { kind: "here", lat: 52.41, lon: 13.07, appointmentId: a.id });
+    expect(ra).toMatchObject({ estimated: true, open: false });
+    expect(ra.distanceM).toBeGreaterThan(0);
+
+    const rb = await trips.startTrip(auth(org), { kind: "location", locationId: loc.id, appointmentId: b.id, odometerStart: 100 });
+    expect(rb).toMatchObject({ open: true, distanceM: 0 });
+    // ohne km kein Wegegeld-Vorschlag über 0 km
+    expect((await trips.travelSuggestions(auth(org), b.patientId))?.suggestions).toEqual([]);
+    // unplausible Kilometerstände: Rückfrage statt stiller offener Fahrt
+    for (const odometerEnd of [100, 2101]) await expect(trips.addTripCorrection(auth(org), { tripId: rb.id, kind: "arrival", odometerEnd })).rejects.toThrow(/Kilometerstand prüfen/);
+    expect((await trips.getTrip(auth(org), rb.id))?.trip.arrivedAt).toBeNull();
+    // Kilometerstände reichen: daraus ergibt sich die Strecke
+    await trips.addTripCorrection(auth(org), { tripId: rb.id, kind: "arrival", odometerEnd: 107 });
+    expect((await trips.getTrip(auth(org), rb.id))?.trip).toMatchObject({ distanceM: 7000, distanceSource: "manual" });
+
+    // Ziel ohne Koordinaten: Der Standort würde nichts bringen – nicht abfragen, Fahrt trotzdem erfassen
+    const c = await mk({ street: "Neu 4", zip: "14467", city: "Potsdam" }, 3);
+    expect(await trips.departureOptions(auth(org), c.id)).toMatchObject({ destinationKnown: false });
+    expect(await trips.departureOptions(auth(org), a.id)).toMatchObject({ destinationKnown: true });
+    expect(await trips.startTrip(auth(org), { kind: "here", appointmentId: c.id })).toMatchObject({ open: true });
+
+    const tour = await trips.dayTour(auth(org), { date: berlinDateIso(a.start) });
+    expect(tour.notes.join(" ")).toMatch(/Strecke wird nicht berechnet/);
+    expect(tour.notes.join(" ")).not.toMatch(/nicht gefunden/);
   });
 });

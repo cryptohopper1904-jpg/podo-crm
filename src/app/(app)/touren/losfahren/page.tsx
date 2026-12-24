@@ -4,8 +4,8 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, Input, PageHeader } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { dateTimeDe, timeDe } from "@/lib/format";
-import { kmDe, minDe } from "@/lib/routing/geo";
-import { distanceSourceLabel } from "@/lib/routing/trip-log";
+import { minDe } from "@/lib/routing/geo";
+import { distanceSourceLabel, isDistanceOpen, tripKm } from "@/lib/routing/trip-log";
 import { departureOptions } from "@/server/trips";
 import { arriveTripAction } from "../actions";
 import { NavLinks } from "../nav-links";
@@ -23,11 +23,11 @@ export default async function DeparturePage(props: PageProps<"/touren/losfahren"
   const trip = existing && !existing.voided ? existing : null;
 
   const options = [
-    { value: "here", label: "Aktueller Standort", sub: "Standort wird nur jetzt einmal abgefragt", icon: "here" as const },
-    ...data.locations.map((l) => ({ value: `loc:${l.id}`, label: l.name, sub: l.geocoded ? (l.isDefault ? "Standard-Startort" : undefined) : "Adresse nicht gefunden", icon: "loc" as const, disabled: !l.geocoded })),
+    { value: "here", label: "Aktueller Standort", sub: data.destinationKnown ? "Standort wird nur jetzt einmal abgefragt" : "ohne Standortabfrage – km bei der Ankunft eintragen", icon: "here" as const },
+    ...data.locations.map((l) => ({ value: `loc:${l.id}`, label: l.name, sub: l.geocoded ? (l.isDefault ? "Standard-Startort" : undefined) : "ohne berechnete Strecke – km bei der Ankunft eintragen", icon: "loc" as const })),
     ...(data.previous ? [{ value: "last", label: `Vom letzten Patienten (${data.previous.label})`, sub: `Termin ${timeDe(data.previous.startsAt)}`, icon: "last" as const, disabled: !data.previous.hasAddress }] : []),
   ];
-  const initial = data.previous?.hasAddress ? "last" : (options.find((o) => o.value.startsWith("loc:") && !("disabled" in o && o.disabled))?.value ?? "here");
+  const initial = data.previous?.hasAddress ? "last" : (options.find((o) => o.value.startsWith("loc:"))?.value ?? "here");
 
   return (
     <div className="max-w-lg">
@@ -43,10 +43,10 @@ export default async function DeparturePage(props: PageProps<"/touren/losfahren"
         <div className="flex flex-col gap-4">
           <Card>
             <p className="text-sm text-muted">Fahrt erfasst · ab {trip.fromLabel}</p>
-            <p className="mt-1 font-display text-3xl font-bold tabular-nums">{kmDe(trip.distanceM)}</p>
+            <p className="mt-1 font-display text-3xl font-bold tabular-nums">{tripKm(trip)}</p>
             <p className="text-sm text-muted">
               {trip.durationSec ? `ca. ${minDe(trip.durationSec)} · ` : ""}
-              {distanceSourceLabel(trip.distanceSource)}
+              {isDistanceOpen(trip) ? "Die Strecke wurde nicht berechnet. Bitte die gefahrenen Kilometer nachtragen." : distanceSourceLabel(trip.distanceSource)}
               {trip.distanceSource === "estimate" ? " (Luftlinie × 1,3)" : ""}
               {trip.arrivedAt ? ` · angekommen ${timeDe(trip.arrivedAt)}` : ""}
             </p>
@@ -61,8 +61,8 @@ export default async function DeparturePage(props: PageProps<"/touren/losfahren"
               <h2 className="mb-3 font-display text-lg font-semibold">Angekommen</h2>
               <ActionForm action={arriveTripAction} submit="Angekommen">
                 <input type="hidden" name="tripId" value={trip.id} />
-                <Field label="Gefahrene km (optional korrigieren)" hint={`berechnet: ${kmDe(trip.distanceM)}`}>
-                  <Input name="km" inputMode="decimal" placeholder={(Math.round(trip.distanceM / 100) / 10).toString().replace(".", ",")} />
+                <Field label={isDistanceOpen(trip) ? "Gefahrene km" : "Gefahrene km (optional korrigieren)"} hint={isDistanceOpen(trip) ? "oder unten den Kilometerstand, wenn er auch bei der Abfahrt eingetragen wurde" : `berechnet: ${tripKm(trip)}`}>
+                  <Input name="km" inputMode="decimal" placeholder={isDistanceOpen(trip) ? "z. B. 4,2" : (Math.round(trip.distanceM / 100) / 10).toString().replace(".", ",")} />
                 </Field>
                 <Field label="Kilometerstand bei Ankunft (optional)">
                   <Input name="odometerEnd" inputMode="numeric" pattern="[0-9]*" />
@@ -75,7 +75,7 @@ export default async function DeparturePage(props: PageProps<"/touren/losfahren"
         <Empty title="Termin abgesagt" />
       ) : (
         <Card>
-          <DepartureForm appointmentId={a.id} options={options} initial={initial} />
+          <DepartureForm appointmentId={a.id} options={options} initial={initial} locate={data.destinationKnown} />
         </Card>
       )}
     </div>

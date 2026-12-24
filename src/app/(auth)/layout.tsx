@@ -5,7 +5,8 @@ import { appLayoutMetadata } from "@/lib/pwa/app-meta";
 import { PwaClient } from "@/components/pwa/pwa-client";
 
 /** Login ist meist die Seite, von der aus die App auf den Home-Bildschirm gelegt wird → iOS-Startbilder hier mitgeben */
-export const metadata: Metadata = appLayoutMetadata();
+// noindex ausdrücklich: robots.txt sperrt /login nicht, damit Suchmaschinen diese Angabe lesen können
+export const metadata: Metadata = { ...appLayoutMetadata(), robots: { index: false, follow: false } };
 
 export default function AuthLayout({ children }: LayoutProps<"/">) {
   return (

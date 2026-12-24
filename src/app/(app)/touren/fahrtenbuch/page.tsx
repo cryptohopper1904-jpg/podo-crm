@@ -4,7 +4,7 @@ import { audit } from "@/lib/audit";
 import { denyAccess, requireAuth } from "@/lib/auth/session";
 import { berlinDateIso, dateDe } from "@/lib/format";
 import { kmDe, minDe } from "@/lib/routing/geo";
-import { distanceSourceLabel, TRIP_LOG_DISCLAIMER } from "@/lib/routing/trip-log";
+import { distanceSourceLabel, tripKm, TRIP_LOG_DISCLAIMER } from "@/lib/routing/trip-log";
 import { canReadTripLog, listTripsMonth } from "@/server/trips";
 
 export const metadata = { title: "Fahrtenbuch" };
@@ -40,7 +40,7 @@ export default async function TripLogPage(props: PageProps<"/touren/fahrtenbuch"
       </Card>
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat label={`Fahrten ${monthLabel(month)}`} value={totals.count} tone="primary" />
-        <Stat label="Kilometer" value={kmDe(totals.distanceM)} sub={totals.estimated ? `${totals.estimated} Fahrt(en) geschätzt` : undefined} tone="info" />
+        <Stat label="Kilometer" value={kmDe(totals.distanceM)} sub={[totals.open ? `bei ${totals.open} Fahrt(en) fehlen die km` : "", totals.estimated ? `${totals.estimated} Fahrt(en) geschätzt` : ""].filter(Boolean).join(" · ") || undefined} tone="info" />
         <Stat label="Fahrzeit" value={minDe(totals.durationSec)} tone="neutral" />
       </div>
       {trips.length === 0 ? (
@@ -57,10 +57,10 @@ export default async function TripLogPage(props: PageProps<"/touren/fahrtenbuch"
                 <td>{t.fromLabel}</td>
                 <td>{t.toLabel}</td>
                 <td>{t.purpose}</td>
-                <td className="text-right tabular-nums">{kmDe(t.distanceM)}</td>
+                <td className="text-right tabular-nums">{tripKm(t)}</td>
                 <td>{t.plate ?? "–"}</td>
                 <td className="no-underline">
-                  {t.voided ? <Badge>storniert</Badge> : t.corrected ? <Badge tone="info">korrigiert</Badge> : <Badge tone={t.distanceSource === "estimate" ? "warn" : "neutral"}>{distanceSourceLabel(t.distanceSource)}</Badge>}
+                  {t.voided ? <Badge>storniert</Badge> : t.corrected ? <Badge tone="info">korrigiert</Badge> : <Badge tone={t.distanceSource === "estimate" || t.distanceSource === "open" ? "warn" : "neutral"}>{distanceSourceLabel(t.distanceSource)}</Badge>}
                 </td>
                 <td><Link href={`/touren/fahrtenbuch/${t.id}`} className="font-semibold text-primary">Details</Link></td>
               </tr>

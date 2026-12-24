@@ -8,6 +8,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import path from "node:path";
+import { NOT_FOUND_PATH, PROTECTED_ROOTS } from "@/lib/auth/protected-roots";
 import { config, proxy } from "@/proxy";
 import { appRoutes, read, SRC } from "./app-files";
 
@@ -16,6 +17,7 @@ export const INTENDED_PUBLIC: Record<string, string> = {
   "/login": "Anmeldung",
   "/login/passwort-vergessen": "Passwort vergessen: neutrale Antwort, Rate-Limit je IP und E-Mail",
   "/login/passwort-neu": "Neues Passwort per Einmal-Token (30 min, nur sha256 gespeichert)",
+  "/login/email-bestaetigen": "E-Mail-Adresse bestätigen: ohne Sitzung nur ein Hinweis; Einmal-Token (30 min, nur sha256) gilt nur für das angemeldete eigene Konto",
   "/einrichtung": "Ersteinrichtung (SETUP_TOKEN / ALLOW_SIGNUP)",
   "/kein-zugriff": "Hinweisseite ohne Daten",
   "/buchen": "Online-Buchung (Rate-Limit, nie Aktenzuordnung)",
@@ -38,6 +40,7 @@ export const INTENDED_PUBLIC: Record<string, string> = {
   "/preise": "Website",
   "/funktionen": "Website",
   "/sicherheit": "Website",
+  "/tom": "Website: technische und organisatorische Maßnahmen (Anlage zum AVV)",
   "/unterauftragnehmer": "Website",
   "/vergleich": "Website: Software-Vergleich (statisch)",
   "/wechseln": "Website: Wechsel-Ratgeber (statisch)",
@@ -66,6 +69,11 @@ const call = (p: string, cookie?: string) => {
   const req = new NextRequest(new URL(p, "https://praxis.example"), cookie ? { headers: { cookie } } : undefined);
   return proxy(req);
 };
+/** 404: Next liefert die feste, nicht vorhandene Adresse aus – nie die angefragte */
+const isNotFound = (res: Response) => {
+  const to = res.headers.get("x-middleware-rewrite");
+  return !!to && new URL(to).pathname === NOT_FOUND_PATH && res.headers.get("x-middleware-next") === null;
+};
 const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "", "https://x").pathname === "/login";
 
 describe("Proxy: Routen-Schutz", () => {
@@ -90,7 +98,45 @@ describe("Proxy: Routen-Schutz", () => {
   });
 
   it("Präfix-Freigaben gelten nicht für ähnlich benannte Pfade", async () => {
-    for (const p of ["/loginx", "/portalx", "/api/webhooksx/a", "/api/voicex", "/buchenx", "/plattform", "/px", "/preisex", "/abmeldenx", "/aktionx", "/aktionscodes", "/plattform/vertrieb", "/plattform/vertrieb/aktionscodes", "/vergleichx", "/kontaktx", "/kontakte", "/llms.txtx", "/wissenx", "/wechselnx", "/screenshotsx", "/offlinex", "/appx", "/apps", "/sw.jsx", "/splashx", "/videox", "/videos"]) expect(redirectsToLogin(await call(p)), p).toBe(true);
+    for (const p of ["/loginx", "/portalx", "/api/webhooksx/a", "/api/voicex", "/buchenx", "/px", "/preisex", "/abmeldenx", "/aktionx", "/aktionscodes", "/vergleichx", "/kontaktx", "/kontakte", "/llms.txtx", "/wissenx", "/wechselnx", "/screenshotsx", "/offlinex", "/appx", "/apps", "/sw.jsx", "/splashx", "/videox", "/videos"]) {
+      const res = await call(p);
+      expect(redirectsToLogin(res) || isNotFound(res), p).toBe(true);
+    }
+    for (const p of ["/plattform", "/plattform/vertrieb", "/plattform/vertrieb/aktionscodes", "/api/webhooksx/a", "/api/voicex"]) expect(redirectsToLogin(await call(p)), p).toBe(true);
+  });
+
+  it("die Liste der geschützten obersten Pfade entspricht dem Routenbaum", () => {
+    const roots = new Set(routes.filter((r) => !isIntendedPublic(r.path)).map((r) => r.path.split("/")[1]));
+    expect([...PROTECTED_ROOTS].sort()).toEqual([...roots].sort());
+  });
+
+  it("unbekannte Adressen zeigen ohne Cookie 404, ohne die angefragte Adresse weiterzureichen", () => {
+    for (const p of ["/gibt-es-nicht", "/preisex", "/Kunden", "/%6bunden", "/kundenliste", "/wp-login.php", "/.env", "/a/b/c?next=/kunden"]) {
+      const res = call(p);
+      expect(isNotFound(res), p).toBe(true);
+      expect(res.headers.get("x-middleware-request-x-podo-path"), p).toBe(NOT_FOUND_PATH);
+    }
+    expect(routes.some((r) => r.path.startsWith(NOT_FOUND_PATH))).toBe(false);
+  });
+
+  it("ein neuer App-Pfad, der in der Liste vergessen wurde, bleibt ohne Cookie unerreichbar", () => {
+    const set = PROTECTED_ROOTS as Set<string>;
+    set.delete("kunden");
+    try {
+      const res = call("/kunden/00000000-0000-4000-8000-000000000000");
+      expect(isNotFound(res)).toBe(true);
+    } finally {
+      set.add("kunden");
+    }
+    // gleich, wie der Pfad heißt: ohne Cookie wird nur Öffentliches durchgereicht
+    for (const p of ["/neu-und-vergessen", "/neu-und-vergessen/1", "/_unbekannte-adresse"]) expect(call(p).headers.get("x-middleware-next"), p).toBeNull();
+  });
+
+  it("unbekannte Adressen: Senden (Formulare, Server Actions) führt zur Anmeldung, mit Cookie prüft die App", () => {
+    const post = proxy(new NextRequest(new URL("/gibt-es-nicht", "https://praxis.example"), { method: "POST", headers: { "next-action": "x" } }));
+    expect(redirectsToLogin(post)).toBe(true);
+    const withCookie = call("/gibt-es-nicht", "podo_session=abc");
+    expect(isNotFound(withCookie) || redirectsToLogin(withCookie)).toBe(false);
   });
 
   it("mit Sitzungs-Cookie wird eine geschützte Route durchgelassen (echte Prüfung danach in requireAuth)", async () => {
