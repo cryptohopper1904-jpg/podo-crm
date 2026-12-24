@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, gte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withOrg, type Tx } from "@/db";
 import { appointmentServices, appointments, consents, messages, organizations, patientLinks, patients, reminderLog, services, waitlist } from "@/db/schema";

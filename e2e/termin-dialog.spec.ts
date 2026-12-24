@@ -214,6 +214,16 @@ test("Desktop: „Neu anlegen“ als letzte Vorschlagszeile, Dublettenwarnung mi
   await expect(dlg).toBeVisible();
   await box.fill("");
   await box.fill(known);
+  await expect(options.first()).toContainText(known);
+  // Enter auf einem Vorschlag: Auswahl wird angesagt, Fokus auf „ändern“
+  await box.press("Enter");
+  const change = dlg.getByRole("button", { name: /ändern/ });
+  await expect(change).toBeFocused();
+  await expect(dlg.getByRole("status").filter({ hasText: `Ausgewählt: ${known}` })).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(box).toBeFocused();
+  await box.fill(known);
+  await expect(options.first()).toContainText(known);
   await box.press("ArrowDown");
   await box.press("Enter");
   await expect(dlg.getByLabel("Nachname")).toHaveValue(known);

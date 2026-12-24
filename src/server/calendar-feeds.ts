@@ -10,7 +10,6 @@ import { assertCan } from "@/lib/auth/assert";
 import { CALENDAR_ROLES } from "@/lib/auth/permissions";
 import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
-import { patientIsDeceased } from "./patient-deceased";
 import { berlinDateIso, berlinToUtc } from "@/lib/format";
 import { addDaysIso } from "@/lib/calendar-grid";
 import { eventKey, parseIcs, type IcsWarnings, type ParsedIcsEvent } from "@/lib/ics-parse";

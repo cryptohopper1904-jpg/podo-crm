@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, eq, inArray, isNull, max, ne, or } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, max } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg } from "@/db";
 import { billingContacts, patients, services, treatmentRecords } from "@/db/schema";

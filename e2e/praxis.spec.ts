@@ -317,6 +317,22 @@ test("öffentliche Online-Buchung", async ({ browser }) => {
   await page.goto("/einstellungen/praxis");
   await expect(page.getByText(retention)).toBeVisible();
   await expect(page.getByText("Online-Buchung gesperrt: Impressumsangaben fehlen")).toHaveCount(0);
+
+  // Anfrage per Namenssuche zuordnen (nur Tastatur), Termin öffnen und bestätigen – danach nicht mehr „Unbestätigt“
+  await page.goto("/posteingang");
+  const card2 = page.getByText(new RegExp(`Online-${run}`)).first().locator("xpath=ancestor::*[.//input[@name='patientId']][1]");
+  const search = card2.getByRole("combobox", { name: "Patient:in" });
+  await search.fill(lastName);
+  await expect(card2.getByRole("option").first()).toContainText(lastName);
+  await search.press("Enter");
+  await expect(card2.getByRole("button", { name: /^ändern/ })).toBeFocused();
+  await card2.getByRole("button", { name: "Zuordnen", exact: true }).click();
+  await page.getByRole("link", { name: "Termin öffnen und bestätigen" }).first().click();
+  await expect(page).toHaveURL(/\/kalender\/termin\//);
+  await expect(page.getByText(/unbestätigt/i).first()).toBeVisible();
+  await page.getByRole("button", { name: "Termin bestätigen" }).click();
+  await expect(page.getByRole("button", { name: "Termin bestätigen" })).toHaveCount(0);
+  await expect(page.getByText("Unbestätigt", { exact: false })).toHaveCount(0);
 });
 
 test("Patientenportal: Link erzeugen, Termin buchen und verschieben", async ({ browser }) => {
