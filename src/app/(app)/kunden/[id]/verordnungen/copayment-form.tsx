@@ -24,7 +24,7 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
       <FormError message={state?.error} revealKey={state} />
       {askStart ? (
         <label className="flex flex-col gap-1 text-xs">
-          Erste Behandlung am (auch im bisherigen Programm) – vor dem 01.01.2027 sind es 10 € je Verordnung, sonst 15 €
+          Erste Behandlung am (auch im bisherigen Programm) – vor dem 01.01.2027 sind es 10 € je Verordnung, sonst 15 €; mit Befreiung an diesem Tag entfällt der Betrag
           <input type="date" name="startedOn" required min={askStart.min} max={askStart.max} className={`${inputCls} w-44`} />
         </label>
       ) : null}
@@ -65,17 +65,17 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
 }
 
 /**
- * Bezahlt für einen Beginn vor dem 01.01.2027, der Beginn ist aber unbekannt oder war falsch angegeben: Hinweis auf den
- * möglichen Rest bzw. bei angegebenem Beginn nur der Weg zur Berichtigung. Das Quittungsformular öffnet erst der Knopf – offen ist nichts, solange der spätere Beginn nicht feststeht.
+ * Bezahlt für einen Beginn vor dem 01.01.2027 oder zurzeit befreit, der Beginn ist aber unbekannt oder war falsch angegeben:
+ * Hinweis auf den möglichen Rest bzw. bei angegebenem Beginn nur der Weg zur Berichtigung. Das Quittungsformular öffnet erst der Knopf – offen ist nichts, solange der spätere Beginn nicht feststeht.
  */
-export function CopaymentRestForm({ rest, startedOnText, ...form }: { rest: string; /** beim Quittieren angegebener Beginn */ startedOnText: string | null; prescriptionId: string; patientId: string; external: boolean; askStart: { min: string; max: string } }) {
+export function CopaymentRestForm({ rest, startedOnText, exemption, ...form }: { rest: string; /** beim Quittieren angegebener Beginn */ startedOnText: string | null; /** Betrag hängt daran, ob die Person am ersten Behandlungstag befreit war */ exemption: boolean; prescriptionId: string; patientId: string; external: boolean; askStart: { min: string; max: string } }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex w-full flex-col items-start gap-1 text-xs">
       <p className={startedOnText ? "text-muted" : "font-medium text-warn-soft-text"}>
-        {startedOnText ? `Erste Behandlung laut Quittung: ${startedOnText}` : `Quittiert mit 10 € Pauschale. Beginn erst ab 01.01.2027? Dann ${rest} offen.`}
+        {startedOnText ? `Erste Behandlung laut Quittung: ${startedOnText}` : exemption ? `Die Befreiung gilt nur für einen Teil der Zeit. War die Person am Tag der ersten Behandlung nicht befreit, sind noch bis zu ${rest} offen.` : `Quittiert mit 10 € Pauschale. Beginn erst ab 01.01.2027? Dann ${rest} offen.`}
       </p>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2">{open ? "Abbrechen" : startedOnText ? "Datum falsch? Rest quittieren" : "Rest quittieren"}</button>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2">{open ? "Abbrechen" : startedOnText ? "Datum falsch? Rest quittieren" : exemption ? "Beginn angeben und quittieren" : "Rest quittieren"}</button>
       {open ? <CopaymentReceiptForm {...form} openCents={null} manual={false} /> : null}
     </div>
   );

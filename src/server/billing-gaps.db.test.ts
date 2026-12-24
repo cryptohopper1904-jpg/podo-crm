@@ -602,6 +602,55 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 0, startedOn: "2026-12-15" });
   });
 
+  describe("7: Befreiung wechselt zum Jahreswechsel (abgerechnete Übernahme, Beginn unbekannt)", () => {
+    const setup = async (validFrom: string, validTo: string) => {
+      const w = await world();
+      in2027();
+      const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+      await treatedAt(w, vo, "2027-01-14");
+      await w.q("update patients set copayment_exemptions = $2 where id = $1", [w.patient, JSON.stringify([{ id: "e1", validFrom, validTo }])]);
+      const receipt = (startedOn: string, amountCents: number | null = null, confirmOverpay = false) => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents, method: "transfer", startedOn, confirmOverpay });
+      return { w, vo, receipt, due: async () => (await w.due(vo)).copaymentDue };
+    };
+
+    it("ab 2027 befreit: bei Beginn 2026 sind 10 € fällig – sichtbar und quittierbar; bei Beginn 2027 nichts", async () => {
+      const a = await setup("2027-01-01", "2027-12-31");
+      expect(await a.due()).toMatchObject({ expectedCents: 0, openCents: 0, startAtReceipt: true, restIfLater: { cents: 1000, startedOn: null, exemption: true } });
+      expect(await a.receipt("2027-01-14")).toEqual({ error: expect.stringMatching(/keine Zuzahlung fällig/) });
+      expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 1000 });
+      expect(await a.due()).toMatchObject({ expectedCents: 1000, openCents: 0, overpaidCents: 0, restIfLater: null });
+    });
+
+    it("ab 2027 befreit, 15,19 € quittiert: auch ohne Angabe zum Beginn sind mindestens 5,19 € zu viel", async () => {
+      const a = await setup("2027-01-01", "2027-12-31");
+      await a.w.q("update patients set copayment_exemptions = '[]' where id = $1", [a.w.patient]);
+      expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 1519 });
+      await a.w.q("update patients set copayment_exemptions = $2 where id = $1", [a.w.patient, JSON.stringify([{ id: "e1", validFrom: "2027-01-01", validTo: "2027-12-31" }])]);
+      expect(await a.due()).toMatchObject({ expectedCents: 1000, overpaidCents: 519 });
+      // Beginn nie protokolliert: sicher zu viel ist nur, was über jeder möglichen Zuzahlung liegt
+      const { importData, ...row } = await a.w.due(a.vo);
+      const due = copay.copaymentDue({ ...row, importData }, { birthDate: "1950-03-01", copaymentExemptions: [{ id: "e1", validFrom: "2027-01-01", validTo: "2027-12-31" }] }, row.dates, row.copaymentReceipts);
+      expect(due).toMatchObject({ startUnclear: true, openCents: 0, overpaidCents: 519 });
+      expect(copay.overpaidText(due)).toMatch(/neu quittieren/);
+    });
+
+    it("bis Ende 2026 befreit: bei Beginn 2026 nur der 10-%-Anteil, mehr ist überzahlt; bei Beginn 2027 15 € dazu", async () => {
+      const a = await setup("2026-01-01", "2026-12-31");
+      expect(await a.due()).toMatchObject({ openCents: 2019 });
+      expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 519 });
+      expect(await a.due()).toMatchObject({ expectedCents: 519, openCents: 0, overpaidCents: 0, restIfLater: { cents: 1500, startedOn: "2026-12-15" } });
+      vi.useRealTimers();
+      const b = await setup("2026-01-01", "2026-12-31");
+      expect(await b.receipt("2026-12-15", 1519, true)).toMatchObject({ amountCents: 1519 });
+      expect(await b.due()).toMatchObject({ expectedCents: 519, openCents: 0, overpaidCents: 1000 });
+    });
+
+    it("Befreiung wechselt schon im Dezember: der höchste mögliche Betrag zählt für den Hinweis", async () => {
+      const a = await setup("2026-12-20", "2027-12-31");
+      expect(await a.due()).toMatchObject({ openCents: 0, restIfLater: { cents: 1000 } });
+    });
+  });
+
   it("3: Hinweis auf Nachtragen nur, wenn Nachtragen möglich ist (automatisch abgelaufen, nicht von Hand)", async () => {
     const w = await world();
     const vo = await w.vo();
