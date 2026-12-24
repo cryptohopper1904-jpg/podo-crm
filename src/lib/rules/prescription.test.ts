@@ -18,6 +18,7 @@ import {
   frequencyWarnings,
   frequencyGap,
   frequencyUnclear,
+  unitsAboveMax,
   maxGapDays,
   remedyCostCents,
   startDeadline,
@@ -283,6 +284,12 @@ describe("Paket A: Fristen, Frequenz, Zuzahlung je Tag, Anlage 3", () => {
     expect(levels({ diagnosisGroup: "UI1", icd10: "L60.1", positions: [{ position: "78610", label: "Spange", units: 6 }] })).toEqual({ icd_group: "billing" });
     expect(levels({ positions: [{ position: "78610", label: "Spange", units: 6 }] })).toEqual({ position_group: "billing" });
     expect(levels({ units: 8 })).toEqual({ units_max: "warning" });
+    // Verordnungsart 04 (langfristiger Heilmittelbedarf): Höchstmenge gilt nicht; sonst neutral, ohne „abrechenbar sind höchstens“
+    expect(anlage3Findings({ ...ok, units: 8, prescriptionKind: "04" })).toEqual([]);
+    expect(anlage3Findings({ ...ok, units: 8, prescriptionKind: "03" })[0].message).toMatch(/Höchstmenge je Verordnung für DF ist 6\. Bitte .* klären/);
+    expect(unitsAboveMax({ diagnosisGroup: "DF", prescriptionKind: "03" }, 10)).toEqual({ units: 10, max: 6 });
+    expect(unitsAboveMax({ diagnosisGroup: "DF", prescriptionKind: "03" }, 6)).toBeNull();
+    expect(unitsAboveMax({ diagnosisGroup: "DF", prescriptionKind: "04" }, 10)).toBeNull();
     expect(levels({ doctorSigned: null })).toEqual({});
     expect(blocksStart(anlage3Findings({ ...ok, doctorSigned: false }))).toBe(true);
     expect(blocksBilling(anlage3Findings({ ...ok, practiceIk: "" }))).toBe(true);

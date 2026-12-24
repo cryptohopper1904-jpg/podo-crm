@@ -2,7 +2,7 @@
 
 import { keepValues } from "@/lib/forms";
 import { useActionState, useState } from "react";
-import { Button, FormError, Input } from "@/components/ui";
+import { Button, Checkbox, FormError, Input } from "@/components/ui";
 import { PrivateDocumentsConfirm } from "@/components/private-documents-confirm";
 import type { PrescriptionStatus } from "@/lib/rules/prescription";
 import { DistributionConfirm } from "./distribution-confirm";
@@ -30,6 +30,7 @@ export function StatusControls({ id, patientId, status, unitsUsed, units, openCo
       <input type="hidden" name="patientId" value={patientId} />
       {state?.confirm && state.error ? <PrivateDocumentsConfirm message={state.error} documents={state.confirm} /> : <FormError message={state?.error} />}
       {state?.distribution ? <DistributionConfirm question={state.distribution} /> : null}
+      {state?.unitsMax ? <Checkbox name="confirmUnitsMax" label={`Alle ${state.unitsMax.units} Einheiten abrechnen, obwohl die Höchstmenge ${state.unitsMax.max} ist (wird protokolliert)`} /> : null}
       {status === "billing_ready" && openCorrection ? (
         <p className="text-xs text-muted">Korrekturvermerk offen: geht mit dem nächsten Abrechnungslauf als Neuabrechnung. „Zurück zu „Korrektur nötig““ öffnet die Korrektur wieder – z. B. um sie ohne Neuabrechnung abzuschließen (nur, wenn die Verordnung unverändert ist).</p>
       ) : null}

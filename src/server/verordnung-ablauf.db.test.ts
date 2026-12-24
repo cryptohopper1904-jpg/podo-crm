@@ -161,4 +161,28 @@ type Position = { position?: string; label: string; units: number };
       expect(await presc.createBillingBatch(w.auth, [full], { partner: "manual" })).toMatchObject({ count: 1 });
     });
   });
+
+  describe("Höchstmenge", () => {
+    const days = Array.from({ length: 10 }, (_, i) => -100 + i * 10);
+    const ten = (kind: string) => ({ kind, units: 10, days, issuedAt: addDaysIso(today, -110), status: "completed" });
+
+    it("10 × 78020 bei Verordnungsart 03: bewusste Bestätigung, nicht gekürzt (519,20 €)", async () => {
+      const w = await world();
+      const id = await w.vo(ten("03"));
+      expect(await w.to(id, "billing_ready")).toMatchObject({ error: expect.stringMatching(/Höchstmenge je Verordnung ist 6/), unitsMax: { units: 10, max: 6 } });
+      expect(await w.to(id, "billing_ready", { confirmUnitsMax: true })).toEqual({ ok: true });
+      expect(await w.row(id)).toMatchObject({ remedy_cost_cents: 51920 });
+      expect((await w.lastAudit(id, "prescription.status")).confirmedUnitsMax).toEqual({ units: 10, max: 6 });
+      expect(await presc.createBillingBatch(w.auth, [id], { partner: "manual" })).toMatchObject({ count: 1 });
+    });
+
+    it("Verordnungsart 04: kein Hinweis, keine Rückfrage; später auf 03 geändert → der Abrechnungslauf fragt nach", async () => {
+      const w = await world();
+      const id = await w.vo(ten("04"));
+      expect((await w.listed(id)).findings.map((x) => x.code)).not.toContain("units_max");
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      await w.q("update prescriptions set prescription_kind = '03' where id = $1", [id]);
+      expect(await presc.createBillingBatch(w.auth, [id], { partner: "manual" })).toMatchObject({ error: expect.stringMatching(/Höchstmenge/) });
+    });
+  });
 });

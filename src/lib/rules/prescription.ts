@@ -739,6 +739,8 @@ export function validatePrescription(input: {
   positions: PrescriptionPosition[];
   icd10?: string | null;
   today: string;
+  /** Kennzeichen Verordnungsart, falls schon bestätigt */
+  prescriptionKind?: string | null;
 }): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -748,8 +750,7 @@ export function validatePrescription(input: {
   else if (input.issuedAt > input.today) errors.push("Das Ausstellungsdatum liegt in der Zukunft.");
   if (!Number.isInteger(input.units) || input.units < 1) errors.push("Bitte die verordneten Einheiten angeben.");
   if (group && input.units > group.maxUnitsPerPrescription) {
-    // [Anlage 3] Buchst. f b): nur so viele Einheiten abrechenbar, wie nach HeilM-RL zulässig; Arzt informieren
-    warnings.push(`Mehr als die Höchstmenge je Verordnung (${group.maxUnitsPerPrescription}) für ${group.code} – abrechenbar sind höchstens ${group.maxUnitsPerPrescription}; Ärztin/Arzt informieren.`);
+    if (input.prescriptionKind !== "04") warnings.push(unitsMaxText(group, input.units));
   }
   if (input.positions.length === 0) errors.push("Bitte mindestens eine Heilmittelposition angeben.");
   for (const p of input.positions) {
@@ -803,9 +804,24 @@ export type Anlage3Input = {
   doctorBsnr?: string | null;
   /** Arztstempel + Unterschrift vorhanden (null = nicht erfasst, z. B. eVerordnung/Altbestand) */
   doctorSigned?: boolean | null;
+  /** Kennzeichen Verordnungsart: „04“ (langfristiger Heilmittelbedarf, HeilM-RL § 7 Abs. 6) darf über der Höchstmenge liegen */
+  prescriptionKind?: string | null;
   /** IK der Praxis (Stammdaten) */
   practiceIk?: string | null;
 };
+
+/**
+ * Mehr Einheiten als die Höchstmenge (Verordnungsart 03). Anlage 3 Ziff. 5 Buchst. f b) verweist auf die zulässige Menge nach
+ * HeilM-RL; ob gekürzt oder ärztlich korrigiert wird, klärt die Praxis – PodoHero kürzt nicht (docs/GKV.md, offene Punkte).
+ */
+const unitsMaxText = (group: { code: string; maxUnitsPerPrescription: number }, units: number) =>
+  `Verordnet sind ${units} Einheiten, die Höchstmenge je Verordnung für ${group.code} ist ${group.maxUnitsPerPrescription}. Bitte vor der Behandlung mit der Ärztin/dem Arzt oder der Krankenkasse klären. Bei langfristigem Heilmittelbedarf (Verordnungsart 04) gilt die Höchstmenge nicht.`;
+
+/** Mehr Einheiten erbracht als die Höchstmenge und Verordnungsart 03? Dann vor der Abrechnung bewusst bestätigen lassen. */
+export function unitsAboveMax(vo: { diagnosisGroup: string; prescriptionKind?: string | null }, unitsUsed: number): { units: number; max: number } | null {
+  const max = DIAGNOSIS_GROUPS[vo.diagnosisGroup as DiagnosisGroup]?.maxUnitsPerPrescription;
+  return max && vo.prescriptionKind !== "04" && unitsUsed > max ? { units: unitsUsed, max } : null;
+}
 
 const A3 = "Anlage 3 Podologie (16.06.2025)";
 
@@ -862,8 +878,8 @@ export function anlage3Findings(v: Anlage3Input): Finding[] {
     add("home_visit", "billing", "Hausbesuch ist nur abrechenbar, wenn auf der Verordnung „Hausbesuch: ja“ angekreuzt ist (Änderung nur durch die Ärztin/den Arzt).", `${A3}, Ziff. 5 Buchst. c`);
   }
   // f) Höchstmenge
-  if (group && v.units > group.maxUnitsPerPrescription) {
-    add("units_max", "warning", `Mehr als ${group.maxUnitsPerPrescription} Einheiten verordnet – abrechenbar sind höchstens ${group.maxUnitsPerPrescription}; Ärztin/Arzt informieren.`, `${A3}, Ziff. 5 Buchst. f b); HeilM-RL Heilmittelkatalog`);
+  if (group && v.units > group.maxUnitsPerPrescription && v.prescriptionKind !== "04") {
+    add("units_max", "warning", unitsMaxText(group, v.units), `${A3}, Ziff. 5 Buchst. f b); HeilM-RL Heilmittelkatalog`);
   }
   // i) Frequenz
   if (group?.frequencyBinding && !(v.frequency ?? "").trim()) {

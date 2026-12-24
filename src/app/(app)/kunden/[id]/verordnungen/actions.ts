@@ -18,7 +18,7 @@ import { saveTherapyReport, therapyReportInput } from "@/server/therapy-reports"
 import { markFollowUpRequested, setFollowUpExpected } from "@/server/follow-ups";
 import { addCopaymentExemption, exemptionInput, removeCopaymentExemption } from "@/server/copayment-exemptions";
 
-export type PrescriptionFormState = { error?: string; warning?: string; /** private Belege zur selben Behandlung – Bestätigung nötig */ confirm?: ConfirmDocument[]; /** Leistungen je Behandlungstag nicht eindeutig – bitte eintragen */ distribution?: DistributionQuestion } | undefined;
+export type PrescriptionFormState = { error?: string; warning?: string; /** private Belege zur selben Behandlung – Bestätigung nötig */ confirm?: ConfirmDocument[]; /** Leistungen je Behandlungstag nicht eindeutig – bitte eintragen */ distribution?: DistributionQuestion; /** mehr Einheiten erbracht als die Höchstmenge – bewusst bestätigen */ unitsMax?: { units: number; max: number } } | undefined;
 
 export async function savePrescriptionAction(_: PrescriptionFormState, form: FormData): Promise<PrescriptionFormState> {
   const auth = await requireAuth("medical.write");
@@ -38,6 +38,7 @@ const statusSchema = z.object({
   to: z.enum(PRESCRIPTION_STATUSES),
   interruptionNote: z.string().trim().max(500).optional(),
   emptyDaysOk: z.literal("on").optional(),
+  confirmUnitsMax: z.literal("on").optional(),
 });
 
 /** Felder „dist:JJJJ-MM-TT|Position“ = abgegebene Einheiten (Rückfrage vor „abrechnungsreif“) */
@@ -58,8 +59,8 @@ export async function prescriptionStatusAction(_: PrescriptionFormState, form: F
   if (!parsed.success) return { error: "Ungültige Anfrage." };
   const ack = readPrivateAck(form);
   if ("error" in ack) return { error: ack.error };
-  const res = await changePrescriptionStatus(auth, { ...parsed.data, emptyDaysOk: parsed.data.emptyDaysOk === "on", distribution: readDistribution(form), privateAck: ack.keys });
-  if ("error" in res) return { error: res.error, ...(res.confirm ? { confirm: res.confirm.map(({ key, id, number, label, prescription }) => ({ key, id, number, label, prescription })) } : {}), ...(res.distribution ? { distribution: res.distribution } : {}) };
+  const res = await changePrescriptionStatus(auth, { ...parsed.data, emptyDaysOk: parsed.data.emptyDaysOk === "on", confirmUnitsMax: parsed.data.confirmUnitsMax === "on", distribution: readDistribution(form), privateAck: ack.keys });
+  if ("error" in res) return { error: res.error, ...(res.confirm ? { confirm: res.confirm.map(({ key, id, number, label, prescription }) => ({ key, id, number, label, prescription })) } : {}), ...(res.distribution ? { distribution: res.distribution } : {}), ...(res.unitsMax ? { unitsMax: res.unitsMax } : {}) };
   revalidatePath(`/kunden/${parsed.data.patientId}/verordnungen`);
   revalidatePath("/verordnungen");
   return res.warning ? { warning: res.warning } : undefined;

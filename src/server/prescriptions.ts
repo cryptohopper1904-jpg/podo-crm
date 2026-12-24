@@ -26,6 +26,7 @@ import {
   frequencyDeviation,
   frequencyDeviationText,
   frequencyUnclear,
+  unitsAboveMax,
   hasAnlage3Fields,
   preparePositions,
   priceSnapshot,
@@ -188,6 +189,7 @@ export function findingsFor(vo: PrescriptionRow, practiceIkValue: string | null)
     doctorLanr: vo.doctorLanr,
     doctorBsnr: vo.doctorBsnr,
     doctorSigned: vo.doctorSigned,
+    prescriptionKind: vo.prescriptionKind,
     practiceIk: practiceIkValue,
   });
 }
@@ -484,8 +486,8 @@ export async function savePrescription(
   const prepared = preparePositions(d.positions.map((p) => ({ ...(p.position ? { position: p.position } : {}), label: p.label, units: p.units })));
   if ("error" in prepared) return { error: prepared.error };
   const positions = prepared.positions;
-  // UI1/UI2: Höchstmenge laut Katalog ist abrechenbar, mehr nicht – trotzdem speichern (Warnung), siehe validatePrescription
-  const check = validatePrescription({ issuedAt: d.issuedAt, diagnosisGroup: d.diagnosisGroup, units: d.units, positions, icd10: d.icd10, today });
+  // über der Höchstmenge trotzdem speichern (Hinweis kommt aus findingsFor bzw. validatePrescription)
+  const check = validatePrescription({ issuedAt: d.issuedAt, diagnosisGroup: d.diagnosisGroup, units: d.units, positions, icd10: d.icd10, today, prescriptionKind: "04" /* Höchstmenge meldet findingsFor mit dem echten Kennzeichen */ });
   if (check.errors.length) return { error: check.errors[0] };
 
   const ocr = d.source === "ocr" ? parseImportData(d.importData) : null;
@@ -503,7 +505,7 @@ export async function savePrescription(
       if (!m) return { error: "Das Foto der Verordnung gehört nicht zu diesem Patienten." };
     }
     const [oldRow] = d.id
-      ? await tx.select({ status: prescriptions.status, importData: prescriptions.importData, rulesVersion: prescriptions.rulesVersion, externalRef: prescriptions.externalRef }).from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id), eq(prescriptions.patientId, d.patientId))).for("update")
+      ? await tx.select({ status: prescriptions.status, importData: prescriptions.importData, rulesVersion: prescriptions.rulesVersion, externalRef: prescriptions.externalRef, prescriptionKind: prescriptions.prescriptionKind }).from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id), eq(prescriptions.patientId, d.patientId))).for("update")
       : [];
     // Zuzahlung (Schätzung): Preise aus der bundeseinheitlichen Vergütungsliste (Anlage 2) zum heutigen Datum,
     // Altpositionen ohne Listenpreis aus dem Leistungskatalog (Feld „GKV-Position“). Endgültig: Preis-Snapshot bei
@@ -584,7 +586,7 @@ export async function savePrescription(
       // Herkunftsdaten bleiben, Angabe zum Beginn wird ergänzt bzw. ersetzt
       importData: mergedImportData,
     };
-    const findings = findingsFor({ ...(values as unknown as PrescriptionRow), rulesVersion: RULES_VERSION }, ik);
+    const findings = findingsFor({ ...(values as unknown as PrescriptionRow), rulesVersion: RULES_VERSION, prescriptionKind: oldRow?.prescriptionKind ?? null }, ik);
     for (const f of findings) warnings.push(`${f.level === "warning" ? "Hinweis" : f.level === "start" ? "Fehler (Behandlung darf nicht beginnen)" : "Fehler (vor Abrechnung korrigieren)"}: ${f.message}`);
     if (d.id) {
       const [old] = await tx
@@ -625,10 +627,13 @@ export async function savePrescription(
   return { id: result.id, warnings: result.warnings };
 }
 
+const unitsMaxQuestion = (a: { units: number; max: number }) =>
+  `Es sind ${a.units} Einheiten erbracht, die Höchstmenge je Verordnung ist ${a.max} (Verordnungsart 03). PodoHero kürzt nichts. Bitte klären, ob alle Einheiten abgerechnet werden können, und bewusst bestätigen.`;
+
 export async function changePrescriptionStatus(
   auth: AuthContext,
-  input: { id: string; patientId: string; to: PrescriptionStatus; interruptionNote?: string | null; /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */ privateAck?: string[]; /** bestätigte Leistungen je Behandlungstag, falls nicht eindeutig (position-days.ts) */ distribution?: DistributionLine[] | null; /** Tage ohne Leistung sind Absicht */ emptyDaysOk?: boolean },
-): Promise<{ ok: true; warning?: string } | { error: string; confirm?: PrivateDocument[]; distribution?: DistributionQuestion }> {
+  input: { id: string; patientId: string; to: PrescriptionStatus; interruptionNote?: string | null; /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */ privateAck?: string[]; /** bestätigte Leistungen je Behandlungstag, falls nicht eindeutig (position-days.ts) */ distribution?: DistributionLine[] | null; /** Tage ohne Leistung sind Absicht */ emptyDaysOk?: boolean; /** Einheiten über der Höchstmenge (Verordnungsart 03) bewusst abrechnen */ confirmUnitsMax?: boolean },
+): Promise<{ ok: true; warning?: string } | { error: string; confirm?: PrivateDocument[]; distribution?: DistributionQuestion; unitsMax?: { units: number; max: number } }> {
   assertCan(auth, "medical.write");
   const blocked = gkvGuard(auth.organization, "verordnungen");
   if (blocked) return blocked;
@@ -682,24 +687,29 @@ export async function changePrescriptionStatus(
       if (!snap.complete) return { error: `Noch nicht abrechnungsreif: Preis fehlt. ${snap.notes.filter((n) => n.startsWith("Kein Preis")).join(" ") || "Keine Behandlung erfasst."} Bitte jeder Position eine Positionsnummer aus der Vergütungsliste zuordnen.` };
       // Kennzeichen Verordnungsart (Anlage 3 § 302, 8.1.12) muss bestätigt sein – nie raten (GKV Paket C)
       if (!vo.prescriptionKind) return { error: `Noch nicht abrechnungsreif: ${KIND_MISSING}` };
+      // mehr erbracht als die Höchstmenge (Verordnungsart 03): nicht kürzen, aber bewusst bestätigen lassen
+      const above = unitsAboveMax(vo, used);
+      const unitsMax = above ? { unitsMax: above } : {};
       // Leistungen je Tag nicht eindeutig (Abbruch, 78010 und 78020 …): bestätigen lassen, nichts Unerbrachtes ansetzen
       const question = distributionQuestion({ positions: vo.positions, dates, endedEarly, startedOn, stored: vo.priceSnapshot as PriceSnapshot | null });
       if (question) {
         const problem = input.distribution ? distributionProblem(question, input.distribution, !!input.emptyDaysOk) : DISTRIBUTION_QUESTION;
-        if (problem) return { error: problem, distribution: question };
+        if (problem) return { error: problem, distribution: question, ...unitsMax };
         snap = { ...calculate(input.distribution!), confirmedDistribution: question.days };
         if (!snap.complete) return { error: `Noch nicht abrechnungsreif: ${snap.notes.filter((n) => n.startsWith("Kein Preis")).join(" ")}`, distribution: question };
       }
+      if (above && !input.confirmUnitsMax) return { error: unitsMaxQuestion(above), ...unitsMax, ...(question ? { distribution: question } : {}) };
+      if (above) snap.confirmedUnitsMax = above.units;
       // Privat gegen Kasse: dieselbe Behandlung nicht doppelt abrechnen (Zusatzleistung nach Bestätigung möglich)
       const privateDocs = await privateDocumentsFor(tx, org, [vo.id]);
       // Belege sehen und bestätigen nur Personen mit Zugriff auf Rechnungen (nicht Azubis)
       if (privateDocs.length && !auth.can("invoices.read")) return { error: PRIVATE_DOCUMENTS_NEUTRAL };
       const ask = privateDocs.filter((x) => !input.privateAck?.includes(x.key));
-      if (ask.length) return { error: privateDocumentsQuestion(ask), confirm: ask, ...(question ? { distribution: question } : {}) };
+      if (ask.length) return { error: privateDocumentsQuestion(ask), confirm: ask, ...unitsMax, ...(question ? { distribution: question } : {}) };
       if (privateDocs.length) snap.confirmedPrivateDocuments = privateDocs.map((x) => x.id);
       Object.assign(extra, { priceSnapshot: snap, remedyCostCents: snap.remedyCents, copaymentCents: snap.copaymentCents });
       // bisherigen Snapshot nachvollziehbar halten, wenn neu berechnet wird (billing_ready → completed → billing_ready, S1)
-      auditMeta = { snapshot: { remedyCents: snap.remedyCents, copaymentCents: snap.copaymentCents, computedOn: snap.computedOn }, ...(question ? { confirmedDistribution: snap.lines.map((l) => `${l.date} ${l.position} × ${l.units}`) } : {}), ...(privateDocs.length ? { confirmedPrivateDocuments: privateDocs.map((x) => x.number ?? x.id) } : {}), ...(vo.priceSnapshot ? { previousSnapshot: vo.priceSnapshot } : {}) };
+      auditMeta = { snapshot: { remedyCents: snap.remedyCents, copaymentCents: snap.copaymentCents, computedOn: snap.computedOn }, ...(above ? { confirmedUnitsMax: above } : {}), ...(question ? { confirmedDistribution: snap.lines.map((l) => `${l.date} ${l.position} × ${l.units}`) } : {}), ...(privateDocs.length ? { confirmedPrivateDocuments: privateDocs.map((x) => x.number ?? x.id) } : {}), ...(vo.priceSnapshot ? { previousSnapshot: vo.priceSnapshot } : {}) };
       // 78530 verordnet, aber kein Bericht → wird nicht abgerechnet; Hinweis statt Sperre (Review R2-23)
       if (!reportDate && reportOrdered(vo.positions)) warning = "Therapiebericht fehlt – Position 78530 wird nicht abgerechnet. Bericht erstellen und „abrechnungsreif“ erneut setzen, falls er angefordert war.";
       // Neuabrechnung nach Korrektur: geändertes Zuzahlungs-Soll anzeigen (nicht blockieren) – gegenüber der
@@ -724,7 +734,7 @@ export async function changePrescriptionStatus(
     await tx.update(prescriptions).set({ status: input.to, ...extra }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, vo.id)));
     return { ok: true as const, from: vo.status, warning, meta: reopen ? { reopen: true, note, expiredReason: vo.expiredReason } : auditMeta };
   });
-  if ("error" in result) return { error: result.error ?? "Fehler", ...("confirm" in result && result.confirm ? { confirm: result.confirm } : {}), ...("distribution" in result && result.distribution ? { distribution: result.distribution } : {}) };
+  if ("error" in result) return { error: result.error ?? "Fehler", ...("confirm" in result && result.confirm ? { confirm: result.confirm } : {}), ...("distribution" in result && result.distribution ? { distribution: result.distribution } : {}), ...("unitsMax" in result && result.unitsMax ? { unitsMax: result.unitsMax } : {}) };
   await audit({ organizationId: org, userId: auth.user.id, action: "prescription.status", entity: "prescription", entityId: input.id, meta: { from: result.from, to: input.to, ...result.meta } });
   return result.warning ? { ok: true, warning: result.warning } : { ok: true };
 }
@@ -838,6 +848,12 @@ export async function createBillingBatch(auth: AuthContext, ids: string[], opts:
     const usage = await usageFor(tx, org, rows.map((r) => r.id));
     const open = rows.filter((r) => distributionOpen(r, usage.get(r.id) ?? []));
     if (open.length) return { error: `${open.length === 1 ? "Eine vorzeitig beendete Verordnung hat" : `${open.length} vorzeitig beendete Verordnungen haben`} noch keine bestätigten Leistungen je Behandlungstag – bitte „Abrechnungsreif zurücknehmen“ und erneut auf „Abrechnungsreif“ setzen.` };
+    // Kennzeichen erst nach „abrechnungsreif“ auf 03 geändert oder Bestand vor der Rückfrage → Höchstmenge bestätigen lassen
+    const above = rows.filter((r) => {
+      const over = unitsAboveMax(r, (usage.get(r.id) ?? []).length);
+      return over && (r.priceSnapshot as PriceSnapshot).confirmedUnitsMax !== over.units;
+    });
+    if (above.length) return { error: `${above.length === 1 ? "Bei einer Verordnung" : `Bei ${above.length} Verordnungen`} sind mehr Einheiten erbracht als die Höchstmenge (Verordnungsart 03) – bitte „Abrechnungsreif zurücknehmen“, erneut auf „Abrechnungsreif“ setzen und dort bestätigen.` };
     // private Belege, die seit „abrechnungsreif“ dazugekommen sind (dort bestätigte stehen im Snapshot)
     const known = new Set(rows.flatMap((r) => ((r.priceSnapshot as PriceSnapshot).confirmedPrivateDocuments ?? []).map((id) => privateAckKey(r.id, id))));
     const newDocs = (await privateDocumentsFor(tx, org, rows.map((r) => r.id))).filter((x) => !known.has(x.key));
