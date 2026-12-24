@@ -174,8 +174,9 @@ Das Skript lässt sich gefahrlos mehrfach ausführen; ein zweites Update gleichz
   - Verkäufe von Mehrzweckgutscheinen zählen als Umsatz und lassen sich an lexoffice übertragen, obwohl noch keiner entstanden ist.
   - Gutscheine, deren Verkauf storniert wurde, sind wieder **einlösbar**. Wird ein Verkauf erst im alten Stand storniert, bleibt der Gutschein auch nach dem nächsten Update einlösbar.
   - Neue Gutscheine lassen sich **nicht mehr verkaufen**: Die alte Version legt sie nur an, ohne Beleg und ohne Kassenbuchung; später zählen sie als Altbestand.
+  - Wird eine mit Gutschein bezahlte Rechnung storniert, lässt sich der Gutscheinbetrag **bar auszahlen**, statt auf den Gutschein zurückzugehen. Auch ein verschenkter Gutschein wird so zu Bargeld.
 
-  Deshalb die Praxen informieren. Bis zum nächsten Update gilt: **keinen Gutschein verkaufen oder einlösen, keinen Gutscheinverkauf stornieren, nichts an lexoffice übertragen.** Stornierte Gutscheine vorher auflisten und den Praxen nennen (als Eigentümer-Rolle; leere Liste = nichts zu tun):
+  Deshalb die Praxen informieren. Bis zum nächsten Update gilt: **keinen Gutschein verkaufen oder einlösen, keinen Gutscheinverkauf stornieren, keine mit Gutschein bezahlte Rechnung stornieren oder erstatten, nichts an lexoffice übertragen.** Stornierte Gutscheine vorher auflisten und den Praxen nennen (als Eigentümer-Rolle; leere Liste = nichts zu tun):
   ```bash
   docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec db psql -U podo_owner -d podo -c "SELECT o.name, v.code, v.amount_cents, v.cancelled_at FROM vouchers v JOIN organizations o ON o.id = v.organization_id WHERE v.cancelled_at IS NOT NULL ORDER BY 1, 2;"
   ```

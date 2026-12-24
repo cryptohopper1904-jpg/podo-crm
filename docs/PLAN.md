@@ -187,7 +187,7 @@ Legende: **P1** = MVP für die eigene Praxis · **P2** = Ausbau · **P3** = SaaS
 - Fortbildungsnachweise der Mitarbeiter
 
 ### 4.10 Benutzer und Rechte (P1)
-- Rollen: **Inhaber**, **Podologe/Therapeut**, **Empfang/Verwaltung** (keine medizinischen Inhalte), **Azubi/Praktikant** (nur lesen, Doku mit Gegenzeichnung), **Steuerberater** (nur Finanzen), **Super-Admin (SaaS-Betreiber)**
+- Rollen: **Inhaber**, **Podologe/Therapeut**, **Empfang/Verwaltung** (keine Diagnosen, Befunde, Doku, Fotos, Anamnesen, Risiken und Allergien; Termine, Nachrichten, Rechnungen und Verordnungsfristen bleiben sichtbar), **Azubi/Praktikant** (nur lesen, Doku mit Gegenzeichnung), **Steuerberater** (nur Finanzen), **Super-Admin (SaaS-Betreiber)**
 - Rechte auf Feldebene (z. B. Empfang sieht keine Befunde), Passkeys/2FA Pflicht
 - **Audit-Log** jedes Lesezugriffs auf Gesundheitsdaten, Notfallzugriff mit Protokoll
 

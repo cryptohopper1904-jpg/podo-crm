@@ -9,7 +9,7 @@ Interne Fassung mit Nachweisen im Code. Anlage zum AVV ist die veröffentlichte 
 |---|---|---|
 | Zugangskontrolle | Passwort ≥ 12 Zeichen, Argon2id; Sperre nach 8 Fehlversuchen je Konto und Anschluss bzw. 50 je Konto über alle Anschlüsse (15 Min); Startpasswort einer Einladung muss vor dem ersten Zugriff ersetzt werden; Einladungen einer Praxis nimmt ein bestehendes Konto nur mit bestätigter E-Mail-Adresse an (Einmal-Link, 30 Minuten); 2FA (TOTP) | `src/lib/auth/*`, `src/app/(auth)/actions.ts` |
 | Sitzungen | Zufallstoken (256 Bit), nur Hash in DB, HttpOnly/Secure/SameSite-Cookie, 12 h Laufzeit | `src/lib/auth/session.ts` |
-| Zugriffskontrolle | Rollen (Inhaber, Podologe, Empfang, Azubi, Steuerberatung) mit Rechtematrix; Empfang ohne medizinische Inhalte | `src/lib/auth/permissions.ts` |
+| Zugriffskontrolle | Rollen (Inhaber, Podologe, Empfang, Azubi, Steuerberatung) mit Rechtematrix; Empfang sieht in der Akte keine Diagnosen, Befunde, Behandlungsdokumentation, Fotos, Anamnesen, Risiken und Allergien; sichtbar bleiben Stammdaten und Termine mit Notizen, Nachrichten, Rechnungen mit Leistungen sowie Fristen und Restmengen von Verordnungen | `src/lib/auth/permissions.ts` |
 | Mandantentrennung | App-Filter + PostgreSQL Row-Level-Security (FORCE), App-Rolle ohne Superuser; automatisierter Test | `drizzle/0001_security.sql`, `src/db/security.test.ts` |
 | Verschlüsselung at rest | Fotos/Audio/Dokumente AES-256-GCM vor dem Speichern; Zugangsdaten und 2FA-Secrets AES-256-GCM | `src/lib/storage.ts`, `src/lib/crypto.ts` |
 | Verschlüsselung in transit | HTTPS (Caddy, automatische Zertifikate), HSTS | `deploy/Caddyfile`, `next.config.ts` |
