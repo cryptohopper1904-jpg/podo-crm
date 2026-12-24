@@ -20,7 +20,7 @@ const INCLUDED = [
   "Patientenakte, Kalender, Behandlungsdoku mit Fotos",
   "Rechnungen, Quittungen, Gutscheine, Auswertungen",
   "Verordnungen mit Export im neutralen Format für Ihr Abrechnungszentrum (Format vorab mit dem Zentrum klären; keine feste Partneranbindung)",
-  "Erinnerungen per E-Mail/SMS (Testmodus; Versand über Ihren eigenen Mail- bzw. SMS-Anbieter, dessen Kosten kommen hinzu)",
+  "Erinnerungen per E-Mail (über Ihr eigenes Praxis-Postfach) und SMS (Testmodus; über Ihren eigenen SMS-Anbieter, dessen Kosten kommen hinzu)",
   "Hygiene, Gerätebuch, Pflegeheime",
   "Vollständiger Datenexport jederzeit",
   "Hosting bei Hetzner in Deutschland, tägliche verschlüsselte Datensicherung; zusätzlich Server-Sicherungen beim Hoster in Deutschland",

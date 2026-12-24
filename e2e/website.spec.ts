@@ -95,3 +95,24 @@ test("„Zurück“ auf der Website lädt nicht neu; nach einem Besuch der App s
   await Promise.all([page.waitForEvent("load"), page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })))]);
   expect(await loads()).toBe(before + 1);
 });
+
+test("Bildschirmfotos: geladen wird nur die Fassung zum Theme, hell oder dunkel", async ({ browser }) => {
+  for (const [colorScheme, width] of [["light", 1280], ["dark", 1280], ["light", 390], ["dark", 390]] as const) {
+    const context = await browser.newContext({ colorScheme, viewport: { width, height: 800 } });
+    const page = await context.newPage();
+    const loaded = new Set<string>();
+    page.on("request", (r) => {
+      const name = /screenshots%2F([\w-]+)\.webp/.exec(r.url())?.[1];
+      if (name) loaded.add(name);
+    });
+    for (const path of ["/", "/app", "/wechseln"]) {
+      loaded.clear();
+      await page.goto(path, { waitUntil: "networkidle" });
+      expect(loaded.size, `${path} ${colorScheme}`).toBeGreaterThan(0);
+      expect([...loaded].filter((n) => n.endsWith("-dunkel") !== (colorScheme === "dark")), `${path} ${colorScheme}`).toEqual([]);
+      // Startbild: nur die Ausschnitte zur Breite (Handy oder Desktop), vorab geladen
+      if (path === "/") expect([...loaded].some((n) => n.startsWith("kalender-smartphone")), `${colorScheme} ${width}`).toBe(width < 640);
+    }
+    await context.close();
+  }
+});

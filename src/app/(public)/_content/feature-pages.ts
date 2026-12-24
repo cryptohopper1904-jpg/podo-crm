@@ -175,7 +175,7 @@ export const FEATURE_PAGES: readonly FeaturePage[] = [
       },
     ],
     limits: [
-      "Erinnerungen und Wartelisten-Nachrichten per E-Mail oder SMS laufen im Testmodus. Der Versand geht über Ihren eigenen Anbieter und nur an Personen mit Einwilligung.",
+      "Erinnerungen und Wartelisten-Nachrichten gehen nur an Personen mit Einwilligung: per E-Mail über Ihr eigenes Praxis-Postfach, per SMS über Ihren eigenen Anbieter. SMS laufen noch im Testmodus.",
       "Doctolib: CSV-Import und Kalender-Abo über einen Synchronisationsdienst eines Drittanbieters (Testmodus, nur lesend); es gibt keine Live-Schnittstelle.",
       "Ein KI-Telefonassistent für Terminwünsche ist in Vorbereitung und noch nicht nutzbar.",
     ],
