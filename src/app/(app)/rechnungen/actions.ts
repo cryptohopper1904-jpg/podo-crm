@@ -262,7 +262,7 @@ export async function startTerminalAction(_: TerminalState, form: FormData): Pro
     const r = await startTerminalPayment(auth, id.data, { confirmRef: typeof confirmRef === "string" ? confirmRef : null });
     if (r.status === "confirm") return { confirmRef: r.ref };
     refresh(id.data);
-    if (r.status === "booked") return { success: "Die Kartenzahlung von eben ist schon eingegangen und jetzt gebucht. Es wurde nichts neu gestartet." };
+    if (r.status === "booked") return { success: "Für diese Rechnung ist schon eine Zahlung eingegangen und gebucht. Es wurde nichts neu gestartet. Mit eigener Praxiskasse: bitte dort zusätzlich erfassen." };
     return {
       success: r.mock
         ? "Testmodus: Terminal-Zahlung vorgemerkt. Mit „Testzahlung simulieren“ als bezahlt buchen."

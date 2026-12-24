@@ -1431,6 +1431,8 @@ export const invoices = pgTable(
     sentTo: text("sent_to"),
     paymentLinkUrl: text("payment_link_url"),
     checkoutRef: text("checkout_ref"),
+    /** Starts der Kartenzahlung am Terminal (client_transaction_id bzw. „start-…“ ohne Antwort von SumUp), neuester zuletzt */
+    terminalRefs: text("terminal_refs").array().notNull().default(sql`'{}'::text[]`),
     notes: text("notes"),
     /**
      * Momentaufnahme der Belegangaben beim Ausstellen (Praxis/Briefkopf, Bankverbindung, Steuernummer, Empfänger:in mit

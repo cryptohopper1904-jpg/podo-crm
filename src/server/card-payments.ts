@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { consents, invoices, messages, patients, billingContacts } from "@/db/schema";
 import { IntegrationHttpError } from "@/integrations/errors";
@@ -46,18 +46,20 @@ const webhookUrl = (org: string) => (process.env.PUBLIC_URL ? `${process.env.PUB
 
 const READER = "reader:";
 
-/** Ergebnis eines früheren Terminal-Starts. „unclear“: läuft noch, SumUp nicht erreichbar oder Zahlung nicht buchbar. */
-async function earlierTerminalPayment(org: string, port: PaymentPort, ref: string): Promise<"booked" | "over" | "unclear"> {
+/**
+ * Stand eines früheren Terminal-Starts. „over“: abgeschlossen (nicht bezahlt oder schon gebucht), „unclear“: läuft noch oder
+ * SumUp antwortet nicht, „unbookable“: bezahlt, passt aber nicht zum offenen Betrag (Meldung liegt im Posteingang).
+ */
+async function earlierTerminalPayment(org: string, port: PaymentPort, objectId: string): Promise<"booked" | "over" | "unclear" | "unbookable"> {
   // Testmodus: Der Mock meldet jede Zahlung sofort als bezahlt; gebucht wird dort nur über „Testzahlung simulieren“
   if (port.isMock) return "unclear";
-  const objectId = ref.slice(READER.length);
   try {
     const { status } = await port.getTransaction(objectId, "client_transaction_id");
     if (status === "failed" || status === "cancelled" || status === "refunded") return "over";
     if (status !== "paid") return "unclear";
     // bezahlt, aber die Meldung von SumUp ist noch nicht da: über denselben Weg buchen wie der Webhook
     const booked = await processSumupEvent(org, { provider: "sumup", externalId: `terminal:${objectId}`, type: "solo.transaction.updated", objectId, status, needsFetch: true, raw: null }, { port });
-    return booked === "gebucht" ? "booked" : booked === "bereits gebucht" ? "over" : "unclear";
+    return booked === "gebucht" ? "booked" : booked === "bereits gebucht" ? "over" : booked.startsWith("nicht zugeordnet") ? "unbookable" : "unclear";
   } catch (e) {
     await logSync(org, "sumup", { direction: "in", ok: false, message: `Stand der letzten Terminal-Zahlung: ${describeError(e)}` });
     return "unclear";
@@ -65,9 +67,9 @@ async function earlierTerminalPayment(org: string, port: PaymentPort, ref: strin
 }
 
 /**
- * Betrag an das Solo-Terminal senden. Lief für die Rechnung schon ein Start (Doppelklick, Verbindungsabbruch, zweites Gerät),
- * wird erst bei SumUp nachgesehen: bezahlt → gebucht statt neu gestartet; unklar → Rückfrage. `confirmRef` ist der Start, den
- * die Person am Terminal geprüft hat – ein inzwischen neuerer Start fragt wieder nach.
+ * Betrag an das Solo-Terminal senden. Gab es für die Rechnung schon Starts (Doppelklick, Verbindungsabbruch, zweites Gerät),
+ * wird erst bei SumUp nachgesehen: bezahlt → gebucht statt neu gestartet; der letzte unklar → Rückfrage. `confirmRef` ist der
+ * Start, den die Person am Terminal geprüft hat – ein inzwischen neuerer fragt wieder nach.
  */
 export async function startTerminalPayment(auth: AuthContext, invoiceId: string, opts: { confirmRef?: string | null; port?: PaymentPort } = {}) {
   assertCan(auth, "invoices.write");
@@ -78,19 +80,39 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string,
   const configured = typeof conn?.config?.readerId === "string" ? (conn.config.readerId as string).trim() : "";
   const readerId = configured || (port.isMock ? "mock-reader" : "");
   if (!readerId) throw new InvoiceError("Bitte die Reader-ID des Solo-Terminals unter Einstellungen → Schnittstellen → SumUp hinterlegen.");
-  const before = inv.checkoutRef;
-  if (before?.startsWith(READER)) {
-    const earlier = await earlierTerminalPayment(org, port, before);
+  // vor Migration 0082 stand der letzte Start nur in checkout_ref
+  const legacy = inv.checkoutRef?.startsWith(READER) ? inv.checkoutRef.slice(READER.length) : null;
+  const refs = inv.terminalRefs.length || !legacy ? inv.terminalRefs : [legacy];
+  const last = refs.at(-1);
+  let confirm = false;
+  for (const ref of refs.slice(-5).reverse()) {
+    const earlier = await earlierTerminalPayment(org, port, ref);
     if (earlier === "booked") return { status: "booked" as const, mock: port.isMock };
-    if (earlier === "unclear" && opts.confirmRef !== before) return { status: "confirm" as const, ref: before, mock: port.isMock };
+    if (earlier === "unbookable")
+      throw new InvoiceError("Für diese Rechnung ist bei SumUp schon eine Kartenzahlung eingegangen, die nicht zum offenen Betrag passt. Bitte nicht noch einmal kassieren: Im Posteingang steht, was zu prüfen ist.");
+    // ältere unklare Starts hat die Person bei einem späteren Start schon geprüft
+    if (earlier === "unclear" && ref === last && opts.confirmRef !== ref) confirm = true;
   }
-  // Start VOR dem Aufruf vermerken: Ein gleichzeitiger zweiter Start findet ihn, und nach einem Abbruch wird nachgefragt
-  const setRef = (from: string | null, to: string | null) =>
-    withOrg(org, (tx) =>
-      tx.update(invoices).set({ checkoutRef: to }).where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id), from === null ? isNull(invoices.checkoutRef) : eq(invoices.checkoutRef, from))).returning({ id: invoices.id }),
-    );
-  const claim = `${READER}start-${randomUUID()}`;
-  if (!(await setRef(before, claim)).length) throw new InvoiceError("Für diese Rechnung wurde gerade schon eine Kartenzahlung gestartet. Bitte am Terminal nachsehen und die Seite neu laden.");
+  const row = and(eq(invoices.organizationId, org), eq(invoices.id, inv.id));
+  // Start VOR dem Aufruf vermerken – nur, wenn sich seit dem Laden nichts geändert hat (Zahlung gebucht, storniert, anderer
+  // Start). Sonst ginge der alte Betrag noch einmal ans Terminal.
+  const claim = `start-${randomUUID()}`;
+  const claimed = confirm
+    ? []
+    : await withOrg(org, (tx) =>
+        tx
+          .update(invoices)
+          .set({ terminalRefs: sql`array_append(${invoices.terminalRefs}, ${claim})` })
+          .where(and(row, eq(invoices.status, inv.status), eq(invoices.paidCents, inv.paidCents), sql`cardinality(${invoices.terminalRefs}) = ${inv.terminalRefs.length}`))
+          .returning({ id: invoices.id }),
+      );
+  if (!claimed.length) {
+    const [now] = await withOrg(org, (tx) => tx.select({ paidCents: invoices.paidCents, status: invoices.status }).from(invoices).where(row));
+    if (now?.status !== "cancelled" && (now?.paidCents ?? 0) > inv.paidCents) return { status: "booked" as const, mock: port.isMock };
+    if (confirm) return { status: "confirm" as const, ref: last!, mock: port.isMock };
+    throw new InvoiceError("Die Rechnung hat sich gerade geändert, zum Beispiel durch einen Start an einem anderen Gerät. Bitte am Terminal nachsehen und die Seite neu laden.");
+  }
+  const settle = (set: { terminalRefs: SQL; checkoutRef?: string }) => withOrg(org, (tx) => tx.update(invoices).set(set).where(row));
   let clientTransactionId: string;
   try {
     ({ clientTransactionId } = await port.startTerminalPayment({
@@ -103,7 +125,7 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string,
   } catch (e) {
     // Von SumUp abgelehnt (4xx): am Terminal steht nichts. Sonst (Zeitüberschreitung, 5xx) bleibt der Vermerk → Rückfrage.
     const refused = e instanceof IntegrationHttpError && e.status >= 400 && e.status < 500 && e.status !== 408;
-    if (refused) await setRef(claim, before);
+    if (refused) await settle({ terminalRefs: sql`array_remove(${invoices.terminalRefs}, ${claim})` });
     await logSync(org, "sumup", { direction: "out", ok: false, message: `Terminal: ${describeError(e)}`, entity: "invoice", entityId: inv.id });
     throw new InvoiceError(
       refused
@@ -111,7 +133,11 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string,
         : "Keine Antwort von SumUp. Bitte am Terminal nachsehen, ob der Betrag dort steht, bevor du es noch einmal versuchst.",
     );
   }
-  await setRef(claim, `${READER}${clientTransactionId}`);
+  await settle({
+    terminalRefs: sql`array_replace(${invoices.terminalRefs}, ${claim}, ${clientTransactionId})`,
+    // ein Zahlungslink bleibt vermerkt, damit ihn ein Storno abschalten kann
+    ...(inv.checkoutRef && !legacy ? {} : { checkoutRef: `${READER}${clientTransactionId}` }),
+  });
   await logSync(org, "sumup", { direction: "out", ok: true, message: `Terminal-Zahlung ${money(open)} gestartet${port.isMock ? " (Testmodus)" : ""}`, entity: "invoice", entityId: inv.id });
   await audit({ organizationId: org, userId: auth.user.id, action: "invoice.terminal_start", entity: "invoice", entityId: inv.id, meta: { amountCents: open, mock: port.isMock } });
   return { status: "started" as const, mock: port.isMock, amountCents: open };

@@ -346,7 +346,8 @@ export function SumupPanel({
           <input type="hidden" name="confirmRef" value={terminal.confirmRef} />
           <p>
             Für diese Rechnung wurde schon eine Kartenzahlung gestartet, und ihr Ergebnis steht noch nicht fest. Bitte erst am Terminal nachsehen.
-            Starte nur neu, wenn dort nichts mehr läuft und die Zahlung nicht geklappt hat – sonst wird die Karte doppelt belastet.
+            Hat sie geklappt, bucht PodoHero sie von selbst: kurz warten und die Seite neu laden. Starte nur neu, wenn am Terminal nichts mehr
+            läuft und die Zahlung nicht geklappt hat – sonst wird die Karte doppelt belastet.
           </p>
           <Button type="submit" variant="secondary" disabled={terminalPending}>Nicht bezahlt – neu starten</Button>
         </form>
