@@ -345,7 +345,7 @@ export function SumupPanel({
           <input type="hidden" name="invoiceId" value={invoiceId} />
           <input type="hidden" name="confirmRef" value={terminal.confirmRef} />
           <p>
-            Für diese Rechnung wurde schon eine Kartenzahlung gestartet, und ihr Ergebnis steht noch nicht fest. Bitte erst am Terminal nachsehen.
+            Für diese Rechnung wurde schon eine Kartenzahlung gestartet, und ihr Ergebnis steht noch nicht fest oder sie wurde bei SumUp erstattet. Bitte erst am Terminal nachsehen.
             Hat sie geklappt, nicht neu starten: kurz warten und die Seite neu laden. Ist die Rechnung dann noch offen, im Posteingang und bei
             SumUp nachsehen und die Zahlung von Hand eintragen. Starte nur neu, wenn am Terminal nichts mehr läuft und die Zahlung nicht
             geklappt hat – sonst wird die Karte doppelt belastet.

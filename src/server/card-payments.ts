@@ -55,7 +55,8 @@ async function earlierTerminalPayment(org: string, port: PaymentPort, objectId: 
   if (port.isMock) return "unclear";
   try {
     const { status } = await port.getTransaction(objectId, "client_transaction_id");
-    if (status === "failed" || status === "cancelled" || status === "refunded") return "over";
+    if (status === "failed" || status === "cancelled") return "over";
+    // auch „refunded“ fragt nach: SumUp kann damit eine Teilerstattung meinen, der Rest wäre dann bezahlt
     if (status !== "paid") return "unclear";
     // bezahlt, aber die Meldung von SumUp ist noch nicht da: über denselben Weg buchen wie der Webhook
     const booked = await processSumupEvent(org, { provider: "sumup", externalId: `terminal:${objectId}`, type: "solo.transaction.updated", objectId, status, needsFetch: true, raw: null }, { port });

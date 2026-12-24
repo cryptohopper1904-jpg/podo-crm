@@ -162,7 +162,8 @@ describe.skipIf(!TEST_DB)("Terminal-Zahlung nicht doppelt (DB)", () => {
     expect(w.starts).toHaveLength(1);
     // Zahlung bei SumUp erstattet: der Rest kann wieder per Karte bezahlt werden
     w.set("refunded");
-    expect(await w.start()).toMatchObject({ status: "started", amountCents: 2500 });
+    expect(await w.start()).toMatchObject({ status: "confirm" });
+    expect(await w.start(`ct-${w.inv}-1`)).toMatchObject({ status: "started", amountCents: 2500 });
   });
 
   it("Zahlungslink verdrängt den Start nicht, und der Start den Link nicht", async () => {
