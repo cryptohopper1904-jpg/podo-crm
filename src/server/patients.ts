@@ -1,6 +1,6 @@
 import "server-only";
 import { UUID } from "./patient-route";
-import { and, asc, desc, eq, ilike, isNull, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNull, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import {
@@ -16,8 +16,8 @@ import {
 import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
 import { assertPatientCapacity, PatientLimitError } from "./patient-limit";
-import { patientStatus } from "@/lib/patient-status";
-import { deceasedInfo, isDeceased } from "@/lib/patient-deceased";
+import { INACTIVE_AFTER_DAYS, INACTIVE_AFTER_OVERDUE_DAYS, patientStatus } from "@/lib/patient-status";
+import { DECEASED_KEY, deceasedInfo, isDeceased } from "@/lib/patient-deceased";
 import { sequential } from "@/lib/seq";
 import { queryTokens } from "@/lib/patient-search";
 
@@ -122,8 +122,34 @@ function isoDate(t: string): string | null {
   return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-export async function listPatients(auth: AuthContext, opts: { q?: string; status?: string; limit?: number } = {}) {
+/** Personen je Seite der Patientenliste */
+export const PATIENTS_PER_PAGE = 100;
+
+/**
+ * Statusfilter in SQL – gleiche Regel wie patientStatus() (src/lib/patient-status.ts), damit der Filter die ganze Praxis
+ * erfasst und nicht nur die geladene Seite. „Verstorben“ zeigt nur Verstorbene; die übrigen Filter (z. B. „Überfällig“
+ * für die Rückholung) blenden sie aus. Unbekannter Filter → niemand.
+ */
+function patientStatusFilter(status: string, last: SQL, now: Date): SQL {
+  const deceased = sql`(${patients.extra} -> ${DECEASED_KEY}) is not null`;
+  if (status === "deceased") return deceased;
+  const days = sql`(extract(epoch from (${now.toISOString()}::timestamptz - ${last})) / 86400.0)`;
+  const limit = sql`((coalesce(${patients.visitIntervalWeeks}, 6) + 2) * 7)`;
+  const inactive = sql`${days} > greatest(${INACTIVE_AFTER_DAYS}::int, ${limit} + ${INACTIVE_AFTER_OVERDUE_DAYS}::int)`;
+  const rule =
+    status === "new" ? sql`${last} is null`
+    : status === "inactive" ? sql`${last} is not null and ${inactive}`
+    : status === "overdue" ? sql`${last} is not null and ${days} > ${limit} and not ${inactive}`
+    : status === "active" ? sql`${last} is not null and ${days} <= ${limit}`
+    : sql`false`;
+  return sql`(not (${deceased}) and ${rule})`;
+}
+
+/** Patientenliste: gefiltert, gezählt und seitenweise in der Datenbank (`total` = alle Treffer, nicht nur diese Seite). */
+export async function listPatients(auth: AuthContext, opts: { q?: string; status?: string; page?: number; perPage?: number } = {}) {
   const org = auth.organization.id;
+  const perPage = opts.perPage ?? PATIENTS_PER_PAGE;
+  const now = new Date();
   return withOrg(org, async (tx) => {
     const q = opts.q?.trim();
     const where = [eq(patients.organizationId, org), isNull(patients.archivedAt)];
@@ -135,6 +161,14 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
       .where(and(eq(appointments.organizationId, org), eq(appointments.status, "done")))
       .groupBy(appointments.patientId)
       .as("lv");
+    if (opts.status) where.push(patientStatusFilter(opts.status, sql`${lastVisit.last}`, now));
+    const [c] = opts.status
+      ? await tx.select({ n: count() }).from(patients).leftJoin(lastVisit, eq(lastVisit.patientId, patients.id)).where(and(...where))
+      : await tx.select({ n: count() }).from(patients).where(and(...where));
+    const total = Number(c?.n ?? 0);
+    const pages = Math.max(1, Math.ceil(total / perPage));
+    // Seite hinter dem Ende (z. B. nach dem Archivieren) → letzte Seite
+    const page = Math.min(Math.max(1, Math.trunc(opts.page ?? 1) || 1), pages);
     const open = tx
       .select({
         patientId: invoices.patientId,
@@ -144,36 +178,38 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
       .where(and(eq(invoices.organizationId, org), sql`${invoices.status} in ('issued','partially_paid')`))
       .groupBy(invoices.patientId)
       .as("op");
+    // eindeutige Reihenfolge (id), sonst könnten Namensgleiche beim Blättern doppelt oder gar nicht erscheinen
+    const order = [asc(patients.lastName), asc(patients.firstName), asc(patients.id)];
     // Offene Beträge nur mit Rechnungs-Leserecht – ohne (z. B. Azubi) wird die Summe gar nicht erst abgefragt
     const withMoney = auth.can("invoices.read");
-    const rows = withMoney
+    const found = withMoney
       ? await tx
           .select({ p: patients, last: lastVisit.last, openCents: open.openCents })
           .from(patients)
           .leftJoin(lastVisit, eq(lastVisit.patientId, patients.id))
           .leftJoin(open, eq(open.patientId, patients.id))
           .where(and(...where))
-          .orderBy(asc(patients.lastName), asc(patients.firstName))
-          .limit(opts.limit ?? 300)
+          .orderBy(...order)
+          .limit(perPage)
+          .offset((page - 1) * perPage)
       : await tx
           .select({ p: patients, last: lastVisit.last })
           .from(patients)
           .leftJoin(lastVisit, eq(lastVisit.patientId, patients.id))
           .where(and(...where))
-          .orderBy(asc(patients.lastName), asc(patients.firstName))
-          .limit(opts.limit ?? 300);
-    await audit({ organizationId: org, userId: auth.user.id, action: "patients.list", meta: { q: q ? "[suche]" : null, n: rows.length } });
-    return rows
-      .map((r) => ({
-        ...r.p,
-        lastVisit: r.last ? new Date(r.last) : null,
-        /** null = kein Rechnungs-Leserecht (nicht anzeigen) */
-        openCents: withMoney ? Number(("openCents" in r ? r.openCents : 0) ?? 0) : null,
-        status: patientStatus(r.last ? new Date(r.last) : null, r.p.visitIntervalWeeks),
-        deceased: isDeceased(r.p.extra),
-      }))
-      // Filter „verstorben“ zeigt nur Verstorbene; die übrigen Status-Filter (z. B. „Überfällig“ für Rückholung) blenden sie aus
-      .filter((r) => !opts.status || (opts.status === "deceased" ? r.deceased : !r.deceased && r.status === opts.status));
+          .orderBy(...order)
+          .limit(perPage)
+          .offset((page - 1) * perPage);
+    await audit({ organizationId: org, userId: auth.user.id, action: "patients.list", meta: { q: q ? "[suche]" : null, n: found.length, ...(pages > 1 ? { page } : {}) } });
+    const rows = found.map((r) => ({
+      ...r.p,
+      lastVisit: r.last ? new Date(r.last) : null,
+      /** null = kein Rechnungs-Leserecht (nicht anzeigen) */
+      openCents: withMoney ? Number(("openCents" in r ? r.openCents : 0) ?? 0) : null,
+      status: patientStatus(r.last ? new Date(r.last) : null, r.p.visitIntervalWeeks, now),
+      deceased: isDeceased(r.p.extra),
+    }));
+    return { rows, total, page, pages, perPage };
   });
 }
 

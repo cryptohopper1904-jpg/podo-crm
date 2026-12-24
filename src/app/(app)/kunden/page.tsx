@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight, Phone, Plus, Upload } from "lucide-react";
 import { Badge, Empty, LinkButton, PageHeader, SearchInput, SegmentedControl, Table } from "@/components/ui";
+import { Pager } from "@/components/pager";
 import { RiskBadges } from "@/components/risk-badges";
 import { requireAuth } from "@/lib/auth/session";
 import { ageYears, dateDe, money } from "@/lib/format";
@@ -28,10 +29,10 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
   // in Links steht der Suchtext nur verschlüsselt (Namen nie in Adresse/Protokollen)
   const s = q ? sealSearch(auth, q) : "";
   const status = typeof sp.status === "string" ? sp.status : "";
-  const rows = await listPatients(auth, { q, status });
+  const { rows, total, page, pages, perPage } = await listPatients(auth, { q, status, page: Number(sp.seite) || 1 });
   // Offene Beträge nur mit Rechnungs-Leserecht (listPatients lädt sie sonst gar nicht)
   const showMoney = auth.can("invoices.read");
-  const from = returnPath("/kunden", { s, status }); // Akte → „Zurück“ landet wieder auf dieser gefilterten Liste
+  const from = returnPath("/kunden", { s, status, seite: page > 1 ? String(page) : "" }); // Akte → „Zurück“ landet wieder auf dieser gefilterten Liste
   // Kostenlos-Tarif: „x von 20 Patient:innen“
   const quota = await withOrg(auth.organization.id, (tx) => patientQuota(tx, auth.organization.id));
   const filters: { key: string; label: string }[] = [
@@ -46,7 +47,7 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
     <div className="max-w-7xl">
       <PageHeader
         title="Patienten"
-        subtitle={`${rows.length} ${rows.length === 1 ? "Eintrag" : "Einträge"}`}
+        subtitle={`${total} ${total === 1 ? "Eintrag" : "Einträge"}`}
         actions={
           <>
             {auth.can("import.run") ? (
@@ -177,6 +178,7 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
               </tbody>
             </Table>
           </div>
+          <Pager label="Patientenliste" page={page} pages={pages} perPage={perPage} total={total} href={(n) => ({ pathname: "/kunden", query: { ...(s ? { s } : {}), ...(status ? { status } : {}), ...(n > 1 ? { seite: String(n) } : {}) } })} />
         </>
       )}
     </div>
