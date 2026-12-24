@@ -680,7 +680,7 @@ function MonthGrid({ day, today, rows, board, state, canWrite, calHref, options,
                         href={`/kalender/termin/${r.a.id}`}
                         draggable={false}
                         {...mv.attrs}
-                        className={`pointer-events-auto truncate rounded border-l-[3px] border-transparent px-1 text-xs leading-5 hover:brightness-95 ${
+                        className={`pointer-events-auto truncate rounded border-l-[3px] border-transparent px-1 text-xs leading-6 hover:brightness-95 ${
                           r.a.status === "cancelled" ? "bg-surface-2 text-muted line-through" : r.a.status === "no_show" ? "bg-accent-soft text-accent-soft-text" : plain ? "bg-primary-soft text-primary-soft-text" : ""
                         } ${r.a.status === "done" ? "[border-left-style:dashed]" : ""} ${mv.movable ? "cursor-grab touch-manipulation select-none [-webkit-touch-callout:none]" : ""}`}
                         style={{ ...(c ? { borderLeftColor: colorVar(c) } : {}), ...(plain ? {} : { background: colorVar(c!, "soft"), color: colorVar(c!, "text") }) }}
@@ -696,7 +696,7 @@ function MonthGrid({ day, today, rows, board, state, canWrite, calHref, options,
                     );
                   })}
                   {list.length > 3 ? (
-                    <Link href={calHref({ ansicht: "tag", datum: iso })} className="pointer-events-auto text-xs font-semibold text-primary hover:underline">
+                    <Link href={calHref({ ansicht: "tag", datum: iso })} className="pointer-events-auto text-xs leading-6 font-semibold text-primary hover:underline">
                       +{list.length - 3} weitere
                     </Link>
                   ) : null}
