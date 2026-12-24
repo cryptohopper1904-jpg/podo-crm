@@ -42,6 +42,7 @@ import {
   type KasseMovement,
   type KassePayment,
   type MovementKind,
+  openBusinessDays,
   praxiskasseBonNr,
   REGISTER_METHODS,
   usesExternalRegister,
@@ -250,16 +251,24 @@ export async function kasseOverview(auth: AuthContext) {
     const open = await loadItems(tx, org, { openUntil: now });
     const recent = await tx.select().from(cashClosings).where(eq(cashClosings.organizationId, org)).orderBy(desc(cashClosings.number)).limit(30);
     const openingCents = last ? last.countedCashCents : 0;
-    const calc = computeClosing({
-      zNumber: (last?.number ?? 0) + 1,
-      firstBonNr: (last?.lastBonNr ?? 0) + 1,
-      closedAt: now,
-      openingCents,
-      openingIsNew: !last,
-      denominations: {},
-      payments: open.payments,
-      movements: open.movements,
-    });
+    const closing = (items: typeof open, closedAt: Date) =>
+      computeClosing({
+        zNumber: (last?.number ?? 0) + 1,
+        firstBonNr: (last?.lastBonNr ?? 0) + 1,
+        closedAt,
+        openingCents,
+        openingIsNew: !last,
+        denominations: {},
+        payments: items.payments,
+        movements: items.movements,
+      });
+    const calc = closing(open, now);
+    // Vorschlag für den Abschluss: der älteste offene Tag (jeder Tag bekommt seinen eigenen Z-Bon, auch über den Jahreswechsel)
+    const openDays = openBusinessDays([...open.payments.map((p) => p.paidAt), ...open.movements.map((m) => m.occurredAt)], last?.businessDate ?? null, today);
+    const suggestedDay = openDays[0] ?? today;
+    const until = dayEnd(suggestedDay);
+    const due = { payments: open.payments.filter((p) => p.paidAt < until), movements: open.movements.filter((m) => m.occurredAt < until) };
+    const dueCalc = closing(due, now);
     const [orgRow] = await tx.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, org));
     // frühester Kassenvermerk (eigene Praxiskasse) – auch nach dem Zurückschalten abrufbar (Buchhaltung 5)
     const [firstExt] = await tx
@@ -278,6 +287,10 @@ export async function kasseOverview(auth: AuthContext) {
       openingCents,
       open,
       calc,
+      /** Tage mit offenen Vorgängen, ältester zuerst */
+      openDays,
+      /** Vorbelegung des Tagesabschlusses: ältester offener Tag mit seinem Soll (ohne Anfangsbestand) */
+      suggested: { day: suggestedDay, cents: dueCalc.cashPaymentsCents + dueCalc.movementsCents, entries: due.payments.length + due.movements.length },
       recent,
       tseMode: fiscalIsTestMode() ? ("none" as const) : ("fiskaly" as const),
     };

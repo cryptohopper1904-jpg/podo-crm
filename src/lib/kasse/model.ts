@@ -7,7 +7,8 @@
  */
 import { createHash } from "node:crypto";
 import { allocateByVat } from "@/integrations/tse/types";
-import { vatPortion } from "@/lib/invoice-math";
+import { berlinDateIso } from "@/lib/format";
+import { addDaysIso, vatPortion } from "@/lib/invoice-math";
 import { canonical } from "@/lib/records";
 import { countedTotal, isRegisterMethod, type KasseMethod, MOVEMENT_LABEL, type MovementKind, PRAXISKASSE_BON_RE } from "./labels";
 
@@ -428,4 +429,17 @@ export function externalRegisterNote(externalRef: string | null | undefined): st
   if (externalRef?.toLowerCase().startsWith("sumup:")) return "Über SumUp eingegangen – in der Praxiskasse zu erfassen.";
   const nr = praxiskasseBonNr(externalRef);
   return `Zahlung in der Praxiskasse erfasst${nr ? ` (Bon-Nr. ${nr})` : ""}. Den Kassenbeleg gibt die Praxiskasse aus.`;
+}
+
+/**
+ * Buchungstage (Europe/Berlin) mit offenen Kassenvorgängen, ältester zuerst. Vorgänge nach dem Abschluss desselben Tages
+ * gehören in den nächsten Abschluss, frühestens zum Folgetag. Tage nach `today` entfallen (heute schon abgeschlossen).
+ */
+export function openBusinessDays(at: Date[], lastBusinessDate: string | null, today: string): string[] {
+  const min = lastBusinessDate ? addDaysIso(lastBusinessDate, 1) : null;
+  const days = at.map((d) => {
+    const day = berlinDateIso(new Date(d));
+    return min && day < min ? min : day;
+  });
+  return [...new Set(days)].filter((d) => d <= today).sort();
 }
