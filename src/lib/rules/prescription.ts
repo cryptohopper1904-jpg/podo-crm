@@ -283,28 +283,70 @@ export function interruptionDeadline(lastTreatment: string): string {
   return addDaysIso(lastTreatment, INTERRUPTION_WEEKS * 7);
 }
 
+const NUMBER_WORDS: Record<string, string> = { ein: "1", eine: "1", einen: "1", einem: "1", einer: "1", zwei: "2", drei: "3", vier: "4", fünf: "5", sechs: "6", sieben: "7", acht: "8", neun: "9", zehn: "10", zwölf: "12", zweite: "2.", dritte: "3.", vierte: "4.", sechste: "6." };
+/** Tage je Zeiteinheit (Monat: 28 bis 31 Tage) */
+const UNIT_DAYS: Record<string, [number, number]> = { tag: [1, 1], woche: [7, 7], monat: [28, 31] };
+
+/** Schreibweisen vereinheitlichen: „Sechs-wöchentlich“ → „6-wöchentlich“, „zweimal pro Woche“ → „2x pro woche“ */
+function normalizeFrequency(frequency: string): string {
+  return frequency
+    .toLowerCase()
+    .replace(/[‐-―]/g, "-")
+    .replace(/[×*]/g, "x")
+    .replace(/\s+/g, " ")
+    .replace(/(ein|zwei|drei|vier)mal/g, (_, w: string) => `${NUMBER_WORDS[w]}x`)
+    .replace(/[a-zäöüß]+/g, (w) => NUMBER_WORDS[w] ?? w)
+    .replace(/(\d) ?mal\b/g, "$1x")
+    .replace(/(\d) x/g, "$1x")
+    .replace(/x(?=[a-zäöü\d])/g, "x ")
+    .replace(/(\d) ?(?:-|bis) ?(?=\d)/g, "$1-")
+    .replace(/\bwo(?:ch)?\b\.?/g, "wochen")
+    .replace(/\.$/, "")
+    .trim();
+}
+
 /**
- * Abstände laut Frequenzangabe in Tagen: { min, max }. Versteht „1x wöchentlich“, „2x/Woche“, „1-2x pro Woche“,
- * „1x alle 4-6 Wochen“, „alle 3 Wochen“, „14-tägig“. null = nicht verstanden bzw. „nach Bedarf“ (keine Prüfung).
+ * Abstände laut Frequenzangabe in Tagen: { min, max }. Versteht nur vollständig erkannte Angaben, z. B. „1x wöchentlich“,
+ * „2x/Woche“, „1-2x pro Woche“, „1x alle 4-6 Wochen“, „4-6 Wochen“, „6-wöchentlich“, „alle vier Wochen“, „14-tägig“,
+ * „1x monatlich“. null = „nach Bedarf“ (keine Prüfung) oder nicht verstanden (dann meldet frequencyUnclear).
  */
 export function frequencyGap(frequency: string | null | undefined): { min: number; max: number } | null {
   if (!frequency) return null;
-  const f = frequency.toLowerCase().replace(/\s+/g, " ").trim();
-  if (/bedarf/.test(f)) return null;
-  const range = f.match(/alle (\d+)\s*(?:-|–|bis)\s*(\d+) woche/);
-  if (range) return { min: Number(range[1]) * 7, max: Number(range[2]) * 7 };
-  const every = f.match(/alle (\d+) woche/);
-  if (every) return { min: Number(every[1]) * 7, max: Number(every[1]) * 7 };
-  const tage = f.match(/(\d+)-?tägig/) ?? f.match(/alle (\d+) tage/);
-  if (tage) return { min: Number(tage[1]), max: Number(tage[1]) };
-  const perWeek = f.match(/(\d+)(?:\s*(?:-|–|bis)\s*(\d+))?\s*x?\s*(?:\/|pro |je |in der )?\s*woche/);
-  if (perWeek) {
-    const lo = Number(perWeek[1]);
-    const hi = perWeek[2] ? Number(perWeek[2]) : lo;
-    return lo > 0 && hi > 0 ? { min: Math.floor(7 / hi), max: Math.ceil(7 / lo) } : null;
+  const f = normalizeFrequency(frequency);
+  const range = (lo: string, hi: string | undefined) => [Number(lo), Number(hi ?? lo)].sort((a, b) => a - b);
+  /** alle lo–hi Einheiten, darin `times` Behandlungen */
+  const every = (lo: string, hi: string | undefined, unit: string, times = 1) => {
+    const [a, b] = range(lo, hi);
+    const [dMin, dMax] = UNIT_DAYS[unit];
+    return a > 0 && times > 0 ? { min: Math.floor((a * dMin) / times), max: Math.ceil((b * dMax) / times) } : null;
+  };
+  // „alle 4-6 Wochen“, „1x in 4 Wochen“, „4-6 Wochen“, „jede 2. Woche“
+  let m = f.match(/^(?:(\d+)x )?(?:(?:alle|in|innerhalb von) )?(\d+)(?:-(\d+))? ?(tag|woche|monat)(?:e|n|en)?$/);
+  if (m) return every(m[2], m[3], m[4], Number(m[1] ?? 1));
+  m = f.match(/^(?:1x )?jede[nrs]? (\d+)\. ?(tag|woche|monat)$/);
+  if (m) return every(m[1], undefined, m[2]);
+  // „6-wöchentlich“, „4-6 wöchentlich“, „14-tägig“; „2 wöchentlich“ ohne Bindestrich ist mehrdeutig (2x je Woche?)
+  m = f.match(/^(?:1x )?(?:alle )?(\d+)(?:-(\d+))?([- ]?)(wöchentlich|wöchig|tägig|tägl|monatlich)$/);
+  if (m) {
+    const unit = m[4].startsWith("w") ? "woche" : m[4].startsWith("t") ? "tag" : "monat";
+    if (m[3] === " " && unit !== "tag" && Number(m[1]) <= 3) return null;
+    return every(m[1], m[2], unit);
   }
-  if (/wöchentlich/.test(f)) return { min: 7, max: 7 };
+  // „2x/Woche“, „1-2x pro Woche“, „1x wöchentlich“, „1x im Monat“, „wöchentlich“, „jede Woche“
+  m = f.match(/^(?:(\d+)(?:-(\d+))?(?:x|(?= ?(?:\/|pro|je))))? ?(?:(?:\/|pro|je|in der|im|die|jede|jeden) ?)?(woche|monat|wöchentlich|monatlich)$/);
+  if (m) {
+    const [lo, hi] = range(m[1] ?? "1", m[2] ?? m[1]);
+    const [dMin, dMax] = UNIT_DAYS[m[3].startsWith("w") ? "woche" : "monat"];
+    return lo > 0 ? { min: Math.floor(dMin / hi), max: Math.ceil(dMax / lo) } : null;
+  }
   return null;
+}
+
+/** Hinweis, wenn PodoHero eine Frequenzangabe nicht versteht: dann wird nicht gerechnet, die Praxis prüft selbst. */
+export function frequencyUnclear(frequency: string | null | undefined): string | null {
+  const f = (frequency ?? "").trim();
+  if (!f || /^(?:(?:nach|bei) )?bedarf\.?$/i.test(f) || frequencyGap(f)) return null;
+  return `Frequenz „${f}“ nicht erkannt – die Abstände der Behandlungen bitte selbst prüfen (verständlich ist z. B. „1x alle 4-6 Wochen“).`;
 }
 
 /** Größter zulässiger Abstand laut Frequenzangabe (in Tagen) – null, wenn nicht verstanden */
@@ -814,6 +856,8 @@ export function anlage3Findings(v: Anlage3Input): Finding[] {
   if (group?.frequencyBinding && !(v.frequency ?? "").trim()) {
     add("frequency_missing", "warning", `Keine Frequenz angegeben – es gilt die Katalog-Frequenz (${group.defaultFrequency}).`, `${A3}, Ziff. 5 Buchst. i b)`);
   }
+  const unclear = group?.frequencyBinding ? frequencyUnclear(v.frequency) : null;
+  if (unclear) add("frequency_unclear", "warning", unclear, "Vertrag § 7 Abs. 6");
   // l) Leitsymptomatik (UI: Korrekturen nicht erforderlich)
   if (!ui && !v.leitsymptomatik && !(v.leitsymptomatikText ?? "").trim()) {
     add("leitsymptomatik_missing", "warning", "Leitsymptomatik fehlt – im Einvernehmen mit der Ärztin/dem Arzt nachtragen (ohne neue Unterschrift).", `${A3}, Ziff. 5 Buchst. l`);
@@ -968,6 +1012,8 @@ export function planningWarnings(input: {
         : `Nur noch ${remaining} von ${input.units} Einheiten frei (${used} erbracht, ${planned} geplant) – ${input.newDates.length} Termine geplant.`,
     );
   }
+  const unclear = DIAGNOSIS_GROUPS[input.group as DiagnosisGroup]?.frequencyBinding ? frequencyUnclear(input.frequency) : null;
+  if (unclear && input.treatmentDates.length + planned + input.newDates.length > 1) out.push(unclear);
   const startBy = input.startBy ?? startDeadline(input.issuedAt, input.urgent);
   const all = [...input.treatmentDates, ...input.plannedDates].sort();
   const firstNew = [...input.newDates].sort()[0];
