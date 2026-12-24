@@ -167,9 +167,18 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(rb).toMatchObject({ open: true, distanceM: 0 });
     // ohne km kein Wegegeld-Vorschlag über 0 km
     expect((await trips.travelSuggestions(auth(org), b.patientId))?.suggestions).toEqual([]);
+    // unplausible Kilometerstände: Rückfrage statt stiller offener Fahrt
+    for (const odometerEnd of [100, 2101]) await expect(trips.addTripCorrection(auth(org), { tripId: rb.id, kind: "arrival", odometerEnd })).rejects.toThrow(/Kilometerstand prüfen/);
+    expect((await trips.getTrip(auth(org), rb.id))?.trip.arrivedAt).toBeNull();
     // Kilometerstände reichen: daraus ergibt sich die Strecke
     await trips.addTripCorrection(auth(org), { tripId: rb.id, kind: "arrival", odometerEnd: 107 });
     expect((await trips.getTrip(auth(org), rb.id))?.trip).toMatchObject({ distanceM: 7000, distanceSource: "manual" });
+
+    // Ziel ohne Koordinaten: Der Standort würde nichts bringen – nicht abfragen, Fahrt trotzdem erfassen
+    const c = await mk({ street: "Neu 4", zip: "14467", city: "Potsdam" }, 3);
+    expect(await trips.departureOptions(auth(org), c.id)).toMatchObject({ destinationKnown: false });
+    expect(await trips.departureOptions(auth(org), a.id)).toMatchObject({ destinationKnown: true });
+    expect(await trips.startTrip(auth(org), { kind: "here", appointmentId: c.id })).toMatchObject({ open: true });
 
     const tour = await trips.dayTour(auth(org), { date: berlinDateIso(a.start) });
     expect(tour.notes.join(" ")).toMatch(/Strecke wird nicht berechnet/);

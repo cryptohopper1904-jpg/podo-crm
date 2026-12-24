@@ -356,7 +356,10 @@ export async function departureOptions(auth: AuthContext, appointmentId: string)
   const org = auth.organization.id;
   const [locations, prev, existing, settings] = await Promise.all([listStartLocations(org), previousCustomer(auth, r.a), tripForAppointment(auth, appointmentId), loadTripSettings(org)]);
   await audit({ organizationId: org, userId: auth.user.id, action: "trips.departure.view", entity: "appointment", entityId: appointmentId });
+  const destAddress = addressLine(r.p);
   return {
+    /** Koordinaten des Ziels bekannt? Sonst lässt sich keine Strecke berechnen – der Standort wird dann nicht abgefragt */
+    destinationKnown: !!destAddress && (await geocodeAddress(org, destAddress)) !== null,
     appointment: { id: r.a.id, startsAt: r.a.startsAt, endsAt: r.a.endsAt, status: r.a.status, homeVisit: r.a.homeVisit || r.p.homeVisit },
     patient: { id: r.p.id, number: r.p.number, name: [r.p.firstName, r.p.lastName].filter(Boolean).join(" "), address: addressLine(r.p) },
     label: tripTargetLabel(r.p.number),
@@ -368,7 +371,7 @@ export async function departureOptions(auth: AuthContext, appointmentId: string)
 }
 
 export const startTripInput = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("here"), lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180) }),
+  z.object({ kind: z.literal("here"), lat: z.coerce.number().min(-90).max(90).optional(), lon: z.coerce.number().min(-180).max(180).optional() }),
   z.object({ kind: z.literal("location"), locationId: z.uuid() }),
   z.object({ kind: z.literal("last") }),
 ]);
@@ -394,9 +397,12 @@ export async function startTrip(auth: AuthContext, input: StartTripInput) {
   let fromLabel: string;
   let cacheable = true;
   if (input.kind === "here") {
-    const p = roundPoint({ lat: input.lat, lon: input.lon }, 3);
-    if (!isValidPoint(p)) throw new TripError("Standort ungültig.");
-    from = p;
+    // ohne Standort: Das Formular fragt ihn nicht ab, wenn das Ziel keine Koordinaten hat (departureOptions)
+    if (input.lat !== undefined && input.lon !== undefined) {
+      const p = roundPoint({ lat: input.lat, lon: input.lon }, 3);
+      if (!isValidPoint(p)) throw new TripError("Standort ungültig.");
+      from = p;
+    }
     fromLabel = "Aktueller Standort";
     cacheable = false;
   } else if (input.kind === "location") {
@@ -512,8 +518,10 @@ export async function addTripCorrection(auth: AuthContext, input: z.infer<typeof
   if (odoStart !== null && input.odometerEnd !== null && input.odometerEnd !== undefined && input.odometerEnd < odoStart) throw new TripError("Kilometerstand Ende liegt unter dem Beginn.");
   // Fahrt ohne berechnete Strecke: Aus beiden Kilometerständen ergeben sich die km
   const odoEnd = input.odometerEnd ?? current.trip.odometerEnd;
-  const odoKm = isDistanceOpen(current.trip) && input.kind !== "void" && odoStart !== null && odoEnd !== null && odoEnd > odoStart ? odoEnd - odoStart : null;
-  const km = input.km ?? (odoKm !== null && odoKm <= 2000 ? odoKm : null);
+  const odoGiven = input.odometerStart != null || input.odometerEnd != null;
+  const odoKm = odoGiven && isDistanceOpen(current.trip) && input.kind !== "void" && odoStart !== null && odoEnd !== null ? odoEnd - odoStart : null;
+  if (input.km == null && odoKm !== null && (odoKm <= 0 || odoKm > 2000)) throw new TripError(`Bitte den Kilometerstand prüfen: Er ergibt ${odoKm.toLocaleString("de-DE")} km. Oder die gefahrenen km eintragen.`);
+  const km = input.km ?? odoKm;
   const [row] = await withOrg(org, (tx) =>
     tx
       .insert(tripCorrections)

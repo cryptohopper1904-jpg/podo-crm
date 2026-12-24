@@ -23,7 +23,7 @@ export default async function DeparturePage(props: PageProps<"/touren/losfahren"
   const trip = existing && !existing.voided ? existing : null;
 
   const options = [
-    { value: "here", label: "Aktueller Standort", sub: "Standort wird nur jetzt einmal abgefragt", icon: "here" as const },
+    { value: "here", label: "Aktueller Standort", sub: data.destinationKnown ? "Standort wird nur jetzt einmal abgefragt" : "ohne Standortabfrage – km bei der Ankunft eintragen", icon: "here" as const },
     ...data.locations.map((l) => ({ value: `loc:${l.id}`, label: l.name, sub: l.geocoded ? (l.isDefault ? "Standard-Startort" : undefined) : "ohne berechnete Strecke – km bei der Ankunft eintragen", icon: "loc" as const })),
     ...(data.previous ? [{ value: "last", label: `Vom letzten Patienten (${data.previous.label})`, sub: `Termin ${timeDe(data.previous.startsAt)}`, icon: "last" as const, disabled: !data.previous.hasAddress }] : []),
   ];
@@ -75,7 +75,7 @@ export default async function DeparturePage(props: PageProps<"/touren/losfahren"
         <Empty title="Termin abgesagt" />
       ) : (
         <Card>
-          <DepartureForm appointmentId={a.id} options={options} initial={initial} />
+          <DepartureForm appointmentId={a.id} options={options} initial={initial} locate={data.destinationKnown} />
         </Card>
       )}
     </div>
