@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 const run = promisify(execFile);
 const CHILD = path.join(__dirname, "aufblaehung.child.ts");
 
-async function parse(name: string): Promise<{ ms: number; bytes: number; patients: number | null; rejected: string | null; warnings: string[] }> {
+async function parse(name: string): Promise<{ ms: number; bytes: number; patients: number | null; rejected: string | null; direct?: string; warnings: string[] }> {
   const { stdout } = await run(process.execPath, ["--max-old-space-size=1024", "--conditions=react-server", "--import", "tsx", CHILD, name], { timeout: 60_000, killSignal: "SIGKILL" });
   return JSON.parse(stdout.trim().split("\n").at(-1)!);
 }
@@ -20,6 +20,13 @@ describe("Excel-Import: aufgeblähte Dateien", () => {
     ["normal", 1],
     ["mergeCells", 1],
     ["mergeCells-viele", 1],
+    ["mergeCells-gefuellt", 0],
+    ["mergeCells-kleine", 50_001],
+    ["spalte-xfd", 0],
+    ["viele-zeilen", 0],
+    ["viele-zellen", 0],
+    ["leere-zellen", 0],
+    ["viele-texte", 0],
     ["definedNames", 1],
     ["cols", 1],
     ["dimension", 1],
@@ -40,5 +47,17 @@ describe("Excel-Import: aufgeblähte Dateien", () => {
     if (!patients) expect(r.warnings[0]).toMatch(/^Datei konnte nicht gelesen werden/);
     // gesund unter 0,5 s; großzügig, weil Rechner ausgelastet sein können (vorher: Minuten bzw. Absturz)
     expect(r.ms).toBeLessThan(10_000);
+  }, 70_000);
+
+  it.each(["zip-punktdatei", "zip-anzahl"])("%s: abgelehnt, bevor 300 MB entpackt werden", async (name) => {
+    const r = await parse(name);
+    expect(r.rejected).toMatch(/^Excel-Datei abgelehnt/);
+    expect(r.direct).toMatch(/^Datei konnte nicht gelesen werden/);
+    expect(r.ms).toBeLessThan(2_000);
+  }, 70_000);
+
+  it("Praxisdatei mit 20.000 Zeilen läuft weiter", async () => {
+    const r = await parse("praxis-20000");
+    expect(r).toMatchObject({ rejected: null, patients: 20_001 });
   }, 70_000);
 });

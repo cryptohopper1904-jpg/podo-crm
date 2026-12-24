@@ -7,7 +7,7 @@ import { writeDoctolibPatientsCsv } from "@/integrations/doctolib/csv";
 import { parseWorkbook } from "../excel/parse";
 import { buildWorkbook } from "../excel/excel-import.test";
 import { collectFiles, RUN_LIMITS } from "./collect";
-import { analyzeFile, XLSX_LIMITS } from "./detect";
+import { analyzeFile } from "./detect";
 import { CONSENT_HINT, dataCopyHint, DSGVO_HINT, EXCEL_PAYMENTS_HINT, RETENTION_HINT, REUPLOAD_HINT, SOURCE_HELP } from "./help";
 import { buildPlan, type ExistingPatient, type ExistingSnapshot } from "./plan";
 import { tinanaUpload } from "./plan.test";
@@ -15,7 +15,7 @@ import { toPreview } from "./preview-safety";
 import { exclusive, ImportBusyError, ServerBusyError } from "./run";
 import { normName, parseTinanaAppointments, parseTinanaPatients, SOURCE_ID_RE } from "./tinana";
 import type { DetectedFile } from "./types";
-import { buildZip } from "./zip";
+import { buildZip, XLSX_LIMITS } from "./zip";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const NOW = new Date("2026-01-13T08:00:00Z");

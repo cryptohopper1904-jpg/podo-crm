@@ -43,6 +43,17 @@ export const DEFAULT_ZIP_LIMITS: ZipLimits = {
   maxInnerZips: 50,
 };
 
+/** Grenzen für den Inhalt einer XLSX-Datei (ist intern ein ZIP) – vor dem Parsen geprüft (AppSec B2). */
+export const XLSX_LIMITS: Partial<ZipLimits> = {
+  maxEntries: 2000,
+  // entpackt höchstens 25 MB (AppSec Runde 2 A-H8) – ein echter Rechnungsmanager liegt weit darunter
+  maxEntryBytes: 25 * 1024 * 1024,
+  maxTotalBytes: 25 * 1024 * 1024,
+  // Tabellen-XML packt sehr gut; deutlich großzügiger als bei Exporten, die Größen-Grenzen bleiben hart
+  maxRatio: 1000,
+  maxDepth: 0,
+};
+
 export class ZipError extends Error {
   constructor(message: string) {
     super(message);
@@ -99,9 +110,10 @@ function findEocd(b: Uint8Array): number {
   return -1;
 }
 
-/** Ordner, Mac-Ressourcen und versteckte Dateien sind kein Inhalt. */
-function ignored(path: string): boolean {
+/** Ordner, Mac-Ressourcen und versteckte Dateien sind kein Inhalt (`hidden`: versteckte Dateien mitnehmen, siehe unzip). */
+function ignored(path: string, hidden: boolean): boolean {
   if (path.endsWith("/")) return true;
+  if (hidden) return false;
   const segs = path.split("/");
   return segs.includes("__MACOSX") || segs[segs.length - 1].startsWith(".");
 }
@@ -109,8 +121,9 @@ function ignored(path: string): boolean {
 /**
  * Entpackt ein ZIP vollständig in den Speicher. `depth` = aktuelle Verschachtelungstiefe (0 = hochgeladene Datei).
  * Verschachtelte ZIPs werden bis `limits.maxDepth` mit entpackt (ihr Inhalt erscheint mit Pfad „innen.zip/…“).
+ * `hidden`: auch Punktdateien liefern – nötig für Excel-Dateien (`_rels/.rels`), damit wirklich jeder Teil geprüft ist.
  */
-export function unzip(data: Uint8Array, opts: { limits?: Partial<ZipLimits>; budget?: ZipBudget; depth?: number } = {}): ZipEntry[] {
+export function unzip(data: Uint8Array, opts: { limits?: Partial<ZipLimits>; budget?: ZipBudget; depth?: number; hidden?: boolean } = {}): ZipEntry[] {
   const limits = { ...DEFAULT_ZIP_LIMITS, ...opts.limits };
   const budget = opts.budget ?? newZipBudget();
   const depth = opts.depth ?? 0;
@@ -143,16 +156,17 @@ export function unzip(data: Uint8Array, opts: { limits?: Partial<ZipLimits>; bud
     p += 46 + nameLen + extraLen + commentLen;
 
     const path = safeEntryPath(rawName);
-    if (ignored(path)) continue;
-    // Lauf-Grenze VOR dem Entpacken prüfen (SB1)
-    if (budget.entries + 1 > limits.maxRunEntries) throw tooManyFiles(limits.maxRunEntries);
-    budget.entries++;
+    // Grenzen gelten auch für Einträge, die wir gleich überspringen (Punktdateien, __MACOSX)
     if (flags & 0x1) throw new ZipError(`„${path}“ ist verschlüsselt – bitte ohne Passwort exportieren.`);
     if (compSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff) throw new ZipError("ZIP64-Archive werden nicht unterstützt.");
     if (method !== 0 && method !== 8) throw new ZipError(`„${path}“ ist mit einem nicht unterstützten Verfahren gepackt.`);
     if (size > limits.maxEntryBytes) throw new ZipError(`„${path}“ ist entpackt zu groß (max. ${Math.round(limits.maxEntryBytes / 1024 / 1024)} MB).`);
     if (size > 1024 * 1024 && compSize > 0 && size / compSize > limits.maxRatio) throw new ZipError(`„${path}“ ist ungewöhnlich stark gepackt – Verdacht auf ein manipuliertes Archiv.`);
     if (budget.usedBytes + size > limits.maxTotalBytes) throw new ZipError(`Die ZIP-Inhalte sind zusammen zu groß (max. ${Math.round(limits.maxTotalBytes / 1024 / 1024)} MB entpackt).`);
+    if (ignored(path, !!opts.hidden)) continue;
+    // Lauf-Grenze VOR dem Entpacken prüfen (SB1)
+    if (budget.entries + 1 > limits.maxRunEntries) throw tooManyFiles(limits.maxRunEntries);
+    budget.entries++;
 
     if (localOffset + 30 > b.length || u32(b, localOffset) !== 0x04034b50) throw new ZipError("Die ZIP-Datei ist beschädigt (lokaler Kopf).");
     const start = localOffset + 30 + u16(b, localOffset + 26) + u16(b, localOffset + 28);
@@ -183,6 +197,8 @@ export function unzip(data: Uint8Array, opts: { limits?: Partial<ZipLimits>; bud
     }
     out.push({ path, name: path.split("/").pop() ?? path, data: content });
   }
+  // Das Verzeichnis muss genau hier enden: Weitere, nicht mitgezählte Einträge läse ein anderer Entpacker trotzdem
+  if (p !== cdOffset + cdSize || p !== eocd) throw new ZipError("Die ZIP-Datei ist beschädigt (Inhaltsverzeichnis enthält nicht angegebene Einträge).");
   return out;
 }
 

@@ -15,7 +15,7 @@ import { MAX_UPLOAD_BYTES } from "@/lib/upload-limits";
 import { parsePododeskAppointments, parsePododeskDoctors, parsePododeskPatients, parsePododeskPractice, parsePododeskServices, parsePododeskUsers, pododeskFileOf, restrictColumns, type PododeskFile } from "./pododesk";
 import { decodeBounded, parseCsvBounded, tableFromRows, TextLimitError, textSignature, type Table, type TextSignature } from "./text";
 import type { DetectedFile, FileKind, SourceId } from "./types";
-import { isZip, unzip, ZipError, type ZipLimits } from "./zip";
+import { isZip, unzip, XLSX_LIMITS, ZipError } from "./zip";
 
 export interface Recognizer {
   kind: FileKind;
@@ -224,17 +224,6 @@ export const isXlsxName = (n: string) => /\.xlsx$/i.test(n);
 export const isXlsmName = (n: string) => /\.xlsm$/i.test(n);
 export const XLSM_NOTE = "Excel-Dateien mit Makros (.xlsm) werden nicht angenommen. Bitte in Excel als „Excel-Arbeitsmappe (.xlsx)“ speichern und erneut hochladen.";
 
-/** Grenzen für den Inhalt einer XLSX-Datei (ist intern ein ZIP) – vor dem Parsen geprüft (AppSec B2). */
-export const XLSX_LIMITS: Partial<ZipLimits> = {
-  maxEntries: 2000,
-  // entpackt höchstens 25 MB (AppSec Runde 2 A-H8) – ein echter Rechnungsmanager liegt weit darunter
-  maxEntryBytes: 25 * 1024 * 1024,
-  maxTotalBytes: 25 * 1024 * 1024,
-  // Tabellen-XML packt sehr gut; deutlich großzügiger als bei Exporten, die Größen-Grenzen bleiben hart
-  maxRatio: 1000,
-  maxDepth: 0,
-};
-
 export const isPdf = (d: Uint8Array) => d.length > 5 && String.fromCharCode(...d.subarray(0, 5)) === "%PDF-";
 
 function sha(data: Uint8Array) {
@@ -244,7 +233,7 @@ function sha(data: Uint8Array) {
 /** XLSX vorab mit dem eigenen, begrenzten Entpacker prüfen. Liefert einen Ablehnungsgrund oder null. */
 export function xlsxPrecheck(data: Uint8Array): string | null {
   try {
-    const parts = unzip(data, { limits: XLSX_LIMITS });
+    const parts = unzip(data, { limits: XLSX_LIMITS, hidden: true });
     if (parts.some((p) => /^xl\/vbaProject\.bin$/i.test(p.path))) return XLSM_NOTE;
     return null;
   } catch (e) {

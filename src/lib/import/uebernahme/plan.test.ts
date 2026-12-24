@@ -1,3 +1,4 @@
+import { withoutMedicalNotes } from "@/lib/appointment-medical";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -51,6 +52,9 @@ describe("Übernahme-Plan (Tinana)", () => {
     // Termine: vergangen + Stattgefunden → erledigt; Zukunft geplant
     expect(plan.appointments.map((a) => a.status)).toEqual(["done", "planned", "planned"]);
     expect(plan.appointments[0].notes).toMatch(/Dokumentation \(Tinana\): Hornhaut/);
+    // Empfang: ohne Heilmittel und Dokumentation (Kennung in Plan und Anzeige ist dieselbe)
+    expect(withoutMedicalNotes(plan.appointments[0].notes)).toMatch(/Übernommen aus Tinana$/);
+    expect(withoutMedicalNotes(plan.appointments[0].notes)).not.toMatch(/Hornhaut|Heilmittel|Dokumentation/);
     // Verordnungen als abgerechnet (keine Doppelabrechnung), Rohdaten bleiben nachvollziehbar
     expect(plan.prescriptions[0].values).toMatchObject({ status: "billed", diagnosisGroup: "DF", units: 6, doctorLanr: "999999999" });
     expect(plan.prescriptions[0].values.importData).toMatchObject({ source: "tinana", billedOutside: true });

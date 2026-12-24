@@ -19,6 +19,7 @@
  *    Kürzel (vorhandene bleiben unverändert). Mitarbeitende werden nur über den Namen zugeordnet, nie als Nutzerkonten
  *    angelegt; Praxisstammdaten ergeben nur Vorschläge.
  */
+import { TINANA_DOCUMENTATION, TINANA_REMEDIES } from "@/lib/appointment-medical";
 import { isValidIk, parseInsuredStatus } from "@/lib/rules/gkv-ids";
 import { findDuplicates as findFileDuplicates } from "../excel/parse";
 import type { ImportResult, PatientImportDraft } from "../excel/types";
@@ -770,11 +771,12 @@ export function buildPlan(input: DetectedFile[], existing: ExistingSnapshot, opt
     }
     const notes = [
       a.description,
-      a.remedies ? `Heilmittel (Tinana): ${a.remedies}` : null,
-      a.documentation ? `Dokumentation (Tinana): ${a.documentation}` : null,
       a.travel,
       st.assumed ? `Status in Tinana: „${a.statusRaw || "–"}“` : null,
       "Übernommen aus Tinana",
+      // medizinische Teile zuletzt: ohne medical.read zeigt die App nur, was davor steht (withoutMedicalNotes)
+      a.remedies ? `${TINANA_REMEDIES}${a.remedies}` : null,
+      a.documentation ? `${TINANA_DOCUMENTATION}${a.documentation}` : null,
     ]
       .filter(Boolean)
       .join("\n");

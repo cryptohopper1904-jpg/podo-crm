@@ -11,6 +11,7 @@
  *    als eigene Rechnungen importiert (sonst doppelter Umsatz).
  */
 import ExcelJS from "exceljs";
+import { unzip, XLSX_LIMITS } from "../uebernahme/zip";
 import {
   asString,
   normalizeHeader,
@@ -814,11 +815,12 @@ export async function parseWorkbook(buffer: ArrayBuffer | Uint8Array, opts: Pars
   };
   try {
     const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    // exceljs erwartet einen Node-Buffer
-    const cleaned = await keepCellParts(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+    const cleaned = await keepCellParts(data);
     // benannte Bereiche ebenso: exceljs legt sonst für jede Zelle des Bereichs ein Objekt an
     Object.defineProperty(wb.definedNames, "model", { get: () => [], set: () => {} });
+    const merges = collectMerges(wb);
     await wb.xlsx.load(cleaned as unknown as Parameters<ExcelJS.Workbook["xlsx"]["load"]>[0], { ignoreNodes: IGNORED_NODES } as unknown as Parameters<ExcelJS.Workbook["xlsx"]["load"]>[1]);
+    fillMerged(wb, merges);
     assertReasonableSize(wb);
   } catch (e) {
     ctx.warn("Arbeitsmappe", null, `Datei konnte nicht gelesen werden: ${(e as Error).message}`);
@@ -854,36 +856,132 @@ export async function parseWorkbook(buffer: ArrayBuffer | Uint8Array, opts: Pars
 /** Teile der Datei, aus denen Zellwerte kommen (Namen wie bei exceljs) – alles andere wird gar nicht erst gelesen */
 const NEEDED_PARTS = /^(_rels\/\.rels|xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/sharedStrings\.xml|xl\/styles\.xml|xl\/worksheets\/sheet\d+\.xml)$/;
 
-/** Blattknoten neben den Zellen: exceljs bläht verbundene Zellen, Spalten usw. zu Millionen Objekten auf */
+/** Blattknoten neben den Zellen: exceljs bläht Spalten, Bereiche usw. zu Millionen Objekten auf (verbundene Zellen: collectMerges) */
 const IGNORED_NODES = [
-  "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetProtection", "autoFilter", "mergeCells", "conditionalFormatting", "dataValidations", "hyperlinks",
+  "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetProtection", "autoFilter", "conditionalFormatting", "dataValidations", "hyperlinks",
   "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "drawing", "legacyDrawing", "picture", "tableParts", "extLst",
 ];
 
 /** Excel selbst kennt höchstens 1.048.576 Zeilen */
 const MAX_ROW = 1_048_576;
+/** Zeilen und XML-Elemente (je gefüllter Zelle etwa 4) in allen Blättern – vor dem Einlesen geprüft */
+const MAX_ROWS = 100_000;
+const MAX_ELEMENTS = 3_000_000;
+/** Zellen in allen Blättern, auch leere mit Formatierung (20.000 Zeilen × 50 Spalten) */
+const MAX_CELLS = 1_000_000;
+/** Summe der Zeilenbreiten (letzte belegte Spalte je Zeile): exceljs legt je Zeile alle Plätze bis dorthin an */
+const MAX_SLOTS = 4_000_000;
 /** Text aller Zellen zusammen; mehr geht nur, wenn dieselben langen Texte tausendfach wiederverwendet werden */
 const MAX_TEXT = 50_000_000;
+
+/** höchstens so viele Zellen bekommen ihren Wert aus einer verbundenen Zelle */
+const MAX_MERGED_CELLS = 500_000;
 
 class WorkbookTooLargeError extends Error {}
 
 /**
- * Datei auf die Teile mit Zellwerten verkleinern, bevor exceljs sie liest. Der Import braucht weder verbundene Zellen
- * noch Tabellen, Links, Bilder oder Kommentare; exceljs 4.4 stürzt bei Tabellen mit Autofilter sogar ab („filterButton“).
- * Die Originaldatei bleibt unverändert.
+ * Gelesene Blätter prüfen, bevor exceljs daraus Zeilen und Zellen anlegt (unmögliche Zeilennummern, Zellen weit rechts),
+ * und die Verbundbereiche abfangen: exceljs legt sonst für jede Zelle des Bereichs ein Objekt an,
+ * auch in Zeilen, die es nicht gibt (ein Bereich über alle Spalten und Zeilen = Milliarden).
  */
-async function keepCellParts(buf: Buffer): Promise<Buffer> {
-  const { default: JSZip } = await import("jszip");
-  const zip = await JSZip.loadAsync(buf);
-  const out = new JSZip();
-  for (const [name, file] of Object.entries(zip.files)) {
-    const path = name.replace(/^\/+/, "");
-    if (file.dir || !NEEDED_PARTS.test(path)) continue;
-    const data = await file.async("uint8array");
-    if (path === "xl/styles.xml") assertPlainFormats(new TextDecoder().decode(data));
-    out.file(path, data);
+function collectMerges(wb: ExcelJS.Workbook): Map<number, string[]> {
+  const merges = new Map<number, string[]>();
+  type Model = { worksheets?: { id: number; mergeCells?: string[]; rows?: { number: number; cells?: { address?: string }[] }[] }[] };
+  const model = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(wb), "model")!;
+  Object.defineProperty(wb, "model", {
+    configurable: true,
+    get: () => model.get!.call(wb),
+    set: (m: Model) => {
+      let slots = 0;
+      for (const ws of m.worksheets ?? []) {
+        for (const row of ws.rows ?? []) {
+          if (row.number > MAX_ROW) throw new WorkbookTooLargeError("Zu viele Zeilen.");
+          let last = 1;
+          for (const c of row.cells ?? []) last = Math.max(last, columnNumber(/^[A-Z]{1,3}/.exec(c.address ?? "")?.[0] ?? ""));
+          if ((slots += last) > MAX_SLOTS) throw new WorkbookTooLargeError("Zu viele Spalten. Bitte leere Spalten rechts der Tabelle löschen.");
+        }
+        merges.set(ws.id, ws.mergeCells ?? []);
+        ws.mergeCells = undefined;
+      }
+      model.set!.call(wb, m);
+    },
+  });
+  return merges;
+}
+
+const columnNumber = (letters: string) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+
+/**
+ * Verbundene Zellen: Excel speichert den Wert nur links oben. Jede Zeile des Bereichs bekommt ihn, sonst fehlten der
+ * zweiten Zeile z. B. Nachname oder Patienten-ID. Nur vorhandene Zeilen und nur bis zur letzten Spalte mit Inhalt.
+ */
+function fillMerged(wb: ExcelJS.Workbook, merges: Map<number, string[]>) {
+  let filled = 0;
+  for (const name of SHEET_NAMES) {
+    const ws = findSheet(wb, name);
+    const ranges = ws ? (merges.get(ws.id) ?? []) : [];
+    if (!ws || !ranges.length) continue;
+    // auch Zeilen, in denen nur leere Zellen des Verbunds stehen (eachRow ließe sie aus)
+    const rows: ExcelJS.Row[] = [];
+    let lastCol = 0;
+    for (let r = 1; r <= ws.rowCount; r++) {
+      const row = ws.findRow(r);
+      if (!row) continue;
+      rows.push(row);
+      row.eachCell((_, col) => {
+        if (col > lastCol) lastCol = col;
+      });
+    }
+    for (const ref of ranges) {
+      const m = /^([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})$/.exec(ref);
+      if (!m) continue;
+      const [left, top, right, bottom] = [columnNumber(m[1]), Number(m[2]), Math.min(columnNumber(m[3]), lastCol), Number(m[4])];
+      const value = ws.findRow(top)?.findCell(left)?.value ?? null;
+      // erste vorhandene Zeile ab „top“ (binäre Suche: viele Bereiche dürfen nicht jedes Mal von vorn beginnen)
+      let i = 0;
+      for (let hi = rows.length; i < hi; ) {
+        const mid = (i + hi) >> 1;
+        if (rows[mid].number < top) i = mid + 1;
+        else hi = mid;
+      }
+      for (; i < rows.length && rows[i].number <= bottom; i++) {
+        for (let c = left; c <= right; c++) {
+          if (rows[i].number === top && c === left) continue;
+          if (++filled > MAX_MERGED_CELLS) throw new WorkbookTooLargeError("Zu viele verbundene Zellen.");
+          rows[i].getCell(c).value = value;
+        }
+      }
+    }
   }
-  return out.generateAsync({ type: "nodebuffer" });
+}
+
+/**
+ * Datei auf die Teile mit Zellwerten verkleinern, bevor exceljs sie liest. Der Import braucht keine
+ * Tabellen, Links, Bilder oder Kommentare; exceljs 4.4 stürzt bei Tabellen mit Autofilter sogar ab („filterButton“).
+ * Entpackt wird nur mit dem eigenen, begrenzten Entpacker: exceljs bekommt eine neue Datei aus genau den geprüften
+ * Teilen – nichts, was nur ein anderer ZIP-Leser im Original fände. Die Originaldatei bleibt unverändert.
+ */
+async function keepCellParts(buf: Uint8Array): Promise<Buffer> {
+  const { default: JSZip } = await import("jszip");
+  const out = new JSZip();
+  let elements = 0;
+  let rows = 0;
+  let cells = 0;
+  for (const { path, data } of unzip(buf, { limits: XLSX_LIMITS, hidden: true })) {
+    if (!NEEDED_PARTS.test(path)) continue;
+    const part = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    if ((elements += countOf(part, "<")) > MAX_ELEMENTS || (cells += countOf(part, "<c")) > MAX_CELLS) throw new WorkbookTooLargeError("Zu viele Zellen. Bitte die Datei aufteilen.");
+    if ((rows += countOf(part, "<row")) > MAX_ROWS) throw new WorkbookTooLargeError(`Zu viele Zeilen (höchstens ${MAX_ROWS.toLocaleString("de-DE")}). Bitte die Datei aufteilen.`);
+    if (path === "xl/styles.xml") assertPlainFormats(part.toString("utf8"));
+    out.file(path, part);
+  }
+  return out.generateAsync({ type: "nodebuffer", compression: "STORE" });
+}
+
+function countOf(b: Buffer, needle: string): number {
+  let n = 0;
+  for (let i = b.indexOf(needle); i >= 0; i = b.indexOf(needle, i + needle.length)) n++;
+  return n;
 }
 
 /** Zahlenformate prüft exceljs je Zelle mit einem Suchmuster, das bei vielen offenen Klammern sehr lange läuft. */
@@ -893,7 +991,7 @@ function assertPlainFormats(xml: string) {
   }
 }
 
-/** Nach dem Einlesen, vor der Auswertung: unmögliche Zeilennummern und tausendfach wiederholte Riesentexte ablehnen */
+/** Nach dem Einlesen, vor der Auswertung: tausendfach wiederholte Riesentexte ablehnen */
 function assertReasonableSize(wb: ExcelJS.Workbook) {
   let text = 0;
   const add = (n: number) => {
@@ -901,7 +999,6 @@ function assertReasonableSize(wb: ExcelJS.Workbook) {
     if (text > MAX_TEXT) throw new WorkbookTooLargeError("Zu viel Text in den Zellen.");
   };
   for (const ws of wb.worksheets) {
-    if (ws.rowCount > MAX_ROW) throw new WorkbookTooLargeError("Zu viele Zeilen.");
     ws.eachRow((row) =>
       row.eachCell((cell) => {
         const v = cell.value;
