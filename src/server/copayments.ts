@@ -90,6 +90,9 @@ function snapshotStale(vo: CopaymentStart & { status?: string }, stored: PriceSn
   return (start && first && start < first ? start : null) !== (stored.firstTreatmentOn ?? null);
 }
 
+/** Zustände ohne weitere Behandlungen: die Zuzahlung richtet sich nur noch nach dem Erbrachten */
+const FINISHED: readonly string[] = ["completed", "expired", "cancelled", "correction_needed"];
+
 /** Ohne Behandlung beendet? Behandlungen im bisherigen Programm zählen; ist dort der Beginn unbekannt, erst nachfragen. */
 function untreatedEnd(vo: CopaymentStart & { status?: string }, dates: string[]): "cancelled" | "expired" | null {
   if (dates.length || startedElsewhereOn(vo.importData)) return null;
@@ -116,8 +119,9 @@ export function expectedCopayment(
     // erster Behandlungstag = frühester Tag im Snapshot; der Therapiebericht (78530) liegt nie davor
     return { snapshot: stored, breakdown: copaymentBreakdown(stored), estimated: false, flatNominalCents: flatNominal([...stored.lines.map((l) => l.date), ...(stored.firstTreatmentOn ? [stored.firstTreatmentOn] : [])]), firstDayAssumed: false, startUnclear: false, snapshotStale: false };
   }
-  // schon einmal abrechnungsreif und nicht wieder aufgenommen: nur die erbrachten Behandlungen zählen
-  const finished = stale && dates.length > 0 && vo.status !== "open" && vo.status !== "active";
+  // beendet (abgeschlossen, abgelaufen, storniert, Korrektur) oder schon einmal abrechnungsreif: es kommen keine
+  // Behandlungen mehr dazu, nur die erbrachten zählen
+  const finished = dates.length > 0 && (FINISHED.includes(vo.status ?? "") || (stale && vo.status !== "open" && vo.status !== "active"));
   const maxUnits = Math.max(0, ...vo.positions.map((p) => p.units));
   const future: string[] = [];
   const days = new Set(dates);
@@ -127,7 +131,7 @@ export function expectedCopayment(
   }
   const startUnclear = treatmentStartUnclear(vo, dates, today);
   const startedOn = startedElsewhereOn(vo.importData);
-  const snapshot = priceSnapshot({ positions: vo.positions, treatmentDates: [...dates, ...future], birthDate: patient.birthDate, exemptions: patient.copaymentExemptions, computedOn: today, insurerIk: vo.insurerIk, startedOn, ...(finished ? { endedEarly: dates.length < (vo.units ?? maxUnits), therapyReportDate: stored!.lines.find((l) => l.position === THERAPY_REPORT_HPNR)?.date ?? null } : {}) });
+  const snapshot = priceSnapshot({ positions: vo.positions, treatmentDates: [...dates, ...future], birthDate: patient.birthDate, exemptions: patient.copaymentExemptions, computedOn: today, insurerIk: vo.insurerIk, startedOn, ...(finished ? { endedEarly: dates.length < (vo.units ?? maxUnits), therapyReportDate: stored?.lines.find((l) => l.position === THERAPY_REPORT_HPNR)?.date ?? null } : {}) });
   // noch keine Behandlung erfasst: die Schätzung nimmt „Beginn heute“ an (`firstDayAssumed`)
   return { snapshot, breakdown: copaymentBreakdown(snapshot), estimated: true, flatNominalCents: flatNominal([...dates, ...future, ...(startedOn ? [startedOn] : [])]), firstDayAssumed: dates.length === 0 && !startedOn, startUnclear, snapshotStale: stale };
 }
@@ -204,7 +208,8 @@ export function copaymentDue(
   const diff = exp.breakdown.totalCents - receipted - (legacy?.cents ?? 0);
   // Beginn unbekannt: mit dem Betrag für einen Beginn im alten Jahr (10 €) gilt nichts als offen – nur ein Hinweis (restIfLater)
   const settled = startAtReceipt && !known && receipted > 0 && diff > 0 && receipted + (legacy?.cents ?? 0) >= startingOn(vo.issuedAt!).breakdown.totalCents;
-  const open = legacy?.full || settled ? 0 : Math.max(0, diff);
+  // storniert: keine Quittung mehr möglich (createCopaymentReceipt), also auch nichts offen
+  const open = legacy?.full || settled || vo.status === "cancelled" ? 0 : Math.max(0, diff);
   const overpaid = receipted > 0 && !legacy?.full && !exp.firstDayAssumed && !exp.startUnclear ? Math.max(0, -diff) : 0;
   const later = unknown.breakdown.totalCents - receipted - (legacy?.cents ?? 0);
   const restIfLater = startAtReceipt && receipted > 0 && open === 0 && !legacy?.full && later > 0 ? { cents: later, startedOn: known } : null;

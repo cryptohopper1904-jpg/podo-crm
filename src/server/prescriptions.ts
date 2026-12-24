@@ -703,8 +703,9 @@ export async function changePrescriptionStatus(
     }
     if (vo.status === "billing_ready" && input.to === "completed" && vo.priceSnapshot) auditMeta = { previousSnapshot: vo.priceSnapshot };
     if (input.to === "cancelled" || input.to === "expired") {
-      // ohne Behandlung storniert bzw. verfallen, Zuzahlung schon quittiert → Erstattung
-      warning = overpaidText(copaymentDue({ ...vo, status: input.to, expiredReason: vo.expiredReason ?? "manual" }, { birthDate: null, copaymentExemptions: [] }, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
+      // storniert bzw. verfallen und mehr quittiert als für das Erbrachte fällig → Erstattung
+      const [pt] = await tx.select({ birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, vo.patientId)));
+      warning = overpaidText(copaymentDue({ ...vo, status: input.to, expiredReason: vo.expiredReason ?? "manual" }, pt ?? { birthDate: null, copaymentExemptions: [] }, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
     }
     if (input.to === "expired") extra.expiredReason = vo.expiredReason ?? "manual";
     if (reopen) Object.assign(extra, { expiredReason: null, reopenedAt: today, reopenNote: note });
