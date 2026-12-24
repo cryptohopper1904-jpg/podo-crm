@@ -1,6 +1,7 @@
 import "server-only";
 import { servicesByUsage } from "./service-catalog";
-import { and, asc, desc, eq, ilike, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { invoiceBookingLink, MAX_DUE_DAYS, practiceWebsite, readDocumentSettings } from "@/lib/practice-documents";
 import { withOrg, type Tx } from "@/db";
@@ -28,6 +29,7 @@ import { isRegisterMethod, PRAXISKASSE_REF_PREFIX, PRAXISKASSE_BON_RE, usesExter
 import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, type SignedPayment } from "./fiscal";
 import { openVatParts, takePayment, takePaymentAtRate, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE } from "./partial-vat";
 import { depositAllowed } from "@/lib/deposit-rules";
+import { withHashJoins } from "./hash-joins";
 import { openVoucherShares } from "./voucher-refund";
 import { missingPracticeData, practiceDataHref, practiceDataMessage, practiceGaps } from "@/lib/invoice-required";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
@@ -1695,61 +1697,76 @@ export async function listInvoices(auth: AuthContext, opts: { filter?: InvoiceFi
         or(ilike(invoices.number, like), ilike(patients.lastName, like), ilike(patients.firstName, like), ilike(billingContacts.name, like))!,
       );
     }
-    const rows = await tx
-      .select({
-        invoice: invoices,
-        patientFirst: patients.firstName,
-        patientLast: patients.lastName,
-        billingName: billingContacts.name,
-      })
-      .from(invoices)
-      .leftJoin(patients, eq(patients.id, invoices.patientId))
-      .leftJoin(billingContacts, eq(billingContacts.id, invoices.billingContactId))
-      .where(and(...where))
-      .orderBy(desc(invoices.issuedAt), desc(invoices.number))
-      .limit(opts.limit ?? 500);
-    const list = rows.map((r) => ({
-      ...r.invoice,
-      name: r.billingName
-        ? `${r.billingName}${r.patientLast ? ` (${[r.patientFirst, r.patientLast].filter(Boolean).join(" ")})` : ""}`
-        : [r.patientFirst, r.patientLast].filter(Boolean).join(" ") || "–",
-    }));
-    // Summen in der Datenbank über ALLE Treffer, nicht nur über die angezeigten Zeilen.
-    // Rechnungsbetrag: Anzahlungen sind in der späteren Sammelrechnung enthalten – nicht doppelt zählen. Angerechnete
-    // normale Quittungen sind dagegen eigene Belege (Umsatz bei Zahlung): bei der Sammelrechnung nur den Rest zählen.
-    // Gutscheinverkäufe sind keine Leistung – die steht auf der Rechnung, mit der der Gutschein eingelöst wird.
-    const billed = sql`${invoices.status} <> 'cancelled' and ${invoices.kind} not in ('credit_note', 'deposit', 'voucher_sale')`;
-    const outstanding = sql`${invoices.status} in ('issued', 'partially_paid')`;
-    // Je Treffer ein gezielter Zugriff über payments_org_invoice bzw. invoices_org_collective (beide zwingend nötig: ohne
-    // Index liest jede Unterabfrage alle Zahlungen der Praxis). Bewusst kein vorsummierter Join: Den verbindet Postgres bei
-    // veralteter Tabellenstatistik Zeile für Zeile (gemessen: 8.000 Belege 16 s). Siehe geld-listen.db.test.ts.
-    const [t] = await tx
-      .select({
-        count: sql<number>`count(*)::int`,
-        totalCents: sql<string>`coalesce(sum(${invoices.totalCents} - (select coalesce(sum(r.total_cents), 0) from invoices r where r.organization_id = ${org} and r.collective_invoice_id = "invoices"."id" and r.kind = 'receipt')) filter (where ${billed}), 0)::bigint`,
-        openCents: sql<string>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}) filter (where ${outstanding} and ${invoices.totalCents} > 0), 0)::bigint`,
-        refundCents: sql<string>`coalesce(sum(${invoices.paidCents} - ${invoices.totalCents}) filter (where ${outstanding} and ${invoices.totalCents} < 0), 0)::bigint`,
-        paidCents: sql<string>`coalesce(sum((select sum(p.amount_cents) from payments p where p.organization_id = ${org} and p.invoice_id = "invoices"."id" and p.method <> 'voucher')), 0)::bigint`,
-      })
-      .from(invoices)
-      .leftJoin(patients, eq(patients.id, invoices.patientId))
-      .leftJoin(billingContacts, eq(billingContacts.id, invoices.billingContactId))
-      .where(and(...where));
-    return {
-      rows: list,
-      /** mehr Treffer als angezeigte Zeilen */
-      truncated: t.count > list.length,
-      totals: {
-        count: t.count,
-        totalCents: Number(t.totalCents),
-        /** Geldeingänge (abzgl. Erstattungen) auf alle Treffer; eingelöste Gutscheine sind kein neuer Eingang */
-        paidCents: Number(t.paidCents),
-        /** offene Forderungen */
-        openCents: Number(t.openCents),
-        /** offene Erstattungen aus Stornorechnungen – getrennt, damit sie die Forderungen nicht mindern */
-        refundCents: Number(t.refundCents),
-      },
-    };
+    return withHashJoins(tx, async () => {
+      const rows = await tx
+        .select({
+          invoice: invoices,
+          patientFirst: patients.firstName,
+          patientLast: patients.lastName,
+          billingName: billingContacts.name,
+        })
+        .from(invoices)
+        .leftJoin(patients, eq(patients.id, invoices.patientId))
+        .leftJoin(billingContacts, eq(billingContacts.id, invoices.billingContactId))
+        .where(and(...where))
+        .orderBy(desc(invoices.issuedAt), desc(invoices.number))
+        .limit(opts.limit ?? 500);
+      const list = rows.map((r) => ({
+        ...r.invoice,
+        name: r.billingName
+          ? `${r.billingName}${r.patientLast ? ` (${[r.patientFirst, r.patientLast].filter(Boolean).join(" ")})` : ""}`
+          : [r.patientFirst, r.patientLast].filter(Boolean).join(" ") || "–",
+      }));
+      // Summen in der Datenbank über ALLE Treffer, nicht nur über die angezeigten Zeilen.
+      // Rechnungsbetrag: Anzahlungen sind in der späteren Sammelrechnung enthalten – nicht doppelt zählen. Angerechnete
+      // normale Quittungen sind dagegen eigene Belege (Umsatz bei Zahlung): bei der Sammelrechnung nur den Rest zählen.
+      // Gutscheinverkäufe sind keine Leistung – die steht auf der Rechnung, mit der der Gutschein eingelöst wird.
+      const billed = sql`${invoices.status} <> 'cancelled' and ${invoices.kind} not in ('credit_note', 'deposit', 'voucher_sale')`;
+      const outstanding = sql`${invoices.status} in ('issued', 'partially_paid')`;
+      // Zahlungen und angerechnete Quittungen je Beleg vorsummiert und im Ganzen verbunden (withHashJoins)
+      const paid = tx
+        .select({ invoiceId: payments.invoiceId, cents: sql<number>`sum(${payments.amountCents})`.as("money_cents") })
+        .from(payments)
+        .where(and(eq(payments.organizationId, org), ne(payments.method, "voucher")))
+        .groupBy(payments.invoiceId)
+        .as("paid");
+      const receipt = alias(invoices, "receipt");
+      const credited = tx
+        .select({ invoiceId: receipt.collectiveInvoiceId, cents: sql<number>`sum(${receipt.totalCents})`.as("credited_cents") })
+        .from(receipt)
+        .where(and(eq(receipt.organizationId, org), eq(receipt.kind, "receipt"), isNotNull(receipt.collectiveInvoiceId)))
+        .groupBy(receipt.collectiveInvoiceId)
+        .as("credited");
+      const [t] = await tx
+        .select({
+          count: sql<number>`count(*)::int`,
+          totalCents: sql<string>`coalesce(sum(${invoices.totalCents} - coalesce(${credited.cents}, 0)) filter (where ${billed}), 0)::bigint`,
+          openCents: sql<string>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}) filter (where ${outstanding} and ${invoices.totalCents} > 0), 0)::bigint`,
+          refundCents: sql<string>`coalesce(sum(${invoices.paidCents} - ${invoices.totalCents}) filter (where ${outstanding} and ${invoices.totalCents} < 0), 0)::bigint`,
+          paidCents: sql<string>`coalesce(sum(${paid.cents}), 0)::bigint`,
+        })
+        .from(invoices)
+        .leftJoin(patients, eq(patients.id, invoices.patientId))
+        .leftJoin(paid, eq(paid.invoiceId, invoices.id))
+        .leftJoin(credited, eq(credited.invoiceId, invoices.id))
+        .leftJoin(billingContacts, eq(billingContacts.id, invoices.billingContactId))
+        .where(and(...where));
+      return {
+        rows: list,
+        /** mehr Treffer als angezeigte Zeilen */
+        truncated: t.count > list.length,
+        totals: {
+          count: t.count,
+          totalCents: Number(t.totalCents),
+          /** Geldeingänge (abzgl. Erstattungen) auf alle Treffer; eingelöste Gutscheine sind kein neuer Eingang */
+          paidCents: Number(t.paidCents),
+          /** offene Forderungen */
+          openCents: Number(t.openCents),
+          /** offene Erstattungen aus Stornorechnungen – getrennt, damit sie die Forderungen nicht mindern */
+          refundCents: Number(t.refundCents),
+        },
+      };
+    });
   });
 }
 

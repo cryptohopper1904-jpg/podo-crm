@@ -16,6 +16,7 @@ import {
 import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
 import { revenuePaymentSql } from "./finance";
+import { withHashJoins } from "./hash-joins";
 import { assertPatientCapacity, PatientLimitError } from "./patient-limit";
 import { INACTIVE_AFTER_DAYS, INACTIVE_AFTER_OVERDUE_DAYS, patientStatus } from "@/lib/patient-status";
 import { DECEASED_KEY, deceasedInfo, isDeceased } from "@/lib/patient-deceased";
@@ -245,14 +246,14 @@ export async function getPatient(auth: AuthContext, id: string) {
     // Summen über alle Belege; Umsatz wie in der Auswertung (Zahlungen, angerechnete Quittungen/Gutscheine nur einmal)
     const money = auth.can("invoices.read")
       ? (
-          await tx.execute<{ open: number; refund: number; revenue: number }>(sql`
+          await withHashJoins(tx, () => tx.execute<{ open: number; refund: number; revenue: number }>(sql`
             select
               (select coalesce(sum(greatest(i.total_cents - i.paid_cents, 0)) filter (where i.total_cents > 0), 0) from invoices i
                 where i.organization_id = ${org} and i.patient_id = ${id} and i.status in ('issued', 'partially_paid'))::int as open,
               (select coalesce(sum(i.paid_cents - i.total_cents) filter (where i.total_cents < 0), 0) from invoices i
                 where i.organization_id = ${org} and i.patient_id = ${id} and i.status in ('issued', 'partially_paid'))::int as refund,
               (select coalesce(sum(p.amount_cents), 0) from payments p join invoices i on i.id = p.invoice_id and i.organization_id = p.organization_id
-                where p.organization_id = ${org} and i.patient_id = ${id} and ${revenuePaymentSql})::int as revenue`)
+                where p.organization_id = ${org} and i.patient_id = ${id} and ${revenuePaymentSql})::int as revenue`))
         ).rows[0]
       : null;
     return {

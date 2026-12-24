@@ -13,6 +13,7 @@ import { SMALL_INVOICE_CENTS } from "@/lib/invoice-required";
 import { nextNumber } from "@/lib/numbering";
 import { REQUEST_ID } from "@/lib/request-id";
 import { withArchiveCleanup } from "./document-archive";
+import { withHashJoins } from "./hash-joins";
 import { applyPayments, archiveIssued, assertPracticeData, InvoiceError, issuedSnapshot, loadOrg, reportInvoiceArchivePending } from "./invoices";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
@@ -193,28 +194,30 @@ export async function listVouchers(auth: AuthContext, opts: { q?: string; filter
     const active = sql`${balance} > 0 and ${vouchers.validUntil} >= ${today} and ${vouchers.cancelledAt} is null`;
     const search = opts.q?.trim() ? ilike(vouchers.code, `%${opts.q.trim()}%`) : undefined;
     const shown = and(eq(vouchers.organizationId, org), search, opts.filter === "all" ? undefined : active);
-    const rows = await tx
-      .select({ v: vouchers, balanceCents: balance, n: used.n })
-      .from(vouchers)
-      .leftJoin(used, eq(used.voucherId, vouchers.id))
-      .where(shown)
-      .orderBy(desc(vouchers.issuedAt), desc(vouchers.code))
-      .limit(limit);
-    // Summen in der Datenbank über alle Treffer – nicht nur über die angezeigten Zeilen
-    const [t] = await tx
-      .select({
-        count: sql<number>`count(*)::int`,
-        matches: sql<number>`(count(*) filter (where ${opts.filter === "all" ? sql`true` : active}))::int`,
-        outstandingCents: sql<string>`coalesce(sum(${balance}) filter (where ${active}), 0)::bigint`,
-      })
-      .from(vouchers)
-      .leftJoin(used, eq(used.voucherId, vouchers.id))
-      .where(and(eq(vouchers.organizationId, org), search));
-    return {
-      rows: rows.map((r) => ({ ...r.v, balanceCents: r.v.cancelledAt ? 0 : Number(r.balanceCents), redemptions: Number(r.n ?? 0), expired: r.v.validUntil < today })),
-      totals: { outstandingCents: Number(t.outstandingCents), count: t.count, matches: t.matches },
-      truncated: t.matches > rows.length,
-    };
+    return withHashJoins(tx, async () => {
+      const rows = await tx
+        .select({ v: vouchers, balanceCents: balance, n: used.n })
+        .from(vouchers)
+        .leftJoin(used, eq(used.voucherId, vouchers.id))
+        .where(shown)
+        .orderBy(desc(vouchers.issuedAt), desc(vouchers.code))
+        .limit(limit);
+      // Summen in der Datenbank über alle Treffer – nicht nur über die angezeigten Zeilen
+      const [t] = await tx
+        .select({
+          count: sql<number>`count(*)::int`,
+          matches: sql<number>`(count(*) filter (where ${opts.filter === "all" ? sql`true` : active}))::int`,
+          outstandingCents: sql<string>`coalesce(sum(${balance}) filter (where ${active}), 0)::bigint`,
+        })
+        .from(vouchers)
+        .leftJoin(used, eq(used.voucherId, vouchers.id))
+        .where(and(eq(vouchers.organizationId, org), search));
+      return {
+        rows: rows.map((r) => ({ ...r.v, balanceCents: r.v.cancelledAt ? 0 : Number(r.balanceCents), redemptions: Number(r.n ?? 0), expired: r.v.validUntil < today })),
+        totals: { outstandingCents: Number(t.outstandingCents), count: t.count, matches: t.matches },
+        truncated: t.matches > rows.length,
+      };
+    });
   });
 }
 

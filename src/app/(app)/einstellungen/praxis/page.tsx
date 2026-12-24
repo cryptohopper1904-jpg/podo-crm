@@ -119,7 +119,12 @@ export default async function PracticeSettings() {
         </div>
       </div>
     </HashDetails>
-    <HashDetails id="bankverbindung" title="Bankverbindung & Steuer (Rechnungen)" status={!o.iban ? <Badge tone="warn">IBAN fehlt</Badge> : missingTaxId(o) ? <Badge tone="warn">Steuernummer fehlt</Badge> : <Badge tone="primary">IBAN hinterlegt</Badge>}>
+    <HashDetails id="bankverbindung" title="Bankverbindung & Steuer (Rechnungen)" status={
+      <span className="flex flex-wrap justify-end gap-1">
+        {missingTaxId(o) ? <Badge tone="warn">Steuernummer fehlt</Badge> : null}
+        {!o.iban ? <Badge tone="warn">IBAN fehlt</Badge> : missingTaxId(o) ? null : <Badge tone="primary">IBAN hinterlegt</Badge>}
+      </span>
+    }>
       <div>
         <p className="mb-4 text-sm text-muted">Erscheint in der Fußzeile jeder Rechnung. Mit gültiger IBAN druckt PodoHero auf offene Rechnungen einen GiroCode zum Bezahlen per Banking-App.</p>
         <PayeeForm action={saveBankTaxAction} support={!!auth.support}>

@@ -29,21 +29,24 @@ export const countedInvoiceSql = sql`i.status not in ('draft', 'cancelled') and 
   and not (i.kind = 'receipt' and i.collective_invoice_id is not null)`;
 
 /**
+ * Verkaufsbelege von Mehrzweckgutscheinen und deren Stornos. Bewusst eine Liste ohne Bezug zur einzelnen Zahlung (nur die
+ * eigene Praxis, RLS): Postgres liest sie einmal und schlägt darin nach – mit „exists“ je Zahlung liefe sie bei veralteter
+ * Tabellenstatistik für jede Zahlung erneut über alle Belege. `coalesce` verhindert die Umwandlung in einen Join.
+ */
+const MULTI_SALE = "select sv.sold_invoice_id from vouchers sv where sv.purpose = 'multi' and sv.sold_invoice_id is not null";
+const MULTI_SALE_IDS = `${MULTI_SALE} union all select sc.id from invoices sc where sc.cancels_invoice_id is not null and coalesce(sc.cancels_invoice_id in (${MULTI_SALE}), false)`;
+
+/**
  * Zahlungen (Alias `p`), die als Umsatz zählen – jeder Gutschein genau einmal (gemeinsam für Auswertung, Statistik, Heute):
  *  - Mehrzweckgutschein: der Verkauf (und seine Erstattung) ist noch kein Umsatz, erst die Einlösung.
  *  - in PodoHero verkaufter Einzweckgutschein: der Verkauf ist der Umsatz, die Einlösung zählt nicht noch einmal.
  * Verschenkte Gutscheine und Altbestand (kein gebuchter Verkauf): wie bisher bei der Einlösung.
  */
-export const revenuePaymentSql = sql.raw(`not exists (
-    select 1 from invoices si join vouchers sv on sv.organization_id = si.organization_id and sv.sold_invoice_id in (si.id, si.cancels_invoice_id)
-    where si.organization_id = p.organization_id and si.id = p.invoice_id and sv.purpose = 'multi')
-  and not exists (
-    select 1 from vouchers rv where rv.organization_id = p.organization_id and rv.id = p.voucher_id and rv.origin = 'sold' and rv.purpose = 'single')`);
+export const revenuePaymentSql = sql.raw(`p.invoice_id not in (${MULTI_SALE_IDS})
+  and (p.voucher_id is null or p.voucher_id not in (select rv.id from vouchers rv where rv.origin = 'sold' and rv.purpose = 'single'))`);
 
 /** Zahlungen (Alias `p`) auf den Verkauf eines Mehrzweckgutscheins bzw. dessen Storno: Geldeingang, noch kein Umsatz */
-export const voucherSalePaymentSql = sql.raw(`exists (
-    select 1 from invoices si join vouchers sv on sv.organization_id = si.organization_id and sv.sold_invoice_id in (si.id, si.cancels_invoice_id)
-    where si.organization_id = p.organization_id and si.id = p.invoice_id and sv.purpose = 'multi')`);
+export const voucherSalePaymentSql = sql.raw(`coalesce(p.invoice_id in (${MULTI_SALE_IDS}), false)`);
 
 type MonthRow = { y: number; m: number; v: number };
 const toMonths = (rows: MonthRow[], year: number) => {

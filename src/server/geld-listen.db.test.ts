@@ -8,10 +8,10 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
 describe.skipIf(!TEST_DB)("Listen und Summen (DB)", () => {
   const f = fixtures(TEST_DB!);
-  let inv: typeof import("./invoices"), pts: typeof import("./patients"), vou: typeof import("./vouchers");
+  let inv: typeof import("./invoices"), pts: typeof import("./patients"), vou: typeof import("./vouchers"), acc: typeof import("./accounting"), fin: typeof import("./finance");
   beforeAll(async () => {
     process.env.DATABASE_URL = TEST_DB;
-    [inv, pts, vou] = await Promise.all([import("./invoices"), import("./patients"), import("./vouchers")]);
+    [inv, pts, vou, acc, fin] = await Promise.all([import("./invoices"), import("./patients"), import("./vouchers"), import("./accounting"), import("./finance")]);
   });
   afterAll(async () => {
     await f.end();
@@ -44,30 +44,58 @@ describe.skipIf(!TEST_DB)("Listen und Summen (DB)", () => {
     expect(await pts.getPatient(a.auth, a.patient)).toMatchObject({ openCents: 11000, refundCents: 3000, revenueCents: 4000 });
   });
 
-  it("Summen der Rechnungsliste lesen jede Zahlung nur einmal – auch ohne aktuelle Tabellenstatistik", async () => {
+  it("Listen und Summen lesen jede Zeile nur einmal – auch ohne aktuelle Tabellenstatistik", async () => {
     const a = await setup();
     const n = 1500;
     await f.asOrg(a.org, async (c) => {
-      await c.query("insert into invoices (organization_id, patient_id, status, kind, total_cents, paid_cents, number, issued_at) select $1, $2, 'paid', 'invoice', 5000, 5000, 'L' || g, '2026-05-01' from generate_series(1, $3::int) g", [a.org, a.patient, n]);
+      await c.query("set local enable_nestloop = off"); // Testdaten zügig anlegen
+      const cols = "insert into invoices (organization_id, patient_id, status, kind, total_cents, paid_cents, number, issued_at";
+      const vals = "$1, $2, 'paid', $3, 5000, 5000";
+      for (const [kind, prefix] of [["invoice", "L"], ["voucher_sale", "V"]]) {
+        await c.query(`${cols}) select ${vals}, $4 || g, '2026-05-01' from generate_series(1, $5::int) g`, [a.org, a.patient, kind, prefix, n]);
+      }
+      for (const [kind, prefix, link] of [["receipt", "Q", "collective_invoice_id"], ["credit_note", "S", "cancels_invoice_id"]]) {
+        await c.query(`${cols}, ${link}) select ${vals}, $4 || substr(number, 2), '2026-05-01', id from invoices where organization_id = $1 and kind = 'invoice'`, [a.org, a.patient, kind, prefix]);
+      }
+      await c.query("insert into vouchers (organization_id, code, issued_at, valid_until, amount_cents, origin, purpose, vat_rate, sold_invoice_id) select $1, 'G' || number, '2026-05-01', '2099-12-31', 5000, 'sold', case when right(number, 1) < '5' then 'single' else 'multi' end, 0, id from invoices where organization_id = $1 and kind = 'voucher_sale'", [a.org]);
       await c.query("insert into payments (organization_id, invoice_id, method, amount_cents, vat_parts) select $1, id, 'transfer', 5000, '[]' from invoices where organization_id = $1", [a.org]);
+      await c.query("insert into payments (organization_id, invoice_id, method, amount_cents, vat_parts, voucher_id) select $1, i.id, 'voucher', 1000, '[]', v.id from invoices i join vouchers v on v.code = 'GV' || substr(i.number, 2) where i.organization_id = $1 and i.kind = 'invoice'", [a.org]);
     });
     const { Client } = await import("pg");
     const spy = vi.spyOn(Client.prototype, "query");
-    const r = await inv.listInvoices(a.auth, { filter: "all" });
+    const list = await inv.listInvoices(a.auth, { filter: "all" });
+    await acc.accountingChecks(a.auth);
+    await vou.listVouchers(a.auth, { filter: "all" });
+    await pts.listPatients(a.auth);
+    await pts.getPatient(a.auth, a.patient);
+    await fin.financeOverview(a.auth, 2026);
     const seen = spy.mock.calls.map((c) => c as unknown as [string | { text: string }, unknown[]?]).map(([q, v]) => ({ text: typeof q === "string" ? q : q.text, values: v ?? [] }));
     spy.mockRestore();
-    expect(r.totals).toMatchObject({ count: n, totalCents: n * 5000, paidCents: n * 5000 });
+    // Rechnungen und Stornos zu 50 €, die Quittungen sind angerechnet: Rechnungsbetrag = Quittungen + Rest der Rechnungen
+    expect(list.totals).toMatchObject({ count: 4 * n, totalCents: n * 5000, paidCents: 4 * n * 5000 });
     type Node = { "Actual Rows": number; "Actual Loops": number; "Rows Removed by Filter"?: number; "Rows Removed by Join Filter"?: number; Plans?: Node[] };
     // größte Zahl gelesener Zeilen in einem Schritt (Zeilen × Durchläufe, samt verworfener)
     const read = (x: Node): number =>
       Math.max(x["Actual Loops"] * (x["Actual Rows"] + (x["Rows Removed by Filter"] ?? 0) + (x["Rows Removed by Join Filter"] ?? 0)), ...(x.Plans ?? []).map(read));
-    const sums = seen.filter((q) => /^select/.test(q.text) && q.text.includes("sum("));
-    expect(sums.some((q) => q.text.includes("payments"))).toBe(true);
-    for (const q of sums) {
-      const plan = await f.asOrg(a.org, async (c) => (await c.query(`explain (analyze, format json) ${q.text}`, q.values)).rows[0]["QUERY PLAN"][0].Plan as Node);
-      expect(read(plan)).toBeLessThan(n * 10);
-    }
-  });
+    // genau wie in der App: gleiche Reihenfolge samt der Planer-Einstellung („set local …“) für einzelne Abfragen
+    const slow = await f.asOrg(a.org, async (c) => {
+      const out: string[] = [];
+      let checked = 0;
+      for (const q of seen) {
+        if (/^set local enable_nestloop/.test(q.text)) await c.query(q.text);
+        if (!/^\s*(select|with)\b/.test(q.text) || !/\b(invoices|payments|vouchers)\b/.test(q.text)) continue;
+        const rows = read((await c.query(`explain (analyze, format json) ${q.text}`, q.values)).rows[0]["QUERY PLAN"][0].Plan as Node);
+        checked++;
+        // höchstens 6.000 Belege und 7.500 Zahlungen – alles darüber wächst im Quadrat
+        if (rows >= n * 10) out.push(`${rows} Zeilen: ${q.text.slice(0, 200)}`);
+      }
+      expect(checked).toBeGreaterThan(12);
+      // danach planen andere Abfragen wieder wie immer
+      expect((await c.query("show enable_nestloop")).rows[0].enable_nestloop).toBe("on");
+      return out;
+    });
+    expect(slow).toEqual([]);
+  }, 60_000);
 
   it("Gutscheine: Verkauf ist Geldeingang, die Einlösung nicht noch einmal; der Verkauf zählt nicht als Rechnungsbetrag", async () => {
     const a = await setup();

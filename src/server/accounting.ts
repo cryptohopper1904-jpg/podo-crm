@@ -17,6 +17,7 @@ import { readInvoiceSnapshot } from "@/lib/invoice-snapshot";
 import { accountingServiceDate, monthSpanTaxHint } from "@/lib/invoice-view";
 import { InvoiceError } from "./invoices";
 import { stornoReceiptNumbers } from "./partial-vat";
+import { withHashJoins } from "./hash-joins";
 import { openVoucherShares } from "./voucher-refund";
 
 type Invoice = typeof invoices.$inferSelect;
@@ -321,61 +322,65 @@ export async function accountingChecks(auth: AuthContext): Promise<AccountingChe
   return withOrg(org, async (tx) => {
     const cols = { id: invoices.id, number: invoices.number, date: invoices.issuedAt, cents: invoices.totalCents, vatCents: invoices.vatCents };
     const own = and(eq(invoices.organizationId, org), eq(invoices.source, "crm"));
-    const unknown = await tx
-      .select(cols)
-      .from(invoices)
-      .where(and(own, isNull(invoices.externalSyncedAt), sql`(${invoices.accountingState} = 'unknown' or (${invoices.accountingState} = 'sending' and ${invoices.accountingStartedAt} < ${new Date(Date.now() - ACCOUNTING_SENDING_MS)}))`))
-      .orderBy(asc(invoices.issuedAt));
-    const storno = await tx
-      .select({ ...cols, ref: sql<string>`(select o.number from invoices o where o.id = "invoices"."cancels_invoice_id")` })
-      .from(invoices)
-      .where(
-        and(own, eq(invoices.kind, "credit_note"), isNull(invoices.externalSyncedAt), isNull(invoices.accountingState), sql`exists (select 1 from invoices o where o.id = "invoices"."cancels_invoice_id" and o.organization_id = ${org} and o.external_synced_at is not null)`),
-      )
-      .orderBy(asc(invoices.issuedAt));
-    const deposits = await tx
-      .select(cols)
-      .from(invoices)
-      .where(and(own, eq(invoices.kind, "deposit"), isNull(invoices.collectiveInvoiceId), inArray(invoices.status, ["issued", "partially_paid", "paid"]), sql`${invoices.paidCents} > 0`, lt(invoices.issuedAt, monthStart)))
-      .orderBy(asc(invoices.issuedAt));
-    const redeemed = await tx
-      .select({ id: invoices.id, number: invoices.number, date: invoices.issuedAt, cents: sql<number>`sum(${payments.amountCents})`.mapWith(Number), ref: sql<string>`min(${vouchers.code})` })
-      .from(payments)
-      .innerJoin(invoices, eq(invoices.id, payments.invoiceId))
-      .innerJoin(vouchers, eq(vouchers.id, payments.voucherId))
-      // storniert: Das Storno nimmt den ganzen übertragenen Betrag zurück – dann ist nichts mehr zu mindern
-      .where(and(own, eq(payments.organizationId, org), sql`${payments.amountCents} > 0`, ne(invoices.status, "cancelled"), eq(vouchers.purpose, "single"), isNotNull(vouchers.soldInvoiceId), sql`${payments.paidAt} > ${invoices.externalSyncedAt}`))
-      .groupBy(invoices.id, invoices.number, invoices.issuedAt)
-      .orderBy(asc(invoices.issuedAt));
-    // Der eingelöste Betrag wurde von der Rechnung abgezogen, der Verkauf fehlt aber drüben. Rechnungen, die ganz mit
-    // Gutschein bezahlt sind, werden nie übertragen – sie zählen mit, sobald die Praxis überhaupt überträgt.
-    const redeemedOn = alias(invoices, "redeemed_on");
-    const sales = await tx
-      .select({ ...cols, ref: sql<string>`min(${redeemedOn.number})` })
-      .from(invoices)
-      .innerJoin(vouchers, eq(vouchers.soldInvoiceId, invoices.id))
-      .innerJoin(payments, eq(payments.voucherId, vouchers.id))
-      .innerJoin(redeemedOn, eq(redeemedOn.id, payments.invoiceId))
-      .where(
-        and(
-          own,
-          eq(vouchers.purpose, "single"),
-          isNull(invoices.externalSyncedAt),
-          isNull(invoices.accountingState),
-          eq(payments.organizationId, org),
-          sql`${payments.amountCents} > 0`,
-          ne(redeemedOn.status, "cancelled"),
-          sql`(${redeemedOn.externalSyncedAt} is not null or (${payments.amountCents} >= ${redeemedOn.totalCents} and exists (select 1 from invoices s where s.organization_id = ${org} and s.external_synced_at is not null)))`,
-        ),
-      )
-      .groupBy(invoices.id)
-      .orderBy(asc(invoices.issuedAt));
-    return [
-      ...unknown.map((r) => ({ ...r, reason: "unknown" as const, ref: null })),
-      ...storno.map((r) => ({ ...r, reason: "storno" as const })),
-      ...sales.map((r) => ({ ...r, reason: "voucher_sale" as const })),
-      ...redeemed.map((r) => ({ ...r, vatCents: 0, reason: "voucher" as const })),
-      ...deposits.map((r) => ({ ...r, reason: "deposit" as const, ref: null })),
-    ];
+    return withHashJoins(tx, async () => {
+      const unknown = await tx
+        .select(cols)
+        .from(invoices)
+        .where(and(own, isNull(invoices.externalSyncedAt), sql`(${invoices.accountingState} = 'unknown' or (${invoices.accountingState} = 'sending' and ${invoices.accountingStartedAt} < ${new Date(Date.now() - ACCOUNTING_SENDING_MS)}))`))
+        .orderBy(asc(invoices.issuedAt));
+      const original = alias(invoices, "original");
+      const storno = await tx
+        .select({ ...cols, ref: original.number })
+        .from(invoices)
+        .innerJoin(original, eq(original.id, invoices.cancelsInvoiceId))
+        .where(
+          and(own, eq(invoices.kind, "credit_note"), isNull(invoices.externalSyncedAt), isNull(invoices.accountingState), eq(original.organizationId, org), isNotNull(original.externalSyncedAt)),
+        )
+        .orderBy(asc(invoices.issuedAt));
+      const deposits = await tx
+        .select(cols)
+        .from(invoices)
+        .where(and(own, eq(invoices.kind, "deposit"), isNull(invoices.collectiveInvoiceId), inArray(invoices.status, ["issued", "partially_paid", "paid"]), sql`${invoices.paidCents} > 0`, lt(invoices.issuedAt, monthStart)))
+        .orderBy(asc(invoices.issuedAt));
+      const redeemed = await tx
+        .select({ id: invoices.id, number: invoices.number, date: invoices.issuedAt, cents: sql<number>`sum(${payments.amountCents})`.mapWith(Number), ref: sql<string>`min(${vouchers.code})` })
+        .from(payments)
+        .innerJoin(invoices, eq(invoices.id, payments.invoiceId))
+        .innerJoin(vouchers, eq(vouchers.id, payments.voucherId))
+        // storniert: Das Storno nimmt den ganzen übertragenen Betrag zurück – dann ist nichts mehr zu mindern
+        .where(and(own, eq(payments.organizationId, org), sql`${payments.amountCents} > 0`, ne(invoices.status, "cancelled"), eq(vouchers.purpose, "single"), isNotNull(vouchers.soldInvoiceId), sql`${payments.paidAt} > ${invoices.externalSyncedAt}`))
+        .groupBy(invoices.id, invoices.number, invoices.issuedAt)
+        .orderBy(asc(invoices.issuedAt));
+      // Der eingelöste Betrag wurde von der Rechnung abgezogen, der Verkauf fehlt aber drüben. Rechnungen, die ganz mit
+      // Gutschein bezahlt sind, werden nie übertragen – sie zählen mit, sobald die Praxis überhaupt überträgt.
+      const redeemedOn = alias(invoices, "redeemed_on");
+      const sales = await tx
+        .select({ ...cols, ref: sql<string>`min(${redeemedOn.number})` })
+        .from(invoices)
+        .innerJoin(vouchers, eq(vouchers.soldInvoiceId, invoices.id))
+        .innerJoin(payments, eq(payments.voucherId, vouchers.id))
+        .innerJoin(redeemedOn, eq(redeemedOn.id, payments.invoiceId))
+        .where(
+          and(
+            own,
+            eq(vouchers.purpose, "single"),
+            isNull(invoices.externalSyncedAt),
+            isNull(invoices.accountingState),
+            eq(payments.organizationId, org),
+            sql`${payments.amountCents} > 0`,
+            ne(redeemedOn.status, "cancelled"),
+            sql`(${redeemedOn.externalSyncedAt} is not null or (${payments.amountCents} >= ${redeemedOn.totalCents} and exists (select 1 from invoices s where s.organization_id = ${org} and s.external_synced_at is not null)))`,
+          ),
+        )
+        .groupBy(invoices.id)
+        .orderBy(asc(invoices.issuedAt));
+      return [
+        ...unknown.map((r) => ({ ...r, reason: "unknown" as const, ref: null })),
+        ...storno.map((r) => ({ ...r, reason: "storno" as const })),
+        ...sales.map((r) => ({ ...r, reason: "voucher_sale" as const })),
+        ...redeemed.map((r) => ({ ...r, vatCents: 0, reason: "voucher" as const })),
+        ...deposits.map((r) => ({ ...r, reason: "deposit" as const, ref: null })),
+      ];
+    });
   });
 }
