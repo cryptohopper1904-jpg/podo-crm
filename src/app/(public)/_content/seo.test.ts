@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET, llmsText } from "../../llms.txt/route";
 import { ARTICLES, relatedArticles } from "./articles";
@@ -125,10 +125,20 @@ describe("Funktionsseiten", () => {
 });
 
 describe("Bildschirmfotos und „Was ist neu“", () => {
-  it("jede Bilddatei ist vorhanden, jedes Bild hat Alternativtext und Unterschrift", () => {
+  // Maße aus dem Kopf einer verlustbehafteten WebP-Datei (VP8-Rahmen: je 14 Bit Breite und Höhe ab Byte 26)
+  const webp = (src: string) => {
+    const b = readFileSync(`public${src}`);
+    expect(b.toString("latin1", 12, 16), src).toBe("VP8 ");
+    return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff, bytes: b.length };
+  };
+
+  it("jede Bilddatei gibt es hell und dunkel mit den angegebenen Maßen, jedes Bild hat Alternativtext und Unterschrift", () => {
     for (const s of [...Object.values(SHOTS), KALENDER_PHONE, AKTE_PHONE, PORTAL_PHONE]) {
-      expect(existsSync(`public${s.src}`), s.src).toBe(true);
-      if ("darkSrc" in s && s.darkSrc) expect(existsSync(`public${s.darkSrc}`), s.darkSrc).toBe(true);
+      for (const src of [s.src, s.darkSrc]) {
+        const f = webp(src);
+        expect([f.width, f.height], src).toEqual([s.width, s.height]);
+        expect(f.bytes, src).toBeLessThan(125_000);
+      }
       expect(s.alt.length, s.src).toBeGreaterThan(20);
       expect(s.caption.length, s.src).toBeGreaterThan(5);
     }

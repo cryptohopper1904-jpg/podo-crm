@@ -1,5 +1,5 @@
-import Image from "next/image";
 import { cx } from "@/components/ui";
+import { ShotImage } from "./screenshot-frame";
 import type { Screenshot } from "./screenshots";
 
 /**
@@ -9,7 +9,7 @@ import type { Screenshot } from "./screenshots";
 export function ShotCrop({ shot, sizes, zoom = "w-[135%] sm:w-full", className }: { shot: Screenshot; sizes: string; zoom?: string; className?: string }) {
   return (
     <div className={cx("overflow-hidden rounded-xl border border-border bg-surface-2", className)}>
-      <Image src={shot.src} alt={shot.alt} width={shot.width} height={shot.height} sizes={sizes} loading="lazy" className={cx("block h-auto max-w-none", zoom)} />
+      <ShotImage shot={shot} sizes={sizes} className={cx("max-w-none", zoom)} />
     </div>
   );
 }
