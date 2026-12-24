@@ -120,6 +120,21 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(t).toContain("E-Mails verschickt PodoHero im Auftrag der Praxis");
   });
 
+  it("WhatsApp-Hinweis auch ohne Schnittstelle, sobald eine Einwilligung gilt; nach Widerruf nicht mehr", async () => {
+    const org = await f.org({});
+    const slug = await slugOf(org);
+    const p = await f.patient(org);
+    await link(org, p, "portal");
+    await f.consent(org, await f.patient(org), "whatsapp", false);
+    expect(await privacy(slug)).not.toContain("WhatsApp");
+    await f.consent(org, p, "whatsapp");
+    expect(await privacy(slug)).toMatch(/WhatsApp von Meta.*Art\. 46 Abs\. 2 lit\. c DSGVO/);
+    // Bogen: Kästchen weiterhin nur mit eingerichteter Schnittstelle; nach außen nur ja/nein
+    expect(await web.patientPagesUse(org)).toMatchObject({ whatsapp: true, whatsappConnected: false });
+    await f.consent(org, p, "whatsapp", false);
+    expect(await privacy(slug)).not.toContain("WhatsApp");
+  });
+
   it("SMS-Anbieter nur genannt, wenn die Praxis einen verbunden hat; Telefonnummer statt Mobilnummer", async () => {
     const org = await f.org({ settings: { onlineBooking: { enabled: true }, imprint: { owner: "Petra Test", profession: "Podologin" } } });
     await f.pool.query("update organizations set state = 'BB', street = 'Teststraße 1', zip = '16540', city = 'Hohen Neuendorf', email = 'praxis@example.org' where id = $1", [org]);

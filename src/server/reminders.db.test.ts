@@ -420,6 +420,26 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect((await mod.reminderLogFor(org)).map((l) => l.log.patientId)).toEqual([ok]);
   });
 
+  it("Rückholungen am Stundenlimit: kein Fehlversuch, der nächste Lauf holt sie nach", async () => {
+    const { MailRateLimitError } = await import("./mail");
+    const org = await f.org();
+    const list = [];
+    for (const n of [1, 2, 3]) {
+      const p = await f.patient(org, { lastName: `Stunde${n}`, email: `stunde${n}@example.org` });
+      list.push({ ...recallTo(p, `stunde${n}@example.org`), channel: "email" as const });
+    }
+    let tries = 0;
+    const full: MessagingPort = { ...port(), provider: "email_imap", send: async () => (tries++, Promise.reject(new MailRateLimitError())) };
+    for (let i = 0; i < 5; i++) {
+      expect(await mod.sendPlannedReminders(org, list, { getPort: async () => full })).toMatchObject({ sent: 0, failed: 0, deferred: 3 });
+      await backdate(org, 15);
+    }
+    // je Lauf nur eine Anfrage an den Mailversand
+    expect(tries).toBe(5);
+    for (const r of await mod.reminderLogFor(org)) expect(r.log).toMatchObject({ status: "deferred", attempts: 0, detail: expect.stringMatching(/letzten Stunde.*automatisch erneut versucht/) });
+    expect(await mod.sendPlannedReminders(org, list, { getPort: async () => port() })).toMatchObject({ sent: 3 });
+  });
+
   it("Übersicht auch, wenn nur die Spangen-Erinnerung an ist", async () => {
     const org = await f.org({ settings: { reminders: { braceCheck: true } } });
     const user = await f.user(org);

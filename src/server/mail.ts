@@ -177,6 +177,8 @@ export type MailContext = {
   purpose: string;
   /** Kontingent auf dem Plattform-Server (nur Terminerinnerungen haben ein eigenes) */
   quota?: MailQuota;
+  /** Der Aufrufer versucht es bei erreichter Grenze selbst erneut (Erinnerungslauf) – dann kein Protokolleintrag je Versuch */
+  retried?: boolean;
   userId?: string | null;
   entity?: string;
   entityId?: string;
@@ -205,9 +207,9 @@ function takeRelay(org: string, quota: MailQuota, to?: string): void {
  */
 export async function prepareMail(org: string, ctx: MailContext, opts: { branded?: boolean; to?: string } = {}) {
   const fail = async (err: Error) => {
-    // Terminerinnerung nur zurückgestellt: steht sichtbar im Erinnerungs-Protokoll; der Lauf versucht es alle 15 Minuten
+    // Erinnerung nur zurückgestellt: steht sichtbar im Erinnerungs-Protokoll; der Lauf versucht es alle 15 Minuten
     // erneut – ohne jedes Mal einen Eintrag im Protokoll der Praxis zu hinterlassen
-    if (ctx.quota === "appointment_reminder" && isMailQuotaError(err)) return err;
+    if ((ctx.retried || ctx.quota === "appointment_reminder") && isMailQuotaError(err)) return err;
     const message = err.message.slice(0, 300);
     await audit({ organizationId: org, userId: ctx.userId ?? null, action: "mail.failed", entity: ctx.entity, entityId: ctx.entityId, meta: { purpose: ctx.purpose, error: message, code: (err as MailSendError).code ?? null } }).catch(() => undefined);
     await logSync(org, "email_imap", { direction: "out", ok: false, message: `E-Mail (${ctx.purpose}): ${message}`, entity: ctx.entity, entityId: ctx.entityId }).catch(() => undefined);

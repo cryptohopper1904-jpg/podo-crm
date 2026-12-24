@@ -69,13 +69,13 @@ export function noRemindersFlag(extra: unknown): boolean {
   return [e.no_reminders, e.noReminders].some((v) => v === true || v === "true");
 }
 
-/** Liste der Einwilligungen (beliebige Reihenfolge) → aktuell gültiger Stand je Typ (neuester Eintrag zählt). */
+/** Liste der Einwilligungen (beliebige Reihenfolge) → aktuell gültiger Stand je Typ (neuester Eintrag zählt; bei gleichem Zeitpunkt das Nein). */
 export function grantedConsents(rows: { type: string; granted: boolean; recordedAt: Date | string }[]): Set<string> {
   const latest = new Map<string, { granted: boolean; at: number }>();
   for (const r of rows) {
     const at = new Date(r.recordedAt).getTime();
     const prev = latest.get(r.type);
-    if (!prev || at >= prev.at) latest.set(r.type, { granted: r.granted, at });
+    if (!prev || at > prev.at || (at === prev.at && !r.granted)) latest.set(r.type, { granted: r.granted, at });
   }
   return new Set([...latest].filter(([, v]) => v.granted).map(([k]) => k));
 }

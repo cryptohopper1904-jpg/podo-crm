@@ -51,6 +51,13 @@ describe("Einwilligungen und Kanalwahl", () => {
     expect([...s]).toEqual(["email_reminders"]);
   });
 
+  it("gleicher Zeitpunkt: das Nein gilt, egal in welcher Reihenfolge die Einträge kommen", () => {
+    const yes = { type: "sms_reminders", granted: true, recordedAt: "2026-01-01T10:00:00.000Z" };
+    const no = { ...yes, granted: false };
+    expect(grantedConsents([yes, no]).size).toBe(0);
+    expect(grantedConsents([no, yes]).size).toBe(0);
+  });
+
   it("bevorzugt den Wunschkanal, aber nur mit Einwilligung", () => {
     const p = pat("a", { preferredChannel: "whatsapp" });
     expect(chooseChannel(p, new Set(["whatsapp", "email_reminders"]))).toEqual({ channel: "whatsapp", to: "+49 170 1234567" });

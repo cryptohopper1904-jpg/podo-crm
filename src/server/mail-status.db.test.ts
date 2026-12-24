@@ -64,6 +64,24 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(via).toEqual(["sms/+49 170 1234567"]);
   });
 
+  it("SMS nur im Testmodus: kein Ausweichweg – Erinnerung wird aufgeschoben statt als „gesendet“ zu gelten", async () => {
+    const settings = { reminders: { r24: true } };
+    const org = await f.org({ settings });
+    const p = await f.patient(org, { email: "erika@example.org", phoneMobile: "+49 170 1234567" });
+    await f.consent(org, p, "email_reminders");
+    await f.consent(org, p, "sms_reminders");
+    await f.asOrg(org, (c) => c.query("insert into integration_connections (organization_id, provider, status) values ($1,'sms','mock')", [org]));
+    const start = new Date(Date.now() + 24 * 3600_000);
+    await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned')", [org, p, start, new Date(start.getTime() + 30 * 60_000)]));
+    const o = { id: org, name: "Testpraxis Fuß", phone: null, settings };
+    expect(await reminders.runRemindersForOrg(o, new Date())).toMatchObject({ sent: 0, failed: 0, deferred: 1 });
+    // ganze Installation im Testmodus: wie bisher über den Testversand
+    const { availableChannels } = await import("./message-channels");
+    expect([...(await availableChannels(org))]).toEqual([]);
+    vi.stubEnv("INTEGRATIONS_MODE", "mock");
+    expect([...(await availableChannels(org))].sort()).toEqual(["email", "sms", "whatsapp"]);
+  });
+
   it("Hinweis auch, wenn nur die Warteliste genutzt wird", async () => {
     const org = await f.org({ settings: { reminders: { r24: false, recall: false, braceCheck: false } } });
     const p = await f.patient(org, { email: "erika@example.org" });

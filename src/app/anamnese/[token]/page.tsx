@@ -20,8 +20,8 @@ export default async function OnlineAnamnesisPage(props: PageProps<"/anamnese/[t
   const onSite = sp["vor-ort"] === "1";
   const info = await publicLinkInfo(token);
   const legal = info ? await patientPageLegal(info.organizationId) : null;
-  // WhatsApp nur anbieten, wenn die Praxis es wirklich nutzt
-  const whatsapp = info ? (await patientPagesUse(info.organizationId)).whatsapp : false;
+  // WhatsApp nur anbieten, wenn die Praxis die Schnittstelle eingerichtet hat
+  const whatsapp = info ? (await patientPagesUse(info.organizationId)).whatsappConnected : false;
   return (
     <main className="mx-auto min-h-screen max-w-3xl px-4 py-8">
       <header className="mb-8 flex items-center justify-between">

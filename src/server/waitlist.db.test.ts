@@ -469,6 +469,9 @@ function futureWeekday(minDays: number) {
     const org = await f.org();
     const p = await f.patient(org, { firstName: "Olga", lastName: "Ohnepostfach", email: "olga@example.org", phoneMobile: "0151 4444444", preferredChannel: "email" });
     await f.consent(org, p, "email_reminders");
+    // SMS erlaubt, aber nur im Testmodus: zählt nicht als eingerichtet
+    await f.consent(org, p, "sms_reminders");
+    await f.asOrg(org, (c) => c.query("insert into integration_connections (organization_id, provider, status) values ($1,'sms','mock')", [org]));
     await waitFor(org, p, null, 3);
     const auth = { organization: { id: org }, user: { id: "x", name: "Test" }, support: null, can: () => true } as never;
     const bodies = async () => (await f.asOrg(org, (c) => c.query("select body from messages where organization_id = $1", [org]))).rows.map((r) => r.body as string).join("\n");
@@ -489,7 +492,6 @@ function futureWeekday(minDays: number) {
     expect(text).not.toMatch(/keine Einwilligung/);
 
     // SMS eingerichtet und erlaubt: Angebot geht dorthin
-    await f.consent(org, p, "sms_reminders");
     const second = await appt(org, null, berlinToUtc(futureWeekday(5), "10:00"), 40, "cancelled");
     sent.length = 0;
     expect(await wl.offerFreedSlot(org, second, { ...deps, available: new Set(["sms"]) })).toMatchObject({ offered: 1 });

@@ -294,11 +294,11 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
   // E-Mail über den MailPort (Drosselung, Fehler-Audit), SMS/WhatsApp über die Registry. Nur die 24-h-Erinnerung zu einem
   // Termin nutzt das eigene Kontingent für Terminerinnerungen (mail.ts).
   const getPort =
-    deps.getPort ?? ((o, p, quota) => (p === "email_imap" ? mailMessagingPort(o, { purpose: quota === "appointment_reminder" ? "appointment_reminder" : "reminder", quota }) : adapterFor(o, p)));
+    deps.getPort ?? ((o, p, quota) => (p === "email_imap" ? mailMessagingPort(o, { purpose: quota === "appointment_reminder" ? "appointment_reminder" : "reminder", quota, retried: true }) : adapterFor(o, p)));
   const out = { sent: 0, failed: 0, unclear: 0, deferred: 0, duplicates: 0, mock: false };
   const ports = new Map<string, MessagingPort | Error>();
-  /** Kontingent in diesem Lauf erreicht: die übrigen Terminerinnerungen ohne weiteren Versuch (und Protokolleintrag) zurückstellen */
-  let limitDetail: string | null = null;
+  /** Kontingent in diesem Lauf erreicht (Tages- oder Stundengrenze): die übrigen E-Mails dieser Art ohne weiteren Versuch (und Protokolleintrag) zurückstellen */
+  const limitDetail = new Map<MailQuota, string>();
   const deferReminder = async (id: string, detail: string, r: PlannedReminder) => {
     out.deferred++;
     await withOrg(org, (tx) =>
@@ -325,13 +325,14 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
     const id = claim.id;
     const provider = PROVIDER[r.channel];
     const quota: MailQuota = r.kind === "reminder_24h" && r.appointmentId ? "appointment_reminder" : "default";
-    if (limitDetail && r.channel === "email" && quota === "appointment_reminder") {
-      await deferReminder(id, limitDetail, r);
+    const limited = r.channel === "email" ? limitDetail.get(quota) : undefined;
+    if (limited) {
+      await deferReminder(id, limited, r);
       continue;
     }
+    const retryNote = r.kind === "reminder_24h" ? `Wird bis ${R24_DEFERRED_MIN_HOURS} Stunden vor dem Termin automatisch erneut versucht.` : "Wird automatisch erneut versucht.";
     // Weg nicht eingerichtet: kein Fehlversuch – sobald er eingerichtet ist, geht die Nachricht im nächsten Lauf raus
-    const deferMissing = () =>
-      deferReminder(id, `${channelMissingReason(r.channel)} ${r.kind === "reminder_24h" ? `Wird bis ${R24_DEFERRED_MIN_HOURS} Stunden vor dem Termin automatisch erneut versucht.` : "Wird automatisch erneut versucht."}`, r);
+    const deferMissing = () => deferReminder(id, `${channelMissingReason(r.channel)} ${retryNote}`, r);
     if (r.blocked) {
       await deferMissing();
       continue;
@@ -351,10 +352,11 @@ export async function sendPlannedReminders(org: string, list: PlannedReminder[],
         await deferMissing();
         continue;
       }
-      if (quota === "appointment_reminder" && isMailQuotaError(e)) {
-        const detail = `${e.message} Wird bis ${R24_DEFERRED_MIN_HOURS} Stunden vor dem Termin automatisch erneut versucht.`.slice(0, 500);
+      // Grenze erreicht: nichts übergeben, kein Fehlversuch – auch Rückholungen holt ein späterer Lauf nach
+      if (isMailQuotaError(e)) {
+        const detail = `${e.message} ${retryNote}`.slice(0, 500);
         // nur das Kontingent der Praxis betrifft auch die übrigen – das je Empfängeradresse nicht
-        if (!(e instanceof MailRecipientLimitError)) limitDetail = detail;
+        if (!(e instanceof MailRecipientLimitError)) limitDetail.set(quota, detail);
         await deferReminder(id, detail, r);
         continue;
       }

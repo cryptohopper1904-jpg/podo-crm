@@ -38,7 +38,7 @@ type ConsentRow = { type: string; granted: boolean; recordedAt: Date | string; v
 function consentHistory(rows: ConsentRow[]) {
   const byType = Map.groupBy(rows, (r) => r.type);
   return [...byType].map(([type, list]) => {
-    const sorted = [...list].sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime());
+    const sorted = [...list].sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime() || Number(b.granted) - Number(a.granted));
     let emptyBox = false;
     while (sorted.length && !sorted.at(-1)!.granted && sorted.at(-1)!.via === "online-anamnese") {
       sorted.pop();

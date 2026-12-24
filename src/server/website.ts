@@ -1,8 +1,8 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, withOrg } from "@/db";
-import { integrationConnections, organizations, patientLinks, services } from "@/db/schema";
+import { consents, integrationConnections, organizations, patientLinks, services } from "@/db/schema";
 import { isPrivateOnly } from "@/lib/features";
 import { imprintSettings, missingImprintFields, type ImprintField, type ImprintSettings } from "@/lib/imprint";
 import { aiReplyDisclosure, type AiReplyDisclosure } from "@/lib/ai-replies";
@@ -61,10 +61,26 @@ export type PatientPagesUse = {
   anamnesis: boolean;
   offer: boolean;
   sms: boolean;
+  /** WhatsApp eingerichtet oder mindestens eine gültige Einwilligung (dann zeigt die Akte den WhatsApp-Link) */
   whatsapp: boolean;
+  /** WhatsApp-Schnittstelle eingerichtet (Kästchen im Anamnesebogen) */
+  whatsappConnected: boolean;
   /** E-Mails der Praxis gehen über den Mail-Server von PodoHero (PATIENT_MAIL_VIA_PLATFORM=1, kein eigenes Konto) */
   mailViaPlatform: boolean;
 };
+
+/** Gilt bei irgendeiner Person eine WhatsApp-Einwilligung (jeweils neuester Eintrag)? Nach außen nur ja/nein je Praxis. */
+async function anyWhatsappConsent(organizationId: string): Promise<boolean> {
+  return withOrg(organizationId, async (tx) => {
+    const latest = tx
+      .selectDistinctOn([consents.patientId], { granted: consents.granted })
+      .from(consents)
+      .where(and(eq(consents.organizationId, organizationId), eq(consents.type, "whatsapp")))
+      .orderBy(consents.patientId, desc(consents.recordedAt), asc(consents.granted))
+      .as("latest");
+    return (await tx.select({ granted: latest.granted }).from(latest).where(eq(latest.granted, true)).limit(1)).length > 0;
+  });
+}
 
 async function mailViaPlatform(organizationId: string): Promise<boolean> {
   if (process.env.PATIENT_MAIL_VIA_PLATFORM !== "1") return false;
@@ -88,7 +104,7 @@ export async function patientPagesUse(organizationId: string): Promise<PatientPa
       .where(and(eq(integrationConnections.organizationId, organizationId), inArray(integrationConnections.provider, ["sms", "whatsapp"]))),
   );
   const uses = (p: string) => active.some((c) => c.provider === p && c.status !== "disconnected" && c.status !== "mock");
-  return { portal: purposes.has(PORTAL_PURPOSE), anamnesis: purposes.has("anamnesis"), offer: purposes.has(OFFER_PURPOSE), sms: uses("sms"), whatsapp: uses("whatsapp"), mailViaPlatform: await mailViaPlatform(organizationId) };
+  return { portal: purposes.has(PORTAL_PURPOSE), anamnesis: purposes.has("anamnesis"), offer: purposes.has(OFFER_PURPOSE), sms: uses("sms"), whatsapp: uses("whatsapp") || (await anyWhatsappConsent(organizationId)), whatsappConnected: uses("whatsapp"), mailViaPlatform: await mailViaPlatform(organizationId) };
 }
 
 const PUBLIC_CATEGORIES = ["treatment", "brace", "cosmetic", "travel"];
