@@ -5,7 +5,7 @@ import type { PrintChecklist as Checklist } from "./articles";
 const PRINT_CSS = `
 @page { size: A4; margin: 14mm; }
 @media print {
-  body header, body footer, body aside { display: none !important; }
+  body header, body footer, body aside, body [data-trial-bar] { display: none !important; }
   .print-page, .print-page > div, .print-page article { display: block !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
   .print-page > :not(div), .print-page article > :not(.print-sheet) { display: none !important; }
   .print-sheet { border: 0 !important; margin: 0 !important; padding: 0 !important; background: #fff !important; font-size: 10pt; line-height: 1.35; }
@@ -42,7 +42,7 @@ export function PrintChecklist({ checklist, path }: { checklist: Checklist; path
           </ul>
         </div>
       ))}
-      <p className="mt-6 hidden text-xs print:block">PodoHero{path} · Allgemeine Vorlage, ersetzt nicht den Hygieneplan Ihrer Praxis und die Vorgaben Ihres Gesundheitsamts.</p>
+      <p className="mt-6 hidden text-xs print:block">PodoHero · {path} · Allgemeine Vorlage, ersetzt nicht den Hygieneplan Ihrer Praxis und die Vorgaben Ihres Gesundheitsamts.</p>
     </section>
   );
 }

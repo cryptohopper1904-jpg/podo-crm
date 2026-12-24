@@ -61,7 +61,7 @@ export const PRACTICE_ARTICLES: Article[] = [
           "Mit dem Anbieter Ihrer Praxissoftware klären, was die Software mit der TI schon kann.",
           "Einrichten, testen und danach die Pauschale beantragen.",
         ],
-        paragraphs: ["Nehmen Sie sich dafür mehrere Monate Zeit und warten Sie nicht bis zum Sommer 2027."],
+        after: ["Nehmen Sie sich dafür mehrere Monate Zeit und warten Sie nicht bis zum Sommer 2027."],
       },
       {
         heading: "Was die Krankenkassen zahlen",
@@ -290,7 +290,7 @@ export const PRACTICE_ARTICLES: Article[] = [
           "UI2, Stadium 2: Am Nagelrand hat sich neues, entzündetes Gewebe gebildet; es nässt und eitert.",
           "UI2, Stadium 3: Der Bereich ist chronisch entzündet, das Gewebe wächst bereits über den Nagel.",
         ],
-        paragraphs: [
+        after: [
           "Das Stadium legt die Ärztin oder der Arzt fest. Gegen eine Spange können zum Beispiel Tumoren im Bereich des Nagels, ein sich ablösender Nagel (Onycholyse) oder abgestorbenes Gewebe sprechen.",
         ],
       },
@@ -314,7 +314,7 @@ export const PRACTICE_ARTICLES: Article[] = [
           "Nachregulieren oder erneuern, falls nötig.",
           "Spange entfernen und abschließen. Bei UI2 wieder fotografieren.",
         ],
-        paragraphs: [
+        after: [
           "Wird es bei UI2 schlechter, etwa durch offene Wunden, mehr Entzündung oder Eiter, informieren Sie unverzüglich die verordnende Praxis und weisen auf eine erneute ärztliche Vorstellung hin.",
         ],
       },
@@ -329,7 +329,7 @@ export const PRACTICE_ARTICLES: Article[] = [
           "78520 Abschluss und Entfernung der Spange: 26,59 €.",
           "78530 Therapiebericht UI2: 17,33 €, ohne Zuzahlung.",
         ],
-        paragraphs: [
+        after: [
           "Nicht auf die verordneten Einheiten angerechnet werden Modellwechsel, Kontrolle, Fertigung der Spange und Aufschlag (§ 3b des Vertrags). Die Preise stammen aus Anlage 2 zum Podologie-Vertrag (abgerufen am 24.12.2026).",
           "Die Positionen 78210 bis 78400 gelten nur noch für Verordnungen bis zum 30. September 2025.",
         ],
@@ -400,7 +400,7 @@ export const PRACTICE_ARTICLES: Article[] = [
           "Liste der Geräte und Einrichtung",
           "Bei Gesellschaften ein Registerauszug",
         ],
-        paragraphs: [
+        after: [
           "Über die Zulassung entscheidet die Arbeitsgemeinschaft der Krankenkassen in Ihrem Land; sie darf die Praxis auch vor Ort prüfen. Wer selbst nicht ausgebildet ist, muss nachweisen, dass nur qualifizierte Kräfte behandeln. Änderungen, zum Beispiel ein Umzug, melden Sie mindestens 14 Kalendertage vorher.",
         ],
         links: [{ href: "https://www.gkv-heilmittel.de/", label: "Informationen zur Zulassung auf gkv-heilmittel.de" }],
@@ -419,7 +419,7 @@ export const PRACTICE_ARTICLES: Article[] = [
           "Dampfsterilisator oder Vertrag mit einer Aufbereitungsstelle",
           "Hygieneplan, vom ganzen Team unterschrieben",
         ],
-        paragraphs: ["Wer Hausbesuche macht, braucht zusätzlich einen mobilen Motor und einen Transportbehälter für benutzte Instrumente. Die vollständige Liste steht in Anlage 5."],
+        after: ["Wer Hausbesuche macht, braucht zusätzlich einen mobilen Motor und einen Transportbehälter für benutzte Instrumente. Die vollständige Liste steht in Anlage 5."],
         links: [
           { href: PODOLOGY_ADMISSION, label: "Anlage 5: Zulassungsvoraussetzungen (PDF)" },
           { href: "/wissen/hygieneplan-podologie-checkliste", label: "Hygieneplan mit Checkliste zum Drucken" },

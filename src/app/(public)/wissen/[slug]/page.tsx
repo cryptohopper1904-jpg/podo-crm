@@ -72,6 +72,7 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
                   <ul className="mt-3 list-disc space-y-2 pl-6 leading-relaxed">{s.list.map((l) => <li key={l}>{l}</li>)}</ul>
                 )
               ) : null}
+              {s.after?.map((p) => <p key={p} className="mt-3 text-[16px] leading-relaxed">{p}</p>)}
               {s.links?.length ? (
                 <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
                   {s.links.map((l) => (
@@ -102,7 +103,7 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
               {a.sources.map((s) => (
                 <li key={s.url}>
                   <a href={s.url} rel="noopener noreferrer" target="_blank" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-                    {s.label} <ExternalLink size={14} aria-hidden />
+                    {s.label} <ExternalLink size={14} aria-hidden className="shrink-0" />
                   </a>
                 </li>
               ))}

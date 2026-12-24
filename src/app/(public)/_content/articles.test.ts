@@ -6,7 +6,7 @@ import { articleBySlug, ARTICLES, type Article } from "./articles";
 import { FEATURE_PAGES } from "./feature-pages";
 
 const get = (slug: string) => articleBySlug(slug)!;
-const texts = (a: Article) => [a.title, a.description, a.summary, a.intro, ...(a.faq ?? []).flat(), ...a.sections.flatMap((s) => [s.heading, ...(s.paragraphs ?? []), ...(s.list ?? [])]), ...(a.print ? [a.print.note, ...a.print.groups.flatMap((g) => g.items)] : [])];
+const texts = (a: Article) => [a.title, a.description, a.summary, a.intro, ...(a.faq ?? []).flat(), ...a.sections.flatMap((s) => [s.heading, ...(s.paragraphs ?? []), ...(s.list ?? []), ...(s.after ?? [])]), ...(a.print ? [a.print.note, ...a.print.groups.flatMap((g) => g.items)] : [])];
 const euro = (cents: number) => (cents / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 });
 
 describe("Wissensartikel: Fachangaben stimmen mit den Regeln im Code überein", () => {
@@ -62,7 +62,7 @@ describe("Wissensartikel: Verweise und Rechtsvorgaben", () => {
   });
 
   it("„Kasse“ als Funktion von PodoHero nie ohne TSE-Hinweis, kein „mit GKV-Abrechnung“", () => {
-    const own = ARTICLES.flatMap((a) => a.sections.filter((s) => /PodoHero/.test(s.heading)).flatMap((s) => s.paragraphs ?? []));
+    const own = ARTICLES.flatMap((a) => a.sections.filter((s) => /PodoHero/.test(s.heading)).flatMap((s) => [...(s.paragraphs ?? []), ...(s.after ?? [])]));
     expect(own.length).toBeGreaterThan(5);
     expect(own.filter((t) => /\bKassen(buch|führung)|\bKasse\b/.test(t) && !/TSE/.test(t))).toEqual([]);
     expect(ARTICLES.flatMap(texts).filter((t) => /mit GKV-Abrechnung/.test(t))).toEqual([]);

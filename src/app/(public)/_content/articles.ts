@@ -7,7 +7,7 @@ import { PRACTICE_ARTICLES } from "./articles-praxis";
 import { G, PODOLOGY_ADMISSION, PODOLOGY_CONTRACT } from "./article-sources";
 import type { Source } from "./competitors";
 
-export type ArticleSection = { heading: string; paragraphs?: string[]; list?: string[]; ordered?: boolean; /** Links unter dem Abschnitt; https-Adressen öffnen in neuem Tab */ links?: { href: string; label: string }[] };
+export type ArticleSection = { heading: string; paragraphs?: string[]; list?: string[]; ordered?: boolean; /** Absätze nach der Liste */ after?: string[]; /** Links unter dem Abschnitt; https-Adressen öffnen in neuem Tab */ links?: { href: string; label: string }[] };
 
 /** Checkliste zum Ausdrucken (print-checklist.tsx) */
 export type PrintChecklist = { title: string; note: string; groups: { heading: string; items: string[] }[] };

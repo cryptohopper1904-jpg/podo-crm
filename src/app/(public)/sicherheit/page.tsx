@@ -55,7 +55,7 @@ const INTEGRATIONS: { name: string; state: "real" | "test" | "planned"; note: st
   { name: "Google-Bewertungen", state: "test", note: "Testmodus bis zur API-Freigabe" },
   { name: "Sprachbericht (Transkription, KI)", state: "test", note: "standardmäßig aus; Sie wählen den Anbieter selbst und bestätigen AVV und Geheimhaltung" },
   { name: "Verordnung per Foto auslesen (KI)", state: "test", note: "standardmäßig aus; Sie wählen den Anbieter selbst und bestätigen AVV und Verarbeitung" },
-  { name: "Kalender-Abo", state: "test", note: "liest nur, sobald Sie eine private Kalenderadresse eintragen; über den Dienst Ihrer Wahl" },
+  { name: "Kalender-Abo", state: "real", note: "Anbindung implementiert; aktiv erst, wenn Sie eine private Kalenderadresse eintragen. PodoHero liest nur" },
   { name: "KIM (Telematikinfrastruktur)", state: "test", note: "vorbereitet, noch nicht mit einer echten TI-Umgebung getestet; Anbieter wählen Sie selbst" },
   { name: "Kassen-TSE (fiskaly)", state: "planned", note: "in Vorbereitung – bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen" },
   { name: "KI-Telefon (Vapi, Retell AI)", state: "planned", note: "Pilot in Vorbereitung; Echtbetrieb erst mit Ihrem eigenen Anbietervertrag inkl. AVV, bis dahin Testmodus; nach dem Start voraussichtlich im Tarif Plus enthalten, im Tarif Praxis als Zusatzmodul (Preis wird vor Buchung genannt)" },
