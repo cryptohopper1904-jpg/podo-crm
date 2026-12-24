@@ -1,9 +1,9 @@
 # Telematikinfrastruktur (TI), KIM und eVerordnung – was die Praxis wissen muss
 
-Stand: November 2026. Termine und Beträge ändern sich – bitte vor Entscheidungen beim jeweiligen Anbieter bzw. Verband prüfen.
+Stand: Dezember 2026. Termine und Beträge ändern sich – bitte vor Entscheidungen beim jeweiligen Anbieter bzw. Verband prüfen.
 
 ## Kurz gesagt
-- **Heilmittelerbringer (auch Podologie) müssen laut DigiG seit 01.01.2026 an die TI angeschlossen sein.**
+- **Heilmittelerbringer (auch Podologie) müssen bis 01.10.2027 an die TI angeschlossen sein** (§ 360 Abs. 8 SGB V, geprüft 24.12.2026).
 - **PodoCRM ist kein zertifiziertes TI-Produkt.** Wir bauen keinen Konnektor, kein KIM und keinen E-Rezept-Fachdienst nach.
   PodoCRM nutzt die **Standard-Schnittstellen** der zugelassenen Komponenten, die Ihre Praxis bei einem TI-Anbieter bezieht.
 - Ohne eigenen TI-Zugang der Praxis funktioniert in PodoCRM alles im **Testmodus** (Beispieldaten, kein Versand).
@@ -51,7 +51,7 @@ nicht zwingend jedes Angebot vollständig ab.
 ## Zeitplan (Orientierung)
 | Wann | Was |
 |---|---|
-| seit 01.01.2026 | TI-Anschluss für Heilmittelerbringer verpflichtend (DigiG) |
+| bis 01.10.2027 | TI-Anschluss für Heilmittelerbringer verpflichtend (§ 360 Abs. 8 SGB V) |
 | jetzt | SMC-B/eHBA beantragen, TI-Zugang und KIM-Anbieter wählen, TI-Pauschale prüfen |
 | nach Einrichtung | KIM in PodoCRM eintragen und testen |
 | laut gematik geplant – Stand prüfen | Heilmittel-eVerordnung; Import in PodoCRM ist vorbereitet |
