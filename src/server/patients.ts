@@ -1,6 +1,6 @@
 import "server-only";
 import { UUID } from "./patient-route";
-import { and, asc, desc, eq, ilike, isNull, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import {
@@ -15,9 +15,11 @@ import {
 } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
+import { revenuePaymentSql } from "./finance";
+import { withHashJoins } from "./hash-joins";
 import { assertPatientCapacity, PatientLimitError } from "./patient-limit";
-import { patientStatus } from "@/lib/patient-status";
-import { deceasedInfo, isDeceased } from "@/lib/patient-deceased";
+import { INACTIVE_AFTER_DAYS, INACTIVE_AFTER_OVERDUE_DAYS, patientStatus } from "@/lib/patient-status";
+import { DECEASED_KEY, deceasedInfo, isDeceased } from "@/lib/patient-deceased";
 import { sequential } from "@/lib/seq";
 import { queryTokens } from "@/lib/patient-search";
 
@@ -122,58 +124,97 @@ function isoDate(t: string): string | null {
   return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-export async function listPatients(auth: AuthContext, opts: { q?: string; status?: string; limit?: number } = {}) {
+/** Personen je Seite der Patientenliste */
+export const PATIENTS_PER_PAGE = 100;
+
+/**
+ * Statusfilter in SQL – gleiche Regel wie patientStatus() (src/lib/patient-status.ts), damit der Filter die ganze Praxis
+ * erfasst und nicht nur die geladene Seite. „Verstorben“ zeigt nur Verstorbene; die übrigen Filter (z. B. „Überfällig“
+ * für die Rückholung) blenden sie aus. Unbekannter Filter → niemand.
+ */
+function patientStatusFilter(status: string, last: SQL, now: Date): SQL {
+  const deceased = sql`(${patients.extra} -> ${DECEASED_KEY}) is not null`;
+  if (status === "deceased") return deceased;
+  const days = sql`(extract(epoch from (${now.toISOString()}::timestamptz - ${last})) / 86400.0)`;
+  const limit = sql`((coalesce(${patients.visitIntervalWeeks}, 6) + 2) * 7)`;
+  const inactive = sql`${days} > greatest(${INACTIVE_AFTER_DAYS}::int, ${limit} + ${INACTIVE_AFTER_OVERDUE_DAYS}::int)`;
+  const rule =
+    status === "new" ? sql`${last} is null`
+    : status === "inactive" ? sql`${last} is not null and ${inactive}`
+    : status === "overdue" ? sql`${last} is not null and ${days} > ${limit} and not ${inactive}`
+    : status === "active" ? sql`${last} is not null and ${days} <= ${limit}`
+    : sql`false`;
+  return sql`(not (${deceased}) and ${rule})`;
+}
+
+/** Patientenliste: gefiltert, gezählt und seitenweise in der Datenbank (`total` = alle Treffer, nicht nur diese Seite). */
+export async function listPatients(auth: AuthContext, opts: { q?: string; status?: string; page?: number; perPage?: number } = {}) {
   const org = auth.organization.id;
+  const perPage = opts.perPage ?? PATIENTS_PER_PAGE;
+  const now = new Date();
   return withOrg(org, async (tx) => {
     const q = opts.q?.trim();
     const where = [eq(patients.organizationId, org), isNull(patients.archivedAt)];
     const match = q ? patientSearchCondition(q) : null;
     if (match) where.push(match);
+    // letzter erledigter Termin je Person: gezielt über den Index (Person, Beginn) nachgeschlagen statt alle Termine der
+    // Praxis zusammenzurechnen – bleibt auch direkt nach einem großen Import schnell
     const lastVisit = tx
-      .select({ patientId: appointments.patientId, last: max(appointments.startsAt).as("last") })
+      .select({ last: max(appointments.startsAt).as("last") })
       .from(appointments)
-      .where(and(eq(appointments.organizationId, org), eq(appointments.status, "done")))
-      .groupBy(appointments.patientId)
+      .where(and(eq(appointments.organizationId, org), eq(appointments.patientId, patients.id), eq(appointments.status, "done")))
       .as("lv");
+    if (opts.status) where.push(patientStatusFilter(opts.status, sql`${lastVisit.last}`, now));
+    const [c] = opts.status
+      ? await tx.select({ n: count() }).from(patients).leftJoinLateral(lastVisit, sql`true`).where(and(...where))
+      : await tx.select({ n: count() }).from(patients).where(and(...where));
+    const total = Number(c?.n ?? 0);
+    const pages = Math.max(1, Math.ceil(total / perPage));
+    // Seite hinter dem Ende (z. B. nach dem Archivieren) → letzte Seite
+    const page = Math.min(Math.max(1, Math.trunc(opts.page ?? 1) || 1), pages);
+    const offset = (page - 1) * perPage;
+    // eindeutige Reihenfolge (id), sonst könnten Namensgleiche beim Blättern doppelt oder gar nicht erscheinen
+    const order = [asc(patients.lastName), asc(patients.firstName), asc(patients.id)];
+    // erst die Personen der Seite, dann Termine und Rechnungen nur für sie
+    const ids = (
+      opts.status
+        ? await tx.select({ id: patients.id }).from(patients).leftJoinLateral(lastVisit, sql`true`).where(and(...where)).orderBy(...order).limit(perPage).offset(offset)
+        : await tx.select({ id: patients.id }).from(patients).where(and(...where)).orderBy(...order).limit(perPage).offset(offset)
+    ).map((r) => r.id);
     const open = tx
       .select({
         patientId: invoices.patientId,
-        openCents: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}), 0)`.as("open_cents"),
+        // nur Forderungen – offene Erstattungen (Stornorechnungen) mindern den offenen Betrag nicht
+        openCents: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}) filter (where ${invoices.totalCents} > 0), 0)`.as("open_cents"),
       })
       .from(invoices)
-      .where(and(eq(invoices.organizationId, org), sql`${invoices.status} in ('issued','partially_paid')`))
+      .where(and(eq(invoices.organizationId, org), inArray(invoices.patientId, ids), sql`${invoices.status} in ('issued','partially_paid')`))
       .groupBy(invoices.patientId)
       .as("op");
     // Offene Beträge nur mit Rechnungs-Leserecht – ohne (z. B. Azubi) wird die Summe gar nicht erst abgefragt
     const withMoney = auth.can("invoices.read");
-    const rows = withMoney
-      ? await tx
-          .select({ p: patients, last: lastVisit.last, openCents: open.openCents })
-          .from(patients)
-          .leftJoin(lastVisit, eq(lastVisit.patientId, patients.id))
-          .leftJoin(open, eq(open.patientId, patients.id))
-          .where(and(...where))
-          .orderBy(asc(patients.lastName), asc(patients.firstName))
-          .limit(opts.limit ?? 300)
-      : await tx
-          .select({ p: patients, last: lastVisit.last })
-          .from(patients)
-          .leftJoin(lastVisit, eq(lastVisit.patientId, patients.id))
-          .where(and(...where))
-          .orderBy(asc(patients.lastName), asc(patients.firstName))
-          .limit(opts.limit ?? 300);
-    await audit({ organizationId: org, userId: auth.user.id, action: "patients.list", meta: { q: q ? "[suche]" : null, n: rows.length } });
-    return rows
-      .map((r) => ({
-        ...r.p,
-        lastVisit: r.last ? new Date(r.last) : null,
-        /** null = kein Rechnungs-Leserecht (nicht anzeigen) */
-        openCents: withMoney ? Number(("openCents" in r ? r.openCents : 0) ?? 0) : null,
-        status: patientStatus(r.last ? new Date(r.last) : null, r.p.visitIntervalWeeks),
-        deceased: isDeceased(r.p.extra),
-      }))
-      // Filter „verstorben“ zeigt nur Verstorbene; die übrigen Status-Filter (z. B. „Überfällig“ für Rückholung) blenden sie aus
-      .filter((r) => !opts.status || (opts.status === "deceased" ? r.deceased : !r.deceased && r.status === opts.status));
+    const onPage = and(eq(patients.organizationId, org), inArray(patients.id, ids));
+    const found = !ids.length
+      ? []
+      : withMoney
+        ? await tx
+            .select({ p: patients, last: lastVisit.last, openCents: open.openCents })
+            .from(patients)
+            .leftJoinLateral(lastVisit, sql`true`)
+            .leftJoin(open, eq(open.patientId, patients.id))
+            .where(onPage)
+            .orderBy(...order)
+        : await tx.select({ p: patients, last: lastVisit.last }).from(patients).leftJoinLateral(lastVisit, sql`true`).where(onPage).orderBy(...order);
+    await audit({ organizationId: org, userId: auth.user.id, action: "patients.list", meta: { q: q ? "[suche]" : null, n: found.length, ...(pages > 1 ? { page } : {}) } });
+    const rows = found.map((r) => ({
+      ...r.p,
+      lastVisit: r.last ? new Date(r.last) : null,
+      /** null = kein Rechnungs-Leserecht (nicht anzeigen) */
+      openCents: withMoney ? Number(("openCents" in r ? r.openCents : 0) ?? 0) : null,
+      status: patientStatus(r.last ? new Date(r.last) : null, r.p.visitIntervalWeeks, now),
+      deceased: isDeceased(r.p.extra),
+    }));
+    return { rows, total, page, pages, perPage };
   });
 }
 
@@ -202,6 +243,19 @@ export async function getPatient(auth: AuthContext, id: string) {
         : Promise.resolve([]),
     );
     const lastDone = appts.find((a) => a.status === "done");
+    // Summen über alle Belege; Umsatz wie in der Auswertung (Zahlungen, angerechnete Quittungen/Gutscheine nur einmal)
+    const money = auth.can("invoices.read")
+      ? (
+          await withHashJoins(tx, () => tx.execute<{ open: number; refund: number; revenue: number }>(sql`
+            select
+              (select coalesce(sum(greatest(i.total_cents - i.paid_cents, 0)) filter (where i.total_cents > 0), 0) from invoices i
+                where i.organization_id = ${org} and i.patient_id = ${id} and i.status in ('issued', 'partially_paid'))::int as open,
+              (select coalesce(sum(i.paid_cents - i.total_cents) filter (where i.total_cents < 0), 0) from invoices i
+                where i.organization_id = ${org} and i.patient_id = ${id} and i.status in ('issued', 'partially_paid'))::int as refund,
+              (select coalesce(sum(p.amount_cents), 0) from payments p join invoices i on i.id = p.invoice_id and i.organization_id = p.organization_id
+                where p.organization_id = ${org} and i.patient_id = ${id} and ${revenuePaymentSql})::int as revenue`))
+        ).rows[0]
+      : null;
     return {
       patient: p,
       appointments: appts,
@@ -213,8 +267,10 @@ export async function getPatient(auth: AuthContext, id: string) {
       status: patientStatus(lastDone ? lastDone.startsAt : null, p.visitIntervalWeeks),
       deceased: deceasedInfo(p.extra),
       /** null = kein Rechnungs-Leserecht: Beträge nicht anzeigen (Rechnungen werden dann auch nicht geladen) */
-      openCents: auth.can("invoices.read") ? invs.filter((i) => i.status === "issued" || i.status === "partially_paid").reduce((s, i) => s + i.totalCents - i.paidCents, 0) : null,
-      revenueCents: auth.can("invoices.read") ? invs.filter((i) => i.status !== "cancelled" && i.status !== "draft").reduce((s, i) => s + i.paidCents, 0) : null,
+      openCents: money ? money.open : null,
+      /** offene Erstattungen aus Stornorechnungen (getrennt vom offenen Betrag) */
+      refundCents: money ? money.refund : null,
+      revenueCents: money ? money.revenue : null,
     };
   });
   if (result) await audit({ organizationId: org, userId: auth.user.id, action: "patient.read", entity: "patient", entityId: id });
@@ -237,14 +293,23 @@ export async function nextPatientNumber(org: string) {
   });
 }
 
-/** Mögliche Dubletten: gleicher Name+Geburtsdatum oder gleiche E-Mail/Mobilnummer – auch archivierte (`archived`). */
+/**
+ * Mögliche Dubletten: gleicher Name+Geburtsdatum oder gleiche E-Mail/Mobilnummer – auch archivierte (`archived`).
+ * Fehlt auf einer Seite das Geburtsdatum, genügt gleicher Vor- und Nachname (Hinweis, Anlegen bleibt möglich).
+ */
 export async function findDuplicates(org: string, d: { lastName: string; firstName?: string | null; birthDate?: string | null; email?: string | null; phoneMobile?: string | null }, excludeId?: string) {
   return withOrg(org, async (tx) => {
     const conds = [];
     if (d.birthDate) conds.push(and(ilike(patients.lastName, d.lastName), eq(patients.birthDate, d.birthDate)));
+    conds.push(
+      and(
+        sql`lower(btrim(${patients.lastName})) = lower(btrim(${d.lastName}))`,
+        sql`lower(btrim(coalesce(${patients.firstName}, ''))) = lower(btrim(${d.firstName ?? ""}))`,
+        d.birthDate ? isNull(patients.birthDate) : undefined,
+      ),
+    );
     if (d.email) conds.push(ilike(patients.email, d.email));
     if (d.phoneMobile) conds.push(eq(patients.phoneMobile, d.phoneMobile));
-    if (!conds.length) return [];
     const rows = await tx
       .select({ id: patients.id, number: patients.number, lastName: patients.lastName, firstName: patients.firstName, archivedAt: patients.archivedAt })
       .from(patients)
@@ -263,8 +328,8 @@ export function parseBirthDate(raw: FormDataEntryValue | null) {
   return s;
 }
 
-/** Kennung einer Anlage-Anfrage (Formular-Token gegen Doppel-Absenden): 16–64 Zeichen aus Buchstaben, Ziffern, „-“ */
-export const CREATE_REQUEST_ID = /^[A-Za-z0-9-]{16,64}$/;
+/** Kennung einer Anlage-Anfrage (Formular-Token gegen Doppel-Absenden) */
+export { REQUEST_ID as CREATE_REQUEST_ID } from "@/lib/request-id";
 /** Bereits mit dieser Anfrage-Kennung (von derselben Person) angelegte Patient:in (Audit „patient.create“ der letzten Minuten), sonst null */
 async function createdByRequest(tx: Tx, org: string, userId: string, requestId: string) {
   const [row] = await tx

@@ -153,6 +153,12 @@ describe("Buchhaltungs-Hinweis Leistungszeitraum über Monatsgrenze", () => {
     expect(monthSpanTaxHint(inv, [{ rate: 0, grossCents: 6500 }])).toBeNull();
     expect(monthSpanTaxHint({ ...inv, serviceDateTo: "2026-02-28" }, [{ rate: 19, grossCents: 1190 }])).toBeNull();
     expect(monthSpanTaxHint({ ...inv, serviceDateFixed: false }, [{ rate: 19, grossCents: 1190 }])).toBeNull();
+    // Jahreswechsel: Leistung 29.12., Rechnung 04.01. (auch ohne „Leistung bis“)
+    const ny = { kind: "invoice", issuedAt: "2027-01-04", serviceDate: "2026-12-29", serviceDateTo: null, serviceDateFixed: true };
+    expect(monthSpanTaxHint(ny, [{ rate: 19, grossCents: 1190 }])).toMatch(/Vorjahr/);
+    expect(monthSpanTaxHint(ny, [{ rate: 0, grossCents: 6500 }])).toBeNull();
+    expect(monthSpanTaxHint({ ...ny, issuedAt: "2026-12-30" }, [{ rate: 19, grossCents: 1190 }])).toBeNull();
+    expect(monthSpanTaxHint({ ...ny, kind: "credit_note" }, [{ rate: 19, grossCents: -1190 }])).toBeNull();
   });
 });
 

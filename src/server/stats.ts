@@ -14,7 +14,7 @@ import {
   type Period,
 } from "@/lib/stats";
 import { isBelowMinimum } from "@/lib/stock";
-import { countedInvoiceSql } from "./finance";
+import { countedInvoiceSql, revenuePaymentSql } from "./finance";
 
 /**
  * Auswertung & Statistik (/auswertung/termine, /auswertung/leistungen).
@@ -251,7 +251,7 @@ export async function salesStats(auth: AuthContext, period: Period) {
                to_char(p.paid_at at time zone 'Europe/Berlin', 'YYYY-MM') as ym,
                coalesce(sum(p.amount_cents), 0)::bigint as v
         from payments p
-        where p.organization_id = ${org} and p.paid_at >= ${fromTs} and p.paid_at < ${toTs}
+        where p.organization_id = ${org} and p.paid_at >= ${fromTs} and p.paid_at < ${toTs} and ${revenuePaymentSql}
         group by 1, 2`)
     ).rows;
     const revenueWeekdays = [0, 0, 0, 0, 0, 0, 0];

@@ -25,8 +25,28 @@ export type FixedCostInput = z.infer<typeof fixedCostInput>;
  * die Statistik (src/server/stats.ts): ohne Entwürfe, Stornos, Gutschriften und Anzahlungen (die Sammelrechnung enthält
  * die Leistungen), ohne auf eine Sammelrechnung angerechnete Quittungen (ihre Leistungen stehen dort noch einmal).
  */
-export const countedInvoiceSql = sql`i.status not in ('draft', 'cancelled') and i.kind not in ('credit_note', 'deposit')
+export const countedInvoiceSql = sql`i.status not in ('draft', 'cancelled') and i.kind not in ('credit_note', 'deposit', 'voucher_sale')
   and not (i.kind = 'receipt' and i.collective_invoice_id is not null)`;
+
+/**
+ * Verkaufsbelege von Mehrzweckgutscheinen und deren Stornos. Bewusst eine Liste ohne Bezug zur einzelnen Zahlung (nur die
+ * eigene Praxis, RLS): Postgres liest sie einmal und schlägt darin nach – mit „exists“ je Zahlung liefe sie bei veralteter
+ * Tabellenstatistik für jede Zahlung erneut über alle Belege. `coalesce` verhindert die Umwandlung in einen Join.
+ */
+const MULTI_SALE = "select sv.sold_invoice_id from vouchers sv where sv.purpose = 'multi' and sv.sold_invoice_id is not null";
+const MULTI_SALE_IDS = `${MULTI_SALE} union all select sc.id from invoices sc where sc.cancels_invoice_id is not null and coalesce(sc.cancels_invoice_id in (${MULTI_SALE}), false)`;
+
+/**
+ * Zahlungen (Alias `p`), die als Umsatz zählen – jeder Gutschein genau einmal (gemeinsam für Auswertung, Statistik, Heute):
+ *  - Mehrzweckgutschein: der Verkauf (und seine Erstattung) ist noch kein Umsatz, erst die Einlösung.
+ *  - in PodoHero verkaufter Einzweckgutschein: der Verkauf ist der Umsatz, die Einlösung zählt nicht noch einmal.
+ * Verschenkte Gutscheine und Altbestand (kein gebuchter Verkauf): wie bisher bei der Einlösung.
+ */
+export const revenuePaymentSql = sql.raw(`p.invoice_id not in (${MULTI_SALE_IDS})
+  and (p.voucher_id is null or p.voucher_id not in (select rv.id from vouchers rv where rv.origin = 'sold' and rv.purpose = 'single'))`);
+
+/** Zahlungen (Alias `p`) auf den Verkauf eines Mehrzweckgutscheins bzw. dessen Storno: Geldeingang, noch kein Umsatz */
+export const voucherSalePaymentSql = sql.raw(`coalesce(p.invoice_id in (${MULTI_SALE_IDS}), false)`);
 
 type MonthRow = { y: number; m: number; v: number };
 const toMonths = (rows: MonthRow[], year: number) => {
@@ -47,7 +67,7 @@ export async function financeOverview(auth: AuthContext, year: number) {
              extract(month from (p.paid_at at time zone 'Europe/Berlin'))::int as m,
              coalesce(sum(p.amount_cents), 0)::bigint as v
       from payments p
-      where p.organization_id = ${org} and p.paid_at >= ${from} and p.paid_at < ${to}
+      where p.organization_id = ${org} and p.paid_at >= ${from} and p.paid_at < ${to} and ${revenuePaymentSql}
       group by 1, 2`);
 
     // Behandlungen: Doku-Einträge + erledigte Termine ohne Doku (keine Doppelzählung)
@@ -78,6 +98,15 @@ export async function financeOverview(auth: AuthContext, year: number) {
         select coalesce(sum(p.amount_cents), 0)::bigint as v
         from payments p
         where p.organization_id = ${org} and coalesce(p.external_ref, '') ilike 'excel:%'
+          and p.paid_at >= ${berlinToUtc(`${year}-01-01`, "00:00")} and p.paid_at < ${to}`)
+    ).rows;
+
+    // Verkaufte Mehrzweckgutscheine: Geldeingang, der erst mit der Einlösung zum Umsatz wird – getrennt ausgewiesen
+    const [sales] = (
+      await tx.execute<{ v: number }>(sql`
+        select coalesce(sum(p.amount_cents), 0)::bigint as v
+        from payments p
+        where p.organization_id = ${org} and ${voucherSalePaymentSql}
           and p.paid_at >= ${berlinToUtc(`${year}-01-01`, "00:00")} and p.paid_at < ${to}`)
     ).rows;
 
@@ -140,6 +169,8 @@ export async function financeOverview(auth: AuthContext, year: number) {
       revenueYear,
       /** davon Zahlungen übernommener Altrechnungen (Import) im Jahr */
       revenueImportedYear: Number(imp?.v ?? 0),
+      /** Verkauf von Mehrzweckgutscheinen im Jahr (nicht im Umsatz enthalten) */
+      voucherSalesYear: Number(sales?.v ?? 0),
       revenuePrev,
       treatmentsYear,
       treatmentsPrev,

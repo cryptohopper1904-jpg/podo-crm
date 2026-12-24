@@ -42,7 +42,7 @@ describe("Erinnerungen: Verstorbene werden nie angeschrieben", () => {
     preferredChannel: "none",
     ...p,
   });
-  const all = new Set(["email_reminders", "sms_reminders", "whatsapp"]);
+  const all = new Set(["email_reminders", "sms_reminders", "whatsapp", "recall_notices"]);
 
   it("chooseChannel liefert für Verstorbene keinen Kanal – trotz Einwilligung", () => {
     expect(chooseChannel(pat("a"), all)).not.toBeNull();

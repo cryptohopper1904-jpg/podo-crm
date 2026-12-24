@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
 import { isPlanId } from "@/lib/plans";
-import { extendTrial, requirePlatformAdmin, setPracticePlan, setVoiceAddon, setWebsiteAddon } from "@/server/platform";
+import { addSubscriptionTax, extendTrial, requirePlatformAdmin, setPracticePlan, setVoiceAddon, setWebsiteAddon } from "@/server/platform";
 import { enterSupport, exitSupport } from "@/server/support";
 import { ManualNoticeError, recordManualNotice } from "@/server/readonly-expiry";
 import { MANUAL_NOTICE_VIAS, type ManualNoticeVia } from "@/lib/readonly-expiry";
@@ -40,6 +40,14 @@ export async function setWebsiteAddonAction(form: FormData) {
   if (!d.success) redirect("/plattform?fehler=eingabe");
   await setWebsiteAddon(row.user.id, d.data.organizationId, d.data.on === "1");
   revalidatePath("/plattform");
+}
+
+/** Umsatzsteuer im Abo ergänzen: nur nach Bestätigung, dass die Praxis Bescheid weiß (Audit platform.subscription_tax_added) */
+export async function addSubscriptionTaxAction(_: ManualNoticeState, form: FormData): Promise<ManualNoticeState> {
+  const row = await requirePlatformAdmin();
+  const d = z.object({ organizationId: z.string().uuid(), confirm: z.literal("on") }).safeParse(Object.fromEntries(form));
+  if (!d.success) return { error: "Bitte bestätigen, dass die Praxis Bescheid weiß." };
+  return addSubscriptionTax(row.user.id, d.data.organizationId);
 }
 
 export type ManualNoticeState = { error?: string; ok?: string } | undefined;

@@ -34,7 +34,7 @@ export default async function TiSettingsPage() {
             <CardTitle action={<Badge tone={kimConn.status === "connected" ? "primary" : "neutral"}>{STATUS_LABEL[kimConn.status]}</Badge>}>KIM ist eingerichtet</CardTitle>
             <p className="text-sm text-muted">
               Die KIM-Verbindung bleibt bestehen und wird weiter im Posteingang abgerufen. Zugangsdaten ändern oder trennen unter{" "}
-              <Link className="underline" href="/einstellungen/schnittstellen">Einstellungen → Schnittstellen → KIM</Link>.
+              <Link className="underline" href="/einstellungen/schnittstellen#kim">Einstellungen → Schnittstellen → KIM</Link>.
             </p>
           </Card>
         ) : null}
@@ -109,7 +109,7 @@ export default async function TiSettingsPage() {
         ) : null}
         <p className="mb-2 text-sm">
           Zugangsdaten (KIM-Adresse, Benutzername, POP3S-/SMTPS-Host des Clientmoduls bzw. Gateways, Passwort) unter{" "}
-          <Link className="underline" href="/einstellungen/schnittstellen">Einstellungen → Schnittstellen → KIM</Link>. Das Passwort wird verschlüsselt gespeichert.
+          <Link className="underline" href="/einstellungen/schnittstellen#kim">Einstellungen → Schnittstellen → KIM</Link>. Das Passwort wird verschlüsselt gespeichert.
         </p>
         <ul className="mb-3 list-disc pl-6 text-sm text-muted">
           <li>Abruf: manuell im Posteingang („KIM abrufen“) und automatisch alle 15 Minuten (Cron).</li>

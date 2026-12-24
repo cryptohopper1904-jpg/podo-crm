@@ -25,5 +25,5 @@ export async function runRemindersNowAction(): Promise<State> {
   const r = await runRemindersForPractice(auth);
   revalidatePath("/einstellungen/erinnerungen");
   if (r.errors.length) return { error: "Lauf fehlgeschlagen. Bitte später erneut versuchen." };
-  return { ok: `Lauf beendet: ${r.sent} gesendet, ${r.failed} fehlgeschlagen, ${r.unclear ? `${r.unclear} mit unklarem Versand, ` : ""}${r.deferred ? `${r.deferred} wegen Tageslimit zurückgestellt, ` : ""}${r.duplicates} bereits erledigt, ${r.skipped} ohne Einwilligung/Adresse.` };
+  return { ok: `Lauf beendet: ${r.sent} gesendet, ${r.failed} fehlgeschlagen, ${r.unclear ? `${r.unclear} mit unklarem Versand, ` : ""}${r.deferred ? `${r.deferred} aufgeschoben (Grund steht unten), ` : ""}${r.duplicates} bereits erledigt, ${r.skipped} ohne Einwilligung/Adresse.` };
 }

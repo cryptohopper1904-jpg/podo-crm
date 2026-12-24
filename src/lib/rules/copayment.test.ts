@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copaymentBreakdown, copaymentCollectedLabel, copaymentExpectedNote, copaymentFormVisible, copaymentReceiptLines, copaymentStateLabel, legacyCopayment, legacyCopaymentNote } from "./copayment";
+import { copaymentBreakdown, copaymentCollectedLabel, copaymentExpectedNote, copaymentFormVisible, copaymentReceiptLines, copaymentStateLabel, legacyCopayment, legacyCopaymentNote, legacyEndedText } from "./copayment";
 import { priceSnapshot } from "./prescription";
 import { priceFor } from "./podologie-verguetung";
 
@@ -92,5 +92,21 @@ describe("Stand der Zuzahlung in der Abrechnungsliste", () => {
     const due = { manual: false, expectedCents: 1575, openCents: 0, overpaidCents: 0, distributionOpen: true };
     expect(copaymentStateLabel(due, 0)).toBe("noch nicht bestätigt");
     expect(copaymentStateLabel({ ...due, distributionOpen: false }, 1575).replace(/\u00a0/g, " ")).toBe("15,75 € ✓");
+  });
+});
+
+describe("Altvermerk an einer stornierten Verordnung", () => {
+  const paid = legacyCopayment({ copaymentPaidAt: "2026-01-05", copaymentPaidCents: 1519, copaymentCents: 1519 });
+  const cancelled = { untreatedEnd: null, cancelledTreated: true };
+  it("sagt, dass vielleicht Geld zurückzuzahlen ist – ohne nach dem Storno eines Belegs zu klingen", () => {
+    const text = legacyEndedText(paid, cancelled)!;
+    expect(text).toMatch(/Die Verordnung ist storniert.*15,19 € bezahlt wurden.*zurückzahlen.*Quittung dazu gibt es in PodoHero nicht/);
+    expect(text).not.toMatch(/Altvermerk|Quittung stornieren|Beleg/);
+    expect(legacyEndedText(paid, { untreatedEnd: "expired", cancelledTreated: false })).toMatch(/ohne Behandlung verfallen/);
+  });
+  it("ohne Betrag kein erfundener Betrag; laufende Verordnung oder kein Vermerk: kein Hinweis", () => {
+    expect(legacyEndedText(legacyCopayment({ copaymentPaidAt: "2026-01-05", copaymentPaidCents: null, copaymentCents: 1000 }), cancelled)).not.toMatch(/\d/);
+    expect(legacyEndedText(paid, { untreatedEnd: null, cancelledTreated: false })).toBeNull();
+    expect(legacyEndedText(null, cancelled)).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 
 > **Entwurf – vor Verwendung anwaltlich prüfen lassen.** Diese Vorlage ist keine Rechtsberatung.
 >
-> Version 0.8 · Stand 23.12.2026
+> Version 0.9 · Stand 24.12.2026
 
 Diese Datenschutzerklärung gilt für die **Website** von PodoHero und für die **Konten der Praxen**, die PodoHero nutzen. Für die Daten der Patientinnen und Patienten, die eine Praxis in PodoHero verarbeitet, ist die jeweilige **Praxis Verantwortliche**; wir verarbeiten diese Daten nur in ihrem Auftrag (siehe [Auftragsverarbeitungsvertrag](/avv)). Patientinnen und Patienten wenden sich mit Fragen bitte an ihre Praxis.
 
@@ -46,8 +46,14 @@ Die Sprecherstimme wurde vorab einmalig mit einem KI-Dienst erzeugt; beim Abspie
 - **Sitzungs-Cookie** (`__Host-podo_session`, in der Entwicklung `podo_session`): nur nach der Anmeldung, technisch notwendig, HttpOnly, läuft nach höchstens 12 Stunden ab. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG, Art. 6 Abs. 1 lit. b DSGVO.
 - **Hell/Dunkel-Einstellung** (`podo-theme` im lokalen Speicher des Browsers): speichert nur Ihre Anzeigewahl auf Ihrem Gerät, wird nicht an uns übertragen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG.
 - **Navigation eingeklappt/ausgeklappt** (Cookie `podo_nav`, nur nach der Anmeldung in der Praxis-Software): merkt sich, ob die seitliche Navigation eingeklappt ist, damit die Seite gleich richtig angezeigt wird. Enthält nur den Wert „eingeklappt“ bzw. „offen“, wird mit jedem Seitenaufruf an unseren Server übertragen und nur für die Darstellung der Navigation verwendet; Laufzeit 1 Jahr. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG.
+- **Schmale Kalenderansicht** (Cookie `podo-schmal`, nur nach der Anmeldung und nur für den Kalender): merkt sich, ob Ihr Bildschirm schmal ist, damit der Kalender gleich in der passenden Ansicht lädt. Enthält nur den Wert „1“ oder „0“, wird beim Aufruf des Kalenders an unseren Server übertragen und nur dafür verwendet; Laufzeit 1 Jahr. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG.
 - **App-Dateien im Browser-Speicher** (Service Worker und Cache `podo-static-…`, nur in der Praxis-Software einschließlich der Anmeldeseiten): damit PodoHero als App installiert werden kann und ohne Verbindung einen Hinweis zeigt, legt der Browser Programmdateien (Skripte, Stylesheets, Schriften, Symbole) und eine Offline-Hinweisseite ab. Darin sind keine personenbezogenen Daten und keine Praxis- oder Patientendaten. Der Speicher wird bei jeder neuen Version ersetzt und lässt sich jederzeit über die Einstellungen des Browsers löschen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG.
 - **Hinweis „App installieren“ ausgeblendet** (`podo-install-hint` im lokalen Speicher des Browsers): merkt sich nur, dass Sie den Hinweis geschlossen haben, wird nicht an uns übertragen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG.
+- **Zähler für den Hinweis „App installieren“** (`podo-install-hint-sessions` im lokalen Speicher, `podo-install-hint-session` im Sitzungsspeicher des Browsers): zählt, in wie vielen Browser-Sitzungen der Hinweis schon zu sehen war, damit er nach höchstens drei Sitzungen nicht mehr erscheint. Gespeichert wird nur eine Zahl bzw. der Vermerk „schon gezählt“; nichts davon wird an uns übertragen. Der Vermerk verschwindet, wenn Sie den Tab schließen, die Zahl bleibt, bis Sie sie im Browser löschen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG.
+- **Erneutes Laden ohne Verbindung** (`podo-offline-quick-reloads` im Sitzungsspeicher des Browsers): merkt sich auf der Offline-Hinweisseite die Zeitpunkte der letzten Ladeversuche, damit die Seite nicht endlos neu lädt. Wird nicht an uns übertragen und verschwindet, wenn Sie den Tab schließen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG.
+- **Seiten für Patientinnen und Patienten:** Für das Patientenportal (Cookie `podo_portal`) und angenommene Terminangebote (Merker `podo-angebot-angenommen:…` im Sitzungsspeicher) ist die jeweilige Praxis verantwortlich. Einzelheiten stehen in den Datenschutzhinweisen der Praxis, die auf diesen Seiten verlinkt sind.
+
+Im internen Bereich des Betreibers speichert der Browser außerdem Textangaben für Vertriebsschreiben (`vertrieb-art14-angaben` im lokalen Speicher). Praxen und Besucher:innen der Website betrifft das nicht.
 
 ## 4. Registrierung und Nutzung durch Praxen
 

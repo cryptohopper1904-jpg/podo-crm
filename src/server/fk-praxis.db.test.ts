@@ -289,6 +289,16 @@ const CASES: Case[] = [
       [w.org, col === "care_home_id" ? ref : w.contact, col === "billing_contact_id" ? ref : w.contact],
     ],
   })),
+  // Gutscheinverkauf: Beleg des Verkaufs (Migration 0077)
+  {
+    table: "vouchers",
+    col: "sold_invoice_id",
+    target: "invoices",
+    insert: (w: World, ref: string): [string, unknown[]] => [
+      "insert into vouchers (organization_id, code, issued_at, valid_until, amount_cents, origin, sold_invoice_id) values ($1, md5(random()::text), '2026-01-05', '2030-01-05', 5000, 'sold', $2)",
+      [w.org, ref],
+    ],
+  },
   ...(["invoice_id", "voucher_id"] as const).map((col) => ({
     table: "payments",
     col,

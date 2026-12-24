@@ -4,13 +4,9 @@ import { UserPlus } from "lucide-react";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { Button, Field, FormError, Input } from "@/components/ui";
 import type { PickerPatient } from "@/lib/calendar-patient-search";
+import { newRequestId } from "@/lib/request-id";
 import { quickCreatePatientAction, type QuickPatientDuplicate } from "../actions";
 
-/** Zufälliges Formular-Token (auch ohne sicheren Kontext, anders als crypto.randomUUID) */
-function newRequestId() {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-}
 const fullName = (d: Pick<QuickPatientDuplicate, "firstName" | "lastName">) => [d.firstName, d.lastName].filter(Boolean).join(" ");
 
 /**
@@ -24,13 +20,10 @@ const fullName = (d: Pick<QuickPatientDuplicate, "firstName" | "lastName">) => [
  */
 export function NewPatientInline({
   initial,
-  known,
   onCreated,
   onCancel,
 }: {
   initial: { firstName: string; lastName: string };
-  /** bekannte Patient:innen (für die Auswahl aus „Meintest du …?“) */
-  known: PickerPatient[];
   onCreated: (p: PickerPatient) => void;
   onCancel: () => void;
 }) {
@@ -108,7 +101,7 @@ export function NewPatientInline({
                 <li key={d.id}>
                   <button
                     type="button"
-                    onClick={() => onCreated(known.find((k) => k.id === d.id) ?? { id: d.id, number: d.number, firstName: d.firstName, lastName: d.lastName })}
+                    onClick={() => onCreated({ id: d.id, number: d.number, firstName: d.firstName, lastName: d.lastName })}
                     className="inline-flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3 text-left hover:border-primary"
                   >
                     <span className="font-semibold">{fullName(d)}</span>

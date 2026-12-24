@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { ChevronDown, Trash2 } from "lucide-react";
 import type { FootPoint } from "@/db/schema";
 import { FOOT_POINTS } from "@/lib/foot-points";
 
@@ -58,7 +58,7 @@ function Foot({ side, selected, onToggle }: { side: "left" | "right"; selected: 
               title={p.label}
               aria-label={`${p.id} – ${p.label}`}
               onClick={() => onToggle(side, p.id)}
-              className={`h-11 min-w-11 rounded-lg px-2 text-xs font-bold ${on ? "bg-primary text-on-primary" : "border border-border bg-surface"}`}
+              className={`h-11 min-w-11 rounded-lg px-2 text-xs font-bold ${on ? "bg-primary text-on-primary" : "border border-border-input bg-surface"}`}
             >
               {p.id}
             </button>
@@ -88,6 +88,21 @@ export function FootMap({ value, onChange, readOnly = false }: { value: FootPoin
         <FootPointList value={value} onChange={onChange} />
       ) : (
         <p className="mt-3 text-center text-sm text-muted">Stellen antippen, um Befunde am Fuß zu markieren.</p>
+      )}
+      {readOnly ? null : (
+        <details className="group mt-3">
+          <summary className="mx-auto flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-primary hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
+            Was bedeuten die Kürzel? <ChevronDown size={16} aria-hidden className="transition-transform group-open:rotate-180" />
+          </summary>
+          <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 rounded-xl bg-surface-2 p-3 text-sm min-[420px]:grid-cols-2 lg:grid-cols-3">
+            {FOOT_POINTS.map((p) => (
+              <div key={p.id} className="flex gap-2">
+                <dt className="w-11 shrink-0 font-bold">{p.id}</dt>
+                <dd className="min-w-0">{p.label}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       )}
     </div>
   );
@@ -128,7 +143,7 @@ export function FootPointList({
               <>
                 <input
                   aria-label={`Befund ${name}`}
-                  className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-surface px-3"
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-border-input bg-surface px-3"
                   placeholder="Befund an dieser Stelle, z. B. Clavus, Unguis incarnatus"
                   maxLength={500}
                   value={v.note ?? ""}
@@ -137,7 +152,7 @@ export function FootPointList({
                 <button
                   type="button"
                   aria-label={`Markierung ${i + 1} (${name}) entfernen`}
-                  className="inline-flex size-10 items-center justify-center rounded-lg border border-border bg-surface hover:bg-surface-2"
+                  className="inline-flex size-11 items-center justify-center rounded-lg border border-border bg-surface hover:bg-surface-2"
                   onClick={() => onChange(value.filter((_, j) => j !== i))}
                 >
                   <Trash2 size={16} aria-hidden />

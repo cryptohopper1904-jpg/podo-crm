@@ -25,7 +25,7 @@ export function OrgSwitcher({ model, variant = "header" }: { model: SwitcherMode
           <ul className="absolute right-0 z-30 mt-2 w-72 rounded-xl border border-border bg-surface p-1 shadow-lg">
             {model.options.map((o) => (
               <li key={o.value}>
-                <form action={switchOrganizationAction}>
+                <form data-leaves-page action={switchOrganizationAction}>
                   <input type="hidden" name="organizationId" value={o.value} />
                   <button
                     type="submit"
@@ -68,7 +68,7 @@ function OrgSwitcherMenu({ model }: { model: SwitcherModel }) {
           <ul aria-label="Praxis wechseln">
             {model.options.map((o) => (
               <li key={o.value}>
-                <form action={switchOrganizationAction}>
+                <form data-leaves-page action={switchOrganizationAction}>
                   <input type="hidden" name="organizationId" value={o.value} />
                   <button
                     type="submit"
@@ -97,7 +97,7 @@ function OrgSwitcherMenu({ model }: { model: SwitcherModel }) {
 /** Button „Demo-Praxis öffnen“ (Plattform-Konsole) */
 export function OpenDemoButton({ organizationId }: { organizationId: string }) {
   return (
-    <form action={switchOrganizationAction}>
+    <form data-leaves-page action={switchOrganizationAction}>
       <input type="hidden" name="organizationId" value={organizationId} />
       <button type="submit" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-[15px] font-semibold hover:bg-surface-2">
         Demo-Praxis öffnen

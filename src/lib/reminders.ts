@@ -5,8 +5,13 @@
  * Datenschutz:
  *  - Texte enthalten KEINE medizinischen Angaben (keine Leistung, kein Befund, kein „Kontrolle der Spange“).
  *  - Versand nur mit Einwilligung für den Kanal: email_reminders → E-Mail, sms_reminders → SMS, whatsapp → WhatsApp.
- *  - Terminerinnerung/Rückholung im bestehenden Behandlungsverhältnis ist keine Werbung (§ 7 UWG) –
- *    trotzdem nur mit Erinnerungs-Einwilligung; Newsletter/Kampagnen bleiben an „marketing“ gebunden.
+ *  - Rückholung (überfällig, kein Termin vereinbart) zusätzlich nur mit der eigenen Einwilligung recall_notices
+ *    („Hinweise auf fällige Folgetermine“): Der Text der Terminerinnerungen nennt sie nicht. Der Kanal richtet sich
+ *    weiter nach der Einwilligung für den Kanal.
+ *  - Spangen-Kontrolle: derselbe Text wie die Rückholung, also dieselbe Einwilligung – immer, auch bei laufender Behandlung.
+ *  - Kanal: nur eingerichtete Wege (available). Ist keiner der erlaubten eingerichtet, wird die Nachricht aufgeschoben
+ *    (blocked), nicht als Fehlversuch gezählt.
+ *  - Newsletter/Kampagnen bleiben an „marketing“ gebunden.
  */
 import { berlinDateIso, dateDe, timeDe } from "./format";
 import { patientStatus } from "./patient-status";
@@ -34,6 +39,7 @@ export const R24_WINDOW = { fromHours: 20, toHours: 28 };
 export const R24_DEFERRED_MIN_HOURS = 3;
 export const RECALL_MIN_DAYS = 30;
 export const BRACE_CHECK_DAYS = 28;
+export const RECALL_CONSENT = "recall_notices";
 
 const CONSENT_FOR: Record<ReminderChannel, "email_reminders" | "sms_reminders" | "whatsapp"> = {
   email: "email_reminders",
@@ -63,13 +69,13 @@ export function noRemindersFlag(extra: unknown): boolean {
   return [e.no_reminders, e.noReminders].some((v) => v === true || v === "true");
 }
 
-/** Liste der Einwilligungen (beliebige Reihenfolge) → aktuell gültiger Stand je Typ (neuester Eintrag zählt). */
+/** Liste der Einwilligungen (beliebige Reihenfolge) → aktuell gültiger Stand je Typ (neuester Eintrag zählt; bei gleichem Zeitpunkt das Nein). */
 export function grantedConsents(rows: { type: string; granted: boolean; recordedAt: Date | string }[]): Set<string> {
   const latest = new Map<string, { granted: boolean; at: number }>();
   for (const r of rows) {
     const at = new Date(r.recordedAt).getTime();
     const prev = latest.get(r.type);
-    if (!prev || at >= prev.at) latest.set(r.type, { granted: r.granted, at });
+    if (!prev || at > prev.at || (at === prev.at && !r.granted)) latest.set(r.type, { granted: r.granted, at });
   }
   return new Set([...latest].filter(([, v]) => v.granted).map(([k]) => k));
 }
@@ -77,14 +83,17 @@ export function grantedConsents(rows: { type: string; granted: boolean; recorded
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const phoneOk = (p: string | null) => !!p && p.replace(/\D/g, "").length >= 7;
 
-/** Kanal wählen: bevorzugter Kanal zuerst, dann E-Mail, SMS, WhatsApp – jeweils nur mit Einwilligung und Adresse. */
-export function chooseChannel(p: ReminderPatient, consents: Set<string>): { channel: ReminderChannel; to: string } | null {
+/**
+ * Kanal wählen: bevorzugter Kanal zuerst, dann E-Mail, SMS, WhatsApp – jeweils nur mit Einwilligung und Adresse und, wenn
+ * `available` angegeben ist, nur eingerichtete Wege.
+ */
+export function chooseChannel(p: ReminderPatient, consents: Set<string>, available?: ReadonlySet<ReminderChannel>): { channel: ReminderChannel; to: string } | null {
   if (p.noReminders || p.deceased) return null;
   const order: ReminderChannel[] = ["email", "sms", "whatsapp"];
   const pref = p.preferredChannel as ReminderChannel;
   const list = order.includes(pref) ? [pref, ...order.filter((c) => c !== pref)] : order;
   for (const c of list) {
-    if (!consents.has(CONSENT_FOR[c])) continue;
+    if (!consents.has(CONSENT_FOR[c]) || (available && !available.has(c))) continue;
     if (c === "email" && p.email && EMAIL_RE.test(p.email.trim())) return { channel: c, to: p.email.trim() };
     if (c !== "email" && phoneOk(p.phoneMobile)) return { channel: c, to: p.phoneMobile!.trim() };
   }
@@ -119,6 +128,11 @@ export function recallText(practice: Practice, firstName: string | null) {
  * ändert sich nur die Uhrzeit am selben Tag, bleibt es bei der einen Erinnerung (Logik-Review L-4).
  */
 export const r24Key = (appointmentId: string, startsAt: Date) => `r24:${appointmentId}:${berlinDateIso(startsAt)}`;
+/**
+ * Umgeordneter Termin: Gibt es für diesen Tag schon eine Erinnerung an die vorherige Person, bekommt die neue einen
+ * eigenen Schlüssel. Alle anderen Termine behalten r24Key – bereits Versandtes geht also nie doppelt raus.
+ */
+export const r24ReassignedKey = (appointmentId: string, startsAt: Date, patientId: string) => `${r24Key(appointmentId, startsAt)}:${patientId}`;
 /** Schlüssel bis zur Umstellung (ohne Tag) – nur noch zum Erkennen kurz zuvor versendeter Erinnerungen (claimReminder) */
 export const r24LegacyKey = (appointmentId: string) => `r24:${appointmentId}`;
 
@@ -128,10 +142,14 @@ export type ReminderCandidates = {
   now: Date;
   practice: Practice;
   settings: ReminderSettings;
+  /** eingerichtete Versandwege; fehlt die Angabe, gelten alle */
+  available?: ReadonlySet<ReminderChannel>;
   patients: Map<string, ReminderPatient>;
   consents: Map<string, Set<string>>;
   /** Termine (planned/confirmed) mit Patient */
   appointments: { id: string; patientId: string; startsAt: Date; status: string }[];
+  /** Schlüssel (r24Key), unter denen schon die vorherige Person eines umgeordneten Termins steht */
+  otherPerson?: Set<string>;
   /** Schlüssel (r24Key) angefangener Terminerinnerungen mit Restversuchen (Tageslimit oder Fehlversuch) */
   retryable?: Set<string>;
   /** letzte erledigte Behandlung je Patient (nur Datum) */
@@ -155,6 +173,8 @@ export type PlannedReminder = {
   to: string;
   subject: string;
   body: string;
+  /** kein erlaubter Versandweg ist eingerichtet (`channel` = der gewünschte): aufschieben statt senden */
+  blocked?: true;
 };
 
 export type PlanResult = { planned: PlannedReminder[]; skipped: { kind: ReminderKind; patientId: string; reason: string }[] };
@@ -164,24 +184,29 @@ export function planReminders(c: ReminderCandidates): PlanResult {
   const skipped: PlanResult["skipped"] = [];
   const now = c.now.getTime();
   const seen = new Set<string>();
-  const push = (r: Omit<PlannedReminder, "channel" | "to">) => {
+  const push = (r: Omit<PlannedReminder, "channel" | "to" | "blocked">, needsRecallConsent = false) => {
     if (seen.has(r.dedupeKey)) return;
     const p = c.patients.get(r.patientId);
     if (!p) return void skipped.push({ kind: r.kind, patientId: r.patientId, reason: "Person nicht gefunden" });
-    const ch = chooseChannel(p, c.consents.get(r.patientId) ?? new Set());
+    const granted = c.consents.get(r.patientId) ?? new Set<string>();
+    if (needsRecallConsent && !p.deceased && !p.noReminders && !granted.has(RECALL_CONSENT))
+      return void skipped.push({ kind: r.kind, patientId: r.patientId, reason: "keine Einwilligung für Hinweise auf Folgetermine" });
+    const usable = chooseChannel(p, granted, c.available);
+    const ch = usable ?? chooseChannel(p, granted);
     if (!ch) return void skipped.push({ kind: r.kind, patientId: r.patientId, reason: p.deceased ? "verstorben" : p.noReminders ? "keine Erinnerungen gewünscht" : "keine Einwilligung/Adresse" });
     seen.add(r.dedupeKey);
-    planned.push({ ...r, ...ch });
+    planned.push({ ...r, ...ch, ...(usable ? {} : { blocked: true as const }) });
   };
 
   if (c.settings.r24) {
     for (const a of c.appointments) {
       if (a.status !== "planned" && a.status !== "confirmed") continue;
       const h = (a.startsAt.getTime() - now) / 3600_000;
-      const key = r24Key(a.id, a.startsAt);
+      const base = r24Key(a.id, a.startsAt);
+      const key = c.otherPerson?.has(base) ? r24ReassignedKey(a.id, a.startsAt, a.patientId) : base;
       // außerhalb des normalen Fensters nur Angefangenes mit Restversuchen (Tageslimit oder Fehlversuch)
       const late = h < R24_WINDOW.fromHours;
-      if (h > R24_WINDOW.toHours || (late && (h < R24_DEFERRED_MIN_HOURS || !c.retryable?.has(key)))) continue;
+      if (h > R24_WINDOW.toHours || (late && (h < R24_DEFERRED_MIN_HOURS || !(c.retryable?.has(key) || c.retryable?.has(base))))) continue;
       push({ kind: "reminder_24h", dedupeKey: key, patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt, late) });
     }
   }
@@ -200,7 +225,7 @@ export function planReminders(c: ReminderCandidates): PlanResult {
       if (status !== "overdue") continue;
       if (neutralContact(pid, RECALL_MIN_DAYS)) continue;
       const p = c.patients.get(pid);
-      push({ kind: "recall", dedupeKey: `recall:${pid}:${monthKey(c.now)}`, patientId: pid, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) });
+      push({ kind: "recall", dedupeKey: `recall:${pid}:${monthKey(c.now)}`, patientId: pid, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) }, true);
     }
   }
 
@@ -213,7 +238,7 @@ export function planReminders(c: ReminderCandidates): PlanResult {
       if (now - ref <= BRACE_CHECK_DAYS * 86400_000) continue;
       if (neutralContact(e.patientId, BRACE_CHECK_DAYS)) continue;
       const p = c.patients.get(e.patientId);
-      push({ kind: "brace_check", dedupeKey: `brace:${e.patientId}:${monthKey(c.now)}`, patientId: e.patientId, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) });
+      push({ kind: "brace_check", dedupeKey: `brace:${e.patientId}:${monthKey(c.now)}`, patientId: e.patientId, appointmentId: null, ...recallText(c.practice, p?.firstName ?? null) }, true);
     }
   }
   return { planned, skipped };
@@ -232,7 +257,7 @@ export const REMINDER_STATUS_LABEL: Record<string, string> = {
   sent: "gesendet",
   skipped: "übersprungen",
   failed: "fehlgeschlagen",
-  deferred: "nicht versendet – Tageslimit",
+  deferred: "nicht versendet – aufgeschoben",
   unclear: "Versand unklar",
 };
 

@@ -10,6 +10,7 @@ import { readonlyExpiry } from "@/lib/readonly-expiry";
 import { hasRunningSubscription } from "@/lib/subscription-cancel";
 import { removeUnusedInviteAccount } from "./invite-accounts";
 import { lapsedSince, pastDueSinceSet } from "./past-due";
+import { log } from "@/lib/log";
 import { countedPatients } from "./patient-limit";
 import { stopAutoDeletion } from "./readonly-expiry";
 
@@ -95,6 +96,13 @@ export async function processBillingEvent(ev: StripeEvent, opts: { prices?: Pric
     if (ev.type.startsWith("customer.subscription.") && evSub && org.stripeSubscriptionId && evSub !== org.stripeSubscriptionId) {
       const newRunning = ["active", "trialing"].includes(upd.patch.subscriptionStatus ?? "");
       if (hasRunningSubscription(org) || !newRunning) return done("ignored", org.id, "Event eines weiteren Abos – Zuordnung unverändert");
+    }
+    // Zweites Abo trotz laufendem (z. B. zwei Bezahlvorgänge in zwei Fenstern): Zuordnung und Tarif bleiben beim ersten;
+    // der Betreiber muss das überzählige Abo bei Stripe beenden und erstatten
+    if (ev.type === "checkout.session.completed" && evSub && org.plan !== "free" && evSub !== org.stripeSubscriptionId && hasRunningSubscription(org)) {
+      log.error("billing.second_subscription", { organizationId: org.id, subscription: evSub });
+      await tx.insert(auditLog).values({ organizationId: org.id, action: "billing.second_subscription", entity: "billing_event", entityId: ev.id, meta: { subscription: evSub } });
+      return done("ignored", org.id, "Zweites Abo trotz laufendem Abo – bitte bei Stripe beenden und erstatten");
     }
     await applyPatch(tx, org.id, upd.patch, Math.max(last, ev.created), {
       cancelAtPeriodEnd: upd.cancelAtPeriodEnd,

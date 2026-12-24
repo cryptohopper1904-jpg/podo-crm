@@ -3,12 +3,15 @@
 import { useActionState } from "react";
 import { Button, Field, FormError, Input, Select, Textarea } from "@/components/ui";
 import { PrivateDocumentsConfirm } from "@/components/private-documents-confirm";
-import { keepValues } from "@/lib/forms";
+import { keepValues, withConnection } from "@/lib/forms";
 import { linkPrescriptionAction, type LinkState } from "../actions";
+
+/** Ein zweites Zuordnen zählt nichts doppelt: Der Server meldet dann, dass der Eintrag schon zugeordnet ist */
+const link = withConnection<LinkState>(linkPrescriptionAction, "Die Verbindung ist abgebrochen – unklar, ob schon zugeordnet wurde. Versuche es bitte noch einmal: Eine Einheit wird dabei nicht doppelt gezählt.");
 
 /** Behandlung ohne Verordnung nachträglich zuordnen; nicht mögliche Verordnungen stehen mit Grund darunter */
 export function LinkPrescription({ recordId, patientId, options }: { recordId: string; patientId: string; options: { id: string; label: string; reason: string | null }[] }) {
-  const [state, action, pending] = useActionState<LinkState, FormData>(linkPrescriptionAction, undefined);
+  const [state, action, pending] = useActionState<LinkState, FormData>(link, undefined);
   const open = options.filter((o) => !o.reason);
   const closed = options.filter((o) => o.reason);
   return (

@@ -2,34 +2,22 @@
 
 /**
  * Live-Patientensuche in der Kopfzeile (ARIA 1.2 Combobox mit Listbox).
- * Ab SUGGEST_MIN_CHARS Zeichen entprellt Vorschläge von /api/patienten/vorschlaege (ältere Anfragen werden
+ * Ab zwei Zeichen (oder einer Patientennummer) entprellt Vorschläge von /api/patienten/vorschlaege (ältere Anfragen werden
  * abgebrochen); ohne direkten Treffer „Meintest du: …“ mit ähnlichen Namen.
- * Tastatur: ↑/↓ wählen, Enter öffnet die Akte (ohne Auswahl: Ergebnisliste /kunden?q=…), Esc schließt/leert.
+ * Tastatur: ↑/↓ wählen, Enter öffnet die Akte (ohne Auswahl: Ergebnisliste), Esc schließt/leert. Der Suchtext steht nie
+ * lesbar in der Adresse (src/lib/search-client.ts).
  * Unter md: Lupen-Schaltfläche, die das Suchfeld als Leiste unter der Kopfzeile öffnet.
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { cx } from "@/components/ui";
-import { SUGGEST_MAX_CHARS, SUGGEST_MIN_CHARS } from "@/lib/patient-search";
+import { isSearchable, SUGGEST_MAX_CHARS } from "@/lib/patient-search";
+import { birthLabel, fetchSuggestions, SUGGEST_DEBOUNCE_MS, suggestQuery, type SuggestResult, type Suggestion } from "@/lib/patient-suggest-client";
+import { sealedSearchPath } from "@/lib/search-client";
+import { leaveAllowed } from "@/lib/unsaved";
 
-const ENDPOINT = "/api/patienten/vorschlaege";
-const DEBOUNCE_MS = 200;
-
-type Suggestion = {
-  id: string;
-  number: number;
-  lastName: string;
-  firstName: string | null;
-  birthDate: string | null;
-  city: string | null;
-  deceased: boolean;
-};
-type Result = { hits: Suggestion[]; more: boolean; didYouMean: { query: string; patients: Suggestion[] } | null };
 type Option = { kind: "patient"; p: Suggestion; fuzzy: boolean } | { kind: "query"; q: string } | { kind: "all" };
-
-const birth = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : null);
-const resultsUrl = (q: string) => `/kunden?q=${encodeURIComponent(q.trim())}`;
 
 /**
  * `pickHref`: Auswahl-Modus (z. B. Patient:in für einen Beleg wählen) – ein Treffer führt zu `pickHref + id` statt zur
@@ -52,7 +40,7 @@ function SearchBox({
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
+  const [result, setResult] = useState<SuggestResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -69,8 +57,8 @@ function SearchBox({
 
   function search(raw: string) {
     cancelSearch();
-    const q = raw.replace(/\s+/g, " ").trim();
-    if (q.length < SUGGEST_MIN_CHARS || q.length > SUGGEST_MAX_CHARS) {
+    const q = suggestQuery(raw);
+    if (!q) {
       setResult(null);
       setLoading(false);
       setFailed(false);
@@ -83,18 +71,9 @@ function SearchBox({
     setLoading(true);
     debounce.current = setTimeout(async () => {
       try {
-        // POST: Suchtext nicht in URL/Proxy-Logs
-        const res = await fetch(ENDPOINT, {
-          method: "POST",
-          signal: ctrl.signal,
-          headers: { Accept: "application/json", "Content-Type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify({ q }),
-        });
-        if (!res.ok) throw new Error(String(res.status));
-        const json = (await res.json()) as Result;
+        const json = await fetchSuggestions(q, ctrl.signal);
         if (ctrl.signal.aborted) return;
-        setResult({ hits: json.hits ?? [], more: !!json.more, didYouMean: json.didYouMean ?? null });
+        setResult(json);
         setFailed(false);
       } catch {
         if (ctrl.signal.aborted) return;
@@ -104,7 +83,7 @@ function SearchBox({
       setLoading(false);
       setActive(-1);
       setOpen(document.activeElement === inputRef.current);
-    }, DEBOUNCE_MS);
+    }, SUGGEST_DEBOUNCE_MS);
   }
 
   useEffect(
@@ -133,6 +112,20 @@ function SearchBox({
     setLoading(false);
   }
 
+  /** Ergebnisliste öffnen; der Suchtext geht per POST und kommt verschlüsselt in die Adresse */
+  async function openList(raw: string) {
+    if (!leaveAllowed()) return;
+    reset();
+    try {
+      const href = await sealedSearchPath("kunden", raw);
+      onDone?.();
+      router.push(href);
+    } catch {
+      setFailed(true);
+      setOpen(true);
+    }
+  }
+
   function choose(o: Option) {
     if (o.kind === "query") {
       setValue(o.q);
@@ -140,12 +133,17 @@ function SearchBox({
       inputRef.current?.focus();
       return;
     }
-    const href = o.kind === "patient" ? (pickHref ? `${pickHref}${encodeURIComponent(o.p.id)}` : `/kunden/${o.p.id}`) : resultsUrl(value);
-    reset();
-    if (o.kind === "patient") {
-      setValue("");
-      setResult(null);
+    if (o.kind === "all") {
+      void openList(value);
+      return;
     }
+    if (!leaveAllowed()) return;
+    const id = encodeURIComponent(o.p.id);
+    // pickHref: „{id}“ steht für die Kennung, sonst wird sie angehängt
+    const href = !pickHref ? `/kunden/${id}` : pickHref.includes("{id}") ? pickHref.replace("{id}", id) : `${pickHref}${id}`;
+    reset();
+    setValue("");
+    setResult(null);
     onDone?.();
     router.push(href);
   }
@@ -178,7 +176,7 @@ function SearchBox({
   }
 
   const q = value.trim();
-  const hasQuery = q.length >= SUGGEST_MIN_CHARS;
+  const hasQuery = isSearchable(q);
   const empty = !!result && !loading && options.length === 0;
   const showPanel = open && hasQuery && (options.length > 0 || empty || failed);
   const expanded = showPanel && options.length > 0;
@@ -196,17 +194,17 @@ function SearchBox({
 
   return (
     <form
-      action={pickHref ? undefined : "/kunden"}
+      action={pickHref ? undefined : "/api/suche"}
+      method={pickHref ? undefined : "post"}
       role="search"
       className="relative w-full"
       onSubmit={(e) => {
         e.preventDefault();
         if (!q || pickHref) return;
-        reset();
-        onDone?.();
-        router.push(resultsUrl(q));
+        void openList(q);
       }}
     >
+      {pickHref ? null : <input type="hidden" name="ziel" value="kunden" />}
       <label className="sr-only" htmlFor={inputId}>{label}</label>
       <Search size={18} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
       <input
@@ -251,7 +249,7 @@ function SearchBox({
         className="absolute left-0 right-0 z-40 mt-1 max-h-[min(28rem,70vh)] overflow-auto overscroll-contain rounded-xl border border-border bg-surface p-1 text-text shadow-lg"
       >
         {empty || failed ? (
-          <p className="px-3 py-2.5 text-sm text-muted">{failed ? (pickHref ? "Suche gerade nicht möglich – bitte später erneut versuchen." : "Suche gerade nicht möglich – Enter öffnet die Patientenliste.") : "Keine Treffer – andere Schreibweise versuchen."}</p>
+          <p className="px-3 py-2.5 text-sm text-muted">{failed ? (pickHref ? "Suche gerade nicht möglich – bitte später erneut versuchen." : "Suche gerade nicht möglich – mit Enter erneut versuchen.") : "Keine Treffer – andere Schreibweise versuchen."}</p>
         ) : null}
         <ul id={listId} role="listbox" aria-label="Patientenvorschläge">
           {options.map((o, i) => {
@@ -286,7 +284,7 @@ function SearchBox({
               );
             }
             const p = o.p;
-            const meta = [birth(p.birthDate) ? `geb. ${birth(p.birthDate)}` : null, `Nr. ${p.number}`, p.city].filter(Boolean).join(" · ");
+            const meta = [birthLabel(p.birthDate) ? `geb. ${birthLabel(p.birthDate)}` : null, `Nr. ${p.number}`, p.city].filter(Boolean).join(" · ");
             return (
               <li key={`${o.fuzzy ? "f" : "h"}-${p.id}`} {...common} className={cx(base, tone)}>
                 <span className="flex min-w-0 flex-1 flex-col">
@@ -336,7 +334,7 @@ export function PatientSearch() {
   );
 }
 
-/** Patient:in für einen Vorgang wählen (gleiche Live-Suche wie in der Kopfzeile); Auswahl öffnet `hrefPrefix + id`. */
-export function PatientPicker({ hrefPrefix, label = "Patient:in suchen", inputId = "patient-pick" }: { hrefPrefix: string; label?: string; inputId?: string }) {
-  return <SearchBox inputId={inputId} pickHref={hrefPrefix} label={label} />;
+/** Patient:in für einen Vorgang wählen (gleiche Live-Suche wie in der Kopfzeile); Auswahl öffnet `hrefPrefix + id` bzw. ersetzt „{id}“ darin. */
+export function PatientPicker({ hrefPrefix, label = "Patient:in suchen", inputId = "patient-pick", autoFocus }: { hrefPrefix: string; label?: string; inputId?: string; autoFocus?: boolean }) {
+  return <SearchBox inputId={inputId} pickHref={hrefPrefix} label={label} autoFocus={autoFocus} />;
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Info, Receipt } from "lucide-react";
 import { PatientPicker } from "@/components/patient-search";
+import { PracticeDataNotice } from "@/components/practice-data-notice";
 import { Card, LinkButton, PageHeader } from "@/components/ui";
 import { fiscalIsTestMode } from "@/integrations/tse";
 import { requireAuth } from "@/lib/auth/session";
@@ -38,6 +39,7 @@ export default async function DepositPage(props: PageProps<"/rechnungen/anzahlun
   return (
     <div className="max-w-4xl">
       <PageHeader title="Anzahlung (Vorauszahlung)" subtitle="Zahlung vor der Behandlung annehmen – wird später auf die Rechnung bzw. Sammelrechnung angerechnet" />
+      <PracticeDataNotice auth={auth} />
       <p className="mb-6 flex gap-2 rounded-xl bg-info-soft p-3 text-sm text-info-soft-text">
         <Info size={18} className="mt-0.5 shrink-0" aria-hidden />
         <span>{DEPOSIT_PURPOSE_HINT}</span>

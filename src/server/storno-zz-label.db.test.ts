@@ -10,14 +10,14 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
 (TEST_DB ? describe : describe.skip)("Storno Zuzahlungsquittung – Bezeichnungen (DB)", () => {
   const f = fixtures(TEST_DB!);
-  let invoices: typeof import("./invoices");
+  let accounting: typeof import("./accounting");
   let receipts: typeof import("./payment-receipts");
   let portal: typeof import("./portal-core");
   let dbm: typeof import("@/db");
 
   beforeAll(async () => {
     process.env.DATABASE_URL = TEST_DB;
-    invoices = await import("./invoices");
+    accounting = await import("./accounting");
     receipts = await import("./payment-receipts");
     portal = await import("./portal-core");
     dbm = await import("@/db");
@@ -109,16 +109,20 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   });
 
   it("5. lexoffice-Bemerkung: „Storno Zuzahlungsquittung …“; normales Storno bleibt „Stornorechnung …“", async () => {
-    const { auth, doc } = await setup();
+    const { org, auth, doc } = await setup();
+    // Storno geht nur zu einem übertragenen Original nach lexoffice
+    const sent = (id: string) => f.asOrg(org, (c) => c.query("update invoices set external_synced_at = now() where id = $1", [id]));
     const spy = vi.spyOn(LexofficeMock.prototype, "pushVoucher");
     try {
       const zz = await doc("copayment", { status: "cancelled", paidCents: 1000 });
       const st = await doc("credit_note", { cancels: zz.id });
-      expect((await invoices.pushInvoiceToAccounting(auth, st.id)).ok).toBe(true);
+      await sent(zz.id);
+      expect((await accounting.pushInvoiceToAccounting(auth, st.id)).ok).toBe(true);
       expect(spy.mock.calls.at(-1)![0].remark).toBe(`Storno Zuzahlungsquittung ${st.number}`);
       const r = await doc("invoice", { status: "cancelled" });
       const sr = await doc("credit_note", { cancels: r.id });
-      expect((await invoices.pushInvoiceToAccounting(auth, sr.id)).ok).toBe(true);
+      await sent(r.id);
+      expect((await accounting.pushInvoiceToAccounting(auth, sr.id)).ok).toBe(true);
       expect(spy.mock.calls.at(-1)![0].remark).toBe(`Stornorechnung ${sr.number}`);
     } finally {
       spy.mockRestore();

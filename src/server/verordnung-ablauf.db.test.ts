@@ -6,6 +6,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT ${url}`); } }));
+const session = vi.hoisted(() => ({ auth: null as unknown }));
+vi.mock("@/lib/auth/session", async (orig) => ({ ...(await orig<typeof import("@/lib/auth/session")>()), requireAuth: async () => session.auth }));
 import { berlinToUtc } from "@/lib/format";
 import { addDaysIso } from "@/lib/calendar-grid";
 import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
@@ -493,6 +496,60 @@ type Position = { position?: string; label: string; units: number };
         expect(await link([`${id}:${made.id}`])).toEqual({ ok: true });
         expect(await w.lastAudit(recordId, "record.prescription_link")).toHaveProperty("confirmedPrivateDocuments");
       }
+    });
+
+    it("Pflegeheim-Sammelrechnung und Rechnung aus der Behandlung: zugeordnete Behandlung wird nicht mit 65 € privat vorgeschlagen", async () => {
+      const delivery = await import("./invoice-delivery");
+      const billing = await import("./appointment-billing");
+      const w = await world();
+      await w.q("insert into services (organization_id, code, name, price_cents, vat_rate, requires_therapeutic_purpose) values ($1,'PKB','Komplexbehandlung',6500,0,true)", [w.org]);
+      const [home] = await w.q<{ id: string }>("insert into billing_contacts (organization_id, kind, name) values ($1,'care_home','Haus Beispiel') returning id", [w.org]);
+      await w.q("update patients set care_home_id = $2 where id = $1", [w.patient, home.id]);
+      const id = await w.vo({ issuedAt: addDaysIso(today, -20) });
+      const day = addDaysIso(today, -5);
+      const { id: recordId } = await doc(w, { treatedOn: day });
+      const home_ = async () => (await delivery.collectiveSuggestion(w.auth, home.id, day.slice(0, 7)))!;
+      const single = async () => (await billing.billingFromSource(w.auth, { recordId })) as unknown as { lines: { unitPriceCents: number }[]; hasPrescription?: boolean };
+      expect((await home_()).lines).toMatchObject([{ treatmentRecordId: recordId, unitPriceCents: 6500 }]);
+      expect((await single()).lines).toMatchObject([{ unitPriceCents: 6500 }]);
+      expect(await links.linkRecordToPrescription(w.auth, { recordId, patientId: w.patient, prescriptionId: id, note: "Verordnung vergessen" })).toEqual({ ok: true });
+      expect(await home_()).toMatchObject({ lines: [], insured: 1 });
+      expect(JSON.stringify((await single()).lines)).not.toContain("6500");
+    });
+
+    it("Speichern nach Verbindungsabbruch wiederholt: Einheit zählt einmal, auch als letzte; Zuordnung bleibt, sonst Hinweis", async () => {
+      const { saveTreatmentAction } = await import("@/app/(app)/kunden/[id]/doku/actions");
+      const w = await world();
+      session.auth = w.auth;
+      const send = async (recordId: string, o: Record<string, string>) => {
+        const f = new FormData();
+        for (const [k, v] of Object.entries({ recordId, patientId: w.patient, findings: "Hyperkeratose", servicesText: "Komplexbehandlung", withoutAppointment: "1", confirm: "on", treatedOn: today, ...o })) f.set(k, v);
+        return saveTreatmentAction(undefined, f).catch((e: Error) => e.message);
+      };
+      const one = await w.vo({ units: 1, issuedAt: addDaysIso(today, -20) });
+      const a = crypto.randomUUID();
+      const url = expect.stringContaining(`REDIRECT /kunden/${w.patient}/doku/${a}?gespeichert=1`);
+      // beide Male gleichzeitig und danach noch einmal, obwohl die Verordnung inzwischen vollständig erbracht ist
+      expect(await Promise.all([send(a, { prescriptionId: one, paperSigned: "on" }), send(a, { prescriptionId: one, paperSigned: "on" })])).toEqual([url, url]);
+      expect(await send(a, { prescriptionId: one, paperSigned: "on" })).toEqual(url);
+      expect(await w.listed(one)).toMatchObject({ status: "completed", dates: [today], signatures: { total: 1, missing: 0 } });
+      // anderer Eintrag auf dieselbe Verordnung: weiter gesperrt, nichts gespeichert
+      expect(await send(crypto.randomUUID(), { prescriptionId: one })).toMatchObject({ error: expect.any(String) });
+      expect(await w.q("select 1 from treatment_records")).toHaveLength(1);
+
+      // zuerst ohne Verordnung gespeichert, zweiter Versuch mit: nicht still verlieren, sondern den Weg nennen
+      const two = await w.vo({ units: 2, issuedAt: addDaysIso(today, -20) });
+      const b = crypto.randomUUID();
+      const day = addDaysIso(today, -3);
+      expect(await send(b, { treatedOn: day })).toMatch(/REDIRECT/);
+      expect(await send(b, { treatedOn: day, prescriptionId: two })).toEqual({ error: expect.stringMatching(/schon gespeichert.*nachträglich einer Verordnung zuordnen/) });
+      expect((await w.listed(two)).dates).toEqual([]);
+      const link = () => links.linkRecordToPrescription(w.auth, { recordId: b, patientId: w.patient, prescriptionId: two, note: "Verordnung vergessen" });
+      expect(await link()).toEqual({ ok: true });
+      expect(await send(b, { treatedOn: day })).toMatch(/REDIRECT/);
+      expect(await send(b, { treatedOn: day, prescriptionId: two })).toEqual({ error: expect.not.stringContaining("noch nicht zugeordnet") });
+      expect(await link()).toHaveProperty("error");
+      expect((await w.listed(two)).dates).toEqual([day]);
     });
 
     it("privat abgerechnet: Rückfrage; nach Storno des Belegs ohne Rückfrage", async () => {

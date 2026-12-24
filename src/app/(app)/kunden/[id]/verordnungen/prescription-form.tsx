@@ -1,6 +1,6 @@
 "use client";
 
-import { keepValues } from "@/lib/forms";
+import { keepValues, withConnection } from "@/lib/forms";
 import { useActionState, useRef, useState, type ReactNode } from "react";
 import { Camera, Loader2, Plus, ScanText, Trash2, X } from "lucide-react";
 import { Badge, Button, Card, Checkbox, Field, FormError, Input, Select, cx } from "@/components/ui";
@@ -72,7 +72,7 @@ export function PrescriptionForm({
   ocrInfo?: OcrAvailability;
   patient?: PatientCompare;
 }) {
-  const [state, action, pending] = useActionState<PrescriptionFormState, FormData>(savePrescriptionAction, undefined);
+  const [state, action, pending] = useActionState<PrescriptionFormState, FormData>(withConnection(savePrescriptionAction), undefined);
   // initial als State: eine Auslesung setzt die (unkontrollierten) Felder neu (key = version)
   const [initial, setInitial] = useState(initialProp);
   const [version, setVersion] = useState(0);

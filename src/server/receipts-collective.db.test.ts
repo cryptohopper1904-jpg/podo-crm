@@ -5,12 +5,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
+import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
 
 (TEST_DB ? describe : describe.skip)("Quittungen → Sammelrechnung (DB)", () => {
   const f = fixtures(TEST_DB!);
   let billing: typeof import("./appointment-billing");
   let invoices: typeof import("./invoices");
+  let accounting: typeof import("./accounting");
   let kasse: typeof import("./kasse");
   let view: typeof import("@/lib/invoice-view");
   let dateDe: (d: string | null) => string;
@@ -21,6 +22,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     process.env.DATABASE_URL = TEST_DB;
     billing = await import("./appointment-billing");
     invoices = await import("./invoices");
+    accounting = await import("./accounting");
     kasse = await import("./kasse");
     view = await import("@/lib/invoice-view");
     const fmt = await import("@/lib/format");
@@ -58,16 +60,15 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     /** normale Quittung (sofort bar bezahlt) */
     const receipt = (patientId: string, issuedAt: string, lines: { appointmentId?: string | null; description: string; unitPriceCents: number; vatRate: number; quantity?: number }[]) => {
       const total = lines.reduce((s, l) => s + l.unitPriceCents * (l.quantity ?? 1), 0);
-      return invoices.createInvoice(auth, {
+      return onDay(issuedAt, () => invoices.createInvoice(auth, {
         kind: "receipt",
         patientId,
         billingContactId: null,
-        issuedAt,
         therapeuticConfirmed: true,
         notes: null,
         lines: lines.map((l) => ({ serviceId: null, treatmentRecordId: null, appointmentId: l.appointmentId ?? null, description: l.description, quantity: l.quantity ?? 1, factor: 1, unitPriceCents: l.unitPriceCents, vatRate: l.vatRate })),
         payments: [{ method: "cash", amountCents: total }],
-      });
+      }));
     };
     const umsatz = async () => {
       const k = await kasse.kasseOverview(auth);
@@ -129,7 +130,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
     const open = await invoices.openReceiptsForPatient(auth, patient, year);
     const lines = linesOf(open);
-    const base = { kind: "collective" as const, patientId: patient, billingContactId: null, issuedAt: today, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], collectiveYear: year };
+    const base = { kind: "collective" as const, patientId: patient, billingContactId: null, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], collectiveYear: year };
     // ohne Anrechnung bleibt die Doppelabrechnung gesperrt
     await expect(invoices.createInvoice(auth, { ...base, lines })).rejects.toThrow(/wurde bereits die Quittung Q.* erstellt/);
     // Quittung nur auf eine Sammelrechnung
@@ -173,7 +174,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(list.totals.totalCents).toBe(5690 + 4500 + 3000);
     expect(list.totals.paidCents).toBe(5690 + 4500 + 3000);
     // Buchhaltung: vollständig durch (einzeln übertragene) Quittungen gedeckt
-    expect(await invoices.pushInvoiceToAccounting(auth, sr.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
+    expect(await accounting.pushInvoiceToAccounting(auth, sr.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
 
     // nur einmal anrechnen; Quittung nicht stornierbar, solange angerechnet
     expect(await invoices.openReceiptsForPatient(auth, patient, year)).toEqual([]);
@@ -187,7 +188,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const cn = await invoices.getInvoice(auth, credit.id);
     expect(cn!.invoice).toMatchObject({ totalCents: -10190, paidCents: -10190, status: "paid" });
     expect(invoices.stornoReceiptNumbers(cn!.invoice.notes)).toEqual([r1.number, r2.number]);
-    expect(await invoices.pushInvoiceToAccounting(auth, credit.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
+    expect(await accounting.pushInvoiceToAccounting(auth, credit.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
     expect((await invoices.getInvoice(auth, r1.id))!.invoice.collectiveInvoiceId).toBeNull();
     expect((await invoices.openReceiptsForPatient(auth, patient, year)).map((r) => r.id)).toEqual([r1.id, r2.id]);
     expect(await umsatz()).toEqual(before);
@@ -236,7 +237,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const plain = await invoices.createInvoice(auth, { ...base, lines: [{ serviceId: null, treatmentRecordId: null, appointmentId: null, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 6000, vatRate: 0 }] });
     await f.asOrg(org, (c) => c.query("update invoices set collective_invoice_id = $2 where id = $1", [r1.id, plain.id]));
     expect((await withOrg(org, (tx) => payableVatGroups(tx, org, [plain.id]))).get(plain.id)).toEqual([{ rate: 0, grossCents: 6000 }]);
-  });
+  }, 30_000);
 
   it("fremde, stornierte, jüngere und doppelt gewählte Quittungen werden abgewiesen; DB-Sicherung", async () => {
     const { org, auth, appointment, receipt } = await setup();
@@ -246,7 +247,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const mine = await receipt(patient, `${year}-03-03`, [{ appointmentId: a1, description: "Behandlung", unitPriceCents: 4500, vatRate: 0 }]);
     const foreign = await receipt(other, `${year}-03-04`, [{ description: "Behandlung", unitPriceCents: 4500, vatRate: 0 }]);
     const line = { serviceId: null, treatmentRecordId: null, appointmentId: null, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 4500, vatRate: 0 };
-    const base = { kind: "collective" as const, patientId: patient, billingContactId: null, issuedAt: today, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], collectiveYear: year, lines: [line] };
+    const base = { kind: "collective" as const, patientId: patient, billingContactId: null, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], collectiveYear: year, lines: [line] };
 
     await expect(invoices.createInvoice(auth, { ...base, receiptIds: [foreign.id] })).rejects.toThrow(/keine Quittung dieser Person/);
     // Quittung einer anderen Praxis: nicht sichtbar (Mandantentrennung) → nicht gefunden
@@ -256,7 +257,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     await expect(invoices.createInvoice(auth, { ...base, receiptIds: [alien.id] })).rejects.toThrow(/Quittung nicht gefunden/);
     expect(await invoices.openReceiptsForPatient(auth, p2, year)).toEqual([]);
     await expect(invoices.createInvoice(auth, { ...base, depositIds: [mine.id] })).rejects.toThrow(/Anzahlung nicht gefunden/);
-    await expect(invoices.createInvoice(auth, { ...base, issuedAt: `${year}-03-01`, receiptIds: [mine.id] })).rejects.toThrow(/jünger als die Sammelrechnung/);
+    await expect(onDay(`${year}-03-01`, () => invoices.createInvoice(auth, { ...base, receiptIds: [mine.id] }))).rejects.toThrow(/jünger als die Sammelrechnung/);
     await expect(invoices.createInvoice(auth, { ...base, lines: [{ ...line, unitPriceCents: 4000 }], receiptIds: [mine.id] })).rejects.toThrow(/enthalten 45,00 € mit 0 % USt, die Sammelrechnung nur 40,00 €/);
     // Rechnung einer anderen Person an die Anrechnung hängen: auch der Termin gehört nicht zu ihr
     await expect(invoices.createInvoice(auth, { ...base, patientId: other, lines: [{ ...line, appointmentId: a1 }], receiptIds: [foreign.id] })).rejects.toThrow(/gehört nicht/);

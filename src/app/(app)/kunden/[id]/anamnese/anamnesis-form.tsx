@@ -1,6 +1,6 @@
 "use client";
 
-import { keepValues } from "@/lib/forms";
+import { keepValues, withConnection } from "@/lib/forms";
 import { useActionState } from "react";
 import { AnamnesisFields } from "@/components/anamnesis-fields";
 import { Button, Checkbox, FormActions, FormError } from "@/components/ui";
@@ -9,7 +9,7 @@ import { saveAnamnesisAction, type AnamnesisFormState } from "./actions";
 
 /** `touch`: große Bedienelemente für das iPad im Behandlungsraum (Bogen gemeinsam mit dem Patienten ausfüllen). */
 export function AnamnesisForm({ patientId, initial, touch = false }: { patientId: string; initial: Partial<AnamnesisData> | null; touch?: boolean }) {
-  const [state, action, pending] = useActionState<AnamnesisFormState, FormData>(saveAnamnesisAction, undefined);
+  const [state, action, pending] = useActionState<AnamnesisFormState, FormData>(withConnection(saveAnamnesisAction), undefined);
   return (
     <form
       onSubmit={keepValues(action)}
@@ -21,7 +21,7 @@ export function AnamnesisForm({ patientId, initial, touch = false }: { patientId
     >
       <input type="hidden" name="patientId" value={patientId} />
       <FormError message={state?.error} revealKey={state} />
-      <AnamnesisFields mode="practice" initial={initial} />
+      <AnamnesisFields mode="practice" initial={initial} error={!pending && state?.error ? { field: state.field, message: state.error } : null} />
       <Checkbox name="updateRiskFlags" defaultChecked label="Risikomerkmale der Patientenakte (Diabetes, Blutverdünner, pAVK, Neuropathie, MRSA, Allergien) aus dieser Anamnese übernehmen" />
       {/* Klebende Aktionsleiste: Speichern bleibt im langen Bogen erreichbar (ui.tsx FormActions); die Meldung steht
           oben (wird angesprungen und vorgelesen), hier nur die Kurzfassung neben dem Knopf */}

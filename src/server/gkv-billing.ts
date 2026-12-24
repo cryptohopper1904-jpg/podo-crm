@@ -253,7 +253,7 @@ export type DeductionRow = {
   createdAt: Date;
 };
 
-/** Absetzungen der Praxis (optional nach Status und Zeitraum des Absetzungsdatums), neueste zuerst, höchstens 500. */
+/** Absetzungen der Praxis (optional nach Status und Zeitraum des Absetzungsdatums), neueste zuerst. Ohne Obergrenze: Die Seite bildet daraus Summen. */
 export async function listDeductions(auth: AuthContext, filter: { statuses?: DeductionStatus[]; from?: string; to?: string } = {}): Promise<DeductionRow[] | { error: string }> {
   const blocked = billingAccess(auth);
   if (blocked) return blocked;
@@ -272,8 +272,7 @@ export async function listDeductions(auth: AuthContext, filter: { statuses?: Ded
           filter.to ? lte(gkvDeductions.deductedOn, filter.to) : undefined,
         ),
       )
-      .orderBy(desc(gkvDeductions.deductedOn), desc(gkvDeductions.createdAt))
-      .limit(500),
+      .orderBy(desc(gkvDeductions.deductedOn), desc(gkvDeductions.createdAt)),
   );
   await audit({ organizationId: org, userId: auth.user.id, action: "gkv_deduction.list", meta: { n: rows.length } });
   return rows.map(({ d, p, vo }) => ({

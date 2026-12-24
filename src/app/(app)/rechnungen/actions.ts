@@ -14,11 +14,13 @@ import {
   DuplicateInvoiceError,
   InvoiceError,
   OpenDepositError,
+  PracticeDataError,
   invoiceInput,
+  invoiceReceiver,
   openReceiptsForPatient,
   paymentInput,
-  pushInvoiceToAccounting,
 } from "@/server/invoices";
+import { pushInvoiceToAccounting, resolveAccounting } from "@/server/accounting";
 import { createPaymentLink, sendPaymentLink, simulateTestPayment, startTerminalPayment } from "@/server/card-payments";
 import { sendInvoiceEmail } from "@/server/invoice-delivery";
 import { ArchiveIntegrityError } from "@/server/document-archive";
@@ -26,7 +28,7 @@ import { createMissingPaymentReceipt, PaymentReceiptError, sendPaymentReceiptEma
 import { createDunnings, markDunningPosted, sendDunningEmail } from "@/server/dunning";
 import { DUNNING_STAGE_LABEL, type DunningStage } from "@/lib/dunning";
 
-export type InvoiceFormState = { error?: string; /** Feld zur Meldung – sie steht zusätzlich direkt daran */ field?: "patientId"; /** gleicher Beleg am selben Tag – „Trotzdem erstellen“ nötig */ duplicate?: { id: string; number: string | null; href?: string | null; label?: string }; /** Beleg zum Fehler (z. B. offene Anzahlung) */ link?: { id: string; label: string } } | undefined;
+export type InvoiceFormState = { error?: string; /** Feld zur Meldung – sie steht zusätzlich direkt daran */ field?: "patientId"; /** gleicher Beleg am selben Tag – „Trotzdem erstellen“ nötig */ duplicate?: { id: string; number: string | null; href?: string | null; label?: string }; /** Weg zum Beheben (z. B. offene Anzahlung, fehlende Praxisdaten) */ link?: { href: string; label: string } } | undefined;
 export type SimpleState = { error?: string; success?: string } | undefined;
 
 function parseJson(raw: FormDataEntryValue | null): unknown {
@@ -54,7 +56,6 @@ export async function createInvoiceAction(_: InvoiceFormState, form: FormData): 
     kind: form.get("kind"),
     patientId: form.get("patientId"),
     billingContactId: form.get("billingContactId"),
-    issuedAt: form.get("issuedAt"),
     serviceDate: form.get("serviceDate"),
     serviceDateTo: form.get("serviceDateTo"),
     dueDays: form.get("dueDays") || undefined,
@@ -74,7 +75,8 @@ export async function createInvoiceAction(_: InvoiceFormState, form: FormData): 
     id = (await createInvoice(auth, parsed.data)).id;
   } catch (e) {
     if (e instanceof DuplicateInvoiceError) return { error: e.message, duplicate: e.duplicate };
-    if (e instanceof OpenDepositError) return { error: e.message, link: { id: e.deposit.id, label: `Anzahlung ${e.deposit.number} öffnen` } };
+    if (e instanceof OpenDepositError) return { error: e.message, link: { href: `/rechnungen/${e.deposit.id}`, label: `Anzahlung ${e.deposit.number} öffnen` } };
+    if (e instanceof PracticeDataError) return { error: e.message, link: e.link };
     return { error: errorMessage(e) };
   }
   revalidatePath("/rechnungen");
@@ -87,6 +89,12 @@ export async function openReceiptsAction(patientId: string, year: number) {
   const auth = await requireAuth("invoices.write");
   if (typeof patientId !== "string" || typeof year !== "number") return [];
   return openReceiptsForPatient(auth, patientId, year);
+}
+
+/** Hinterlegter Rechnungsempfänger bzw. Pflegeheim einer im Formular gewählten Person (null = nicht gefunden). */
+export async function invoiceReceiverAction(patientId: string) {
+  const auth = await requireAuth("invoices.write");
+  return typeof patientId === "string" ? invoiceReceiver(auth, patientId) : null;
 }
 
 /** Anzahlung (Vorauszahlung vor der Behandlung) – aus einem künftigen Termin oder ohne Termin; wird später angerechnet. */
@@ -108,6 +116,7 @@ export async function createDepositAction(_: InvoiceFormState, form: FormData): 
   try {
     id = (await createDeposit(auth, parsed.data)).id;
   } catch (e) {
+    if (e instanceof PracticeDataError) return { error: e.message, link: e.link };
     return { error: errorMessage(e) };
   }
   revalidatePath("/rechnungen");
@@ -176,7 +185,24 @@ export async function pushToLexofficeAction(_: SimpleState, form: FormData): Pro
   const invoiceId = String(form.get("invoiceId") ?? "");
   try {
     const r = await pushInvoiceToAccounting(auth, invoiceId);
+    revalidatePath(`/rechnungen/${invoiceId}`);
     return r.ok ? { success: r.message } : { error: r.message };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** Ausgang einer unklaren Übertragung nach Blick in lexoffice festhalten */
+export async function resolveAccountingAction(_: SimpleState, form: FormData): Promise<SimpleState> {
+  const auth = await requireAuth("invoices.write");
+  const id = invoiceIdOf(form);
+  const found = String(form.get("found") ?? "");
+  if (!id.success || (found !== "ja" && found !== "nein")) return { error: "Bitte angeben, ob der Beleg in lexoffice vorhanden ist." };
+  try {
+    const success = await resolveAccounting(auth, id.data, found === "ja");
+    revalidatePath(`/rechnungen/${id.data}`);
+    revalidatePath("/rechnungen");
+    return { success };
   } catch (e) {
     return { error: errorMessage(e) };
   }

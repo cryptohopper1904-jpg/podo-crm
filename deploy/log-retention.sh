@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Container-Logs von PodoHero (app, caddy, cron …) höchstens 7 Tage aufbewahren – so steht es in den Datenschutzhinweisen
-# der Praxis-Websites und Buchungsseiten („Protokolldaten werden nach 7 Tagen gelöscht“, src/app/p/[slug]/_site/legal-content.tsx).
+# der Praxis-Websites und Buchungsseiten („Protokolldaten von PodoHero werden nach 7 Tagen gelöscht“, src/app/p/[slug]/_site/legal-content.tsx).
 # Docker selbst rotiert nur nach Größe (docker-compose.yml: x-logging, Obergrenze je Container); die zeitliche Grenze
 # setzt logrotate: täglich rotieren, 6 alte Tage behalten → älteste Zeile höchstens 7 Tage alt.
 #

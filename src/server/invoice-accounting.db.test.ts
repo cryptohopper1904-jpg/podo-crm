@@ -19,6 +19,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 (TEST_DB ? describe : describe.skip)("Altbestand aus Import: Buchhaltung, Portal, Mahnwesen (DB)", () => {
   const f = fixtures(TEST_DB!);
   let invoices: typeof import("./invoices");
+  let accounting: typeof import("./accounting");
   let cards: typeof import("./card-payments");
   let delivery: typeof import("./invoice-delivery");
   let dunning: typeof import("./dunning");
@@ -28,6 +29,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   beforeAll(async () => {
     process.env.DATABASE_URL = TEST_DB;
     invoices = await import("./invoices");
+    accounting = await import("./accounting");
     cards = await import("./card-payments");
     delivery = await import("./invoice-delivery");
     dunning = await import("./dunning");
@@ -73,21 +75,21 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   it("L1: Altrechnung aus dem Import wird nicht an lexoffice übertragen; Storno einer Altrechnung ebenso nicht", async () => {
     const { auth, invoice } = await setup();
     const alt = await invoice("excel-import");
-    await expect(invoices.pushInvoiceToAccounting(auth, alt)).rejects.toThrow(
+    await expect(accounting.pushInvoiceToAccounting(auth, alt)).rejects.toThrow(
       "Übernommene Altrechnung (Import) – sie wurde in deiner bisherigen Software bzw. Buchhaltung erfasst und wird nicht an lexoffice übertragen.",
     );
     const storno = await invoice("crm", { kind: "credit_note", cancels: alt });
-    await expect(invoices.pushInvoiceToAccounting(auth, storno)).rejects.toThrow("Storno einer übernommenen Altrechnung – bitte in der Buchhaltung manuell gegen den Originalbeleg buchen.");
+    await expect(accounting.pushInvoiceToAccounting(auth, storno)).rejects.toThrow("Storno einer übernommenen Altrechnung – bitte in der Buchhaltung manuell gegen den Originalbeleg buchen.");
     // eigene Rechnung: Übertragung (Testmodus) möglich
     const own = await invoice("crm");
-    await expect(invoices.pushInvoiceToAccounting(auth, own)).resolves.toMatchObject({ ok: true });
+    await expect(accounting.pushInvoiceToAccounting(auth, own)).resolves.toMatchObject({ ok: true });
   });
 
   it("L1: bereits übertragene Rechnung wird nicht erneut übertragen", async () => {
     const { org, auth, invoice } = await setup();
     const own = await invoice("crm");
     await f.asOrg(org, (c) => c.query("update invoices set external_ref='lx-1', external_synced_at='2026-10-02 10:00+02' where id=$1", [own]));
-    await expect(invoices.pushInvoiceToAccounting(auth, own)).rejects.toThrow("Diese Rechnung wurde bereits am 02.10.2026 an lexoffice übertragen.");
+    await expect(accounting.pushInvoiceToAccounting(auth, own)).rejects.toThrow("Diese Rechnung wurde bereits am 02.10.2026 an lexoffice übertragen.");
   });
 
   it("P1: kein Zahlungslink, keine Kartenzahlung und kein Rechnungsversand für Altbestand", async () => {

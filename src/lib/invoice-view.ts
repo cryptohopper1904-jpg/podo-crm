@@ -4,7 +4,7 @@
  * Keine Server-Importe.
  */
 import { fullName } from "./format";
-import { INTERNAL_NOTE_PREFIX, INVOICE_DOC_LABEL, invoiceDocLabel, vatExemptNote } from "./invoice-labels";
+import { INTERNAL_NOTE_PREFIX, INVOICE_DOC_LABEL, invoiceDocLabel, singleVoucherNote, vatExemptNote } from "./invoice-labels";
 import { COPAYMENT_LEGAL_NOTE } from "./rules/copayment";
 import { statusFromPayments } from "./invoice-math";
 
@@ -72,6 +72,8 @@ export function taxNotes(o: { smallBusiness: boolean }, inv: { kind: string }, l
   // Wortlaut wie beim Ausstellen festgeschrieben (15 € ab erstem Behandlungstag 01.01.2027); frühere Belege: 10 €
   if (isCopaymentDoc(inv, opts.cancelsKind)) return [opts.copaymentNote || COPAYMENT_LEGAL_NOTE];
   const out: string[] = [];
+  // Gutscheinverkauf (und sein Storno): der Steuerhinweis hängt von der Gutscheinart ab und steht im Hinweistext des Belegs
+  if (inv.kind === "voucher_sale" || opts.cancelsKind === "voucher_sale") return o.smallBusiness ? [opts.smallBusinessNote] : [];
   if (o.smallBusiness) out.push(opts.smallBusinessNote);
   if (hasExemptNote(o, inv, lines)) out.push(vatExemptNote(lines));
   return out;
@@ -79,7 +81,7 @@ export function taxNotes(o: { smallBusiness: boolean }, inv: { kind: string }, l
 
 /** „Zahlbar bis“ und Überweisungshinweis nur bei offenen Rechnungen (nicht bei Quittung/Anzahlung/Storno). */
 export function showsDueDate(inv: { kind: string; status: string }) {
-  return inv.kind !== "receipt" && inv.kind !== "deposit" && inv.kind !== "copayment" && inv.kind !== "credit_note" && inv.status !== "paid" && inv.status !== "cancelled";
+  return inv.kind !== "receipt" && inv.kind !== "deposit" && inv.kind !== "copayment" && inv.kind !== "voucher_sale" && inv.kind !== "credit_note" && inv.status !== "paid" && inv.status !== "cancelled";
 }
 
 /** Fällig am Rechnungstag (Zahlungsziel 0 Tage) → „sofort“ statt Datum */
@@ -89,7 +91,7 @@ export const dueImmediately = (inv: { issuedAt?: string | null; dueAt: string | 
 export const dueLabel = (inv: { issuedAt?: string | null; dueAt: string | null }, dateDe: (d: string | null) => string) => (dueImmediately(inv) ? "sofort" : dateDe(inv.dueAt));
 
 /** Quittung (auch über eine Anzahlung): Beschriftung der Nummer und „Betrag dankend erhalten“. */
-export const isReceiptLike = (kind: string) => kind === "receipt" || kind === "deposit" || kind === "copayment";
+export const isReceiptLike = (kind: string) => kind === "receipt" || kind === "deposit" || kind === "copayment" || kind === "voucher_sale";
 
 /**
  * Auf die (Sammel-)Rechnung angerechnete Teilrechnung: Anzahlungs-Quittung (kind = deposit) oder normale, bereits
@@ -226,24 +228,29 @@ export function accountingServiceDate(
   inv: { kind: string; issuedAt: string | null; serviceDate?: string | null; serviceDateTo?: string | null; serviceDateFixed?: boolean | null },
   original?: { kind: string; issuedAt: string | null } | null,
 ): string | null {
-  if (inv.kind === "deposit") return inv.issuedAt;
-  if (inv.kind === "credit_note" && original?.kind === "deposit") return original.issuedAt;
+  if (inv.kind === "deposit" || inv.kind === "voucher_sale") return inv.issuedAt;
+  if (inv.kind === "credit_note" && (original?.kind === "deposit" || original?.kind === "voucher_sale")) return original.issuedAt;
   if (!inv.serviceDateFixed) return inv.issuedAt;
   return inv.serviceDateTo ?? inv.serviceDate ?? inv.issuedAt;
 }
 
 /**
- * Hinweis für die Buchhaltungs-Übergabe: Leistungszeitraum über eine Monatsgrenze mit steuerpflichtigen Anteilen
- * (> 0 % USt) – die Steuer entsteht ggf. je Leistungsmonat. Nur ein Hinweis, die Übergabe läuft trotzdem.
+ * Hinweis für die Buchhaltungs-Übergabe: Leistungszeitraum über eine Monatsgrenze oder Leistung im Vorjahr der Rechnung
+ * (Leistung 29.12., Rechnung 04.01.), jeweils mit steuerpflichtigen Anteilen (> 0 % USt) – die Steuer entsteht ggf. je Leistungsmonat. Nur ein Hinweis, die Übergabe läuft trotzdem.
  */
 export function monthSpanTaxHint(
-  inv: { serviceDate?: string | null; serviceDateTo?: string | null; serviceDateFixed?: boolean | null },
+  inv: { kind?: string; issuedAt?: string | null; serviceDate?: string | null; serviceDateTo?: string | null; serviceDateFixed?: boolean | null },
   groups: { rate: number; grossCents: number }[],
 ): string | null {
-  if (!inv.serviceDateFixed || !inv.serviceDate || !inv.serviceDateTo) return null;
-  if (inv.serviceDate.slice(0, 7) === inv.serviceDateTo.slice(0, 7)) return null;
+  if (!inv.serviceDateFixed || !inv.serviceDate) return null;
   if (!groups.some((g) => g.rate > 0 && g.grossCents !== 0)) return null;
-  return "Hinweis: Leistungszeitraum über Monatsgrenze – Steuer ggf. nach Leistungsmonat aufteilen (Steuerberatung).";
+  const last = inv.serviceDateTo ?? inv.serviceDate;
+  if (inv.serviceDate.slice(0, 7) !== last.slice(0, 7)) return "Hinweis: Leistungszeitraum über Monatsgrenze – Steuer ggf. nach Leistungsmonat aufteilen (Steuerberatung).";
+  // Storno: Maßgeblich ist der Zeitraum des stornierten Belegs, nicht sein späteres Datum
+  if (inv.kind !== "credit_note" && inv.issuedAt && last.slice(0, 4) < inv.issuedAt.slice(0, 4)) {
+    return "Hinweis: Die Leistung liegt im Vorjahr der Rechnung – Steuer ggf. in den Monat der Leistung buchen (Steuerberatung).";
+  }
+  return null;
 }
 
 /** Vorbelegung „Leistungsdatum“/„Leistung bis“ im Rechnungsformular (reine Funktion, siehe invoice-form.tsx) */
@@ -327,11 +334,14 @@ export function invoiceHeading(
       const c = service.cancels;
       // Storno einer Zuzahlungsquittung: eigene Überschrift (Review R3-8) – es war nie eine Rechnung
       const heading = !c?.number ? "Stornorechnung" : c.kind === "copayment" ? `Storno zur Zuzahlungsquittung ${c.number}` : `Stornorechnung zur ${c.kind === "deposit" ? "Anzahlung" : "Rechnung"} ${c.number}`;
+      if (c?.kind === "voucher_sale") return { heading: c.number ? `Storno zum Gutscheinverkauf ${c.number}` : heading, serviceDateNote: c.issuedAt ? `Storno des Gutscheinverkaufs vom ${dateDe(c.issuedAt)}.` : null };
       if (c?.kind === "deposit") return { heading, serviceDateNote: c.issuedAt ? `Storno der Anzahlung vom ${dateDe(c.issuedAt)}.` : null };
       if (c?.kind === "no_show_fee") return { heading, serviceDateNote: days.length ? `Ausfallhonorar für den Termin ${when}.` : null };
       const what = c?.kind === "copayment" ? "Zuzahlungsquittung" : "Rechnung";
       return { heading, serviceDateNote: days.length ? `${range ? "Leistungszeitraum" : "Leistungsdatum"} der stornierten ${what}: ${plain}` : null };
     }
+    case "voucher_sale":
+      return { heading: "Quittung über einen Gutschein", serviceDateNote: `Gutschein verkauft am ${dateDe(inv.issuedAt)}.` };
     case "copayment":
       // Vorab-Quittung ohne Behandlung: kein „Leistungsdatum = Rechnungsdatum“ (Review R2-16); die Verordnung steht im Hinweis
       return {
@@ -482,3 +492,7 @@ export function paymentNoteLines(
   if (inv.paymentLinkUrl) lines.push(`Oder bequem online bezahlen: ${inv.paymentLinkUrl}`);
   return lines;
 }
+
+/** Hinweise zu eingelösten Einzweckgutscheinen: USt steht schon auf dem Verkaufsbeleg (nur bei Belegen mit ausgewiesener USt) */
+export const voucherVatNotes = (inv: { kind: string; vatCents?: number | null }, payments: { amountCents: number; voucherCode?: string | null; singleVoucherSale?: string | null }[]): string[] =>
+  inv.vatCents ? payments.filter((p) => p.amountCents > 0 && p.voucherCode && p.singleVoucherSale != null).map((p) => singleVoucherNote(p.voucherCode!, p.singleVoucherSale || null)) : [];

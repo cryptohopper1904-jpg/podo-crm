@@ -133,4 +133,44 @@ const token = () => `test-token-${Date.now().toString(36)}-${(seq++).toString().
     const res = await actions.createAppointmentInDialogAction(undefined, fd({ patientId: archived, therapistId: user, date: "2031-05-06", time: "10:00", durationMin: "30" }));
     expect(res).toEqual({ error: ap.ARCHIVED_PATIENT_MSG });
   });
+
+  it("gleicher Vor- und Nachname ohne Geburtsdatum → Hinweis; zwei verschiedene Geburtsdaten → kein Hinweis", async () => {
+    await setup();
+    const create = (o: Record<string, string>) => actions.quickCreatePatientAction(undefined, fd({ requestId: token(), ...o }));
+    expect((await create({ firstName: "Erna", lastName: "Beispiel" }))?.patient).toBeTruthy();
+    expect((await create({ firstName: "erna ", lastName: "BEISPIEL" }))?.duplicates).toHaveLength(1);
+    // Datum nur bei der neuen Person
+    expect((await create({ firstName: "Erna", lastName: "Beispiel", birthDate: "01.02.1940" }))?.duplicates).toHaveLength(1);
+    expect((await create({ firstName: "Erna", lastName: "Beispiel", birthDate: "01.02.1940", ignoreDuplicates: "1" }))?.patient).toBeTruthy();
+    // anderer Vorname → kein Hinweis
+    expect((await create({ firstName: "Karl", lastName: "Beispiel" }))?.patient).toBeTruthy();
+    expect((await create({ firstName: "Otto", lastName: "Muster", birthDate: "01.02.1940" }))?.patient).toBeTruthy();
+    expect((await create({ firstName: "Otto", lastName: "Muster", birthDate: "05.06.1971" }))?.patient).toBeTruthy();
+  });
+
+  it("Termin: 30.02., 25:00 Uhr und Jahr 2052 abgelehnt statt still verschoben; Nachtragen möglich", async () => {
+    const { org, user } = await setup();
+    const y = new Date().getUTCFullYear() + 1;
+    const make = (date: string, time = "10:00") => actions.createAppointmentInDialogAction(undefined, fd({ title: "Test", date, time, durationMin: "30", therapistId: user }));
+    expect(await make(`${y}-02-30`)).toMatchObject({ error: expect.stringMatching(/gibt es nicht/), fieldErrors: { date: expect.any(String) } });
+    expect(await make(`${y}-03-10`, "25:00")).toMatchObject({ error: expect.stringMatching(/Uhrzeit/) });
+    expect(await make("2052-03-10")).toMatchObject({ error: expect.stringMatching(/innerhalb von 5 Jahren/) });
+    expect((await f.asOrg(org, (c) => c.query("select count(*)::int n from appointments where organization_id = $1", [org]))).rows[0].n).toBe(0);
+    expect((await make(`${y - 2}-03-10`))?.created).toBeTruthy();
+  });
+
+  it("Verschieben in zwei Fenstern: das zweite wird abgelehnt statt still zu gewinnen", async () => {
+    const { org, user } = await setup();
+    const y = new Date().getUTCFullYear() + 1;
+    const start = `${y}-03-10T09:00:00.000Z`;
+    const id = (await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, therapist_id, starts_at, ends_at, status, source, title) values ($1,$2,$3::timestamptz,$3::timestamptz + interval '30 min','planned','manual','X') returning id", [org, user, start]))).rows[0].id;
+    const move = (time: string, extra: Record<string, string> = {}) =>
+      actions.rescheduleAppointmentAction(undefined, fd({ id, date: `${y}-03-11`, time, durationMin: "30", therapistId: user, expectedStartsAt: start, expectedDurationMin: "30", expectedTherapistId: user, ...extra }));
+    expect(await move("11:00", { date: `${y}-02-30` })).toMatchObject({ error: expect.stringMatching(/gibt es nicht/) });
+    await expect(move("11:00")).rejects.toThrow(/NEXT_REDIRECT/);
+    expect(await move("15:00")).toEqual({ error: ap.STALE_APPOINTMENT_MSG, conflict: undefined });
+    expect(await move("15:00", { expectedStartsAt: "" })).toMatchObject({ error: expect.any(String) });
+    const [a] = (await f.asOrg(org, (c) => c.query("select starts_at from appointments where id = $1", [id]))).rows;
+    expect(a.starts_at.toISOString()).toBe(`${y}-03-11T10:00:00.000Z`);
+  });
 });

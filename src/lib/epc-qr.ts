@@ -67,7 +67,7 @@ type PayOrg = { name: string; legalName: string | null; accountHolder?: string |
  * ausgestellte bzw. teilbezahlte Rechnung (keine Quittung/Anzahlung/Storno), offener Betrag > 0, gültige IBAN.
  */
 export function invoicePaymentQr(inv: PayInvoice, o: PayOrg): string | null {
-  if (inv.kind === "receipt" || inv.kind === "deposit" || inv.kind === "credit_note") return null;
+  if (inv.kind === "receipt" || inv.kind === "deposit" || inv.kind === "voucher_sale" || inv.kind === "credit_note") return null;
   if (inv.status !== "issued" && inv.status !== "partially_paid") return null;
   const open = inv.totalCents - inv.paidCents;
   if (open <= 0 || !inv.number) return null;

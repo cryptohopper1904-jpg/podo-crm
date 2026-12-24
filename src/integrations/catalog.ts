@@ -31,7 +31,7 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
     description:
       "Buchhaltung: Kontakte und Belege (Voucher-API). Rechnungsnummern, Mischzahlungen und Gutscheine bleiben im CRM führend – lexoffice erhält nur Buchungsbelege.",
     privacy: "AVV mit Lexware nötig. Übertragen werden nur Name, Anschrift und Beträge – keine Diagnosen oder Befunde.",
-    docs: "https://developers.lexoffice.io/docs/",
+    docs: "https://developers.lexware.io/docs/",
     secretFields: [{ name: "apiKey", label: "API-Schlüssel" }],
     configFields: [],
   },
@@ -76,7 +76,7 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
   {
     provider: "email_imap",
     label: "E-Mail (SMTP/IMAP)",
-    description: "Versand (Rechnungen, Erinnerungen, Antworten) über das Praxispostfach per SMTP. Ohne eigene Zugangsdaten nutzt PodoHero – falls eingerichtet – den Plattform-Server.",
+    description: "Versand (Rechnungen, Erinnerungen, Antworten) über das Praxispostfach per SMTP. Ohne eigenes E-Mail-Konto gehen in der Regel keine E-Mails an Patient:innen raus.",
     privacy: "Postfach bei einem Anbieter mit AVV und Serverstandort EU. Gesundheitsdaten nur verschlüsselt (TLS) übertragen.",
     secretFields: [{ name: "password", label: "Passwort / App-Passwort" }],
     configFields: [

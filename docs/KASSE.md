@@ -120,7 +120,8 @@ sonst als PodoHero-Kassenvorgang mit TSE im nächsten Z-Bon. Kein USt-Ausweis (g
 (Stornobeleg mit negativer Zahlung). Frühere Vermerke „Zuzahlung erhalten“ (vor Paket B) waren nie in der Kasse und werden
 nicht nachgebucht – Nacherfassung bitte mit der Steuerberatung klären.
 
-**Gutscheine:** Den Verkauf (Geldeingang) erfasst nur die Praxiskasse. PodoHero vergibt Code und Wert. Die Einlösung
+**Gutscheine:** Den Geldeingang des Verkaufs erfasst nur die Praxiskasse. PodoHero vergibt Code und Wert, stellt den Beleg
+über den Verkauf aus und vermerkt die Zahlung (mit Bon-Nr., ohne Kassenbuch und Tagesabschluss). Die Einlösung
 bucht die Praxiskasse als Zahlart Gutschein auf die PodoHero-Rechnung, PodoHero vermerkt sie (Restguthaben führt
 PodoHero, kein Zahlungsbeleg).
 
@@ -186,6 +187,20 @@ Im Code als `// TODO DSFinV-K prüfen` markiert:
    **Kleinunternehmer (§ 19 UStG)** ggf. anderer Schlüssel.
 6. **Gutscheine**: Mehrzweck-Einlösung als negative Position `MehrzweckgutscheinEinloesung` (Schlüssel 5),
    Einzweck-Einlösung mit gespiegeltem Steuersatz; Gutscheinverkauf als `Mehrzweck-/EinzweckgutscheinKauf`.
+   *Seit Migration 0077* wird der Verkauf beim Ausstellen gebucht (Beleg `voucher_sale`, Nummernkreis GV, Zahlung über
+   denselben Weg wie jede andere Kassenzahlung). Regeln, jeder Gutschein zählt genau einmal:
+
+   | Gutschein | Verkauf | Einlösung |
+   |---|---|---|
+   | Mehrzweck, verkauft | Geldeingang, keine USt, kein Umsatz | Umsatz und USt |
+   | Einzweck, verkauft | Umsatz und USt | keins von beiden; nur für Leistungen mit dem Satz des Verkaufs |
+   | verschenkt oder Altbestand (`vouchers.origin`) | kein Beleg, kein Geldeingang | Umsatz und USt |
+
+   Storno des Verkaufs nur, solange nichts eingelöst ist; danach ist der Code ungültig. Einzweck-Gutscheine ohne gebuchten
+   Verkauf gehen bei der Einlösung mit Schlüssel 5 in die Gegenposition, damit die USt der Leistung stehen bleibt
+   (Vorgänge ohne festgeschriebene Aufteilung `payments.vat_parts` behalten die frühere Darstellung).
+   **Mit der Steuerberatung klären:** USt bei verschenkten Einzweck-Gutscheinen; Altbestand, dessen USt schon beim Verkauf
+   abgeführt wurde; Beträge und Vorgangsart der TSE-Signatur bei der Einlösung (signiert werden die Sätze der Rechnung).
 7. **Rechnungen auf Ziel**: Zahlung an der Kasse für eine früher ausgestellte Rechnung wird als `Umsatz` gemeldet.
    Ggf. `Forderungsentstehung`/`Forderungsaufloesung` (Soll-/Ist-Versteuerung) verwenden.
 8. **Überweisung/Zahlungslink** sind **nicht** in der Einzelaufzeichnung (keine Kassenvorgänge), stehen aber im Z-Bon.
@@ -207,3 +222,26 @@ Im Code als `// TODO DSFinV-K prüfen` markiert:
     **Eigene Praxiskasse** (`register = 'external'`): Die Einnahme steht im Z-Bon der Praxiskasse; der ZZ-Beleg ist nur
     Quittung und wird weder über lexoffice noch über den PodoHero-Kassenexport ein zweites Mal gemeldet (er erscheint
     ohnehin nicht in DSFinV-K/Z-Bon von PodoHero). Mit der Steuerberatung klären.
+
+## Übergabe an lexoffice (Buchhaltung)
+
+Quelle: `src/server/accounting.ts` (Übergabe, Klärung, Prüfliste) und `src/integrations/lexoffice`.
+
+- **Nie doppelt:** Vor dem Senden steht am Beleg `accounting_state = sending`. Eine Ablehnung (HTTP 4xx) gibt ihn wieder
+  frei. Bei Zeitüberschreitung, HTTP 5xx, Abbruch oder Neustart ist der Ausgang **unklar**: Es wird nichts still erneut
+  gesendet; die Praxis sieht in lexoffice nach und gibt am Beleg an, ob er dort vorhanden ist.
+- **Storno** nur, wenn der stornierte Beleg übertragen ist, und genau in der übertragenen Höhe. Wurde mit einem
+  Einzweckgutschein bezahlt, ist das Storno bis zur Erstattung auf den Gutschein gesperrt. Umgekehrt erinnert die
+  Prüfliste an fehlende Stornos.
+- **Gutscheine:** Einzweck – der Verkaufsbeleg wird übertragen, eingelöste Beträge werden von der Rechnung abgezogen.
+  Fehlt der Verkaufsbeleg in lexoffice, stehen Hinweise in der Meldung und in der Prüfliste.
+  Mehrzweck – der Verkauf ist kein Umsatz und wird nicht übertragen.
+- **Erstattung:** Mit Gutschein Bezahltes geht nach einem Storno nur auf denselben Gutschein zurück, nie bar, per Karte
+  oder Überweisung (`src/server/voucher-refund.ts`). Verschenkte und ältere Gutscheine stellen nur Inhaber:innen aus.
+- **Anzahlungen** gehen nur mit der Rechnung mit, auf die sie angerechnet werden. Nicht angerechnete aus früheren Monaten
+  stehen unter *Rechnungen → Buchhaltung prüfen* mit ihrer USt.
+- **Buchungskategorien** (developers.lexware.io, „List of CategoryIds“): Dienstleistungen, Warenverkäufe für verkaufte
+  Produkte, „Einnahmen als Kleinunternehmer“ nach dem Stand beim Ausstellen. Je Praxis über `categoryIdTaxFree` und
+  `categoryIdTaxable` der Verbindung änderbar.
+- Vor dem ersten echten Einsatz mit der Steuerberatung prüfen: Vorzeichen bei Storno-Belegen (`salescreditnote`, wir
+  senden negative Beträge – die Doku sagt dazu nichts) und die Kategorie für steuerfreie Heilbehandlung.

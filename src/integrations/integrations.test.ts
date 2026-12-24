@@ -71,7 +71,7 @@ describe("lexoffice", () => {
     const lex = new LexofficeAdapter({ apiKey: "k", fetch, sleep: noSleep, limiter: new RateLimiter(0) });
     const c = await lex.upsertContact({ lastName: "Beispiel", firstName: "Erika", salutation: "Frau", city: "Musterstadt" });
     expect(c.externalId).toBe("c1");
-    expect(calls[0].url).toBe("https://api.lexoffice.io/v1/contacts");
+    expect(calls[0].url).toBe("https://api.lexware.io/v1/contacts");
     expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe("Bearer k");
 
     const v = await lex.pushVoucher({
@@ -89,7 +89,7 @@ describe("lexoffice", () => {
     });
     expect(v.externalId).toBe("v1");
     const body = JSON.parse(String(calls[1].init?.body));
-    expect(calls[1].url).toBe("https://api.lexoffice.io/v1/vouchers");
+    expect(calls[1].url).toBe("https://api.lexware.io/v1/vouchers");
     expect(body).toMatchObject({
       type: "salesinvoice",
       voucherNumber: "2026-0001",
@@ -113,6 +113,32 @@ describe("lexoffice", () => {
     const body = JSON.parse(String(calls[0].init?.body));
     expect(body.voucherDate).toMatch(/^2026-03-20/);
     expect(body.shippingDate).toMatch(/^2026-03-12/);
+  });
+
+  it("Buchungskategorien laut Doku: Dienstleistung, Warenverkauf, Kleinunternehmer; USt der Positionen = USt gesamt", async () => {
+    const lex = (o: object = {}) => new LexofficeAdapter({ apiKey: "k", fetch: fakeFetch([]).fetch, limiter: new RateLimiter(0), ...o });
+    type Item = { amount: number; taxAmount: number; categoryId: string };
+    const items = (o: object, input: object) => lex(o).voucherBody({ invoiceId: "i", number: "1", kind: "invoice", date: "2026-03-02", totalGrossCents: 0, totalTaxCents: 0, ...input } as never).voucherItems as Item[];
+    const lines = [{ grossCents: 6500, vatRate: 0 }, { grossCents: 1003, vatRate: 19, kind: "service" }, { grossCents: 1003, vatRate: 19, kind: "goods" }];
+    const r = items({}, { lines });
+    expect(r.map((i) => i.categoryId.slice(0, 8))).toEqual(["8f8664a0", "8f8664a0", "8f8664a8"]);
+    // 20,06 € mit 19 % = 3,20 € USt; einzeln gerundet wären es 1,60 € + 1,60 €
+    expect(Math.round(r.reduce((s, i) => s + i.taxAmount, 0) * 100)).toBe(320);
+    const rest = items({}, { lines: [{ grossCents: 1001, vatRate: 19, kind: "service" }, { grossCents: 1001, vatRate: 19, kind: "goods" }, { grossCents: 1001, vatRate: 7 }] });
+    expect(Math.round((rest[0].taxAmount + rest[1].taxAmount) * 100)).toBe(Math.round((2002 * 19) / 119));
+    expect(items({}, { smallBusiness: true, lines: [{ grossCents: 1000, vatRate: 0, kind: "goods" }] })[0].categoryId).toMatch(/^f5c7fee8/);
+    // eigene Einstellung der Praxis geht vor
+    expect(items({ categoryIdTaxFree: "eigene" }, { smallBusiness: true, lines: [{ grossCents: 1000, vatRate: 0 }] })[0].categoryId).toBe("eigene");
+  });
+
+  it("Beleg: nach 504 kein zweiter Versuch (kann schon angelegt sein), nach 429 schon", async () => {
+    const input = { invoiceId: "i", number: "1", kind: "invoice" as const, date: "2026-03-02", totalGrossCents: 100, totalTaxCents: 0, lines: [{ grossCents: 100, vatRate: 0 }] };
+    const a = fakeFetch([json({}, 504), json({ id: "v" })]);
+    await expect(new LexofficeAdapter({ apiKey: "k", fetch: a.fetch, sleep: noSleep, limiter: new RateLimiter(0) }).pushVoucher(input)).rejects.toThrow(/504/);
+    expect(a.calls).toHaveLength(1);
+    const b = fakeFetch([json({}, 429), json({ id: "v" })]);
+    await new LexofficeAdapter({ apiKey: "k", fetch: b.fetch, sleep: noSleep, limiter: new RateLimiter(0) }).pushVoucher(input);
+    expect(b.calls).toHaveLength(2);
   });
 
   it("liest Zahlungsstatus", async () => {

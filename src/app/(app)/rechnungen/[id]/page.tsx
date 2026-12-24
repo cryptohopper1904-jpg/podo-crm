@@ -34,6 +34,7 @@ import {
   serviceYear,
   formatIban,
   taxNotes,
+  voucherVatNotes,
   internalNotes as internalNoteLines,
   invoiceAsIssued,
   invoiceHeading,
@@ -59,7 +60,9 @@ import { getInvoice } from "@/server/invoices";
 import { invoiceDunningList } from "@/server/dunning";
 import { DUNNING_STAGE_LABEL, dunningTotalCents, isDunnable, type DunningStage } from "@/lib/dunning";
 import { DunningLetterActions } from "../mahnungen/dunning-actions";
-import { CancelPanel, CreateMissingReceiptButton, EmailInvoiceButton, EmailPaymentReceiptButton, LexofficeButton, PaymentPanel, ReceiptLinks, SumupPanel } from "./invoice-actions";
+import { voucherRefundsFor } from "@/server/voucher-refund";
+import { accountingStateOf } from "@/server/accounting";
+import { CancelPanel, CreateMissingReceiptButton, EmailInvoiceButton, EmailPaymentReceiptButton, LexofficeButton, LexofficeResolve, PaymentPanel, ReceiptLinks, SumupPanel } from "./invoice-actions";
 import { backHref } from "@/lib/back-link";
 
 export const metadata = { title: "Rechnung" };
@@ -120,6 +123,8 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
   const totals = computeTotals(lines);
   const open = inv.totalCents - inv.paidCents;
   const canPay = auth.can("invoices.write") && (inv.status === "issued" || inv.status === "partially_paid") && open !== 0;
+  const voucherRefunds = canPay && open < 0 ? await voucherRefundsFor(auth, inv.id) : [];
+  const accounting = accountingStateOf(inv);
   const canCancel = auth.can("invoices.write") && inv.kind !== "credit_note" && inv.status !== "cancelled" && inv.status !== "draft";
   // Beleg (Druckansicht) im Stand der Ausstellung: spätere Zahlungen ändern ihn nicht (GoBD, § 14 UStG) – sie stehen
   // darunter außerhalb des Belegs. Status/Badge/„Zahlung erfassen“ oben zeigen den aktuellen Stand.
@@ -149,7 +154,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
     ...(giro ? [{ key: "giro", title: "Bezahlen per GiroCode", sub: [`${money(docOpen)} an ${o.accountHolder || o.legalName || o.name}`, `Verwendungszweck: Rechnung ${inv.number}`], svg: await qrSvg(giro) }] : []),
     ...(booking ? [{ key: "booking", title: booking.label, sub: [], svg: await qrSvg(booking.url) }] : []),
   ];
-  const payNotes = paymentNoteLines(doc, docPayments, o, { dateDe, money }, { giroCode: !!giro });
+  const payNotes = [...voucherVatNotes(doc, docPayments), ...paymentNoteLines(doc, docPayments, o, { dateDe, money }, { giroCode: !!giro })];
   const receiptBlock = creditedReceiptsBlock(data.credited);
   const canWrite = auth.can("invoices.write");
   const isOpen = (inv.status === "issued" || inv.status === "partially_paid") && open > 0;
@@ -245,10 +250,10 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
             ) : inv.externalSyncedAt ? (
               <p className="inline-flex h-11 items-center text-sm text-muted">An lexoffice übertragen am {dateDe(berlinDateIso(inv.externalSyncedAt))}</p>
             ) : (
-              <LexofficeButton invoiceId={inv.id} />
+              accounting === "unknown" ? <LexofficeResolve invoiceId={inv.id} number={inv.number ?? ""} /> : <LexofficeButton invoiceId={inv.id} />
             )
           ) : null}
-          {canPay ? <PaymentPanel invoiceId={inv.id} openCents={open} note={imported ? IMPORTED_PAYMENT_NOTE : undefined} externalRegister={externalRegister} /> : null}
+          {canPay ? <PaymentPanel invoiceId={inv.id} openCents={open} note={imported ? IMPORTED_PAYMENT_NOTE : undefined} externalRegister={externalRegister} voucherRefunds={voucherRefunds} /> : null}
           {canCancel && inv.number ? <CancelPanel invoiceId={inv.id} number={inv.number} note={imported ? IMPORTED_CANCEL_NOTE : undefined} productLines={lines.filter((l) => !!l.productId).map((l) => ({ id: l.id, description: l.description, quantity: String(l.quantity).replace(/\.00$/, "").replace(".", ","), inTreatment: l.inTreatment }))} /> : null}
           {p && auth.can("patients.write") ? <PortalLinkButton patientId={p.id} /> : null}
           {p ? (

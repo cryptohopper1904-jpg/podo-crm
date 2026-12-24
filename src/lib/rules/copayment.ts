@@ -128,6 +128,15 @@ export function legacyCopaymentNote(legacy: LegacyCopayment): string {
 }
 
 /**
+ * Altvermerk an einer stornierten oder ohne Behandlung verfallenen Verordnung (sonst null). Zum Vermerk gibt es keine
+ * Quittung: Der Text darf nicht nach dem Storno eines Belegs klingen.
+ */
+export function legacyEndedText(legacy: LegacyCopayment | null, due: { untreatedEnd: "cancelled" | "expired" | null; cancelledTreated: boolean }): string | null {
+  if (!legacy || !(due.untreatedEnd || due.cancelledTreated) || (legacy.amountKnown && legacy.cents === 0)) return null;
+  return `Die Verordnung ist ${due.untreatedEnd === "expired" ? "ohne Behandlung verfallen" : "storniert"}, eine Zuzahlung fällt nicht an. Früher wurde aber vermerkt, dass ${legacy.amountKnown ? `${eur(legacy.cents)} bezahlt wurden` : "die Zuzahlung bezahlt wurde"}. Bitte prüfe, ob du das Geld zurückzahlen musst. Eine Quittung dazu gibt es in PodoHero nicht.`;
+}
+
+/**
  * Formular „Zuzahlung erhalten“ in der Akte: ohne Preis (manuell), solange nichts als erledigt gilt (ein voller Altvermerk
  * setzt openCents auf 0); mit Berechnung nur bei offenem Betrag.
  */

@@ -40,7 +40,7 @@ export default async function VoucherPage(props: PageProps<"/gutscheine/[id]">) 
       <BackLink href={backHref("/gutscheine", von)} label="Gutscheine" className="-mb-6 self-start" />
       <div className="no-print flex flex-wrap items-center gap-3">
         <h1 className={pageTitleCls}>{v.code}</h1>
-        {data.expired ? <Badge>abgelaufen</Badge> : data.balanceCents > 0 ? <Badge tone="primary">gültig</Badge> : <Badge>eingelöst</Badge>}
+        {v.cancelledAt ? <Badge>storniert</Badge> : data.expired ? <Badge>abgelaufen</Badge> : data.balanceCents > 0 ? <Badge tone="primary">gültig</Badge> : <Badge>eingelöst</Badge>}
         <div className="ml-auto"><PrintButton label="Gutschein drucken" /></div>
       </div>
 
@@ -49,6 +49,21 @@ export default async function VoucherPage(props: PageProps<"/gutscheine/[id]">) 
         <Stat label="Restguthaben" value={money(data.balanceCents)} tone={data.balanceCents > 0 ? "primary" : "neutral"} />
         <Stat label="Gültig bis" value={dateDe(v.validUntil)} tone={data.expired ? "accent" : "neutral"} sub={v.purpose === "single" ? "Einzweck-Gutschein" : "Mehrzweck-Gutschein"} />
       </div>
+
+      <p className="no-print text-sm text-muted" data-voucher-origin={v.origin}>
+        {data.sale ? (
+          <>
+            Verkauft mit Beleg{" "}
+            <Link href={`/rechnungen/${data.sale.id}`} className="font-semibold text-primary">{data.sale.number}</Link>
+            {v.cancelledAt ? " – Verkauf storniert, nicht mehr einlösbar." : ". Den Verkauf kannst du dort stornieren, solange nichts eingelöst ist."}
+          </>
+        ) : v.origin === "gift" ? (
+          "Verschenkt – kein Geldeingang. Umsatz und Umsatzsteuer entstehen bei der Einlösung."
+        ) : (
+          "Altbestand – der Verkauf ist nicht in PodoHero gebucht. Umsatz und Umsatzsteuer zählen hier bei der Einlösung; wurde die Umsatzsteuer schon beim Verkauf abgeführt, bitte mit der Steuerberatung klären."
+        )}
+        {v.openingRedeemedCents ? ` Vor der Übernahme bereits eingelöst: ${money(v.openingRedeemedCents)}.` : ""}
+      </p>
 
       <nav aria-label="Motiv wählen" className="no-print flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold">Motiv:</span>

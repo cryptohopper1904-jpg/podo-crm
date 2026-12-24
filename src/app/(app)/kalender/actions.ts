@@ -11,15 +11,17 @@ import { audit } from "@/lib/audit";
 import { hasOwnCalendar } from "@/lib/auth/permissions";
 import { requireAuth } from "@/lib/auth/session";
 import { berlinToUtc } from "@/lib/format";
-import { conflictMessage, createInternalAppointments, moveAppointment, rescheduleAppointment, type MoveInput } from "@/server/appointments";
+import { isValidIsoDate } from "@/lib/iso-date";
+import { conflictMessage, createInternalAppointments, moveAppointment, rescheduleAppointment, STALE_APPOINTMENT_MSG, type MoveInput } from "@/server/appointments";
 import { canSetCalendarSlot, saveCalendarMode, saveCalendarOptions, saveCalendarSlot } from "@/server/calendar-board";
 import { calendarBackTarget, isSlotStep, type SlotStep } from "@/lib/calendar-grid";
 import { DECEASED_BLOCKED_MSG } from "@/lib/patient-deceased";
 import { keepOptionParams, parseOptionParams, resolveCalendarOptions, sanitizeIdList, toStoredOptions } from "@/lib/calendar-options";
-import { assignFeedAppointmentPatient } from "@/server/calendar-feeds";
+import { assignAppointmentPatient } from "@/server/appointment-assign";
 import { seriesStarts } from "@/lib/appointment-series";
 import { CREATE_REQUEST_ID, findDuplicates, insertPatient, parseBirthDate, patientCreatedByRequest, patientInput, toPatientValues } from "@/server/patients";
-import { changeAppointmentStatus, offerAfterCancel, UNDO_GRACE_MS, type StatusResult } from "@/server/calendar-status";
+import { changeAppointmentStatus, confirmContact, offerAfterCancel, UNDO_GRACE_MS, type StatusResult } from "@/server/calendar-status";
+import type { ConfirmContact } from "@/lib/appointment-confirm";
 import type { OfferPreview } from "@/lib/waitlist";
 import { previewFreedSlot } from "@/server/waitlist";
 import { durationFromServices } from "@/lib/appointment-duration";
@@ -27,6 +29,10 @@ import { feature } from "@/lib/features";
 
 /** `fieldErrors`: Meldung je Feldname – das Formular zeigt sie am Feld (aria-invalid, aria-describedby), zusätzlich zur Sammelmeldung */
 export type ApptFormState = { error?: string; conflict?: boolean; fieldErrors?: Record<string, string> } | undefined;
+
+/** Datum/Uhrzeit, die es gibt: „30.02.“ würde sonst still zum 02.03., „25:70“ zu einer anderen Uhrzeit am Folgetag */
+const apptDate = (missing: string) => z.string({ error: missing }).min(1, missing).refine((v) => isValidIsoDate(v), "Dieses Datum gibt es nicht. Bitte prüfen.");
+const apptTime = (missing: string) => z.string({ error: missing }).regex(/^([01]\d|2[0-3]):[0-5]\d$/, missing);
 
 /** erste Meldung je Feld aus den zod-Fehlern */
 function fieldErrorsOf(issues: readonly { path: PropertyKey[]; message: string }[]): Record<string, string> {
@@ -43,8 +49,8 @@ function fieldErrorsOf(issues: readonly { path: PropertyKey[]; message: string }
 const schema = z.object({
   patientId: z.uuid("Bitte eine Patient:in aus der Liste wählen.").optional(),
   title: z.string().trim().max(200, "Titel höchstens 200 Zeichen.").optional(),
-  date: z.string({ error: "Bitte ein Datum angeben." }).regex(/^\d{4}-\d{2}-\d{2}$/, "Bitte ein Datum angeben."),
-  time: z.string({ error: "Bitte eine Uhrzeit angeben." }).regex(/^\d{2}:\d{2}$/, "Bitte eine Uhrzeit angeben."),
+  date: apptDate("Bitte ein Datum angeben."),
+  time: apptTime("Bitte eine Uhrzeit angeben."),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten.").max(480, "Dauer höchstens 480 Minuten.").optional(),
   therapistId: z.uuid("Bitte eine Behandler:in wählen.").optional(),
   source: z.enum(["manual", "doctolib", "online", "phone", "whatsapp", "email", "voice_agent"], { error: "Bitte eine Quelle wählen." }).default("phone"),
@@ -174,7 +180,7 @@ export type { AppointmentStatus, StatusResult } from "@/server/calendar-status";
  * Regeln (erlaubte Übergänge, Abrechnung, Doctolib/Kalender-Abo, Zeit inzwischen vergeben) in changeAppointmentStatus.
  * Gibt den vorherigen Status zurück, damit die Oberfläche die Änderung rückgängig machen kann.
  */
-export async function changeAppointmentStatusAction(input: { id: string; status: string; expected?: string }): Promise<StatusResult & { waitlist?: OfferPreview | null }> {
+export async function changeAppointmentStatusAction(input: { id: string; status: string; expected?: string }): Promise<StatusResult & { waitlist?: OfferPreview | null; contact?: ConfirmContact | null }> {
   const auth = await requireAuth("appointments.write");
   const org = auth.organization.id;
   const res = await changeAppointmentStatus(auth, input);
@@ -192,6 +198,8 @@ export async function changeAppointmentStatusAction(input: { id: string; status:
   revalidatePath("/kalender");
   revalidatePath("/heute");
   revalidatePath(`/kalender/termin/${input.id}`);
+  // Bestätigt: es geht keine Nachricht raus – Kontakt für „selbst Bescheid geben“ mitgeben (Fehler hier ändert nichts)
+  if (input.status === "confirmed" && !input.expected) return { ...res, contact: await confirmContact(auth, input.id).catch(() => null) };
   if (input.status !== "cancelled") return res;
   // Meldung: passt jemand von der Warteliste? Nur Anzahlen; ein Fehler hier darf die Absage nie scheitern lassen
   const waitlist = await previewFreedSlot(auth, input.id).catch(() => {
@@ -203,30 +211,39 @@ export async function changeAppointmentStatusAction(input: { id: string; status:
 
 export type AssignState = { error?: string; ok?: string } | undefined;
 
-/** Importierten Termin (Kalender-Abo) manuell einer Patient:in zuordnen – nie automatisch. */
-export async function assignFeedPatientAction(_: AssignState, form: FormData): Promise<AssignState> {
+/** Termin (Kalender-Abo, Online-Buchung, KI-Telefon, eigener) manuell einer Patient:in zuordnen – nie automatisch. */
+export async function assignPatientAction(_: AssignState, form: FormData): Promise<AssignState> {
   const auth = await requireAuth("appointments.write");
   const id = z.string().uuid().safeParse(form.get("appointmentId"));
   const patient = z.string().uuid().safeParse(form.get("patientId"));
   if (!id.success) return { error: "Termin fehlt." };
   if (!patient.success) return { error: "Bitte eine Patient:in wählen." };
-  const ok = await assignFeedAppointmentPatient(auth, id.data, patient.data);
-  if (ok === "deceased") return { error: "Patient:in ist als verstorben markiert – ein künftiger Termin kann nicht zugeordnet werden." };
-  if (!ok) return { error: "Zuordnung nicht möglich (Termin oder Patient:in nicht gefunden)." };
+  // Stand beim Öffnen der Seite (leer = noch niemand zugeordnet)
+  const expected = z.union([z.literal(""), z.uuid()]).safeParse(form.get("expectedPatientId"));
+  if (!expected.success) return { error: "Bitte die Seite neu laden und erneut zuordnen." };
+  const res = await assignAppointmentPatient(auth, id.data, patient.data, { expectedPatientId: expected.data || null });
+  if (!res.ok) return { error: res.error };
   revalidatePath("/kalender");
   revalidatePath("/heute");
-  return { ok: "Termin zugeordnet." };
+  revalidatePath("/posteingang");
+  revalidatePath(`/kalender/termin/${id.data}`);
+  revalidatePath(`/kalender/zuordnen/${id.data}`);
+  return { ok: res.prescriptionCleared ? "Termin zugeordnet. Die Verordnung der bisherigen Person wurde vom Termin gelöst." : "Termin zugeordnet." };
 }
 
 export type RescheduleState = { error?: string; conflict?: boolean; ok?: string } | undefined;
 
 const rescheduleSchema = z.object({
   id: z.uuid("Termin nicht gefunden."),
-  date: z.string({ error: "Datum fehlt" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Datum fehlt"),
-  time: z.string({ error: "Uhrzeit fehlt" }).regex(/^\d{2}:\d{2}$/, "Uhrzeit fehlt"),
+  date: apptDate("Datum fehlt"),
+  time: apptTime("Uhrzeit fehlt"),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten").max(480, "Dauer höchstens 480 Minuten"),
   therapistId: z.uuid("Bitte Behandler:in wählen"),
   allowConflict: z.literal("1").optional(),
+  // Stand beim Öffnen des Formulars: hat inzwischen jemand anders verschoben, gewinnt nicht still das letzte Fenster
+  expectedStartsAt: z.iso.datetime(STALE_APPOINTMENT_MSG),
+  expectedDurationMin: z.coerce.number({ error: STALE_APPOINTMENT_MSG }).int(STALE_APPOINTMENT_MSG),
+  expectedTherapistId: z.uuid(STALE_APPOINTMENT_MSG).optional(),
 });
 
 /** Termin verschieben (nur in PodoHero geführte Termine – Doctolib/Kalender-Abo werden in der Quelle geändert). */
@@ -235,7 +252,7 @@ export async function rescheduleAppointmentAction(_: RescheduleState, form: Form
   const parsed = rescheduleSchema.safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => v !== "")));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   const d = parsed.data;
-  const res = await rescheduleAppointment(auth, d.id, { startsAt: berlinToUtc(d.date, d.time), durationMin: d.durationMin, therapistId: d.therapistId, allowConflict: !!d.allowConflict });
+  const res = await rescheduleAppointment(auth, d.id, { startsAt: berlinToUtc(d.date, d.time), durationMin: d.durationMin, therapistId: d.therapistId, allowConflict: !!d.allowConflict, expected: { startsAt: new Date(d.expectedStartsAt), durationMin: d.expectedDurationMin, therapistId: d.expectedTherapistId ?? null } });
   if (!res.ok) return { error: res.error, conflict: res.conflict };
   revalidatePath("/kalender");
   revalidatePath("/heute");

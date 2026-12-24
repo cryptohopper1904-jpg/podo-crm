@@ -7,7 +7,8 @@
  *
  * Angebot: Wird ein Termin frei, bekommen passende Personen (älteste Einträge zuerst, höchstens
  * MAX_OFFERS_PER_SLOT) einen persönlichen Einmal-Link (patient_links, Zweck „waitlist_offer“) – nur mit
- * Erinnerungs-Einwilligung für den Kanal. Wer zuerst annimmt, bekommt den Termin (Sperre); alle
+ * Erinnerungs-Einwilligung für den Kanal und, wenn die Person beim Eintragen um eine Nachricht gebeten hat
+ * (waitlist.notify_wanted; null = Altbestand, nicht festgehalten). Wer zuerst annimmt, bekommt den Termin (Sperre); alle
  * anderen sehen „leider schon vergeben“.
  */
 import { berlinDateIso, dateDe, TZ, timeDe } from "./format";
@@ -27,11 +28,27 @@ export const DAYPART_LABEL: Record<Daypart, string> = { morning: "vormittags", a
 export type WaitlistWishes = { serviceIds: string[]; weekdays: number[]; dayparts: Daypart[]; note: string | null };
 
 /** Vorschau nach dem Absagen: wie viele Personen ein Angebot bekommen bzw. nur angerufen werden können */
-export type OfferPreview = { offers: number; calls: number };
+export type OfferPreview = {
+  offers: number;
+  calls: number;
+  /** Zeit wird gar nicht angeboten – warum (nur, wenn jemand auf der Warteliste steht) */
+  blocked?: SlotBlock;
+  /** keine Öffnungszeiten hinterlegt (es gilt Mo–Fr 8–18 Uhr) und die Person darf sie eintragen */
+  hoursMissing?: boolean;
+};
+export type SlotBlock = "absence" | "holiday" | "block" | "hours" | "nobody";
+export const SLOT_BLOCK_TEXT: Record<SlotBlock, string> = {
+  absence: "die Behandler:in ist an diesem Tag abwesend",
+  holiday: "an diesem Tag ist Feiertag",
+  block: "in dieser Zeit liegt eine Sperrzeit",
+  hours: "die Zeit liegt außerhalb der Arbeits- bzw. Öffnungszeiten",
+  nobody: "in dieser Zeit ist niemand verfügbar",
+};
 
 /** Zusatz zur Meldung „Termin … abgesagt.“ – was mit der Warteliste passiert (du-Form, ohne Namen).
  *  Kein „geht raus“: ob wirklich versendet wurde (Testmodus, Fehler), steht erst danach im Posteingang. */
-export function offerPreviewText({ offers, calls }: OfferPreview): string {
+export function offerPreviewText({ offers, calls, blocked }: OfferPreview): string {
+  if (blocked) return `Kein Angebot an die Warteliste: ${SLOT_BLOCK_TEXT[blocked]}.`;
   const n = offers + calls;
   if (!n) return "Niemand auf der Warteliste passt.";
   const who = n === 1 ? "1 Person auf der Warteliste passt" : `${n} Personen auf der Warteliste passen`;
@@ -40,6 +57,10 @@ export function offerPreviewText({ offers, calls }: OfferPreview): string {
   if (!offers) return `${who} – bitte anrufen, der Hinweis kommt gleich in den Posteingang.`;
   return `${who}. ${offers} ${prepared}, ${calls} bitte anrufen – Ergebnis im Posteingang.`;
 }
+
+/** Anzeige des Benachrichtigungswunschs (Akte, Warteliste) */
+export const notifyLabel = (wanted: boolean | null) =>
+  wanted === null ? "Benachrichtigungswunsch nicht festgehalten (älterer Eintrag)" : wanted ? "möchte eine Nachricht bei freiem Termin" : "keine Nachricht gewünscht, bitte anrufen";
 
 const uniq = <T,>(a: T[]) => [...new Set(a)];
 

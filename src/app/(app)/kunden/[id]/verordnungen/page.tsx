@@ -18,7 +18,7 @@ import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
 import { HISTORY_LABEL, changedValueText } from "@/lib/rules/prescription-history";
 import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
-import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
+import { copaymentCollectedLabel, copaymentFormVisible, legacyCopayment, legacyEndedText } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
 import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm, CopaymentRestForm, CopaymentStartForm } from "./copayment-form";
 import { PrescriptionForm, type PrescriptionInitial } from "./prescription-form";
@@ -173,6 +173,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
             // auch mit altem Preisstand: „abrechnungsreif“ verlangt den Beginn nach demselben Maßstab
             const startUnclear = vo.copaymentDue.startUnclear || treatmentStartUnclear(vo, vo.dates, berlinDateIso());
             const collected = copaymentCollectedLabel(vo.copaymentCollectedCents, vo.copaymentLegacyCents);
+            const endedNote = legacyEndedText(legacyCopayment(vo), vo.copaymentDue);
             // Kreuz „zuzahlungsfrei“ einer Übernahme gilt nur, solange keine Bescheinigung hinterlegt ist – sonst zählt der
             // Befreiungsstand am tatsächlichen Beginn (abgerechnete Übernahme mit unbekanntem Beginn)
             const crossExempt = vo.copaymentExempt && !current && !(vo.copaymentDue.startAtReceipt && data.patient.copaymentExemptions?.length);
@@ -196,8 +197,8 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                   <div><dt className="text-muted">Frequenz</dt><dd className="font-semibold">{vo.frequencyPerWeek ?? "–"}</dd></div>
                   <div><dt className="text-muted">ICD-10</dt><dd className="font-semibold">{vo.icd10 ?? "–"}</dd></div>
                   <div><dt className="text-muted">Arzt</dt><dd>{vo.doctorName ?? "–"}{vo.doctorLanr ? ` · LANR ${vo.doctorLanr}` : ""}{vo.doctorBsnr ? ` · BSNR ${vo.doctorBsnr}` : ""}</dd></div>
-                  <div className="lg:col-span-2"><dt className="text-muted">Positionen</dt><dd>{vo.positions.map((p) => `${p.position ? `${p.position} ` : ""}${p.label} × ${p.units}`).join(", ") || "–"}</dd></div>
-                  <div>
+                  <div className="lg:col-span-3"><dt className="text-muted">Positionen</dt><dd>{vo.positions.map((p) => `${p.position ? `${p.position} ` : ""}${p.label} × ${p.units}`).join(", ") || "–"}</dd></div>
+                  <div className="sm:col-span-2 lg:col-span-4">
                     <dt className="text-muted">Zuzahlung</dt>
                     <dd className="flex flex-wrap items-center gap-2">
                       {/* neues Regelwerk: Befreiung nur per Bescheinigung je Behandlungstag – das Kreuz auf der VO ist nur Info */}
@@ -230,8 +231,9 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       {overpaidText(vo.copaymentDue) ? <span className="w-full text-xs font-medium text-warn-soft-text">{overpaidText(vo.copaymentDue)}</span> : null}
                       {vo.exemptionHint ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.exemptionHint}</span> : null}
                       {vo.treatmentStart?.on ? <span className="w-full text-xs text-muted">Erste Behandlung im bisherigen Programm: {dateDe(vo.treatmentStart.on)}</span> : null}
-                      {legacy(vo) ? <span className="text-xs text-muted">Vermerk aus der Zeit vor der Zuzahlungsquittung – gilt als erhalten, wurde nie in der Kasse gebucht (Nacherfassung mit der Steuerberatung klären).</span> : null}
-                      {legacy(vo) && copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents) ? <span className="text-xs font-medium text-warn-soft-text">{copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents)}</span> : null}
+                      {legacy(vo) ? <span className="text-xs text-muted">Vermerk aus der Zeit vor der Zuzahlungsquittung – {endedNote ? "" : "gilt als erhalten, "}wurde nie in der Kasse gebucht (Nacherfassung mit der Steuerberatung klären).</span> : null}
+                      {endedNote ? <span className="w-full text-xs font-medium text-warn-soft-text">{endedNote}</span> : null}
+                      {legacy(vo) && !endedNote && copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents) ? <span className="text-xs font-medium text-warn-soft-text">{copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents)}</span> : null}
                       {vo.copaymentReceipts.length ? (
                         <ul className="flex w-full flex-col gap-1 text-xs" aria-label="Zuzahlungsquittungen">
                           {vo.copaymentReceipts.map((r) => (

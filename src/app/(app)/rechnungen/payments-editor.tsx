@@ -9,11 +9,11 @@ import { isRegisterMethod, PRAXISKASSE_BON_PATTERN } from "@/lib/kasse/labels";
 export type PaymentRow = { key: string; method: PaymentMethod; amount: string; voucherCode: string; /** Bon-Nr. der eigenen Praxiskasse */ registerReceiptNo?: string };
 
 let seq = 0;
-export const newPaymentRow = (amountCents?: number, method: PaymentMethod = "cash"): PaymentRow => ({
+export const newPaymentRow = (amountCents?: number, method: PaymentMethod = "cash", voucherCode = ""): PaymentRow => ({
   key: `p${++seq}`,
   method,
   amount: amountCents && amountCents > 0 ? (amountCents / 100).toFixed(2).replace(".", ",") : "",
-  voucherCode: "",
+  voucherCode,
 });
 
 /** Beträge in Cent; `sign` = -1 für Erstattungen (Stornorechnung). */

@@ -478,7 +478,6 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
           { id: draft.id, number, totalCents: totals.totalCents, paidCents: 0 },
           [{ method: input.method, amountCents: totals.totalCents, voucherCode: null, externalRef: null, registerReceiptNo: input.registerReceiptNo ?? null }],
           today,
-          totals.groups,
         );
         const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
         const expected = manual ? null : exp.breakdown.totalCents;

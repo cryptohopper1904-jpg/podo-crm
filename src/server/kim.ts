@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db, withOrg } from "@/db";
 import { integrationConnections, messages, organizations, patients } from "@/db/schema";
+import { DECEASED_KEY } from "@/lib/patient-deceased";
 import { KIM_CONNECTION_PROVIDER } from "@/integrations/kim/provider";
 import { getKimAdapter, isMockMode } from "@/integrations/registry";
 import { describeError } from "@/integrations/test-connection";
@@ -172,7 +173,7 @@ export async function kimPatientSuggestions(organizationId: string, msg: { subje
         insuranceNumber: patients.insuranceNumber,
       })
       .from(patients)
-      .where(and(eq(patients.organizationId, organizationId), isNull(patients.archivedAt), sql`(${sql.join(conds, sql` or `)})`))
+      .where(and(eq(patients.organizationId, organizationId), isNull(patients.archivedAt), sql`(${patients.extra} -> ${DECEASED_KEY}) is null`, sql`(${sql.join(conds, sql` or `)})`))
       .limit(30),
   );
   return rankSuggestions(hints, candidates);

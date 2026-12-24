@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { greeting } from "@/lib/greeting";
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Check, Circle, RotateCcw } from "lucide-react";
 import { AppointmentRow } from "@/components/appointment-row";
 import type { TherapistColor } from "@/lib/therapist-colors";
@@ -12,7 +12,7 @@ import { Badge, Card, CardTitle, Empty, LinkButton, Notice, Stat, pageTitleBox, 
 import { withOrg } from "@/db";
 import { AI_APPROVAL_PAUSED_HINT, aiProcessingApproved, envAiApproved, isAiProvider } from "@/integrations/ai-approval";
 import { hasOwnApiKey } from "@/server/integrations";
-import { integrationConnections, invoices, messages, patients, payments, treatmentRecords } from "@/db/schema";
+import { integrationConnections, messages, patients, treatmentRecords } from "@/db/schema";
 import { HiddenAreaNotice } from "@/components/hidden-area-notice";
 import { requireAuth } from "@/lib/auth/session";
 import { feature, isGkvArea } from "@/lib/features";
@@ -31,13 +31,17 @@ import { MarkLegend } from "@/components/appointment-marks";
 import { failingCalendarFeeds } from "@/server/calendar-feeds";
 import { voiceQuotaFor } from "@/server/voice";
 import { VoiceQuotaBanner } from "@/components/voice-quota-banner";
+import { PracticeDataNotice } from "@/components/practice-data-notice";
 import { BookingImprintNotice } from "@/components/booking-imprint-notice";
-import { bookingBlockedByImprint } from "@/server/portal-booking";
+import { MailBlockedNotice } from "@/components/mail-blocked-notice";
+import { remindersWithoutMail } from "@/server/mail-status";
+import { imprintWarning } from "@/server/website";
 import { pendingAvvPrevious } from "@/server/avv-notice";
 import { AvvBanner } from "../einstellungen/avv-banner";
 import { todaySections } from "@/lib/view-level";
 import { currentViewLevel } from "@/server/view-level";
 import { lowStockProducts } from "@/server/products";
+import { newMessagesHint, todayFocus } from "@/lib/today-focus";
 import { lowStockSummary } from "@/lib/stock";
 import { CHANNEL_LABEL } from "@/lib/reminders";
 
@@ -67,14 +71,20 @@ export default async function TodayPage(props: PageProps<"/heute">) {
   const marks = appts.length ? await appointmentMarks(auth, appts.map((r) => r.a.id)) : new Map<string, AppointmentMark>();
   const stats = await withOrg(org, async (tx) => {
     const [open] = auth.can("invoices.read")
-      ? await tx.select({ n: count(), sum: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}),0)` }).from(invoices).where(and(eq(invoices.organizationId, org), inArray(invoices.status, ["issued", "partially_paid"])))
-      : [{ n: 0, sum: 0 }];
+      ? // offene Forderungen; offene Erstattungen (Stornorechnungen) getrennt, damit sie den Betrag nicht mindern
+        (await tx.execute<{ n: number; sum: number; refund: number }>(sql`
+          select count(*) filter (where total_cents > 0)::int as n,
+                 coalesce(sum(total_cents - paid_cents) filter (where total_cents > 0), 0)::bigint as sum,
+                 coalesce(sum(paid_cents - total_cents) filter (where total_cents < 0), 0)::bigint as refund
+          from invoices where organization_id = ${org} and status in ('issued', 'partially_paid')`)).rows
+      : [{ n: 0, sum: 0, refund: 0 }];
     const [paidToday] = auth.can("invoices.read")
-      ? await tx.select({ sum: sql<number>`coalesce(sum(${payments.amountCents}),0)` }).from(payments).where(and(eq(payments.organizationId, org), sql`${payments.paidAt} >= ${dayStart}`))
+      ? // Geldeingang: Gutscheinverkäufe zählen, das Einlösen eines Gutscheins bringt kein Geld
+        (await tx.execute<{ sum: number }>(sql`select coalesce(sum(p.amount_cents), 0)::bigint as sum from payments p where p.organization_id = ${org} and p.paid_at >= ${dayStart} and p.method <> 'voucher'`)).rows
       : [{ sum: 0 }];
     const [newMsgs] = auth.can("messages.read")
-      ? await tx.select({ n: count() }).from(messages).where(and(eq(messages.organizationId, org), eq(messages.status, "new")))
-      : [{ n: 0 }];
+      ? await tx.select({ n: count(), ai: count(messages.aiSuggestion) }).from(messages).where(and(eq(messages.organizationId, org), eq(messages.status, "new")))
+      : [{ n: 0, ai: 0 }];
     const countersign = auth.can("medical.write")
       ? await tx.select({ n: count() }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.countersignRequired, true), sql`not exists (select 1 from record_addenda ra where ra.record_id = ${treatmentRecords.id} and ra.kind = 'countersign')`))
       : [{ n: 0 }];
@@ -94,14 +104,18 @@ export default async function TodayPage(props: PageProps<"/heute">) {
           return p ? { id: p.id, name: [p.firstName, p.lastName].filter(Boolean).join(" ") } : null;
         })
       : null;
+  // aktueller bzw. nächster Termin groß, alle anderen kompakt darunter
+  const focus = todayFocus(appts, new Date(), auth.user.id);
   const active = appts.filter((r) => r.a.status !== "cancelled");
   // „Quittung“ in der Zeile erledigter, noch nicht abgerechneter Termine – dieselbe Regel wie im Kalender
   const doneIds = auth.can("invoices.write") ? appts.filter((r) => r.a.status === "done" && r.patient).map((r) => r.a.id) : [];
   const billed = doneIds.length ? await billedAppointmentIds(auth, doneIds) : new Set<string>();
   const overlaps = feedOverlapIds(appts);
   const feedErrors = auth.can("integrations.manage") ? await failingCalendarFeeds(org) : [];
-  // Online-Buchung eingeschaltet, aber wegen fehlender Impressumsangaben gesperrt (nur wer es beheben darf)
-  const imprintMissing = auth.can("settings.manage") ? await bookingBlockedByImprint(org) : null;
+  // Impressum unvollständig: Online-Buchung gesperrt bzw. Patientenseiten betroffen (nur wer es beheben darf)
+  const imprintMissing = auth.can("settings.manage") ? await imprintWarning(org) : null;
+  // Erinnerungen eingeschaltet, aber kein E-Mail-Konto der Praxis verbunden → nichts geht raus
+  const mailBlocked = await remindersWithoutMail(auth);
   // Aktualisierte AVV noch nicht akzeptiert → Hinweis auch hier für die Inhaber:in (Code-Review S1)
   const avvPrevious = await pendingAvvPrevious(auth);
   const homeVisits = active.filter((r) => r.a.homeVisit).length;
@@ -158,6 +172,22 @@ export default async function TodayPage(props: PageProps<"/heute">) {
   );
   const integManage = auth.can("integrations.manage") ? <Link href="/einstellungen/schnittstellen" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Verwalten</Link> : null;
 
+  const apptRow = (r: (typeof appts)[number], size: "focus" | "compact") => (
+    <AppointmentRow
+      key={r.a.id}
+      row={r}
+      size={size}
+      canDoc={auth.can("medical.write")}
+      canEdit={auth.can("appointments.write")}
+      overlap={overlaps.has(r.a.id)}
+      from="/heute"
+      color={r.a.therapistId ? colors.get(r.a.therapistId) : undefined}
+      billable={r.a.source !== "import" && doneIds.includes(r.a.id) && !billed.has(r.a.id)}
+      therapistBadge
+      mark={marks.get(r.a.id)}
+    />
+  );
+
   // Handy (< md): Begrüßung, „Praxis einrichten“ (solange offen) und dringende Hinweise, dann die heutigen Termine,
   // Kennzahlen (2×2), Vertrags-Hinweis (AVV) und Nebenkarten – ab md die gewohnte Reihenfolge (order-Klassen wirken nur
   // unter md; der Termin-Block nutzt dort `contents`).
@@ -181,7 +211,10 @@ export default async function TodayPage(props: PageProps<"/heute">) {
         </Notice>
       ) : null}
       {avvPrevious !== undefined ? <div className="mb-6 max-md:order-3"><AvvBanner previous={avvPrevious} /></div> : null}
-      {imprintMissing ? <div className="mb-6"><BookingImprintNotice missing={imprintMissing} /></div> : null}
+      {/* Inhaber:innen: Pflichtangaben für Belege fehlen – hier sehen, bevor jemand am Empfang nicht abrechnen kann */}
+      {auth.role === "owner" && !auth.support ? <PracticeDataNotice auth={auth} /> : null}
+      {mailBlocked ? <div className="mb-6"><MailBlockedNotice canConnect={auth.can("integrations.manage")} /></div> : null}
+      {imprintMissing ? <div className="mb-6"><BookingImprintNotice {...imprintMissing} /></div> : null}
 
       {lowStock.shown.length ? (
         <Notice tone="warn" role="status" className="mb-6 max-md:order-2">
@@ -201,15 +234,15 @@ export default async function TodayPage(props: PageProps<"/heute">) {
       {show.stats ? (
         <section aria-label="Kennzahlen" className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4 max-md:order-3">
           <Stat label="Termine heute" value={active.length} sub={homeVisits ? `davon ${homeVisits} Hausbesuch${homeVisits > 1 ? "e" : ""}` : "keine Hausbesuche"} tone="primary" href={auth.can("appointments.read") ? "/kalender" : undefined} />
-          <Stat label="Heute kassiert" value={money(Number(stats.paidToday.sum))} sub="alle Zahlarten" tone="neutral" href={auth.can("cash.read") ? "/kasse" : auth.can("invoices.read") ? "/rechnungen?filter=paid" : undefined} />
+          <Stat label="Heute kassiert" value={money(Number(stats.paidToday.sum))} sub="alle Zahlarten, ohne eingelöste Gutscheine" tone="neutral" href={auth.can("cash.read") ? "/kasse" : auth.can("invoices.read") ? "/rechnungen?filter=paid" : undefined} />
           <Stat
             label="Unbezahlte Rechnungen"
             value={stats.open.n}
-            sub={money(Number(stats.open.sum))}
+            sub={`${money(Number(stats.open.sum))}${Number(stats.open.refund) ? ` · zu erstatten ${money(Number(stats.open.refund))}` : ""}`}
             tone={stats.open.n > 0 ? "accent" : "neutral"}
             href={auth.can("invoices.read") ? "/rechnungen" : undefined}
           />
-          <Stat label="Neue Nachrichten" value={stats.newMsgs.n} sub="mit KI-Antwortvorschlag" tone={stats.newMsgs.n > 0 ? "warn" : "neutral"} href={auth.can("messages.read") ? "/posteingang" : undefined} />
+          <Stat label="Neue Nachrichten" value={stats.newMsgs.n} sub={newMessagesHint(stats.newMsgs.n, stats.newMsgs.ai)} tone={stats.newMsgs.n > 0 ? "warn" : "neutral"} href={auth.can("messages.read") ? "/posteingang" : undefined} />
         </section>
       ) : null}
 
@@ -242,20 +275,16 @@ export default async function TodayPage(props: PageProps<"/heute">) {
           {appts.length === 0 ? (
             <Empty variant="inline" title="Heute keine Termine" action={auth.can("appointments.write") ? <LinkButton variant="secondary" href="/kalender/neu">+ Termin</LinkButton> : undefined} />
           ) : (
-            appts.map((r) => (
-              <AppointmentRow
-                key={r.a.id}
-                row={r}
-                canDoc={auth.can("medical.write")}
-                canEdit={auth.can("appointments.write")}
-                overlap={overlaps.has(r.a.id)}
-                from="/heute"
-                color={r.a.therapistId ? colors.get(r.a.therapistId) : undefined}
-                billable={r.a.source !== "import" && doneIds.includes(r.a.id) && !billed.has(r.a.id)}
-                therapistBadge
-                mark={marks.get(r.a.id)}
-              />
-            ))
+            <>
+              {focus ? (
+                <section data-heute-fokus={focus.kind} aria-labelledby="heute-fokus" className="mb-3 rounded-xl border-2 border-primary px-3 pt-3 sm:px-4">
+                  <h3 id="heute-fokus" className="text-sm font-semibold text-primary">{focus.kind === "now" ? "Jetzt" : "Als Nächstes"}</h3>
+                  {apptRow(focus.row, "focus")}
+                </section>
+              ) : null}
+              {focus && appts.length > 1 ? <h3 className="pt-1 pb-1 text-sm font-semibold text-muted">Weitere Termine heute</h3> : null}
+              {appts.filter((r) => r !== focus?.row).map((r) => apptRow(r, "compact"))}
+            </>
           )}
           {/* Legende N/R, sobald ein Termin ein Symbol trägt (kompakt, auch auf Touch) */}
           {appts.some((r) => markKinds(marks.get(r.a.id)).length) ? <p className="mt-3 border-t border-border pt-3 text-xs text-muted"><MarkLegend /></p> : null}

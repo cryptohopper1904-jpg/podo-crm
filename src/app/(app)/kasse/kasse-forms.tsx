@@ -3,7 +3,7 @@
 import { useActionState, useMemo, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { keepValues } from "@/lib/forms";
-import { parseMoney } from "@/lib/format";
+import { dateDe, parseMoney } from "@/lib/format";
 import { Button, Card, Checkbox, Field, FormError, FormSuccess, Input, Select, Textarea } from "@/components/ui";
 import { DENOMINATIONS, denominationLabel, isNote, MOVEMENT_KINDS, MOVEMENT_LABEL } from "@/lib/kasse/labels";
 import type { ExpectedCash } from "@/server/kasse";
@@ -20,8 +20,8 @@ export function MovementForm() {
       <FormError message={state?.error} revealKey={state} />
       <FormSuccess message={state?.ok} />
       {/* Breite nach Karte (steht auf dem iPad halb breit neben dem Kassenbestand), nicht nach Bildschirm */}
-      <div className="grid items-start gap-4 @sm:grid-cols-2 @2xl:grid-cols-3">
-        <Field label="Art">
+      <div className="grid items-start gap-4 @sm:grid-cols-2 @4xl:grid-cols-3">
+        <Field label="Art" className="@sm:col-span-2 @4xl:col-span-1">
           <Select name="kind" defaultValue="payout">
             {MOVEMENT_KINDS.map((k) => (
               <option key={k} value={k}>{MOVEMENT_LABEL[k]}</option>
@@ -31,7 +31,7 @@ export function MovementForm() {
         <Field label="Betrag (€)" hint="immer positiv – Einlage/Entnahme ergibt sich aus der Art">
           <Input name="amount" inputMode="decimal" placeholder="20,00" required />
         </Field>
-        <Field label="Grund / Beleg *" className="@sm:col-span-2 @2xl:col-span-1" hint="steht unveränderbar im Z-Bon – keine Namen oder Gesundheitsdaten">
+        <Field label="Grund / Beleg *" hint="steht unveränderbar im Z-Bon – keine Namen oder Gesundheitsdaten">
           <Input name="reason" maxLength={300} placeholder="z. B. Briefmarken, Beleg Nr. 12" required />
         </Field>
       </div>
@@ -78,6 +78,8 @@ const toSoll = (e: ExpectedCash): Soll => ({ day: e.businessDate, cents: e.expec
  */
 export function CloseDayForm({
   today,
+  openDays,
+  initialDay,
   minDate,
   expectedWithoutOpeningCents,
   entries,
@@ -85,6 +87,10 @@ export function CloseDayForm({
   needsOpening,
 }: {
   today: string;
+  /** Tage mit offenen Vorgängen, ältester zuerst */
+  openDays: string[];
+  /** Vorbelegung: ältester offener Tag */
+  initialDay: string;
   minDate: string | null;
   /** Soll-Bestand ohne Anfangsbestand (Bareinnahmen + Bewegungen) */
   expectedWithoutOpeningCents: number;
@@ -97,19 +103,19 @@ export function CloseDayForm({
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [opening, setOpening] = useState("");
   const [step, setStep] = useState(0);
-  const [day, setDay] = useState(today);
+  const [day, setDay] = useState(initialDay);
   const [confirmed, setConfirmed] = useState(false);
-  /** Soll vom Server; bis dahin gelten die Werte der Seite (Stand: Laden, Buchungstag heute) */
-  const [soll, setSoll] = useState<Soll>({ day: today, cents: expectedWithoutOpeningCents, opening: null, entries });
+  /** Soll vom Server; bis dahin gelten die Werte der Seite (Stand: Laden, vorgeschlagener Buchungstag) */
+  const [soll, setSoll] = useState<Soll>({ day: initialDay, cents: expectedWithoutOpeningCents, opening: null, entries });
   const [sollStatus, setSollStatus] = useState<{ loading: boolean; error?: string }>({ loading: false });
   const sollRequest = useRef(0);
   const formRef = useRef<HTMLFormElement>(null);
   const armed = useRef(false);
-  // neue Kassenbewegung auf derselben Seite (revalidatePath) → Soll für heute mitziehen
+  // neue Kassenbewegung auf derselben Seite (revalidatePath) → Soll des vorgeschlagenen Tags mitziehen
   const [seenProp, setSeenProp] = useState(`${expectedWithoutOpeningCents}|${entries}`);
   if (seenProp !== `${expectedWithoutOpeningCents}|${entries}`) {
     setSeenProp(`${expectedWithoutOpeningCents}|${entries}`);
-    if (soll.day === today) setSoll({ ...soll, cents: expectedWithoutOpeningCents, entries });
+    if (soll.day === initialDay) setSoll({ ...soll, cents: expectedWithoutOpeningCents, entries });
   }
   // abgelehnt, weil der Server anders rechnet: aktuelles Soll zeigen und zurück zu „Prüfen“ (Begründung, neu bestätigen)
   const [seenState, setSeenState] = useState(state);
@@ -212,6 +218,9 @@ export function CloseDayForm({
 
         <div hidden={step !== 0} ref={(el) => void (panels.current[0] = el)}>
           <p className="mb-4 text-sm text-muted">Trag je Schein und Münze die Stückzahl ein – leere Felder zählen als 0.</p>
+          {day && day < today ? (
+            <p className="mb-4 text-sm font-medium">Abschluss für den {dateDe(day)}: Bitte den Bestand am Ende dieses Tages eintragen, ohne das Bargeld späterer Tage. Den Buchungstag kannst du unter „Prüfen“ ändern.</p>
+          ) : null}
           {needsOpening ? (
             <div className="mb-4 max-w-sm">
               <Field label="Anfangsbestand (€)" hint="Nur beim ersten Abschluss: Wechselgeld, das zu Beginn in der Kasse lag. Danach wird der gezählte Bestand übernommen.">
@@ -273,6 +282,11 @@ export function CloseDayForm({
                 }}
               />
             </Field>
+            {day && openDays[0] && openDays[0] < day ? (
+              <p role="status" className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-soft-text sm:order-last sm:col-span-2">
+                Dieser Abschluss enthält auch Vorgänge vom {dateDe(openDays[0])}. Besser: zuerst den ältesten offenen Tag abschließen, dann hat jeder Tag seinen eigenen Z-Bon.
+              </p>
+            ) : null}
             {needsOpening ? null : (
               <Field label="Anfangsbestand" hint="gezählter Bestand des letzten Abschlusses">
                 <Input value={fmt(openingValue)} readOnly aria-readonly />
