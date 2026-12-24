@@ -10,13 +10,14 @@ export const INVOICE_KIND_LABEL: Record<string, string> = {
   credit_note: "Stornorechnung",
   deposit: "Anzahlung",
   copayment: "Zuzahlungsquittung",
+  voucher_sale: "Gutscheinverkauf",
 };
 
 /**
  * Bezeichnung auf dem Beleg selbst (PDF-Titel, Begleit-E-Mail, Patientenportal). Bleibt für ausgestellte Belege
  * unverändert (GoBD) – eine Anzahlung wird als Quittung über die Anzahlung ausgestellt.
  */
-export const INVOICE_DOC_LABEL: Record<string, string> = { ...INVOICE_KIND_LABEL, deposit: "Quittung (Anzahlung)" };
+export const INVOICE_DOC_LABEL: Record<string, string> = { ...INVOICE_KIND_LABEL, deposit: "Quittung (Anzahlung)", voucher_sale: "Quittung (Gutschein)" };
 
 /**
  * Bezeichnung eines Belegs beim Versand (Betreff/Text der Begleit-E-Mail): Storno einer Zuzahlungsquittung ist keine
@@ -32,7 +33,7 @@ export function invoiceDocLabel(kind: string, cancelsKind?: string | null): stri
  * „Storno Zuzahlungsquittung …“ statt „Stornorechnung …“. `cancelsKind` = Belegart des stornierten Belegs.
  */
 export function accountingRemark(kind: string, number: string, cancelsKind?: string | null, withReceipts = false): string {
-  const label = kind === "credit_note" ? invoiceDocLabel(kind, cancelsKind) : kind === "copayment" ? "Zuzahlungsquittung" : "Rechnung";
+  const label = kind === "credit_note" ? invoiceDocLabel(kind, cancelsKind) : kind === "copayment" ? "Zuzahlungsquittung" : kind === "voucher_sale" ? "Gutscheinverkauf" : "Rechnung";
   return `${label} ${number}${withReceipts ? " (abzgl. angerechneter Quittungen)" : ""}`;
 }
 
@@ -75,13 +76,21 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
  * = abgerechnet“ (Sammelrechnungs-Vorschlag, Jahresend-Erinnerung): Storno, Sammelrechnung (exakt über Positionen),
  * Anzahlung und Zuzahlungsquittung (GKV-Zuzahlung, keine Privatleistung – Review Paket B R2-1).
  */
-export const NOT_BILLING_KINDS = ["credit_note", "collective", "deposit", "copayment"] as const;
+export const NOT_BILLING_KINDS = ["credit_note", "collective", "deposit", "copayment", "voucher_sale"] as const;
 
 export const CREATABLE_KINDS = ["invoice", "receipt", "collective", "no_show_fee"] as const;
 /** Zahlarten für eine Anzahlung (Vorauszahlung, sofort erhalten – kein Zahlungslink) */
 export const DEPOSIT_METHODS = ["cash", "card", "transfer"] as const;
 export type DepositMethod = (typeof DEPOSIT_METHODS)[number];
 export const NOTE_DEPOSIT = "Anzahlung – dieser Betrag wird auf Ihre Sammelrechnung angerechnet. Bitte bewahren Sie die Quittung auf.";
+/** Mehrzweckgutschein (§ 3 Abs. 15 UStG): Verkauf ohne Umsatzsteuer – sie entsteht erst mit der Leistung */
+export const NOTE_VOUCHER_MULTI = "Mehrzweckgutschein (§ 3 Abs. 15 UStG): Beim Verkauf fällt keine Umsatzsteuer an. Sie wird erst bei der Einlösung auf der Rechnung über die Leistung ausgewiesen.";
+/** Einzweckgutschein (§ 3 Abs. 14 UStG): Umsatzsteuer schon beim Verkauf */
+export const NOTE_VOUCHER_SINGLE = "Einzweckgutschein (§ 3 Abs. 14 UStG): Die Leistung wird umsatzsteuerlich mit diesem Verkauf abgerechnet, bei der Einlösung nicht noch einmal.";
+export const VOUCHER_ORIGIN_LABEL: Record<string, string> = { sold: "verkauft", gift: "verschenkt", legacy: "Altbestand" };
+/** Zeile auf dem Beleg über die Leistung, wenn ein in PodoHero verkaufter Einzweckgutschein eingelöst wurde (§ 14c UStG) */
+export const singleVoucherNote = (code: string, sale: string | null) =>
+  `Mit Einzweckgutschein ${code} beglichen: Die Umsatzsteuer für diesen Betrag wurde bereits beim Verkauf des Gutscheins${sale ? ` (${sale})` : ""} abgerechnet und wird mit diesem Beleg nicht noch einmal geschuldet.`;
 export type CreatableKind = (typeof CREATABLE_KINDS)[number];
 
 export const THERAPEUTIC_LABEL = "Heilbehandlung mit therapeutischem Ziel (Befund/Verordnung dokumentiert)";

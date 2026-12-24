@@ -28,9 +28,9 @@ import { getAdapter } from "@/integrations/registry";
 import { fiscalRef } from "@/integrations/tse";
 import { isRegisterMethod, PRAXISKASSE_REF_PREFIX, PRAXISKASSE_BON_RE, usesExternalRegister } from "@/lib/kasse/model";
 import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, type SignedPayment } from "./fiscal";
-import { openVatParts, takePayment, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE, stornoReceiptNumbers } from "./partial-vat";
+import { openVatParts, takePayment, takePaymentAtRate, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE, stornoReceiptNumbers } from "./partial-vat";
 import { depositAllowed } from "@/lib/deposit-rules";
-import { berlinDateIso, dateDe } from "@/lib/format";
+import { berlinDateIso, dateDe, money } from "@/lib/format";
 import { accountingServiceDate, monthSpanTaxHint, serviceDays, serviceRange } from "@/lib/invoice-view";
 import { nextNumber } from "@/lib/numbering";
 import {
@@ -297,7 +297,14 @@ export async function applyPayments(
   // offener Rest je Steuersatz (ohne angerechnete Teilbelege und frühere Zahlungen); jede Zahlung bekommt ihren Anteil
   // fest zugeordnet – dieselben Werte stehen in TSE, Z-Bon und DSFinV-K
   const open = await openVatParts(tx, org, inv.id);
-  for (const p of list) {
+  const [head] = await tx
+    .select({ kind: invoices.kind, cancelsKind: sql<string | null>`(select c.kind::text from invoices c where c.organization_id = ${org} and c.id = "invoices"."cancels_invoice_id")` })
+    .from(invoices)
+    .where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id)));
+  const voucherSale = head?.kind === "voucher_sale" || head?.cancelsKind === "voucher_sale";
+  // Gutscheine zuerst: ein Einzweckgutschein braucht den vollen Rest seines Steuersatzes
+  const ordered = [...list].sort((a, b) => Number(b.method === "voucher") - Number(a.method === "voucher"));
+  for (const p of ordered) {
     // Kennzeichnung je Zahlung: nur Kassenvorgänge (Bar/Karte/Gutschein) wandern in die Praxiskasse; vom Client nie setzbar
     const register = external && isRegisterMethod(p.method) ? ("external" as const) : ("podohero" as const);
     const receiptParsed = paymentInput.shape.registerReceiptNo.safeParse(p.registerReceiptNo ?? null);
@@ -307,7 +314,10 @@ export async function applyPayments(
       throw new InvoiceError(external ? "Eine Bon-Nr. der Praxiskasse gibt es nur bei Bar-, Karten- und Gutscheinzahlungen." : "Bon-Nr. der Praxiskasse nur bei eingeschalteter eigener Praxiskasse.");
     }
     let voucherId: string | null = null;
+    /** in PodoHero verkaufter Einzweckgutschein: Steuersatz steht seit dem Verkauf fest */
+    let singleRate: number | null = null;
     if (p.method === "voucher") {
+      if (voucherSale) throw new InvoiceError("Ein Gutscheinverkauf kann nicht mit einem Gutschein bezahlt oder erstattet werden.");
       if (!p.voucherCode) throw new InvoiceError("Bitte den Gutscheincode angeben.");
       const [v] = await tx
         .select()
@@ -315,16 +325,18 @@ export async function applyPayments(
         .where(and(eq(vouchers.organizationId, org), eq(sql`upper(${vouchers.code})`, String(p.voucherCode).trim().toUpperCase())))
         .for("update");
       if (!v) throw new InvoiceError(`Gutschein ${p.voucherCode} nicht gefunden.`);
+      if (v.cancelledAt) throw new InvoiceError(`Der Verkauf von Gutschein ${v.code} wurde storniert – er ist nicht mehr gültig.`);
       if (p.amountCents > 0 && v.validUntil < today) throw new InvoiceError(`Gutschein ${v.code} ist abgelaufen (${dateDe(v.validUntil)}).`);
       const used = await tx
         .select({ amountCents: payments.amountCents })
         .from(payments)
         .where(and(eq(payments.organizationId, org), eq(payments.voucherId, v.id)));
-      const balance = voucherBalance(v.amountCents, used) - (voucherUse.get(v.id) ?? 0);
+      const balance = voucherBalance(v.amountCents, used, v.openingRedeemedCents) - (voucherUse.get(v.id) ?? 0);
       if (p.amountCents > balance) throw new InvoiceError(`Restguthaben von ${v.code} reicht nicht (${(balance / 100).toFixed(2).replace(".", ",")} €).`);
       if (balance - p.amountCents > v.amountCents) throw new InvoiceError("Erstattung übersteigt den Gutscheinwert.");
       voucherUse.set(v.id, (voucherUse.get(v.id) ?? 0) + p.amountCents);
       voucherId = v.id;
+      if (v.origin === "sold" && v.purpose === "single") singleRate = v.vatRate ?? 0;
     }
     let externalRef = p.externalRef ?? null;
     // TSE-Kurzreferenzen vergibt nur der Server (sonst ließe sich eine Signatur vortäuschen); „sumup:“ nur der
@@ -341,7 +353,14 @@ export async function applyPayments(
       if (externalRef) throw new InvoiceError("Bitte entweder eine Referenz oder die Bon-Nr. der Praxiskasse angeben.");
       externalRef = `${PRAXISKASSE_REF_PREFIX}${receiptNo}`;
     }
-    const vatParts = takePayment(open, p.amountCents);
+    const fixedParts = singleRate === null ? null : takePaymentAtRate(open, p.amountCents, singleRate);
+    if (singleRate !== null && !fixedParts) {
+      const left = Math.abs(open.rest.find((g) => g.rate === singleRate)?.grossCents ?? 0);
+      throw new InvoiceError(
+        `Der Einzweckgutschein ${p.voucherCode} gilt nur für Leistungen mit ${singleRate} % USt – davon sind auf diesem Beleg noch ${money(left)} offen. Bitte den Betrag anpassen und den Rest anders bezahlen.`,
+      );
+    }
+    const vatParts = fixedParts ?? takePayment(open, p.amountCents);
     let signed: SignedPayment | null = null;
     if (needsSignature(p.method) && register === "podohero") {
       signed = await signPayment(inv, p.method, p.amountCents, vatParts);
@@ -1473,6 +1492,14 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
     const creditedCents = credited.reduce((sum, d) => sum + d.totalCents, 0);
     const creditedReceipts = credited.filter((d) => d.kind === "receipt");
     const creditedDeposits = credited.filter((d) => d.kind === "deposit");
+    // Gutscheinverkauf: nur stornierbar, solange nichts eingelöst ist (Zeile gesperrt – Einlösungen sperren sie ebenfalls)
+    const soldVouchers =
+      orig.kind === "voucher_sale" ? await tx.select().from(vouchers).where(and(eq(vouchers.organizationId, org), eq(vouchers.soldInvoiceId, orig.id))).for("update") : [];
+    for (const v of soldVouchers) {
+      const used = await tx.select({ amountCents: payments.amountCents }).from(payments).where(and(eq(payments.organizationId, org), eq(payments.voucherId, v.id)));
+      const spent = used.reduce((s, u) => s + u.amountCents, 0);
+      if (spent !== 0) throw new InvoiceError(`Von Gutschein ${v.code} sind bereits ${money(spent)} eingelöst – der Verkauf kann nicht mehr storniert werden. Bitte zuerst die Rechnung mit der Einlösung stornieren und den Betrag auf den Gutschein erstatten.`);
+    }
     const origLines = await tx
       .select()
       .from(invoiceLines)
@@ -1497,6 +1524,7 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
         serviceDateFixed: true,
         notes: [
           `Storno zu ${orig.number} vom ${dateDe(orig.issuedAt)}.${reason ? ` Grund: ${reason}` : ""}`,
+          soldVouchers.length ? `Gutschein ${soldVouchers.map((v) => v.code).join(", ")} ist damit nicht mehr einlösbar.` : null,
           creditedDeposits.length ? `Angerechnete Anzahlungen (${creditedDeposits.map((d) => d.number).join(", ")}) bleiben gültig und werden auf die neue Rechnung angerechnet.` : null,
           creditedReceipts.length ? `Angerechnete Quittungen (${creditedReceipts.map((d) => d.number).join(", ")}) bleiben gültig und bezahlt.` : null,
           // für die Buchhaltungs-Übergabe: welche (schon einzeln gebuchten) Quittungen in der stornierten Sammelrechnung steckten
@@ -1555,6 +1583,9 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
       .update(invoices)
       .set({ status: "cancelled", paymentLinkUrl: null, checkoutRef: null })
       .where(and(eq(invoices.organizationId, org), eq(invoices.id, orig.id)));
+    if (soldVouchers.length) {
+      await tx.update(vouchers).set({ cancelledAt: new Date() }).where(and(eq(vouchers.organizationId, org), inArray(vouchers.id, soldVouchers.map((v) => v.id))));
+    }
     // verkaufte Produkte wieder ins Lager (nur was beim Verkauf abgebucht wurde)
     const restoredProducts = await asInvoiceError(() => restoreSaleStock(tx, org, auth.user.id, orig.id, draft.id, today, origLines, opts.restockLineIds));
     if (credited.length) {
@@ -1670,7 +1701,7 @@ export async function loadInvoiceBundle(tx: Tx, org: string, id: string) {
   if (!inv) return null;
   const lines = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.organizationId, org), eq(invoiceLines.invoiceId, id))).orderBy(asc(invoiceLines.position));
   const pays = await tx
-    .select({ payment: payments, voucherCode: vouchers.code, fiscal: fiscalTransactions })
+    .select({ payment: payments, voucherCode: vouchers.code, voucherPurpose: vouchers.purpose, voucherOrigin: vouchers.origin, voucherSale: sql<string | null>`(select s.number from invoices s where s.organization_id = ${org} and s.id = ${vouchers.soldInvoiceId})`, fiscal: fiscalTransactions })
     .from(payments)
     .leftJoin(vouchers, eq(vouchers.id, payments.voucherId))
     .leftJoin(fiscalTransactions, eq(fiscalTransactions.paymentId, payments.id))
@@ -1771,6 +1802,8 @@ export async function loadInvoiceBundle(tx: Tx, org: string, id: string) {
     payments: pays.map((p) => ({
       ...p.payment,
       voucherCode: p.voucherCode,
+      /** Einlösung eines in PodoHero verkauften Einzweckgutscheins: Nummer des Verkaufsbelegs (USt dort abgerechnet) */
+      singleVoucherSale: p.voucherOrigin === "sold" && p.voucherPurpose === "single" ? (p.voucherSale ?? "") : null,
       fiscal: p.fiscal
         ? {
             vendor: p.fiscal.vendor,

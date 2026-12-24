@@ -170,9 +170,9 @@ export function validatePayments(open: number, amounts: number[]): string | null
   return null;
 }
 
-/** Restguthaben eines Gutscheins: Betrag − Summe der Gutschein-Zahlungen (Erstattungen sind negativ). */
-export function voucherBalance(amountCents: number, voucherPayments: { amountCents: number }[]): number {
-  return amountCents - voucherPayments.reduce((s, p) => s + p.amountCents, 0);
+/** Restguthaben eines Gutscheins: Betrag − vor der Übernahme eingelöst − Summe der Gutschein-Zahlungen (Erstattungen sind negativ). */
+export function voucherBalance(amountCents: number, voucherPayments: { amountCents: number }[], openingRedeemedCents = 0): number {
+  return amountCents - openingRedeemedCents - voucherPayments.reduce((s, p) => s + p.amountCents, 0);
 }
 
 /**

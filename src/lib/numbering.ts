@@ -13,6 +13,8 @@ const PREFIX: Record<string, string> = {
   copayment: "ZZ",
   no_show_fee: "R",
   voucher: "G",
+  /** Beleg über einen Gutscheinverkauf */
+  voucher_sale: "GV",
   /** Beleg über einen Zahlungseingang nach Ausstellung (Kassenbeleg, § 146a Abs. 2 AO) */
   payment_receipt: "ZB",
 };

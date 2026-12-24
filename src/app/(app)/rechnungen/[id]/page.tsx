@@ -34,6 +34,7 @@ import {
   serviceYear,
   formatIban,
   taxNotes,
+  voucherVatNotes,
   internalNotes as internalNoteLines,
   invoiceAsIssued,
   invoiceHeading,
@@ -149,7 +150,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
     ...(giro ? [{ key: "giro", title: "Bezahlen per GiroCode", sub: [`${money(docOpen)} an ${o.accountHolder || o.legalName || o.name}`, `Verwendungszweck: Rechnung ${inv.number}`], svg: await qrSvg(giro) }] : []),
     ...(booking ? [{ key: "booking", title: booking.label, sub: [], svg: await qrSvg(booking.url) }] : []),
   ];
-  const payNotes = paymentNoteLines(doc, docPayments, o, { dateDe, money }, { giroCode: !!giro });
+  const payNotes = [...voucherVatNotes(doc, docPayments), ...paymentNoteLines(doc, docPayments, o, { dateDe, money }, { giroCode: !!giro })];
   const receiptBlock = creditedReceiptsBlock(data.credited);
   const canWrite = auth.can("invoices.write");
   const isOpen = (inv.status === "issued" || inv.status === "partially_paid") && open > 0;

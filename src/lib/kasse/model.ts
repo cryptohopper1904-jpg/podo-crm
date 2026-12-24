@@ -29,8 +29,8 @@ export type KassePayment = {
   vatGroups: { rate: number; grossCents: number }[];
   /** beim Buchen festgeschriebene Aufteilung (payments.vat_parts); fehlt bei Bestand → anteilig aus vatGroups */
   vatParts?: { rate: number; grossCents: number; vatCents: number }[] | null;
-  /** Zahlung mit Gutschein (Einlösung) */
-  voucher: { code: string; purpose: string } | null;
+  /** Zahlung mit Gutschein (Einlösung); `sold` = Verkauf in PodoHero gebucht (Einzweck: USt schon beim Verkauf) */
+  voucher: { code: string; purpose: string; sold?: boolean } | null;
   /** die Rechnung ist ein Gutscheinverkauf */
   soldVoucher: { code: string; purpose: string } | null;
   /** Zahlung auf eine Anzahlungs-Quittung (bzw. deren Storno): DSFinV-K „AnzahlungEinstellung“ statt „Umsatz“ */
@@ -182,8 +182,13 @@ function paymentLines(p: KassePayment): BonLine[] {
   for (const a of split) out.push(line(out.length + 1, `Zahlung zu Rechnung${ref} (${a.vatRate} % USt)`, "Umsatz", ustKey(a.vatRate), a.grossCents, null, a.vatCents));
   if (p.method === "voucher" && p.voucher) {
     // Einlösung = negative Position, gleicht den Umsatz aus (kein Zahlungsmittel)
-    // TODO DSFinV-K prüfen: Einzweckgutschein-Einlösung mit gespiegeltem Steuersatz, Mehrzweck mit Schlüssel 5
-    if (p.voucher.purpose === "single") {
+    // Einzweck mit gebuchtem Verkauf: gespiegelter Steuersatz – die USt entstand beim Verkauf und zählt hier nicht noch
+    // einmal. Mehrzweck: Schlüssel 5, die USt entsteht jetzt. Einzweck ohne gebuchten Verkauf (verschenkt/Altbestand):
+    // ebenfalls Schlüssel 5, die USt entsteht mit der Leistung (Bestand ohne festgeschriebene Aufteilung: wie bisher).
+    // TODO DSFinV-K prüfen: Zuordnung mit Steuerberatung abstimmen
+    if (p.voucher.purpose === "single" && !p.voucher.sold && p.vatParts?.length) {
+      out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "EinzweckgutscheinEinloesung", 5, -p.amountCents, p.voucher.code));
+    } else if (p.voucher.purpose === "single") {
       for (const a of split) out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "EinzweckgutscheinEinloesung", ustKey(a.vatRate), -a.grossCents, p.voucher.code, a.vatCents === undefined ? undefined : -a.vatCents));
     } else {
       out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "MehrzweckgutscheinEinloesung", 5, -p.amountCents, p.voucher.code));
@@ -333,6 +338,8 @@ export function computeClosing(input: {
   const bons = buildBons({ ...input, differenceCents });
 
   const bc = new Map<string, { gvTyp: string; ustKey: number; grossCents: number; netCents: number; vatCents: number }>();
+  // Steuersummen: Verkauf eines Einzweckgutscheins zählt, seine Einlösung nicht noch einmal
+  const redeemedSold = new Set(input.payments.filter((p) => p.voucher?.sold && p.voucher.purpose === "single").map((p) => p.id));
   const vat = new Map<number, { rate: number; grossCents: number; netCents: number; vatCents: number }>();
   for (const b of bons)
     for (const l of b.lines) {
@@ -342,7 +349,7 @@ export function computeClosing(input: {
       e.netCents += l.netCents;
       e.vatCents += l.vatCents;
       bc.set(k, e);
-      if (l.gvTyp === "Umsatz" || l.gvTyp === "AnzahlungEinstellung") {
+      if ((l.gvTyp === "Umsatz" && !redeemedSold.has(b.bonId)) || l.gvTyp === "AnzahlungEinstellung" || l.gvTyp === "EinzweckgutscheinKauf") {
         const v = vat.get(l.rate) ?? { rate: l.rate, grossCents: 0, netCents: 0, vatCents: 0 };
         v.grossCents += l.grossCents;
         v.netCents += l.netCents;

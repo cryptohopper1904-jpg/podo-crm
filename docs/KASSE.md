@@ -120,7 +120,8 @@ sonst als PodoHero-Kassenvorgang mit TSE im nächsten Z-Bon. Kein USt-Ausweis (g
 (Stornobeleg mit negativer Zahlung). Frühere Vermerke „Zuzahlung erhalten“ (vor Paket B) waren nie in der Kasse und werden
 nicht nachgebucht – Nacherfassung bitte mit der Steuerberatung klären.
 
-**Gutscheine:** Den Verkauf (Geldeingang) erfasst nur die Praxiskasse. PodoHero vergibt Code und Wert. Die Einlösung
+**Gutscheine:** Den Geldeingang des Verkaufs erfasst nur die Praxiskasse. PodoHero vergibt Code und Wert, stellt den Beleg
+über den Verkauf aus und vermerkt die Zahlung (mit Bon-Nr., ohne Kassenbuch und Tagesabschluss). Die Einlösung
 bucht die Praxiskasse als Zahlart Gutschein auf die PodoHero-Rechnung, PodoHero vermerkt sie (Restguthaben führt
 PodoHero, kein Zahlungsbeleg).
 
@@ -186,6 +187,20 @@ Im Code als `// TODO DSFinV-K prüfen` markiert:
    **Kleinunternehmer (§ 19 UStG)** ggf. anderer Schlüssel.
 6. **Gutscheine**: Mehrzweck-Einlösung als negative Position `MehrzweckgutscheinEinloesung` (Schlüssel 5),
    Einzweck-Einlösung mit gespiegeltem Steuersatz; Gutscheinverkauf als `Mehrzweck-/EinzweckgutscheinKauf`.
+   *Seit Migration 0077* wird der Verkauf beim Ausstellen gebucht (Beleg `voucher_sale`, Nummernkreis GV, Zahlung über
+   denselben Weg wie jede andere Kassenzahlung). Regeln, jeder Gutschein zählt genau einmal:
+
+   | Gutschein | Verkauf | Einlösung |
+   |---|---|---|
+   | Mehrzweck, verkauft | Geldeingang, keine USt, kein Umsatz | Umsatz und USt |
+   | Einzweck, verkauft | Umsatz und USt | keins von beiden; nur für Leistungen mit dem Satz des Verkaufs |
+   | verschenkt oder Altbestand (`vouchers.origin`) | kein Beleg, kein Geldeingang | Umsatz und USt |
+
+   Storno des Verkaufs nur, solange nichts eingelöst ist; danach ist der Code ungültig. Einzweck-Gutscheine ohne gebuchten
+   Verkauf gehen bei der Einlösung mit Schlüssel 5 in die Gegenposition, damit die USt der Leistung stehen bleibt
+   (Vorgänge ohne festgeschriebene Aufteilung `payments.vat_parts` behalten die frühere Darstellung).
+   **Mit der Steuerberatung klären:** USt bei verschenkten Einzweck-Gutscheinen; Altbestand, dessen USt schon beim Verkauf
+   abgeführt wurde; Beträge und Vorgangsart der TSE-Signatur bei der Einlösung (signiert werden die Sätze der Rechnung).
 7. **Rechnungen auf Ziel**: Zahlung an der Kasse für eine früher ausgestellte Rechnung wird als `Umsatz` gemeldet.
    Ggf. `Forderungsentstehung`/`Forderungsaufloesung` (Soll-/Ist-Versteuerung) verwenden.
 8. **Überweisung/Zahlungslink** sind **nicht** in der Einzelaufzeichnung (keine Kassenvorgänge), stehen aber im Z-Bon.

@@ -168,6 +168,16 @@ export async function openVatParts(tx: Tx, org: string, invoiceId: string): Prom
   return { rest: sumVatParts(computeTotals(lines).groups, negateVatParts(await creditedVat(tx, org, invoiceId)), done), groups };
 }
 
+/**
+ * Einlösung eines in PodoHero verkauften Einzweckgutscheins: Der Steuersatz steht seit dem Verkauf fest (§ 3 Abs. 14 UStG) –
+ * die Zahlung gehört deshalb ganz zu den Positionen mit diesem Satz. Reicht deren offener Rest nicht, `null`.
+ */
+export function takePaymentAtRate(open: { rest: VatPart[]; groups: Group[] }, amountCents: number, rate: number): VatPart[] | null {
+  const parts = splitPayment(amountCents, open.rest.filter((g) => g.rate === rate));
+  if (parts) open.rest = sumVatParts(open.rest, negateVatParts(parts));
+  return parts;
+}
+
 /** Teilt die nächste Zahlung auf den offenen Rest auf und zieht sie davon ab (mehrere Zahlungen nacheinander). */
 export function takePayment(open: { rest: VatPart[]; groups: Group[] }, amountCents: number): VatPart[] {
   const parts = splitPayment(amountCents, open.rest) ?? legacyVatParts(amountCents, open.groups);

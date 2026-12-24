@@ -146,6 +146,8 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
       cancelsKind: cancelled.kind,
       voucherCode: vouchers.code,
       voucherPurpose: vouchers.purpose,
+      voucherOrigin: vouchers.origin,
+      cancelsInvoiceId: invoices.cancelsInvoiceId,
       ft: fiscalTransactions,
     })
     .from(payments)
@@ -164,11 +166,13 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
   const invoiceIds = [...new Set(payRows.map((r) => r.p.invoiceId))];
   // Steuersätze je Rechnung; bei angerechneten Quittungen/Anzahlungen nur der Rest (Restzahlung auf die Sammelrechnung)
   const vatByInvoice = await payableVatGroups(tx, org, invoiceIds);
+  // Gutscheinverkäufe: Verkaufsbeleg selbst und seine Stornorechnung (Erstattung = negativer Verkauf)
+  const saleOf = new Map(payRows.map((r) => [r.p.invoiceId, r.cancelsInvoiceId ?? r.p.invoiceId]));
   const sold = invoiceIds.length
     ? await tx
         .select({ invoiceId: vouchers.soldInvoiceId, code: vouchers.code, purpose: vouchers.purpose })
         .from(vouchers)
-        .where(and(eq(vouchers.organizationId, org), inArray(vouchers.soldInvoiceId, invoiceIds)))
+        .where(and(eq(vouchers.organizationId, org), inArray(vouchers.soldInvoiceId, [...new Set(saleOf.values())])))
         .orderBy(asc(vouchers.code))
     : [];
   const userIds = [...new Set([...payRows.map((r) => r.p.createdBy), ...movRows.map((m) => m.createdBy)].filter((x): x is string => !!x))];
@@ -176,7 +180,7 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
   const person = (id: string | null) => (id ? { id, name: names.find((n) => n.id === id)?.name ?? "" } : null);
   /** alle mit der Rechnung verkauften Gutscheine (nicht nur der erste); Einzweck nur, wenn alle Einzweck sind */
   const soldFor = (invoiceId: string) => {
-    const list = sold.filter((x) => x.invoiceId === invoiceId);
+    const list = sold.filter((x) => x.invoiceId === saleOf.get(invoiceId));
     if (!list.length) return null;
     return { code: list.map((x) => x.code).join(", "), purpose: list.every((x) => x.purpose === "single") ? "single" : "multi" };
   };
@@ -190,7 +194,7 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
     invoiceNumber: r.invoiceNumber,
     vatGroups: vatByInvoice.get(r.p.invoiceId) ?? [],
     vatParts: r.p.vatParts,
-    voucher: r.voucherCode ? { code: r.voucherCode, purpose: r.voucherPurpose ?? "multi" } : null,
+    voucher: r.voucherCode ? { code: r.voucherCode, purpose: r.voucherPurpose ?? "multi", sold: r.voucherOrigin === "sold" } : null,
     soldVoucher: soldFor(r.p.invoiceId),
     deposit: r.invoiceKind === "deposit" || r.cancelsKind === "deposit",
     externalRef: r.p.externalRef,

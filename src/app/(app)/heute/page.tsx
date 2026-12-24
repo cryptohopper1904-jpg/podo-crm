@@ -12,7 +12,7 @@ import { Badge, Card, CardTitle, Empty, LinkButton, Notice, Stat, pageTitleBox, 
 import { withOrg } from "@/db";
 import { AI_APPROVAL_PAUSED_HINT, aiProcessingApproved, envAiApproved, isAiProvider } from "@/integrations/ai-approval";
 import { hasOwnApiKey } from "@/server/integrations";
-import { integrationConnections, invoices, messages, patients, payments, treatmentRecords } from "@/db/schema";
+import { integrationConnections, invoices, messages, patients, treatmentRecords } from "@/db/schema";
 import { HiddenAreaNotice } from "@/components/hidden-area-notice";
 import { requireAuth } from "@/lib/auth/session";
 import { feature, isGkvArea } from "@/lib/features";
@@ -35,6 +35,7 @@ import { BookingImprintNotice } from "@/components/booking-imprint-notice";
 import { bookingBlockedByImprint } from "@/server/portal-booking";
 import { pendingAvvPrevious } from "@/server/avv-notice";
 import { AvvBanner } from "../einstellungen/avv-banner";
+import { revenuePaymentSql } from "@/server/finance";
 import { todaySections } from "@/lib/view-level";
 import { currentViewLevel } from "@/server/view-level";
 import { lowStockProducts } from "@/server/products";
@@ -70,7 +71,8 @@ export default async function TodayPage(props: PageProps<"/heute">) {
       ? await tx.select({ n: count(), sum: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}),0)` }).from(invoices).where(and(eq(invoices.organizationId, org), inArray(invoices.status, ["issued", "partially_paid"])))
       : [{ n: 0, sum: 0 }];
     const [paidToday] = auth.can("invoices.read")
-      ? await tx.select({ sum: sql<number>`coalesce(sum(${payments.amountCents}),0)` }).from(payments).where(and(eq(payments.organizationId, org), sql`${payments.paidAt} >= ${dayStart}`))
+      ? // Umsatz wie in der Auswertung: Verkauf von Mehrzweckgutscheinen erst bei der Einlösung, kein Gutschein doppelt
+        (await tx.execute<{ sum: number }>(sql`select coalesce(sum(p.amount_cents), 0)::bigint as sum from payments p where p.organization_id = ${org} and p.paid_at >= ${dayStart} and ${revenuePaymentSql}`)).rows
       : [{ sum: 0 }];
     const [newMsgs] = auth.can("messages.read")
       ? await tx.select({ n: count() }).from(messages).where(and(eq(messages.organizationId, org), eq(messages.status, "new")))

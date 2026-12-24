@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { Badge, Empty, LinkButton, PageHeader, SearchInput, Stat, Table } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { dateDe, money } from "@/lib/format";
+import { VOUCHER_ORIGIN_LABEL } from "@/lib/invoice-labels";
 import { listVouchers } from "@/server/vouchers";
 import { returnPath, withReturn } from "@/lib/back-link";
 
@@ -13,7 +14,7 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
   const sp = await props.searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
   const filter = sp.filter === "all" ? "all" : "active";
-  const { rows, totals } = await listVouchers(auth, { q, filter });
+  const { rows, totals, truncated } = await listVouchers(auth, { q, filter });
   const from = returnPath("/gutscheine", { q, filter: filter === "active" ? "" : filter }); // Rücksprung aus dem Gutschein
   return (
     <div className="max-w-7xl">
@@ -24,7 +25,7 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
       />
       <div className="mb-6 grid gap-4 sm:grid-cols-2">
         <Stat label="Offenes Gutscheinguthaben" value={money(totals.outstandingCents)} tone="warn" sub="gültige Gutscheine (Verbindlichkeit)" />
-        <Stat label="Angezeigt" value={rows.length} tone="neutral" />
+        <Stat label="Treffer" value={totals.matches} tone="neutral" />
       </div>
       <form className="mb-4 flex flex-wrap items-center gap-2">
         <input type="hidden" name="filter" value={filter} />
@@ -45,6 +46,7 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
           </Link>
         ))}
       </form>
+      {truncated ? <p className="mb-3 text-sm text-muted">Angezeigt sind die neuesten {rows.length} von {totals.matches} Gutscheinen – bitte nach dem Code suchen. Die Summe oben zählt alle.</p> : null}
       {rows.length === 0 ? (
         <Empty title="Keine Gutscheine">{filter === "active" ? "Filter „Alle“ zeigt auch eingelöste und abgelaufene." : null}</Empty>
       ) : (
@@ -68,11 +70,13 @@ export default async function VouchersPage(props: PageProps<"/gutscheine">) {
                 </td>
                 <td className="text-sm tabular-nums">{dateDe(v.issuedAt)}</td>
                 <td className="text-sm tabular-nums">{dateDe(v.validUntil)}</td>
-                <td className="text-sm">{v.purpose === "single" ? "Einzweck" : "Mehrzweck"}</td>
+                <td className="text-sm">{v.purpose === "single" ? "Einzweck" : "Mehrzweck"} · {VOUCHER_ORIGIN_LABEL[v.origin]}</td>
                 <td className="text-right tabular-nums">{money(v.amountCents)}</td>
                 <td className="text-right font-semibold tabular-nums">{money(v.balanceCents)}</td>
                 <td>
-                  {v.expired ? (
+                  {v.cancelledAt ? (
+                    <Badge>storniert</Badge>
+                  ) : v.expired ? (
                     <Badge>abgelaufen</Badge>
                   ) : v.balanceCents <= 0 ? (
                     <Badge>eingelöst</Badge>
