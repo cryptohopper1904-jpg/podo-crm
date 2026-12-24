@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * Rückfrage beim Verlassen eines Formulars mit ungespeicherten Eingaben: Neuladen/Schließen (beforeunload), Links (Menü,
@@ -36,11 +36,31 @@ export function onlyHashChanged(from: string, to: string): boolean {
 /** So lange gilt ein „Verlassen“, bis die Seite wirklich weg ist; bleibt sie doch stehen, wird danach wieder gefragt */
 const LEAVE_MS = 5000;
 
-/** `off`: gerade nicht fragen (Speichern läuft und leitet danach selbst weiter) */
+/**
+ * `off`: gerade nicht fragen (Speichern läuft und leitet danach selbst weiter).
+ * Ergebnis: um ein Nachladen der Seite (router.refresh) herum aufrufen – `begin` davor, `end` danach. Neue Daten vom Server
+ * können Felder ergänzen (z. B. ein inzwischen angelegter Termin); das ist keine Eingabe. War bis dahin nichts geändert und wurde
+ * währenddessen nichts eingegeben, gilt der neue Inhalt als Ausgangsstand.
+ */
 export function useUnsavedGuard(form: RefObject<HTMLFormElement | null>, off: boolean) {
   /** Stand beim Öffnen und Verlaufseintrag bleiben, auch wenn ein Speichern fehlschlägt und der Effekt neu läuft */
   const initial = useRef<string | null>(null);
   const armed = useRef(false);
+  /** Eingaben und Klicks im Formular, gezählt */
+  const edits = useRef(0);
+  const [reload] = useState(() => {
+    let from: number | null = null;
+    const read = () => (form.current ? formSignature(new FormData(form.current)) : null);
+    return {
+      begin() {
+        from = read() === initial.current ? edits.current : null;
+      },
+      end() {
+        if (from !== null && from === edits.current) initial.current = read();
+        from = null;
+      },
+    };
+  });
   useEffect(() => {
     const el = form.current;
     if (!el || off) return;
@@ -51,8 +71,8 @@ export function useUnsavedGuard(form: RefObject<HTMLFormElement | null>, off: bo
       for (const f of el.elements) if ((f instanceof HTMLTextAreaElement || (f instanceof HTMLInputElement && f.type === "text")) && f.name && f.value !== f.defaultValue) data.set(f.name, f.defaultValue);
       return formSignature(data);
     };
-    const start = (initial.current ??= opened());
-    const dirty = () => read() !== start;
+    initial.current ??= opened();
+    const dirty = () => read() !== initial.current;
     let leaving = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stay = () => {
@@ -88,6 +108,7 @@ export function useUnsavedGuard(form: RefObject<HTMLFormElement | null>, off: bo
       history.pushState(history.state, "", location.href);
     };
     const onEdit = () => {
+      edits.current++;
       stay();
       setTimeout(arm);
     };
@@ -120,4 +141,5 @@ export function useUnsavedGuard(form: RefObject<HTMLFormElement | null>, off: bo
       el.removeEventListener("click", onEdit);
     };
   }, [form, off]);
+  return reload;
 }
