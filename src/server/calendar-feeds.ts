@@ -462,32 +462,6 @@ export async function deleteCalendarFeed(auth: AuthContext, feedId: string, now 
   return { cancelled };
 }
 
-/** Manuelle Zuordnung eines importierten Termins zu einer Patient:in (nie automatisch). */
-/** true = zugeordnet, false = Termin/Person nicht gefunden, "deceased" = künftiger Termin, Person als verstorben markiert. */
-export async function assignFeedAppointmentPatient(auth: AuthContext, appointmentId: string, patientId: string | null): Promise<boolean | "deceased"> {
-  assertCan(auth, "appointments.write");
-  const org = auth.organization.id;
-  const ok = await withOrg(org, async (tx): Promise<boolean | "deceased"> => {
-    const [m] = await tx
-      .select({ id: calendarFeedEvents.id })
-      .from(calendarFeedEvents)
-      .where(and(eq(calendarFeedEvents.organizationId, org), eq(calendarFeedEvents.appointmentId, appointmentId)));
-    if (!m) return false;
-    if (patientId) {
-      const p = await tx.execute(sql`select 1 from patients where organization_id = ${org} and id = ${patientId} and archived_at is null`);
-      if (!p.rows.length) return false;
-      // verstorben: keinen künftigen Termin mehr zuordnen (vergangene schon – z. B. für die Abrechnung)
-      const future = await tx.execute(sql`select 1 from appointments where organization_id = ${org} and id = ${appointmentId} and starts_at > now()`);
-      if (future.rows.length && (await patientIsDeceased(tx, org, patientId, { lock: true }))) return "deceased";
-    }
-    // patient_id ist nicht Teil des Abgleich-Hashes: die Zuordnung bleibt bei späteren Kalender-Änderungen erhalten
-    await tx.update(appointments).set({ patientId, updatedAt: new Date() }).where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId)));
-    return true;
-  });
-  if (ok === true) await audit({ organizationId: org, userId: auth.user.id, action: "calendar_feed.assign_patient", entity: "appointment", entityId: appointmentId, meta: { assigned: !!patientId } });
-  return ok;
-}
-
 /** Ist der Termin aus einem Kalender-Abo? (Server-Actions: Absage nur in der Quelle) */
 export async function isFeedAppointment(org: string, appointmentId: string): Promise<boolean> {
   const r = await withOrg(org, (tx) =>

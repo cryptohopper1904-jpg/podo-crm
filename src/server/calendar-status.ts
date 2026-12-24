@@ -11,6 +11,7 @@ import { billedIdsInTx } from "./appointments";
 import { lockBooking } from "./portal-booking";
 import { offerFreedSlot, offerKey, type OfferDeps } from "./waitlist";
 import { log } from "@/lib/log";
+import { UNCONFIRMED_SOURCES } from "@/lib/appointment-confirm";
 
 /**
  * Statuswechsel aus der Terminzeile/Terminseite („Nicht da“, „Absagen“) und deren „Rückgängig“.
@@ -18,6 +19,7 @@ import { log } from "@/lib/log";
  * Erlaubt sind nur diese Übergänge (alles andere – z. B. „erledigt“ – über Doku/Formulare):
  *   geplant/bestätigt → abgesagt | nicht erschienen
  *   abgesagt/nicht erschienen → geplant/bestätigt   (nur als Rückgängig: `expected` = aktueller Status)
+ *   geplant → bestätigt (nur Online-Buchung und KI-Telefon, erst mit zugeordneter Person), zurück nur als Rückgängig
  * Abgerechnete Termine und Termine aus Doctolib/Kalender-Abo/extern werden nicht abgesagt bzw. wiederhergestellt.
  * Wiederherstellen prüft unter der Buchungssperre (wie /buchen, Portal, Warteliste), ob die Zeit inzwischen vergeben
  * ist, und widerruft offene Wartelisten-Angebote für den Termin.
@@ -34,6 +36,7 @@ export const SLOT_TAKEN_MSG = "Zeit inzwischen vergeben – Termin bleibt abgesa
 export const STALE_STATUS_MSG = "Termin wurde zwischenzeitlich geändert – bitte neu laden.";
 export const NOT_ALLOWED_MSG = "Dieser Statuswechsel ist hier nicht möglich.";
 export const BILLED_MSG = "Der Termin ist bereits abgerechnet – Status bitte nicht mehr ändern.";
+export const CONFIRM_NEEDS_PATIENT_MSG = "Bitte zuerst eine Patient:in zuordnen, dann den Termin bestätigen.";
 export const EXTERNAL_MSG = "Termine aus Doctolib bzw. dem Kalender-Abo bitte in der Quelle (z. B. Doctolib) absagen.";
 
 const input = z.object({
@@ -46,6 +49,8 @@ const input = z.object({
 export function statusChangeAllowed(from: string, to: string, expected?: string): boolean {
   if (expected !== undefined && expected !== from) return false;
   if (ACTIVE.has(from) && INACTIVE.has(to)) return true;
+  if (from === "planned" && to === "confirmed") return true;
+  if (from === "confirmed" && to === "planned") return expected !== undefined;
   // Rückgängig: nur mit ausdrücklicher Erwartung des aktuellen Status
   return expected !== undefined && INACTIVE.has(from) && ACTIVE.has(to);
 }
@@ -61,13 +66,17 @@ export async function changeAppointmentStatus(auth: AuthContext, raw: { id: stri
     // Wiederherstellen konkurriert mit Online-Buchung/Wartelisten-Annahme um die Zeit → dieselbe Sperre zuerst
     if (restoring) await lockBooking(tx, org);
     const [a] = await tx
-      .select({ status: appointments.status, source: appointments.source, startsAt: appointments.startsAt, endsAt: appointments.endsAt, therapistId: appointments.therapistId })
+      .select({ status: appointments.status, source: appointments.source, startsAt: appointments.startsAt, endsAt: appointments.endsAt, therapistId: appointments.therapistId, patientId: appointments.patientId })
       .from(appointments)
       .where(and(eq(appointments.organizationId, org), eq(appointments.id, id)))
       .for("update");
     if (!a) return { ok: false, error: "Termin nicht gefunden." };
     if (expected !== undefined && a.status !== expected) return { ok: false, error: STALE_STATUS_MSG };
     if (!statusChangeAllowed(a.status, status, expected)) return { ok: false, error: NOT_ALLOWED_MSG };
+    if (ACTIVE.has(a.status) && ACTIVE.has(status)) {
+      if (!UNCONFIRMED_SOURCES.includes(a.source)) return { ok: false, error: NOT_ALLOWED_MSG };
+      if (status === "confirmed" && !a.patientId) return { ok: false, error: CONFIRM_NEEDS_PATIENT_MSG };
+    }
     if ((await billedIdsInTx(tx, org, [id])).size) return { ok: false, error: BILLED_MSG };
     const touchesCancel = status === "cancelled" || a.status === "cancelled";
     if (touchesCancel) {

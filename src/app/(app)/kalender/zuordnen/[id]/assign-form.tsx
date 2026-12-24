@@ -4,11 +4,11 @@ import { useActionState } from "react";
 import { PatientSelect } from "@/components/patient-select";
 import { Button, FormError, FormSuccess } from "@/components/ui";
 import { keepValues } from "@/lib/forms";
-import { assignFeedPatientAction } from "../../actions";
+import { assignPatientAction } from "../../actions";
 
 /** Manuelle Zuordnung – bewusst ohne automatische Vorauswahl (auch nicht bei gleichem Namen im Titel). */
 export function AssignForm({ appointmentId, past }: { appointmentId: string; past: boolean }) {
-  const [state, action, pending] = useActionState(assignFeedPatientAction, undefined);
+  const [state, action, pending] = useActionState(assignPatientAction, undefined);
   return (
     <form onSubmit={keepValues(action)} className="flex flex-col gap-4">
       <FormError message={state?.error} revealKey={state} />

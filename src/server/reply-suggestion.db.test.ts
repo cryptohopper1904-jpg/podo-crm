@@ -186,8 +186,7 @@ const AI_ON = { enabled: true, provider: "Beispiel-KI", country: "Frankreich", a
     const forged = await message(p.org, { threadKey: `online-request:${appointmentId}`, subject: "Neue Online-Buchung (unbestätigt)", body: "Hallo" });
     await f.asOrg(p.org, (c) => c.query("update messages set external_id = 'wamid.1' where id = $1", [forged]));
     const patient = await f.patient(p.org, { lastName: "Fremd" });
-    const [{ number }] = (await f.asOrg(p.org, (c) => c.query("select number from patients where id = $1", [patient]))).rows;
-    expect(await inbox.matchPatientAction(undefined, fd({ id: forged, patientNumber: String(number) }))).toEqual({ ok: "Zugeordnet." });
+    expect(await inbox.matchPatientAction(undefined, fd({ id: forged, patientId: patient }))).toEqual({ ok: "Zugeordnet." });
     expect((await f.asOrg(p.org, (c) => c.query("select patient_id from appointments where id = $1", [appointmentId]))).rows[0].patient_id).toBeNull();
   });
 
@@ -195,8 +194,7 @@ const AI_ON = { enabled: true, provider: "Beispiel-KI", country: "Frankreich", a
     const p = await practice();
     const { messageId, appointmentId } = await onlineRequest(p);
     const patient = await f.patient(p.org, { lastName: "Testfrau", firstName: "Olga" });
-    const [{ number }] = (await f.asOrg(p.org, (c) => c.query("select number from patients where id = $1", [patient]))).rows;
-    expect(await inbox.matchPatientAction(undefined, fd({ id: messageId, patientNumber: String(number) }))).toEqual({ ok: "Zugeordnet." });
+    expect(await inbox.matchPatientAction(undefined, fd({ id: messageId, patientId: patient }))).toEqual({ ok: "Zugeordnet. Bitte jetzt noch den Termin bestätigen." });
     const appt = (await f.asOrg(p.org, (c) => c.query("select patient_id from appointments where id = $1", [appointmentId]))).rows[0];
     expect(appt.patient_id).toBe(patient);
     const audit = (await f.asOrg(p.org, (c) => c.query("select meta from audit_log where organization_id = $1 and action = 'message.match'", [p.org]))).rows;
@@ -206,7 +204,7 @@ const AI_ON = { enabled: true, provider: "Beispiel-KI", country: "Frankreich", a
     const second = await onlineRequest(p);
     const other = await f.patient(p.org, { lastName: "Andere" });
     await f.asOrg(p.org, (c) => c.query("update appointments set patient_id = $2 where id = $1", [second.appointmentId, other]));
-    await inbox.matchPatientAction(undefined, fd({ id: second.messageId, patientNumber: String(number) }));
+    await inbox.matchPatientAction(undefined, fd({ id: second.messageId, patientId: patient }));
     expect((await f.asOrg(p.org, (c) => c.query("select patient_id from appointments where id = $1", [second.appointmentId]))).rows[0].patient_id).toBe(other);
     // zugeordnete Anfrage fällt nicht mehr unter die automatische Löschung
     await f.asOrg(p.org, (c) => c.query("update appointments set created_at = now() - interval '7 months' where id = $1", [appointmentId]));

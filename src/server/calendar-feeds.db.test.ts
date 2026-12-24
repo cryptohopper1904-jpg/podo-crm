@@ -150,8 +150,8 @@ const CANCELLED_NEW = vevent("c@google.com", "20261113T080000", "20261113T083000
     const b = before.find((x) => x.event_key === "b@google.com")!;
     await f.asOrg(org, (c) => c.query("update appointments set starts_at = starts_at + interval '15 minutes', updated_at = now() where id = $1", [a.id]));
     const patient = await f.patient(org);
-    const auth = { organization: { id: org }, user: { id: crypto.randomUUID() }, can: () => true } as unknown as Parameters<typeof feeds.assignFeedAppointmentPatient>[0];
-    expect(await feeds.assignFeedAppointmentPatient(auth, b.id, patient)).toBe(true);
+    const auth = { organization: { id: org }, user: { id: crypto.randomUUID() }, can: () => true } as unknown as Parameters<typeof import("./appointment-assign").assignAppointmentPatient>[0];
+    expect(await (await import("./appointment-assign")).assignAppointmentPatient(auth, b.id, patient)).toMatchObject({ ok: true });
 
     state.body = cal(A("20261110T120000", "20261110T123000"), B(["DESCRIPTION:neu"]));
     const r = await feeds.syncCalendarFeed(org, id, { fetchImpl, resolver: publicDns, now: NOW });

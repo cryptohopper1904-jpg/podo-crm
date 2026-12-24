@@ -16,7 +16,7 @@ import { canSetCalendarSlot, saveCalendarMode, saveCalendarOptions, saveCalendar
 import { calendarBackTarget, isSlotStep, type SlotStep } from "@/lib/calendar-grid";
 import { DECEASED_BLOCKED_MSG } from "@/lib/patient-deceased";
 import { keepOptionParams, parseOptionParams, resolveCalendarOptions, sanitizeIdList, toStoredOptions } from "@/lib/calendar-options";
-import { assignFeedAppointmentPatient } from "@/server/calendar-feeds";
+import { assignAppointmentPatient } from "@/server/appointment-assign";
 import { seriesStarts } from "@/lib/appointment-series";
 import { CREATE_REQUEST_ID, findDuplicates, insertPatient, parseBirthDate, patientCreatedByRequest, patientInput, toPatientValues } from "@/server/patients";
 import { changeAppointmentStatus, offerAfterCancel, UNDO_GRACE_MS, type StatusResult } from "@/server/calendar-status";
@@ -203,19 +203,20 @@ export async function changeAppointmentStatusAction(input: { id: string; status:
 
 export type AssignState = { error?: string; ok?: string } | undefined;
 
-/** Importierten Termin (Kalender-Abo) manuell einer Patient:in zuordnen – nie automatisch. */
-export async function assignFeedPatientAction(_: AssignState, form: FormData): Promise<AssignState> {
+/** Termin (Kalender-Abo, Online-Buchung, KI-Telefon, eigener) manuell einer Patient:in zuordnen – nie automatisch. */
+export async function assignPatientAction(_: AssignState, form: FormData): Promise<AssignState> {
   const auth = await requireAuth("appointments.write");
   const id = z.string().uuid().safeParse(form.get("appointmentId"));
   const patient = z.string().uuid().safeParse(form.get("patientId"));
   if (!id.success) return { error: "Termin fehlt." };
   if (!patient.success) return { error: "Bitte eine Patient:in wählen." };
-  const ok = await assignFeedAppointmentPatient(auth, id.data, patient.data);
-  if (ok === "deceased") return { error: "Patient:in ist als verstorben markiert – ein künftiger Termin kann nicht zugeordnet werden." };
-  if (!ok) return { error: "Zuordnung nicht möglich (Termin oder Patient:in nicht gefunden)." };
+  const res = await assignAppointmentPatient(auth, id.data, patient.data);
+  if (!res.ok) return { error: res.error };
   revalidatePath("/kalender");
   revalidatePath("/heute");
-  return { ok: "Termin zugeordnet." };
+  revalidatePath("/posteingang");
+  revalidatePath(`/kalender/termin/${id.data}`);
+  return { ok: res.prescriptionCleared ? "Termin zugeordnet. Die Verordnung der bisherigen Person wurde vom Termin gelöst." : "Termin zugeordnet." };
 }
 
 export type RescheduleState = { error?: string; conflict?: boolean; ok?: string } | undefined;
