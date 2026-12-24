@@ -287,7 +287,7 @@ export async function recordProviderPayment(organizationId: string, input: Provi
       ? await t.select().from(invoices).where(and(eq(invoices.organizationId, organizationId), eq(invoices.id, input.invoiceId))).for("update")
       : [];
     const byRef = !byId[0] && input.checkoutRef
-      ? await t.select().from(invoices).where(and(eq(invoices.organizationId, organizationId), eq(invoices.checkoutRef, input.checkoutRef))).limit(1).for("update")
+      ? await t.select().from(invoices).where(and(eq(invoices.organizationId, organizationId), or(eq(invoices.checkoutRef, input.checkoutRef), input.checkoutRef.startsWith("reader:") ? sql`${input.checkoutRef.slice(7)} = any(${invoices.terminalRefs})` : undefined))).limit(1).for("update")
       : [];
     const inv = byId[0] ?? byRef[0];
     if (!inv) return { status: "nicht zugeordnet", invoiceId: null, reason: "Rechnung nicht gefunden" };
@@ -432,7 +432,7 @@ async function reportUnassignedPayment(
 
 /**
  * SumUp: Status immer per API nachladen (Payload ist nicht autoritativ). Zuordnung zur Rechnung über
- * die Referenz (Rechnungs-ID) oder – beim Solo-Terminal, das keine Referenz kennt – über invoices.checkout_ref.
+ * die Referenz (Rechnungs-ID) oder – beim Solo-Terminal, das keine Referenz kennt – über invoices.terminal_refs/checkout_ref.
  * Gebucht wird idempotent über payments.external_ref = „sumup:<Transaktions-ID>“.
  */
 export async function processSumupEvent(organizationId: string, ev: NormalizedWebhookEvent, deps: { port?: PaymentPort } = {}) {

@@ -90,7 +90,7 @@ export class SumupAdapter implements PaymentPort {
     this.fetchFn = opts.fetch ?? ((u, i) => fetch(u, i));
   }
 
-  private req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private req<T>(method: string, path: string, body?: unknown, retryOn?: readonly number[]): Promise<T> {
     return requestJson<T>({
       provider: "sumup",
       fetch: this.fetchFn,
@@ -100,6 +100,7 @@ export class SumupAdapter implements PaymentPort {
       body,
       headers: { Authorization: `Bearer ${this.token}` },
       sleep: this.opts.sleep,
+      retryOn,
     });
   }
 
@@ -129,7 +130,8 @@ export class SumupAdapter implements PaymentPort {
       total_amount: { value: input.amountCents, currency: input.currency ?? "EUR", minor_unit: 2 },
       description: input.description,
       return_url: input.returnUrl,
-    });
+      // nur bei 429 wiederholen: Nach 502–504 kann der Betrag schon am Terminal stehen – ein zweiter Versuch belastete doppelt
+    }, [429]);
     const id = res?.data?.client_transaction_id;
     if (!id) throw new Error("SumUp: Antwort ohne client_transaction_id.");
     return { clientTransactionId: id };

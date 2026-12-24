@@ -577,6 +577,8 @@ test("Pflegeheim: Ort bleibt in der schmalen Seitenspalte lesbar", async () => {
     await page.goto(`/pflegeheime/${id}`);
     const city = page.getByLabel("Ort", { exact: true });
     await expect(city).toHaveValue("Musterstadt");
+    // beim Streamen steht das Feld kurz schon im Dokument, ist aber noch nicht sichtbar (keine Maße)
+    await expect(city).toBeVisible();
     expect((await city.boundingBox())!.width, `${width} px`).toBeGreaterThan(110);
   }
 });
