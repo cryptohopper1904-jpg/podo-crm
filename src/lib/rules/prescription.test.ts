@@ -136,6 +136,11 @@ describe("Status", () => {
     expect(canTransition("billed", "open").ok).toBe(false);
     expect(canTransition("open", "billing_ready").ok).toBe(false);
     expect(canTransition("cancelled", "active").ok).toBe(false);
+    expect(canTransition("cancelled", "active", { unitsUsed: 2, units: 6, interruptionNote: "versehentlich storniert" }).ok).toBe(true);
+    expect(canTransition("cancelled", "open", { unitsUsed: 2, units: 6, interruptionNote: "versehentlich storniert" }).ok).toBe(false);
+    expect(canTransition("cancelled", "billing_ready", { unitsUsed: 2, units: 6, interruptionNote: "versehentlich storniert" }).ok).toBe(false);
+    expect(canTransition("expired", "billing_ready", { unitsUsed: 2, units: 6 }).ok).toBe(true);
+    expect(canTransition("expired", "billing_ready", { unitsUsed: 0, units: 6 }).ok).toBe(false);
   });
   it("vorzeitige Abrechnung nur mit Begründung", () => {
     expect(canTransition("active", "billing_ready", { unitsUsed: 3, units: 6 }).ok).toBe(false);

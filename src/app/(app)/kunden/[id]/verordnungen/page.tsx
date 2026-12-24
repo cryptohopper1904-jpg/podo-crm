@@ -16,6 +16,7 @@ import { DISTRIBUTION_OPEN, overpaidText } from "@/server/copayments";
 import { COPAYMENT_METHODS, listPatientPrescriptions } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
+import { HISTORY_LABEL } from "@/lib/rules/prescription-history";
 import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
@@ -285,7 +286,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                 ) : null}
                 {vo.status === "expired" ? (
                   <p className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm font-medium text-danger-soft-text">
-                    Frist überschritten{vo.expiredReason === "start_missed" ? " – Behandlungsbeginn verpasst" : vo.expiredReason === "interrupted" ? " – mehr als 12 Wochen Unterbrechung" : ""}. Die Verordnung bleibt zur Nachvollziehbarkeit gespeichert.
+                    Frist überschritten{vo.expiredReason === "start_missed" ? " – Behandlungsbeginn verpasst" : vo.expiredReason === "interrupted" ? " – mehr als 12 Wochen Unterbrechung" : ""}. {vo.dates.length ? "Weitere Behandlungen sind nicht möglich; die erbrachten kannst du mit „Erbrachtes abrechnen“ abrechnen." : "Die Verordnung bleibt zur Nachvollziehbarkeit gespeichert."}
                   </p>
                 ) : null}
                 {vo.followUp ? (
@@ -324,6 +325,17 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                   </ul>
                 ) : null}
                 {vo.reopenNote ? <p className="mt-3 text-sm"><span className="text-muted">Wiederaufgenommen{vo.reopenedAt ? ` am ${dateDe(vo.reopenedAt)}` : ""}:</span> {vo.reopenNote}</p> : null}
+                {vo.history.length ? (
+                  <ul className="mt-3 flex flex-col gap-1 text-sm" aria-label="Vermerke">
+                    {vo.history.map((h) => (
+                      <li key={h.at}>
+                        <span className="text-muted">{HISTORY_LABEL[h.kind]} am {dateDe(h.at)} ({h.by}):</span> {h.note}
+                        {h.fields?.length ? ` – ${h.fields.join(", ")}` : ""}
+                        {h.doctorChangedOn ? ` · ärztlich geändert am ${dateDe(h.doctorChangedOn)}` : h.typo ? " · Tippfehler in PodoHero, auf der Verordnung steht es richtig" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 {vo.interruptionNote ? <p className="mt-3 text-sm"><span className="text-muted">Abbruch-/Unterbrechungsvermerk:</span> {vo.interruptionNote}</p> : null}
                 {vo.dates.length ? <p className="mt-3 text-xs text-muted">Behandlungstage: {vo.dates.map((d) => dateDe(d)).join(", ")}</p> : null}
                 {canWrite ? (

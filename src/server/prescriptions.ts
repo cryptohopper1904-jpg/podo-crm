@@ -40,6 +40,7 @@ import {
   type PriceSnapshot,
 } from "@/lib/rules/prescription";
 import { prescriptionLabel, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
+import { keepHistory, prescriptionHistory, withHistory } from "@/lib/rules/prescription-history";
 import { isImportedPrescription, startedElsewhereOn, treatmentStart, treatmentStartAllowed, treatmentStartEditable, treatmentStartProblem, treatmentStartUnclear, withImportOrigin, withTreatmentStart, TREATMENT_START_UNCLEAR, type TreatmentStart } from "@/lib/rules/treatment-start";
 import { DISTRIBUTION_QUESTION, distributionProblem, distributionQuestion, type DistributionLine, type DistributionQuestion } from "@/lib/rules/position-days";
 import { INSURED_STATUS, normalizeId } from "@/lib/rules/gkv-ids";
@@ -258,6 +259,8 @@ export function redact(vo: PrescriptionRow): PrescriptionRow {
     prescriptionSpecial: null,
     approvalRef: null,
     approvalDate: null,
+    // Herkunftsdaten (Diagnosen aus Foto/eVerordnung) und Vermerke mit Begründungen
+    importData: null,
   };
 }
 
@@ -304,6 +307,7 @@ export async function listPatientPrescriptions(auth: AuthContext, patientId: str
         exemptionHint: exemptionHint(r, p.copaymentExemptions),
         /** Behandlungsbeginn vor PodoHero: Angabe (null = noch keine) */
         treatmentStart: treatmentStart(r.importData),
+        history: prescriptionHistory(r.importData),
         /** aus einer anderen Praxissoftware übernommen (auch nach dem Bearbeiten) */
         imported: isImportedPrescription(r),
         /** Therapiebericht (Paket B Teil 2): vorhanden bzw. per 78530 verordnet/angefordert */
@@ -552,7 +556,8 @@ export async function savePrescription(
     // „Korrektur nötig“: ohne neue Angabe exakt unverändert lassen – das Regelwerk (und damit die Herkunft) bleibt dort
     // stehen, und jede Änderung an import_data sperrt den Abschluss ohne Neuabrechnung (gkv-billing.ts, Trigger 0066)
     const untouched = oldRow?.status === "correction_needed" && !ocr && !start;
-    const mergedImportData = untouched ? oldRow.importData : withTreatmentStart(oldRow?.status === "correction_needed" ? importBase : withImportOrigin(importBase, oldRow), newStart);
+    const importWithHistory = keepHistory(importBase, oldRow?.importData);
+    const mergedImportData = untouched ? oldRow.importData : withTreatmentStart(oldRow?.status === "correction_needed" ? importWithHistory : withImportOrigin(importWithHistory, oldRow), newStart);
     const values = {
       issuedAt: d.issuedAt,
       doctorName: d.doctorName ?? null,
@@ -627,13 +632,16 @@ export async function savePrescription(
   return { id: result.id, warnings: result.warnings };
 }
 
+/** Vermerk, wenn nach Fristablauf das Erbrachte abgerechnet wird und keiner eingetragen ist */
+export const EXPIRED_BILLING_NOTE = "Frist überschritten – nur erbrachte Behandlungen abgerechnet";
+
 const unitsMaxQuestion = (a: { units: number; max: number }) =>
   `Es sind ${a.units} Einheiten erbracht, die Höchstmenge je Verordnung ist ${a.max} (Verordnungsart 03). PodoHero kürzt nichts. Bitte klären, ob alle Einheiten abgerechnet werden können, und bewusst bestätigen.`;
 
 export async function changePrescriptionStatus(
   auth: AuthContext,
-  input: { id: string; patientId: string; to: PrescriptionStatus; interruptionNote?: string | null; /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */ privateAck?: string[]; /** bestätigte Leistungen je Behandlungstag, falls nicht eindeutig (position-days.ts) */ distribution?: DistributionLine[] | null; /** Tage ohne Leistung sind Absicht */ emptyDaysOk?: boolean; /** Einheiten über der Höchstmenge (Verordnungsart 03) bewusst abrechnen */ confirmUnitsMax?: boolean },
-): Promise<{ ok: true; warning?: string } | { error: string; confirm?: PrivateDocument[]; distribution?: DistributionQuestion; unitsMax?: { units: number; max: number } }> {
+  input: { id: string; patientId: string; to: PrescriptionStatus; interruptionNote?: string | null; /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */ privateAck?: string[]; /** bestätigte Leistungen je Behandlungstag, falls nicht eindeutig (position-days.ts) */ distribution?: DistributionLine[] | null; /** Tage ohne Leistung sind Absicht */ emptyDaysOk?: boolean; /** Einheiten über der Höchstmenge (Verordnungsart 03) bewusst abrechnen */ confirmUnitsMax?: boolean; /** Storno trotz erbrachter Behandlungen bestätigt */ confirmDelivered?: boolean },
+): Promise<{ ok: true; warning?: string } | { error: string; confirm?: PrivateDocument[]; distribution?: DistributionQuestion; unitsMax?: { units: number; max: number }; cancelDelivered?: number }> {
   assertCan(auth, "medical.write");
   const blocked = gkvGuard(auth.organization, "verordnungen");
   if (blocked) return blocked;
@@ -645,18 +653,30 @@ export async function changePrescriptionStatus(
     const [vo] = await tx.select().from(prescriptions).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.id), eq(prescriptions.patientId, input.patientId))).for("update");
     if (!vo) return { error: "Verordnung nicht gefunden." };
     if (input.to === "billed") return { error: "„Abgerechnet“ wird nur über einen Abrechnungslauf gesetzt." };
+    // „Abrechnungsreif zurücknehmen“ nach Fristablauf: wieder „Frist überschritten“, nicht „abgeschlossen“
+    if (vo.status === "billing_ready" && input.to === "expired" && !vo.expiredReason) return { error: "Die Verordnung war nicht abgelaufen – bitte „Abrechnungsreif zurücknehmen“ wählen." };
+    const target: PrescriptionStatus = vo.status === "billing_ready" && input.to === "completed" && vo.expiredReason ? "expired" : input.to;
     const used = (await usageFor(tx, org, [vo.id])).get(vo.id)?.length ?? 0;
     // Wiederaufnahme aus „Frist überschritten“: Begründung kommt im selben Feld, gehört aber nicht in den
     // Abbruch-/Unterbrechungsvermerk (der geht in den Abrechnungsexport) → reopen_note (PR #111 C1)
     const reopen = vo.status === "expired" && (input.to === "open" || input.to === "active");
-    const note = reopen ? input.interruptionNote?.trim() || null : input.interruptionNote?.trim() || vo.interruptionNote;
+    // Storno und dessen Rücknahme: Begründung steht als Vermerk an der Verordnung (prescription-history.ts)
+    const cancel = input.to === "cancelled";
+    const restore = vo.status === "cancelled";
+    const lateBilling = vo.status === "expired" && input.to === "billing_ready";
+    const given = input.interruptionNote?.trim() || null;
+    const note = reopen || cancel || restore ? given : given || vo.interruptionNote || (lateBilling ? EXPIRED_BILLING_NOTE : null);
     // offener Korrekturvermerk (GKV Paket C): Rückweg „abrechnungsreif“ → „Korrektur nötig“ und Hinweis zur Zuzahlung
     const [openCorrection] = vo.status === "correction_needed" || vo.status === "billing_ready" || input.to === "correction_needed"
       ? await tx.select().from(prescriptionCorrections).where(and(eq(prescriptionCorrections.organizationId, org), eq(prescriptionCorrections.prescriptionId, vo.id), isNull(prescriptionCorrections.resolvedAt)))
       : [];
-    const t = canTransition(vo.status as PrescriptionStatus, input.to, { unitsUsed: used, units: vo.units, interruptionNote: note, rulesVersion: vo.rulesVersion, openCorrection: !!openCorrection });
+    const t = canTransition(vo.status as PrescriptionStatus, target, { unitsUsed: used, units: vo.units, interruptionNote: note, rulesVersion: vo.rulesVersion, openCorrection: !!openCorrection });
     if (!t.ok) return { error: t.reason };
-    const extra: Partial<typeof prescriptions.$inferInsert> = reopen ? {} : { interruptionNote: note ?? null };
+    if (cancel && used > 0 && (!input.confirmDelivered || (given ?? "").length < NOTE_MIN)) {
+      return { error: `Es ${used === 1 ? "ist schon 1 Behandlung" : `sind schon ${used} Behandlungen`} auf diese Verordnung dokumentiert. Nach dem Storno werden sie nicht mit der Krankenkasse abgerechnet. Bitte bestätigen und begründen (mind. ${NOTE_MIN} Zeichen).`, cancelDelivered: used };
+    }
+    const extra: Partial<typeof prescriptions.$inferInsert> = reopen || cancel || restore ? {} : { interruptionNote: note ?? null };
+    if ((cancel || restore) && given) extra.importData = withHistory(vo.importData, { at: new Date().toISOString(), by: auth.user.name, kind: cancel ? "cancel" : "restore", note: given.slice(0, 500) });
     let auditMeta: Record<string, unknown> = {};
     let warning: string | null = null;
     if (input.to === "billing_ready") {
@@ -723,19 +743,21 @@ export async function changePrescriptionStatus(
         if (hint) warning = warning ? `${warning} ${hint}` : hint;
       }
     }
-    if (vo.status === "billing_ready" && input.to === "completed" && vo.priceSnapshot) auditMeta = { previousSnapshot: vo.priceSnapshot };
-    if (input.to === "cancelled" || input.to === "expired") {
+    if (vo.status === "billing_ready" && (target === "completed" || target === "expired") && vo.priceSnapshot) auditMeta = { previousSnapshot: vo.priceSnapshot };
+    if (vo.status === "billing_ready" && target === "expired" && vo.interruptionNote === EXPIRED_BILLING_NOTE) extra.interruptionNote = null;
+    if (cancel || restore) auditMeta = { ...auditMeta, unitsUsed: used, ...(cancel && used > 0 ? { confirmedDelivered: true } : {}), ...(given ? { noted: true } : {}) };
+    if (target === "cancelled" || target === "expired") {
       // storniert bzw. verfallen und mehr quittiert als für das Erbrachte fällig → Erstattung
       const [pt] = await tx.select({ birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, vo.patientId)));
-      warning = overpaidText(copaymentDue({ ...vo, status: input.to, expiredReason: vo.expiredReason ?? "manual" }, pt ?? { birthDate: null, copaymentExemptions: [] }, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
+      warning = overpaidText(copaymentDue({ ...vo, status: target, expiredReason: vo.expiredReason ?? "manual" }, pt ?? { birthDate: null, copaymentExemptions: [] }, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], (await copaymentReceiptsFor(tx, org, [vo.id])).get(vo.id)));
     }
-    if (input.to === "expired") extra.expiredReason = vo.expiredReason ?? "manual";
+    if (target === "expired") extra.expiredReason = vo.expiredReason ?? "manual";
     if (reopen) Object.assign(extra, { expiredReason: null, reopenedAt: today, reopenNote: note });
-    await tx.update(prescriptions).set({ status: input.to, ...extra }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, vo.id)));
-    return { ok: true as const, from: vo.status, warning, meta: reopen ? { reopen: true, note, expiredReason: vo.expiredReason } : auditMeta };
+    await tx.update(prescriptions).set({ status: target, ...extra }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, vo.id)));
+    return { ok: true as const, from: vo.status, to: target, warning, meta: reopen ? { reopen: true, note, expiredReason: vo.expiredReason } : auditMeta };
   });
-  if ("error" in result) return { error: result.error ?? "Fehler", ...("confirm" in result && result.confirm ? { confirm: result.confirm } : {}), ...("distribution" in result && result.distribution ? { distribution: result.distribution } : {}), ...("unitsMax" in result && result.unitsMax ? { unitsMax: result.unitsMax } : {}) };
-  await audit({ organizationId: org, userId: auth.user.id, action: "prescription.status", entity: "prescription", entityId: input.id, meta: { from: result.from, to: input.to, ...result.meta } });
+  if ("error" in result) return { error: result.error ?? "Fehler", ...("confirm" in result && result.confirm ? { confirm: result.confirm } : {}), ...("distribution" in result && result.distribution ? { distribution: result.distribution } : {}), ...("unitsMax" in result && result.unitsMax ? { unitsMax: result.unitsMax } : {}), ...("cancelDelivered" in result && result.cancelDelivered ? { cancelDelivered: result.cancelDelivered } : {}) };
+  await audit({ organizationId: org, userId: auth.user.id, action: "prescription.status", entity: "prescription", entityId: input.id, meta: { from: result.from, to: result.to, ...result.meta } });
   return result.warning ? { ok: true, warning: result.warning } : { ok: true };
 }
 

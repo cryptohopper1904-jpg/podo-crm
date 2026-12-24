@@ -185,4 +185,54 @@ type Position = { position?: string; label: string; units: number };
       expect(await presc.createBillingBatch(w.auth, [id], { partner: "manual" })).toMatchObject({ error: expect.stringMatching(/Höchstmenge/) });
     });
   });
+
+  describe("Storno und Rückweg", () => {
+    it("mit Behandlungen: Rückfrage und Begründung; zurück „in Behandlung“, Zuzahlung wie vorher", async () => {
+      const w = await world();
+      const id = await w.vo({ days: [-40, -5], issuedAt: addDaysIso(today, -50) });
+      expect(await w.to(id, "cancelled")).toMatchObject({ error: expect.stringMatching(/2 Behandlungen/), cancelDelivered: 2 });
+      expect(await w.to(id, "cancelled", { interruptionNote: "Doppelt erfasst" })).toMatchObject({ cancelDelivered: 2 });
+      expect(await w.to(id, "cancelled", { confirmDelivered: true })).toMatchObject({ cancelDelivered: 2 });
+      expect((await w.row(id)).status).toBe("active");
+      expect(await w.to(id, "cancelled", { interruptionNote: "Doppelt erfasst", confirmDelivered: true })).toEqual({ ok: true });
+      expect(await w.row(id)).toMatchObject({ status: "cancelled", interruption_note: null });
+      // Begründung an der Verordnung, nicht im Protokoll
+      expect(JSON.stringify(await w.lastAudit(id, "prescription.status"))).not.toMatch(/Doppelt/);
+      expect(await w.to(id, "active")).toMatchObject({ error: expect.stringMatching(/Begründung/) });
+      expect(await w.to(id, "active", { interruptionNote: "War doch richtig" })).toEqual({ ok: true });
+      const vo = await w.listed(id);
+      expect(vo.status).toBe("active");
+      expect(vo.history.map((h) => [h.kind, h.note])).toEqual([["cancel", "Doppelt erfasst"], ["restore", "War doch richtig"]]);
+      expect(vo.copaymentDue.expectedCents).toBe(4114);
+      // die Rücknahme setzt keine neue Frist
+      expect((await w.row(id)).reopened_at).toBeNull();
+    });
+
+    it("ohne Behandlung: stornieren und mit Begründung zurück auf „offen“; abgelaufene Frist bleibt abgelaufen", async () => {
+      const w = await world();
+      const id = await w.vo({ issuedAt: addDaysIso(today, -5) });
+      expect(await w.to(id, "cancelled")).toEqual({ ok: true });
+      expect(await w.to(id, "open", { interruptionNote: "Falsche Person gewählt" })).toEqual({ ok: true });
+      expect((await w.listed(id)).status).toBe("open");
+      const late = await w.vo({ status: "cancelled" });
+      await w.to(late, "open", { interruptionNote: "Versehentlich storniert" });
+      expect((await w.listed(late)).status).toBe("expired");
+    });
+  });
+
+  describe("Erbrachtes abrechnen nach Fristablauf", () => {
+    it("2 von 6 erbracht: abrechnungsreif mit Vermerk, 103,84 € und 20,38 € Zuzahlung; Zurücknehmen → wieder abgelaufen", async () => {
+      const w = await world();
+      const id = await w.vo({ days: [-130, -95] });
+      expect((await w.listed(id)).status).toBe("expired");
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      expect(await w.row(id)).toMatchObject({ status: "billing_ready", remedy_cost_cents: 10384, copayment_cents: 2038, interruption_note: "Frist überschritten – nur erbrachte Behandlungen abgerechnet" });
+      expect(await w.to(id, "completed")).toEqual({ ok: true });
+      expect(await w.row(id)).toMatchObject({ status: "expired", expired_reason: "interrupted", interruption_note: null });
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      expect(await presc.createBillingBatch(w.auth, [id], { partner: "manual" })).toMatchObject({ count: 1 });
+      const none = await w.vo({ status: "expired", expiredReason: "start_missed" });
+      expect(await w.to(none, "billing_ready")).toMatchObject({ error: expect.stringMatching(/Ohne erbrachte Einheit/) });
+    });
+  });
 });

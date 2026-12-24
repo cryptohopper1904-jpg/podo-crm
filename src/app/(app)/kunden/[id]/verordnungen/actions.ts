@@ -39,6 +39,7 @@ const statusSchema = z.object({
   interruptionNote: z.string().trim().max(500).optional(),
   emptyDaysOk: z.literal("on").optional(),
   confirmUnitsMax: z.literal("on").optional(),
+  confirmDelivered: z.literal("on").optional(),
 });
 
 /** Felder „dist:JJJJ-MM-TT|Position“ = abgegebene Einheiten (Rückfrage vor „abrechnungsreif“) */
@@ -59,7 +60,7 @@ export async function prescriptionStatusAction(_: PrescriptionFormState, form: F
   if (!parsed.success) return { error: "Ungültige Anfrage." };
   const ack = readPrivateAck(form);
   if ("error" in ack) return { error: ack.error };
-  const res = await changePrescriptionStatus(auth, { ...parsed.data, emptyDaysOk: parsed.data.emptyDaysOk === "on", confirmUnitsMax: parsed.data.confirmUnitsMax === "on", distribution: readDistribution(form), privateAck: ack.keys });
+  const res = await changePrescriptionStatus(auth, { ...parsed.data, emptyDaysOk: parsed.data.emptyDaysOk === "on", confirmUnitsMax: parsed.data.confirmUnitsMax === "on", confirmDelivered: parsed.data.confirmDelivered === "on", distribution: readDistribution(form), privateAck: ack.keys });
   if ("error" in res) return { error: res.error, ...(res.confirm ? { confirm: res.confirm.map(({ key, id, number, label, prescription }) => ({ key, id, number, label, prescription })) } : {}), ...(res.distribution ? { distribution: res.distribution } : {}), ...(res.unitsMax ? { unitsMax: res.unitsMax } : {}) };
   revalidatePath(`/kunden/${parsed.data.patientId}/verordnungen`);
   revalidatePath("/verordnungen");

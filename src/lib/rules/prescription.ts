@@ -176,14 +176,17 @@ const TRANSITIONS: Record<PrescriptionStatus, readonly PrescriptionStatus[]> = {
   active: ["completed", "billing_ready", "expired", "cancelled"],
   completed: ["billing_ready"],
   // zurück nach „Korrektur nötig“ nur, solange der Korrekturvermerk offen ist (ctx.openCorrection, Trigger prüft dasselbe)
-  billing_ready: ["billed", "completed", "correction_needed"],
+  // „expired“: Rückweg, wenn nach Fristablauf nur das Erbrachte abgerechnet werden sollte
+  billing_ready: ["billed", "completed", "correction_needed", "expired"],
   // „abgerechnet“ → „Korrektur nötig“ nur über markCorrectionNeeded (Korrekturvermerk mit Begründung, src/server/gkv-billing.ts)
   billed: [],
   // nach der Korrektur erneut abrechnen (Preis-Snapshot neu, nächster Abrechnungslauf); ohne Neuabrechnung → resolveCorrection
   correction_needed: ["billing_ready"],
   // Rückweg nur mit Begründung (z. B. Beginn war rechtzeitig, aber nicht erfasst) – PR #111 C1, siehe canTransition
-  expired: ["open", "active"],
-  cancelled: [],
+  // „abrechnungsreif“: nur das bis zum Fristablauf Erbrachte abrechnen
+  expired: ["open", "active", "billing_ready"],
+  // versehentlich storniert: Rückweg nur mit Begründung
+  cancelled: ["open", "active"],
 };
 
 /** Mindestlänge einer Begründung (Abbruch, Wiederaufnahme) – Produktentscheidung */
@@ -206,7 +209,11 @@ export function canTransition(
     return { ok: false, reason: "Vorzeitige Abrechnung nur mit Begründung des Behandlungsabbruchs." };
   }
   if (to === "billing_ready" && (ctx.unitsUsed ?? 0) === 0) return { ok: false, reason: "Ohne erbrachte Einheit gibt es nichts abzurechnen." };
-  if (from === "expired") {
+  if (from === "cancelled") {
+    if (!(ctx.interruptionNote && ctx.interruptionNote.trim().length >= NOTE_MIN)) return { ok: false, reason: "Storno zurücknehmen nur mit Begründung (mind. 5 Zeichen)." };
+    if (to === "open" && (ctx.unitsUsed ?? 0) > 0) return { ok: false, reason: "Es sind schon Einheiten erbracht – bitte „in Behandlung“ wählen." };
+  }
+  if (from === "expired" && to !== "billing_ready") {
     // Wiederaufnahme: nur mit Begründung (wird protokolliert); „offen“ nur ohne erbrachte Einheit, sonst „in Behandlung“
     if (!(ctx.interruptionNote && ctx.interruptionNote.trim().length >= NOTE_MIN)) return { ok: false, reason: "Wiederaufnahme nur mit Begründung (z. B. Behandlung hat rechtzeitig begonnen, war aber nicht erfasst)." };
     if (to === "open" && (ctx.unitsUsed ?? 0) > 0) return { ok: false, reason: "Es sind schon Einheiten erbracht – bitte „in Behandlung“ wählen." };
