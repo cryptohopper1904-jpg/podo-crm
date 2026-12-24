@@ -41,6 +41,34 @@ describe("Anamnese – Datensparsamkeit", () => {
   });
 });
 
+describe("HbA1c und Jahr: verständliche Meldungen am Feld", () => {
+  const hba1c = (v: string) => parseAnamnesis({ diabetes: "on", hba1c: v }, "online");
+
+  it.each([["7,2 %", 7.2], ["7,2%", 7.2], ["7.2", 7.2], [" 6,5 Prozent ", 6.5], ["7", 7]])("„%s“ wird als Prozentwert gelesen", (v, n) => {
+    const r = hba1c(v);
+    expect(r.ok && r.data.hba1c).toBe(n);
+  });
+  it.each(["55", "55 mmol/mol", "48mmol/mol", "7,2 mmol/mol", "20"])("„%s“ (mmol/mol) wird erklärt und nicht umgerechnet", (v) => {
+    const r = hba1c(v);
+    expect(r).toMatchObject({ ok: false, field: "hba1c" });
+    expect(!r.ok && r.error).toContain("mmol/mol");
+    expect(!r.ok && r.error).toContain("7,2");
+  });
+  it.each(["abc", "2", "-7", "7,2,3", "700"])("„%s“: deutsche Meldung mit Beispiel", (v) => {
+    const r = hba1c(v);
+    expect(r).toMatchObject({ ok: false, field: "hba1c" });
+    expect(!r.ok && r.error).toMatch(/^HbA1c: .*z\. B\. 7,2/);
+  });
+  it("Jahr der Diagnose: Meldung am Feld, mit Beispiel", () => {
+    const r = parseAnamnesis({ diabetes: "on", diabetesSince: "seit 5 Jahren" }, "online");
+    expect(r).toMatchObject({ ok: false, field: "diabetesSince" });
+    expect(!r.ok && r.error).toMatch(/^Diabetes seit wann\? .*z\. B\. 2015/);
+  });
+  it("Diabetes-Felder ohne Diabetes blockieren nicht", () => {
+    expect(parseAnamnesis({ hba1c: "55" }, "online").ok).toBe(true);
+  });
+});
+
 describe("Abgrenzung Medizinprodukt: keine patientenbezogene Berechnung oder Bewertung", () => {
   // auffällige Messwerte + alle Kriterien, aus denen früher Klasse 3 und „Neuropathie“ errechnet wurden
   const auffaellig = { diabetes: "on", pavk: "on", ulcerHistory: "on", amputation: "on", dialysis: "on", deformity: "on", sensTested: "on", monofilamentLeft: "absent", monofilamentRight: "reduced", tuningForkLeft: "0", tuningForkRight: "2" };

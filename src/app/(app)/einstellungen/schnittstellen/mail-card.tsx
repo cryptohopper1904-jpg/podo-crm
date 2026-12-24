@@ -20,7 +20,7 @@ export async function MailCard({ auth }: { auth: AuthContext }) {
           <li><strong>SPF:</strong> Im DNS der Absenderdomain muss der SMTP-Server erlaubt sein, z. B. <code>v=spf1 include:&lt;Mailanbieter&gt; ~all</code> (Wert liefert dein Mailanbieter).</li>
           <li><strong>DKIM:</strong> Beim Mailanbieter die DKIM-Signatur aktivieren und den angezeigten TXT-/CNAME-Eintrag im DNS hinterlegen.</li>
           <li><strong>DMARC:</strong> mindestens <code>v=DMARC1; p=none; rua=mailto:…</code> unter <code>_dmarc.&lt;domain&gt;</code>, später <code>p=quarantine</code>.</li>
-          <li>Ohne diese Einträge landen Rechnungen und Erinnerungen oft im Spam. Beim Plattform-Server ist die Absenderdomain bereits eingerichtet; Antworten gehen an die E-Mail-Adresse der Praxis.</li>
+          <li>Ohne diese Einträge landen Rechnungen und Erinnerungen oft im Spam.{m.source === "platform" ? " Beim Plattform-Server ist die Absenderdomain bereits eingerichtet; Antworten gehen an die E-Mail-Adresse der Praxis." : null}</li>
         </ul>
         <p className="mt-2 text-[13px] text-muted">Höchstens {m.ratePerHour} E-Mails pro Stunde je Praxis. Verbindung nur verschlüsselt (TLS ab Version 1.2). Das Passwort wird verschlüsselt gespeichert und nie angezeigt.</p>
       </div>

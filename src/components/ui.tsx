@@ -419,8 +419,8 @@ export function Checkbox({ label, className, ...props }: ComponentProps<"input">
 /**
  * Leerer Zustand; `action` zeigt den nächsten Schritt (z. B. „+ Termin“, „Alle anzeigen“) – seitenweite leere Zustände
  * haben immer einen. `variant="inline"`: für die Nutzung in einer Karte (kein eigener Rahmen, weniger Luft).
- * `titleId`: id der Überschrift (für aria-labelledby). `titleAs="h1"`: wenn die Seite sonst keine Überschrift hat
- * (z. B. abgelaufene Sitzung).
+ * `titleId`: id der Überschrift (für aria-labelledby). `titleAs`: „h1“, wenn der leere Zustand die ganze Seite ist (sonst
+ * hätte sie keine Überschrift), Standard ist ein Absatz.
  */
 export function Empty({ title, children, action, titleId, titleAs: Title = "p", variant = "page" }: { title: string; children?: ReactNode; action?: ReactNode; titleId?: string; titleAs?: "p" | "h1" | "h2"; variant?: "page" | "inline" }) {
   return (

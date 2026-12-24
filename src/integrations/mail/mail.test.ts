@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { formatFrom, parseFrom, mailAdapterFor, safeExtraHeaders, MailNotConfiguredError, MailSendError, MockMailAdapter, parseSmtpUrl, resolveMailSettings, SmtpMailAdapter, smtpTransportOptions, toMailError, type TransportFactory, relayDisplayName } from "./mail";
 
 const practice = { name: "Testpraxis Fuß", email: "info@praxis.example" };
+/** Patientenmails über den Plattform-Server ausdrücklich eingeschaltet (Standard: gesperrt) */
+const RELAY_ON = { PATIENT_MAIL_VIA_PLATFORM: "1" };
 const PASSWORD = "geheim-Passwort-123";
 const orgConn = (status: string, config: Record<string, unknown> = {}, secret: Record<string, string> = { password: PASSWORD }) => ({
   status,
@@ -29,14 +31,27 @@ describe("resolveMailSettings (Adapterauswahl)", () => {
   });
 
   it("ohne Praxis-SMTP: Plattform-Standard aus SMTP_URL/SMTP_FROM, Absendername fest „PodoHero im Auftrag von <Praxis>“", () => {
-    const s = resolveMailSettings({ connection: null, env: { SMTP_URL: "smtps://u:p@mail.podocrm.example:465", SMTP_FROM: "noreply@podocrm.example" }, practice: { name: 'Praxis "<Böse>"', email: null } });
+    const s = resolveMailSettings({ connection: null, env: { SMTP_URL: "smtps://u:p@mail.podocrm.example:465", SMTP_FROM: "noreply@podocrm.example", ...RELAY_ON }, practice: { name: 'Praxis "<Böse>"', email: null } });
     expect(s).toMatchObject({ kind: "smtp", source: "platform", from: '"PodoHero im Auftrag von Praxis Böse" <noreply@podocrm.example>', replyTo: null });
     // ein Praxisname, der wie ein anderer Absender aussieht, bleibt hinter dem festen Vorsatz und wird gekürzt
-    const fake = resolveMailSettings({ connection: null, env: { SMTP_URL: "smtp://x", SMTP_FROM: "PodoHero Support <noreply@podocrm.example>" }, practice: { name: `Deine Bank – Sicherheitsabteilung ${"x".repeat(200)}`, email: null } });
+    const fake = resolveMailSettings({ connection: null, env: { SMTP_URL: "smtp://x", SMTP_FROM: "PodoHero Support <noreply@podocrm.example>", ...RELAY_ON }, practice: { name: `Deine Bank – Sicherheitsabteilung ${"x".repeat(200)}`, email: null } });
     expect(fake.kind === "smtp" && fake.from.startsWith('"PodoHero im Auftrag von Deine Bank')).toBe(true);
     expect(fake.kind === "smtp" && fake.from.length).toBeLessThan(120);
     expect(relayDisplayName("  ")).toBe("PodoHero im Auftrag von einer Praxis");
     expect(resolveMailSettings({ connection: orgConn("disconnected"), env: { SMTP_URL: "smtp://x" }, practice }).kind).toBe("unconfigured"); // SMTP_FROM fehlt
+  });
+
+  it("Patientenmails über den Plattform-Server: Standard gesperrt, nur mit PATIENT_MAIL_VIA_PLATFORM=1 – Konto-Mails nicht betroffen", () => {
+    const env = { SMTP_URL: "smtps://u:p@mail.podocrm.example:465", SMTP_FROM: "noreply@podocrm.example" };
+    for (const value of [undefined, "", "0", "true", "ja"]) {
+      const s = resolveMailSettings({ connection: null, env: { ...env, PATIENT_MAIL_VIA_PLATFORM: value }, practice });
+      expect(s, String(value)).toMatchObject({ kind: "unconfigured", reason: expect.stringContaining("eigenes E-Mail-Konto") });
+      expect(() => mailAdapterFor(s)).toThrow(/Einstellungen → Schnittstellen → E-Mail/);
+    }
+    expect(resolveMailSettings({ connection: null, env: { ...env, ...RELAY_ON }, practice })).toMatchObject({ kind: "smtp", source: "platform" });
+    expect(resolveMailSettings({ connection: null, env, practice, platform: true })).toMatchObject({ kind: "smtp", source: "platform" });
+    // eigenes Konto der Praxis: Schalter ohne Bedeutung
+    expect(resolveMailSettings({ connection: orgConn("connected"), env, practice })).toMatchObject({ kind: "smtp", source: "org" });
   });
 
   it("gar nichts eingerichtet: Produktion → Fehler, Entwicklung → Mock", () => {
@@ -88,7 +103,7 @@ describe("SmtpMailAdapter (nodemailer gemockt)", () => {
 
   it("Plattform-SMTP: SMTP_URL zerlegt, TLS-Pflicht (STARTTLS bzw. implizit) und TLS ≥ 1.2", () => {
     const t = fakeTransport();
-    const s = resolveMailSettings({ connection: null, env: { SMTP_URL: "smtp://user%40x:p%3Ass@mail.example.org:2525", SMTP_FROM: "noreply@example.org" }, practice });
+    const s = resolveMailSettings({ connection: null, env: { SMTP_URL: "smtp://user%40x:p%3Ass@mail.example.org:2525", SMTP_FROM: "noreply@example.org", ...RELAY_ON }, practice });
     if (s.kind !== "smtp") throw new Error();
     mailAdapterFor(s, t.factory);
     expect(t.opts[0]).toMatchObject({ host: "mail.example.org", port: 2525, secure: false, requireTLS: true, auth: { user: "user@x", pass: "p:ss" }, tls: { minVersion: "TLSv1.2", servername: "mail.example.org" } });

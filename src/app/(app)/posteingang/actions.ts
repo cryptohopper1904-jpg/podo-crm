@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db, withOrg } from "@/db";
 import { appointments, consents, messages, organizations, patients } from "@/db/schema";
 import { redact, restore } from "@/integrations/llm/redact";
+import { MailNotConfiguredError } from "@/integrations/mail/mail";
 import { describeError } from "@/integrations/test-connection";
 import type { MessagingProvider } from "@/integrations/types";
 import { audit } from "@/lib/audit";
@@ -190,6 +191,7 @@ export async function sendReplyAction(_: InboxState, form: FormData): Promise<In
       tx.update(messages).set({ status: m.status }).where(and(eq(messages.organizationId, org), eq(messages.id, m.id), eq(messages.status, "answered"))),
     );
     await logSync(org, provider, { direction: "out", ok: false, message: describeError(e), entity: "message", entityId: m.id });
+    if (e instanceof MailNotConfiguredError) return { error: e.message };
     return { error: "Versand fehlgeschlagen (Details im Synchronisationsprotokoll)." };
   }
   await withOrg(org, (tx) =>

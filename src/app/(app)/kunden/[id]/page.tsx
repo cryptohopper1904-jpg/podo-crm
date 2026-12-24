@@ -13,7 +13,7 @@ import { feature } from "@/lib/features";
 import { ageYears, dateDe, dateTimeDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
 import { appointmentCount } from "@/lib/today-focus";
 import { STATUS_LABEL } from "@/lib/patient-status";
-import { CONSENT_LABELS } from "@/lib/consents";
+import { CONSENT_LABELS, CONSENT_TEXTS } from "@/lib/consents";
 import { currentConsents, getPatient } from "@/server/patients";
 import { lastFinding } from "@/server/last-finding";
 import { withOrg } from "@/db";
@@ -304,14 +304,17 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
             </div>
           </Card>
 
-          <Card>
+          <Card id="einwilligungen" className="scroll-mt-20">
             <CardTitle>Einwilligungen</CardTitle>
             <ul className="flex flex-col gap-2">
               {Object.entries(CONSENT_LABELS).map(([type, label]) => {
                 const c = consents.get(type);
                 return (
                   <li key={type} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                    <span className="min-w-0 flex-[1_1_10rem]">{label}</span>
+                    <span className="min-w-0 flex-[1_1_10rem]">
+                      {label}
+                      {CONSENT_TEXTS[type] ? <span className="block text-[13px] leading-5 text-muted">Wortlaut: „{CONSENT_TEXTS[type]}“</span> : null}
+                    </span>
                     {c ? <Badge tone={c.granted ? "primary" : "neutral"}>{c.granted ? `ja · ${dateDe(c.recordedAt)}` : "nein"}</Badge> : <Badge>offen</Badge>}
                     {auth.can("patients.write") ? (
                       <ConsentButton patientId={p.id} type={type} label={label} person={fullName(p)} granted={!!c?.granted} />

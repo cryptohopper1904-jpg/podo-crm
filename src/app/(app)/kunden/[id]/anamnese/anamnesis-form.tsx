@@ -21,7 +21,7 @@ export function AnamnesisForm({ patientId, initial, touch = false }: { patientId
     >
       <input type="hidden" name="patientId" value={patientId} />
       <FormError message={state?.error} revealKey={state} />
-      <AnamnesisFields mode="practice" initial={initial} />
+      <AnamnesisFields mode="practice" initial={initial} error={!pending && state?.error ? { field: state.field, message: state.error } : null} />
       <Checkbox name="updateRiskFlags" defaultChecked label="Risikomerkmale der Patientenakte (Diabetes, Blutverdünner, pAVK, Neuropathie, MRSA, Allergien) aus dieser Anamnese übernehmen" />
       {/* Klebende Aktionsleiste: Speichern bleibt im langen Bogen erreichbar (ui.tsx FormActions); die Meldung steht
           oben (wird angesprungen und vorgelesen), hier nur die Kurzfassung neben dem Knopf */}

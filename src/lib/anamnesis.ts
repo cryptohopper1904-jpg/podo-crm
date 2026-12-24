@@ -56,11 +56,38 @@ const text = (max: number) => z.preprocess((v) => (typeof v === "string" ? v.tri
 const sens = z.preprocess((v) => (v === "" ? undefined : v), z.enum(["normal", "reduced", "absent"]).optional());
 const fork = z.preprocess((v) => (v === "" || v === undefined ? undefined : v), z.coerce.number().int().min(0).max(8).optional());
 
+const HBA1C_EXAMPLE = "Bitte den Wert in Prozent eintragen, z. B. 7,2 – oder das Feld leer lassen.";
+
+/**
+ * HbA1c in Prozent. „7,2 %“ ist erlaubt. Werte in mmol/mol (Einheit genannt oder Zahl ab 20 ohne „%“) werden erkannt und
+ * erklärt, aber bewusst NICHT umgerechnet: Die Person bzw. Fachkraft soll den Wert vom Laborbefund übernehmen.
+ */
+const hba1cPercent = z.preprocess(
+  (v) => (typeof v === "string" ? v.trim() || undefined : v),
+  z
+    .union([z.string(), z.number()])
+    .transform((v, ctx) => {
+      const fail = (message: string) => {
+        ctx.addIssue({ code: "custom", message });
+        return z.NEVER;
+      };
+      const m = /^(\d{1,3}(?:[.,]\d{1,2})?)\s*(%|prozent|mmol\s*\/?\s*mol|mmol)?$/i.exec(String(v));
+      if (!m) return fail(`HbA1c: Diesen Wert können wir nicht lesen. ${HBA1C_EXAMPLE}`);
+      const n = Number(m[1].replace(",", "."));
+      const unit = (m[2] ?? "").toLowerCase();
+      if (unit.startsWith("mmol") || (!unit && n >= 20 && n <= 200))
+        return fail(`HbA1c: „${m[1]}“ ist ein Wert in mmol/mol. ${HBA1C_EXAMPLE} Auf dem Laborbefund stehen meist beide Werte.`);
+      if (n < 3 || n > 20) return fail(`HbA1c: Der Wert passt nicht. ${HBA1C_EXAMPLE}`);
+      return n;
+    })
+    .optional(),
+);
+
 const raw = z.object({
   diabetes: bool,
   diabetesType: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["1", "2", "other", "unknown"]).optional()),
-  diabetesSince: z.preprocess((v) => (typeof v === "string" ? v.trim() || undefined : v), z.string().regex(/^(19|20)\d{2}$/, "Diabetes seit: bitte Jahr (JJJJ)").optional()),
-  hba1c: z.preprocess((v) => (typeof v === "string" ? v.replace(",", ".").trim() || undefined : v), z.coerce.number().min(3, "HbA1c unplausibel").max(20, "HbA1c unplausibel").optional()),
+  diabetesSince: z.preprocess((v) => (typeof v === "string" ? v.trim() || undefined : v), z.string().regex(/^(19|20)\d{2}$/, "Diabetes seit wann? Bitte nur das Jahr eintragen, z. B. 2015 – oder das Feld leer lassen.").optional()),
+  hba1c: hba1cPercent,
   insulin: bool,
   pavk: bool,
   neuropathy: bool,
@@ -90,10 +117,18 @@ const raw = z.object({
 /** Felder, die nur die Praxis erfasst (nicht im Online-Bogen) */
 const PRACTICE_ONLY = ["sensTested", "monofilamentLeft", "monofilamentRight", "tuningForkLeft", "tuningForkRight", "iwgdfRisk"] as const;
 
-/** Liest Formularwerte, entfernt Felder außerhalb der Indikation. */
-export function parseAnamnesis(input: Record<string, unknown>, source: AnamnesisSource): { ok: true; data: AnamnesisData } | { ok: false; error: string } {
-  const parsed = raw.safeParse(input);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
+/** Felder, an denen die Formulare eine Meldung direkt anzeigen (src/components/anamnesis-fields.tsx) */
+export type AnamnesisFieldError = { field?: string; message: string };
+
+/** Liest Formularwerte, entfernt Felder außerhalb der Indikation. `field`: Feld, zu dem die Meldung gehört. */
+export function parseAnamnesis(input: Record<string, unknown>, source: AnamnesisSource): { ok: true; data: AnamnesisData } | { ok: false; error: string; field?: string } {
+  // ohne Diabetes werden die Diabetes-Felder ohnehin verworfen – sie dürfen das Speichern nicht blockieren
+  const relevant = bool.safeParse(input.diabetes).data ? input : { ...input, diabetesSince: undefined, hba1c: undefined };
+  const parsed = raw.safeParse(relevant);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return { ok: false, error: issue?.message ?? "Eingaben prüfen.", field: issue?.path[0] === undefined ? undefined : String(issue.path[0]) };
+  }
   const d = parsed.data;
   const data: AnamnesisData = {
     schemaVersion: ANAMNESIS_VERSION,
