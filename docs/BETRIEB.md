@@ -131,6 +131,11 @@ Achtung: Alles, was seit dieser Sicherung eingegeben wurde, geht dabei verloren.
 
 Das Skript lässt sich gefahrlos mehrfach ausführen; ein zweites Update gleichzeitig verhindert eine Sperre (`deploy/.update.lock` im Installationsverzeichnis, nicht im allgemein beschreibbaren `/tmp`).
 
+### Hinweis zum Update: E-Mails der Praxen über den Plattform-Server sind gesperrt
+- Ohne `PATIENT_MAIL_VIA_PLATFORM=1` verschickt der Plattform-Server (`SMTP_URL`) keine E-Mails der Praxen an Patient:innen: keine Rechnungen, Belege, Mahnungen, Erinnerungen, Wartelisten-Angebote, Antworten und Testmails. Praxen mit eigenem E-Mail-Konto sind nicht betroffen, Konto-Mails (Passwort, Einladung, Kündigung) auch nicht.
+- Praxen ohne eigenes Konto sehen die Meldung „eigenes E-Mail-Konto verbinden“ beim Senden, im Protokoll, auf „Heute“ und unter *Einstellungen → Erinnerungen*. Vor dem Update betroffene Praxen informieren.
+- Erst einschalten, wenn der Auftragsverarbeitungsvertrag mit dem Mailanbieter geschlossen und der Anbieter in `docs/legal/UNTERAUFTRAGNEHMER.md` eingetragen ist: `PATIENT_MAIL_VIA_PLATFORM=1` in `deploy/.env`, dann die App neu starten.
+
 ### Hinweise zum Update mit Migration 0074 (Sicherheitsprüfung)
 - **Kalender-Abo-Links (ausgehender iCal-Feed):** Früher erzeugte Links gelten nicht mehr (sie ließen sich nicht widerrufen). Jede Person erzeugt unter *Einstellungen → Schnittstellen → Kalender-Feed* einmal einen neuen Link und trägt ihn in ihrer Kalender-App ein. „Link neu erzeugen“ macht den alten sofort ungültig; beim Sperren des Zugangs und beim Ändern/Zurücksetzen des Passworts wird er verworfen.
 - **Team-Einladungen:** Neue Teammitglieder erscheinen zuerst unter „Offene Einladungen“. Ein neues Konto meldet sich mit dem Startpasswort an und legt zuerst ein eigenes Passwort fest – erst dann ist die Praxis zugänglich (`users.must_change_password`; bestehende Konten sind nicht betroffen); ein bestehendes Konto bestätigt die Einladung nach der Anmeldung selbst. Bestehende Mitgliedschaften bleiben unverändert. Zurückgezogen oder abgelehnt: ein nur dafür angelegtes, nie genutztes Konto wird mitgelöscht. Höchstens 20 Einladungen je Praxis und Stunde.

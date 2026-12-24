@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Checkbox, Empty, Field, Input, Table } from "@/components/ui";
+import { MailBlockedNotice } from "@/components/mail-blocked-notice";
 import { requireAuth } from "@/lib/auth/session";
 import { dateDe, dateTimeDe } from "@/lib/format";
 import { CHANNEL_LABEL, REMINDER_KIND_LABEL, REMINDER_STATUS_LABEL } from "@/lib/reminders";
 import { listReminderLog, loadReminderSettings, recallGaps } from "@/server/reminders";
+import { remindersWithoutMail } from "@/server/mail-status";
 import { saveReminderSettingsAction } from "./actions";
 import { RunNowButton } from "./run-now";
 
@@ -18,10 +20,12 @@ export default async function ReminderSettingsPage() {
   const gaps = s.recall ? await recallGaps(auth) : null;
   const canOpen = auth.can("patients.read");
   const log = await listReminderLog(auth, 50);
+  const mailBlocked = await remindersWithoutMail(auth);
   const cronReady = !!process.env.CRON_SECRET;
 
   return (
     <div className="flex flex-col gap-6">
+      {mailBlocked ? <MailBlockedNotice canConnect={auth.can("integrations.manage")} /> : null}
       <Card>
         <h2 className="mb-1 font-display text-lg font-semibold">Automatische Erinnerungen</h2>
         <p className="mb-4 text-sm text-muted">

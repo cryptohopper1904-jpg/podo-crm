@@ -5,6 +5,7 @@
  */
 import { IntegrationHttpError, IntegrationNotConfiguredError } from "./errors";
 import { LexofficeAdapter } from "./lexoffice/lexoffice";
+import { MailNotConfiguredError } from "./mail/mail";
 import { UnsafeTargetError } from "./net-guard";
 import { KIM_CONNECTION_PROVIDER } from "./kim/provider";
 import { Pop3Error } from "./kim/pop3";
@@ -22,6 +23,8 @@ export interface TestResult {
 export function describeError(e: unknown): string {
   if (e instanceof IntegrationHttpError) return `${e.provider}: HTTP ${e.status}`;
   if (e instanceof IntegrationNotConfiguredError || e instanceof UnsafeTargetError) return e.message.slice(0, 200);
+  // E-Mail nicht eingerichtet: eigene Meldung mit dem nächsten Schritt (keine Zugangsdaten)
+  if (e instanceof MailNotConfiguredError) return e.message.slice(0, 250);
   // POP3/SMTP: eigene, geheimnisfreie Meldung (Serverantwort wird nicht übernommen)
   if (e instanceof Pop3Error || (e instanceof Error && e.name === "SmtpError")) return `${e.name}: ${e.message}`.slice(0, 200);
   if (e instanceof Error) {

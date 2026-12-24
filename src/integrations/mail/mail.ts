@@ -9,7 +9,9 @@
  * Auswahl (resolveMailSettings, rein und testbar):
  *  1. INTEGRATIONS_MODE=mock oder Verbindung im Testmodus → Mock
  *  2. Verbindung „verbunden“ mit Host, Benutzer, Passwort → SMTP der Praxis
- *  3. SMTP_URL + SMTP_FROM gesetzt → Plattform-SMTP (Absendername = Praxis, Antwort an Praxisadresse)
+ *  3. SMTP_URL gesetzt: Konto-Mails der Plattform (platform: true) → Plattform-SMTP. Mails einer Praxis (an Patient:innen)
+ *     nur mit PATIENT_MAIL_VIA_PLATFORM=1, sonst „nicht eingerichtet“ – Standard gesperrt, bis der Betreiber den
+ *     Auftragsverarbeitungsvertrag mit dem Mailanbieter geschlossen und dokumentiert hat (docs/BETRIEB.md)
  *  4. sonst: in Produktion „nicht eingerichtet“ (sichtbarer Fehler), in Entwicklung Mock
  *
  * Fehlermeldungen enthalten NIE Zugangsdaten oder Server-Antworten, nur Fehlercodes.
@@ -97,7 +99,7 @@ export type MailSettings =
   | { kind: "smtp"; source: "platform"; url: string; from: string; replyTo: string | null }
   | { kind: "unconfigured"; reason: string };
 
-export type MailEnv = { SMTP_URL?: string; SMTP_FROM?: string; INTEGRATIONS_MODE?: string; NODE_ENV?: string };
+export type MailEnv = { SMTP_URL?: string; SMTP_FROM?: string; PATIENT_MAIL_VIA_PLATFORM?: string; INTEGRATIONS_MODE?: string; NODE_ENV?: string };
 
 const quoteName = (name: string) => `"${name.replace(/["\\\r\n<>]/g, "").trim().slice(0, 80)}"`;
 
@@ -121,6 +123,9 @@ export function parseFrom(raw: string | undefined): { name: string | null; addre
 export const RELAY_NAME_PREFIX = "PodoHero im Auftrag von ";
 export const relayDisplayName = (practiceName: string) => `${RELAY_NAME_PREFIX}${practiceName.replace(/["\\\r\n<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 80 - RELAY_NAME_PREFIX.length) || "einer Praxis"}`;
 
+/** Klare Meldung statt stillem Ausfall: Die Praxis kann es selbst beheben. */
+export const OWN_MAILBOX_REASON = "Bitte ein eigenes E-Mail-Konto der Praxis verbinden (Einstellungen → Schnittstellen → E-Mail). Bis dahin gehen keine E-Mails an Patient:innen raus.";
+
 export function resolveMailSettings(input: {
   connection: { status: string; config: Record<string, unknown>; secret: Record<string, string> } | null;
   env: MailEnv;
@@ -143,6 +148,7 @@ export function resolveMailSettings(input: {
     if (!fromAddr) return { kind: "unconfigured", reason: "Absenderadresse fehlt (Feld „Absenderadresse“ oder Benutzername als E-Mail-Adresse)." };
     return { kind: "smtp", source: "org", target: { host, port, secure: port === 465, user, password }, from: `${quoteName(practice.name)} <${fromAddr}>`, replyTo };
   }
+  if (env.SMTP_URL && !input.platform && env.PATIENT_MAIL_VIA_PLATFORM !== "1") return { kind: "unconfigured", reason: OWN_MAILBOX_REASON };
   if (env.SMTP_URL) {
     const from = parseFrom(env.SMTP_FROM);
     if (!from) return { kind: "unconfigured", reason: "SMTP_FROM fehlt oder ist ungültig (Plattform-Einstellung)." };
@@ -150,7 +156,7 @@ export function resolveMailSettings(input: {
     // Praxis kann sich über ihren (frei wählbaren) Namen nicht als beliebiger Absender der Plattform-Adresse ausgeben
     return { kind: "smtp", source: "platform", url: env.SMTP_URL, from: `${quoteName(input.platform ? (from.name ?? practice.name) : relayDisplayName(practice.name))} <${from.address}>`, replyTo };
   }
-  if (env.NODE_ENV === "production") return { kind: "unconfigured", reason: "Kein SMTP-Zugang hinterlegt und kein Plattform-Standard (SMTP_URL) gesetzt." };
+  if (env.NODE_ENV === "production") return { kind: "unconfigured", reason: input.platform ? "Kein Plattform-Standard (SMTP_URL) gesetzt." : OWN_MAILBOX_REASON };
   return { kind: "mock", reason: "dev_unconfigured" };
 }
 
