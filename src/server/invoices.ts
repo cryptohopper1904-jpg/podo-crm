@@ -29,7 +29,7 @@ import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, t
 import { openVatParts, takePayment, takePaymentAtRate, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE } from "./partial-vat";
 import { depositAllowed } from "@/lib/deposit-rules";
 import { openVoucherShares } from "./voucher-refund";
-import { missingPracticeData, PRACTICE_DATA_HREF, practiceDataMessage } from "@/lib/invoice-required";
+import { missingPracticeData, practiceDataHref, practiceDataMessage, practiceGaps } from "@/lib/invoice-required";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
 import { serviceDays, serviceRange } from "@/lib/invoice-view";
 import { nextNumber } from "@/lib/numbering";
@@ -79,7 +79,7 @@ export function assertPracticeData(auth: AuthContext, o: OrgRow, doc: { kind: st
   const missing = missingPracticeData(o, doc);
   if (missing.length) {
     const canFix = auth.can("settings.manage");
-    throw new PracticeDataError(practiceDataMessage(missing, canFix), canFix ? { href: PRACTICE_DATA_HREF, label: "Praxisdaten ergänzen" } : undefined);
+    throw new PracticeDataError(practiceDataMessage(missing, canFix), canFix ? { href: practiceDataHref(missing), label: "Praxisdaten ergänzen" } : undefined);
   }
 }
 
@@ -2027,6 +2027,7 @@ export async function invoiceFormData(auth: AuthContext, preselectPatientId?: st
       products: prods,
       billingContacts: contacts.map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
       smallBusiness: o.smallBusiness,
+      practiceGaps: practiceGaps(o),
       defaultDueDays: docSettings.dueDays,
       therapeuticDefault: docSettings.therapeuticDefault,
       today: berlinDateIso(),

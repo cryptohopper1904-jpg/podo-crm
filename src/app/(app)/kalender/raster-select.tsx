@@ -9,7 +9,7 @@ import { setCalendarSlotAction } from "./actions";
  * Auswahl „Raster“ in der Kalender-Werkzeugleiste (Tag/Woche): setzt dieselbe persönliche Einstellung wie
  * Einstellungen → Kalender und lädt die Ansicht neu. In der einfachen Ansicht (Liste ohne Zeitachse) wechselt die Auswahl
  * zusätzlich in die vollständige Ansicht (`switchToFull`), damit das Raster sichtbar wird – dort zeigt die Auswahl den
- * Platzhalter „Zeitachse …“ als aktuellen Wert, damit jede echte Auswahl (auch das schon gespeicherte Raster) wechselt;
+ * Platzhalter „wählen (öffnet Zeitachse)“ als aktuellen Wert, damit jede echte Auswahl (auch das schon gespeicherte Raster) wechselt;
  * der Wechsel in „Vollständig“ bleibt gespeichert (gewollt). Ohne Recht (Support-Modus) nur
  * Anzeige – der Server prüft das Recht ohnehin selbst (setCalendarSlotAction).
  */
@@ -43,7 +43,7 @@ export function RasterSelect({ slot, editable, back, wide = false, switchToFull 
         >
           {switchToFull ? (
             <option value="" disabled>
-              · öffnet Zeitachse …
+              wählen (öffnet Zeitachse)
             </option>
           ) : null}
           {SLOT_STEPS.map((s) => (

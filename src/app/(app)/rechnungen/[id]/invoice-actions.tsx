@@ -1,5 +1,6 @@
 "use client";
 
+import { useToggleFocus } from "@/lib/toggle-focus";
 import { keepValues } from "@/lib/forms";
 import { useActionState, useState } from "react";
 import { Ban, Copy, CreditCard, FlaskConical, Link2, Mail, Printer, Send, Smartphone } from "lucide-react";
@@ -91,6 +92,7 @@ export function PaymentPanel({
   const byVoucher = voucherRefunds.reduce((s, v) => s + v.cents, 0);
   const initialRows = () => [...voucherRefunds.map((v) => newPaymentRow(v.cents, "voucher", v.code)), ...(abs > byVoucher ? [newPaymentRow(abs - byVoucher)] : [])];
   const [rows, setRows] = useState<PaymentRow[]>(initialRows);
+  const { opener, heading } = useToggleFocus(open);
   const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof addPaymentAction>>, fd: FormData) => {
     const r = await addPaymentAction(prev, fd);
     if (r?.success) {
@@ -103,7 +105,7 @@ export function PaymentPanel({
     return (
       <div className="flex flex-col gap-2">
         <FormSuccess message={state?.success} />
-        <Button type="button" onClick={() => { setRows(initialRows()); setOpen(true); }}>
+        <Button ref={opener} type="button" onClick={() => { setRows(initialRows()); setOpen(true); }}>
           <CreditCard size={18} aria-hidden /> {refund ? "Erstattung erfassen" : "Zahlung erfassen"}
         </Button>
       </div>
@@ -112,7 +114,7 @@ export function PaymentPanel({
   return (
     <Card className="no-print w-full">
       <form onSubmit={keepValues(action)} className="flex flex-col gap-4">
-        <h2 className="font-display text-lg font-semibold">{refund ? "Erstattung erfassen" : "Zahlung erfassen"}</h2>
+        <h2 ref={heading} tabIndex={-1} className="font-display text-lg font-semibold">{refund ? "Erstattung erfassen" : "Zahlung erfassen"}</h2>
         <input type="hidden" name="invoiceId" value={invoiceId} />
         <input type="hidden" name="payments" value={paymentsToJson(rows, refund ? -1 : 1)} />
         {note ? <p className="text-sm text-muted">{note}</p> : null}
@@ -136,10 +138,11 @@ export type CancelProductLine = { id: string; description: string; quantity: str
 
 export function CancelPanel({ invoiceId, number, productLines = [], note }: { invoiceId: string; number: string; /** Produktpositionen des Belegs (Rückbuchung ins Lager) */ productLines?: CancelProductLine[]; /** Hinweis (z. B. übernommene Altrechnung) */ note?: string }) {
   const [open, setOpen] = useState(false);
+  const { opener, heading } = useToggleFocus(open);
   const [state, action, pending] = useActionState(cancelInvoiceAction, undefined);
   if (!open) {
     return (
-      <Button type="button" variant="danger" onClick={() => setOpen(true)}>
+      <Button ref={opener} type="button" variant="danger" onClick={() => setOpen(true)}>
         <Ban size={18} aria-hidden /> Stornieren
       </Button>
     );
@@ -153,7 +156,7 @@ export function CancelPanel({ invoiceId, number, productLines = [], note }: { in
         }}
         className="flex flex-col gap-4"
       >
-        <h2 className="font-display text-lg font-semibold">Rechnung stornieren</h2>
+        <h2 ref={heading} tabIndex={-1} className="font-display text-lg font-semibold">Rechnung stornieren</h2>
         <p className="text-sm text-muted">
           Es wird eine Stornorechnung mit negativen Beträgen erzeugt. Die Originalrechnung bleibt erhalten und wird als storniert markiert.
           Bereits gezahlte Beträge bleiben als Erstattung offen.

@@ -3,7 +3,7 @@ import type { VoiceUsage } from "@/lib/voice-usage";
 
 /** Fortschrittsbalken Minutenverbrauch (Server-Komponente). */
 export function VoiceUsageBar({ usage }: { usage: VoiceUsage }) {
-  const color = usage.exceeded ? "bg-danger" : usage.warn ? "bg-warn-soft-text" : "bg-primary";
+  const color = usage.exceeded ? "bg-danger" : usage.warn ? "bg-warn" : "bg-primary";
   return (
     <div className="flex flex-col gap-1">
       <div

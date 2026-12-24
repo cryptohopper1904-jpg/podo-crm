@@ -15,6 +15,7 @@ import { cx } from "@/components/ui";
 import { isSearchable, SUGGEST_MAX_CHARS } from "@/lib/patient-search";
 import { birthLabel, fetchSuggestions, SUGGEST_DEBOUNCE_MS, suggestQuery, type SuggestResult, type Suggestion } from "@/lib/patient-suggest-client";
 import { sealedSearchPath } from "@/lib/search-client";
+import { leaveAllowed } from "@/lib/unsaved";
 
 type Option = { kind: "patient"; p: Suggestion; fuzzy: boolean } | { kind: "query"; q: string } | { kind: "all" };
 
@@ -113,6 +114,7 @@ function SearchBox({
 
   /** Ergebnisliste öffnen; der Suchtext geht per POST und kommt verschlüsselt in die Adresse */
   async function openList(raw: string) {
+    if (!leaveAllowed()) return;
     reset();
     try {
       const href = await sealedSearchPath("kunden", raw);
@@ -135,6 +137,7 @@ function SearchBox({
       void openList(value);
       return;
     }
+    if (!leaveAllowed()) return;
     const id = encodeURIComponent(o.p.id);
     // pickHref: „{id}“ steht für die Kennung, sonst wird sie angehängt
     const href = !pickHref ? `/kunden/${id}` : pickHref.includes("{id}") ? pickHref.replace("{id}", id) : `${pickHref}${id}`;

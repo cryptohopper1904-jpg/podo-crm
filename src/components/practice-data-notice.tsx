@@ -4,7 +4,7 @@ import { Notice } from "@/components/ui";
 import { withOrg } from "@/db";
 import { organizations } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth/session";
-import { ASK_OWNER, missingAddress, missingTaxId, PRACTICE_DATA_HREF } from "@/lib/invoice-required";
+import { ASK_OWNER, missingAddress, missingTaxId, PRACTICE_DATA_HREF, TAX_ID_HREF } from "@/lib/invoice-required";
 
 /** Hinweis über den Beleg-Formularen, bevor jemand umsonst tippt: Ohne diese Angaben lässt sich kein Beleg ausstellen. */
 export async function PracticeDataNotice({ auth }: { auth: AuthContext }) {
@@ -26,7 +26,11 @@ export async function PracticeDataNotice({ auth }: { auth: AuthContext }) {
         </>
       )}{" "}
       {auth.can("settings.manage") ? (
-        <Link href={PRACTICE_DATA_HREF} className="font-semibold underline">Praxisdaten ergänzen</Link>
+        <>
+          {address.length ? <Link href={PRACTICE_DATA_HREF} className="font-semibold underline">Praxisdaten ergänzen</Link> : null}
+          {address.length && missingTaxId(o) ? " · " : null}
+          {missingTaxId(o) ? <Link href={TAX_ID_HREF} className="font-semibold underline">Steuernummer ergänzen</Link> : null}
+        </>
       ) : (
         ASK_OWNER
       )}

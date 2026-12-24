@@ -9,7 +9,12 @@
  * beides rechnet keine Leistung ab.
  */
 export const SMALL_INVOICE_CENTS = 25_000;
-export const PRACTICE_DATA_HREF = "/einstellungen/praxis";
+/** Sprungmarken in Einstellungen → Praxis: „Bankverbindung & Steuer“ ist dort eingeklappt und öffnet sich über die Marke */
+export const PRACTICE_DATA_HREF = "/einstellungen/praxis#anschrift";
+export const TAX_ID_HREF = "/einstellungen/praxis#bankverbindung";
+const TAX_ID = "Steuernummer oder USt-IdNr.";
+/** dorthin, wo die (erste) fehlende Angabe steht */
+export const practiceDataHref = (missing: string[]) => (missing.every((m) => m === TAX_ID) ? TAX_ID_HREF : PRACTICE_DATA_HREF);
 
 export type PracticeIdentity = { name: string | null; legalName?: string | null; street: string | null; zip: string | null; city: string | null; taxNumber: string | null; vatId: string | null };
 
@@ -21,11 +26,18 @@ export function missingAddress(o: PracticeIdentity): string[] {
 export const missingTaxId = (o: PracticeIdentity) => !has(o.taxNumber) && !has(o.vatId);
 
 /** fehlende Pflichtangaben für diesen Beleg (leer = darf ausgestellt werden) */
-export function missingPracticeData(o: PracticeIdentity, doc: { kind: string; totalCents: number; multiVoucher?: boolean }): string[] {
+export const missingPracticeData = (o: PracticeIdentity, doc: DocForData) => missingForDoc(practiceGaps(o), doc);
+
+type DocForData = { kind: string; totalCents: number; multiVoucher?: boolean };
+/** Was der Praxis fehlt, ohne die Angaben selbst – reicht dem Formular im Browser für den Sperrgrund */
+export type PracticeGaps = { address: string[]; taxId: boolean };
+export const practiceGaps = (o: PracticeIdentity): PracticeGaps => ({ address: missingAddress(o), taxId: missingTaxId(o) });
+
+export function missingForDoc(gaps: PracticeGaps, doc: DocForData): string[] {
   if (doc.kind === "copayment" || doc.kind === "credit_note") return [];
-  const out = missingAddress(o);
+  const out = [...gaps.address];
   const noSupply = doc.kind === "no_show_fee" || !!doc.multiVoucher;
-  if (!noSupply && doc.totalCents > SMALL_INVOICE_CENTS && missingTaxId(o)) out.push("Steuernummer oder USt-IdNr.");
+  if (!noSupply && doc.totalCents > SMALL_INVOICE_CENTS && gaps.taxId) out.push(TAX_ID);
   return out;
 }
 

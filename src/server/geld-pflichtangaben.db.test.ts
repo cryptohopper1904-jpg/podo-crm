@@ -32,7 +32,7 @@ describe.skipIf(!TEST_DB)("Pflichtangaben vor dem Ausstellen (DB)", () => {
     const e = await invoice(25001).catch((x) => x);
     expect(e).toBeInstanceOf(inv.PracticeDataError);
     expect(e.message).toMatch(/Steuernummer oder USt-IdNr\./);
-    expect(e.link).toEqual({ href: "/einstellungen/praxis", label: "Praxisdaten ergänzen" });
+    expect(e.link).toEqual({ href: "/einstellungen/praxis#bankverbindung", label: "Praxisdaten ergänzen" });
     // ohne Einstellungsrecht: kein Link in eine gesperrte Seite, sondern an wen man sich wendet
     const staff = { ...(auth as object), can: (p: string) => p !== "settings.manage" } as never;
     const s = await inv.createInvoice(staff, { kind: "invoice", patientId: patient, therapeuticConfirmed: true, lines: [{ description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 25001, vatRate: 0 }], payments: [] } as never).catch((x) => x);
@@ -40,7 +40,7 @@ describe.skipIf(!TEST_DB)("Pflichtangaben vor dem Ausstellen (DB)", () => {
     expect(s.link).toBeUndefined();
 
     await set("street = '', zip = null");
-    await expect(invoice(1000)).rejects.toThrow(/Straße, PLZ/);
+    await expect(invoice(1000)).rejects.toMatchObject({ message: expect.stringMatching(/Straße, PLZ/), link: { href: "/einstellungen/praxis#anschrift" } });
     await expect(inv.createDeposit(auth, { patientId: patient, description: "Anzahlung", amountCents: 1000, vatRate: 0, method: "cash" } as never)).rejects.toThrow(/Straße, PLZ/);
     await expect(vou.createVoucher(auth, { origin: "sold", amountCents: 1000, validUntil: "2099-12-31", purpose: "multi", method: "cash" } as never)).rejects.toThrow(/Straße, PLZ/);
     expect(await count()).toBe(1);

@@ -16,9 +16,17 @@ test("Gutschein verkaufen: Beleg, Tagesabschluss; ohne Praxisanschrift gesperrt 
     await expect(page.getByText("Belege sind noch gesperrt.")).toBeVisible();
     await page.getByLabel("Betrag (€) *").fill("50,00");
     await page.getByRole("button", { name: "Verkaufen und Beleg erstellen" }).click();
-    await expect(page.getByRole("alert").getByRole("link", { name: "Praxisdaten ergänzen" })).toHaveAttribute("href", "/einstellungen/praxis");
+    await expect(page.getByRole("alert").getByRole("link", { name: "Praxisdaten ergänzen" })).toHaveAttribute("href", "/einstellungen/praxis#anschrift");
+    // Rechnungsformular: Der Knopf nennt den Grund, statt erst beim Absenden zu scheitern
+    await page.goto("/rechnungen/neu");
+    await expect(page.locator("#ausstellen-grund")).toContainText("Pflichtangaben deiner Praxis (Straße)");
+    // fehlt nur die Steuernummer, öffnet der Link den eingeklappten Abschnitt
+    await own.asOrg((c) => c.query("update organizations set street = 'Teststraße 1', tax_number = null, vat_id = null where id = $1", [own.org]));
+    await page.goto("/heute");
+    await page.getByRole("link", { name: "Steuernummer ergänzen" }).click();
+    await expect(page.getByLabel("Steuernummer", { exact: true })).toBeVisible();
 
-    await own.asOrg((c) => c.query("update organizations set street = 'Teststraße 1' where id = $1", [own.org]));
+    await own.asOrg((c) => c.query("update organizations set street = 'Teststraße 1', tax_number = '12/345/67890' where id = $1", [own.org]));
     await page.goto("/gutscheine/neu");
     await expect(page.getByText("Belege sind noch gesperrt.")).toHaveCount(0);
     await page.getByLabel("Betrag (€) *").fill("50,00");
