@@ -77,6 +77,17 @@ export interface StripeEvent {
 export interface BillingPort {
   readonly isMock: boolean;
   createCheckoutSession(input: CheckoutInput): Promise<{ id: string; url: string }>;
+  /**
+   * Stripe-Kunden der Praxis anlegen (vor dem ersten Bezahlvorgang), damit laufende Abos und offene Bezahlvorgänge vor
+   * jedem weiteren gefunden werden. Mehrfache Aufrufe für dieselbe Praxis liefern denselben Kunden.
+   */
+  createCustomer(input: { organizationId: string; email: string | null }): Promise<{ id: string }>;
+  /** Offene Bezahlvorgänge des Kunden beenden (Status „open“) – so kann nur der neueste zu einem Abo führen. */
+  expireOpenCheckouts(customerId: string): Promise<void>;
+  /** Alle laufenden Abos ohne Umsatzsteuer, nur lesen. `truncated` = es gibt mehr Abos, als gelesen wurden. */
+  subscriptionsWithoutTax(): Promise<{ subscriptions: { id: string; customerId: string | null }[]; truncated: boolean }>;
+  /** Laufende Abos des Kunden ohne Umsatzsteuer ergänzen (nur auf ausdrücklichen Wunsch des Betreibers) – gilt ab der nächsten Rechnung, ohne Nachberechnung. Liefert die geänderten IDs. */
+  ensureSubscriptionTax(customerId: string): Promise<string[]>;
   createPortalSession(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Abo lesen; null, wenn es bei Stripe nicht (mehr) existiert. */
   getSubscription(subscriptionId: string): Promise<SubscriptionInfo | null>;

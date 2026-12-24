@@ -10,6 +10,7 @@ import {
   cancelInvoiceAction,
   createPaymentLinkAction,
   pushToLexofficeAction,
+  resolveAccountingAction,
   sendInvoiceEmailAction,
   sendPaymentReceiptEmailAction,
   createMissingReceiptAction,
@@ -17,6 +18,7 @@ import {
   simulatePaymentAction,
   startTerminalAction,
 } from "../actions";
+import { money } from "@/lib/format";
 import { newPaymentRow, PaymentsEditor, paymentsToJson, type PaymentRow } from "../payments-editor";
 
 /** Zahlungsbeleg für eine gebuchte Kassenzahlung nachträglich erstellen (Anlegen war gescheitert) */
@@ -73,9 +75,12 @@ export function PaymentPanel({
   openCents,
   note,
   externalRegister = false,
+  voucherRefunds = [],
 }: {
   invoiceId: string;
   openCents: number;
+  /** Erstattung: mit Gutschein bezahlte Teile – gehen nur auf denselben Gutschein zurück */
+  voucherRefunds?: { code: string; cents: number; expired: boolean }[];
   /** Hinweis über dem Formular (z. B. übernommene Altrechnung) */
   note?: string;
   /** Praxis nutzt die eigene Praxiskasse: Feld „Bon-Nr. Praxiskasse“, kein TSE-Hinweis */
@@ -84,8 +89,10 @@ export function PaymentPanel({
   const refund = openCents < 0;
   const abs = Math.abs(openCents);
   const [open, setOpen] = useState(false);
+  const byVoucher = voucherRefunds.reduce((s, v) => s + v.cents, 0);
+  const initialRows = () => [...voucherRefunds.map((v) => newPaymentRow(v.cents, "voucher", v.code)), ...(abs > byVoucher ? [newPaymentRow(abs - byVoucher)] : [])];
+  const [rows, setRows] = useState<PaymentRow[]>(initialRows);
   const { opener, heading } = useToggleFocus(open);
-  const [rows, setRows] = useState<PaymentRow[]>(() => [newPaymentRow(abs)]);
   const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof addPaymentAction>>, fd: FormData) => {
     const r = await addPaymentAction(prev, fd);
     if (r?.success) {
@@ -98,7 +105,7 @@ export function PaymentPanel({
     return (
       <div className="flex flex-col gap-2">
         <FormSuccess message={state?.success} />
-        <Button ref={opener} type="button" onClick={() => { setRows([newPaymentRow(abs)]); setOpen(true); }}>
+        <Button ref={opener} type="button" onClick={() => { setRows(initialRows()); setOpen(true); }}>
           <CreditCard size={18} aria-hidden /> {refund ? "Erstattung erfassen" : "Zahlung erfassen"}
         </Button>
       </div>
@@ -111,6 +118,12 @@ export function PaymentPanel({
         <input type="hidden" name="invoiceId" value={invoiceId} />
         <input type="hidden" name="payments" value={paymentsToJson(rows, refund ? -1 : 1)} />
         {note ? <p className="text-sm text-muted">{note}</p> : null}
+        {voucherRefunds.length ? (
+          <p className="rounded-xl bg-info-soft px-3 py-2 text-sm text-info-soft-text">
+            Mit Gutschein bezahlt: {voucherRefunds.map((v) => `${money(v.cents)} (${v.code})`).join(", ")}. Dieser Teil geht auf den Gutschein zurück, nicht bar oder per Karte.
+            {voucherRefunds.some((v) => v.expired) ? ` Achtung: ${voucherRefunds.filter((v) => v.expired).map((v) => v.code).join(", ")} ist abgelaufen und lässt sich auch danach nicht mehr einlösen.` : ""}
+          </p>
+        ) : null}
         <FormError message={state?.error} />
         <PaymentsEditor rows={rows} onChange={setRows} openCents={abs} refund={refund} externalRegister={externalRegister} />
         <div className="flex gap-3">
@@ -186,6 +199,25 @@ export function LexofficeButton({ invoiceId }: { invoiceId: string }) {
       <Button type="submit" variant="secondary" disabled={pending}>
         <Send size={18} aria-hidden /> {pending ? "Sende …" : "An lexoffice senden"}
       </Button>
+      <FormSuccess message={state?.success} />
+      <FormError message={state?.error} />
+    </form>
+  );
+}
+
+/** Ausgang der letzten Übertragung unklar: erst in lexoffice nachsehen, dann entscheiden – nie blind erneut senden */
+export function LexofficeResolve({ invoiceId, number }: { invoiceId: string; number: string }) {
+  const [state, action, pending] = useActionState(resolveAccountingAction, undefined);
+  return (
+    <form action={action} className="flex w-full flex-col gap-2 rounded-xl bg-accent-soft p-3 text-sm text-accent-soft-text">
+      <input type="hidden" name="invoiceId" value={invoiceId} />
+      <p>
+        <strong>Übertragung an lexoffice unklar.</strong> Suche dort nach {number}. Ist der Beleg vorhanden?
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" name="found" value="ja" variant="secondary" disabled={pending}>Ja, ist vorhanden</Button>
+        <Button type="submit" name="found" value="nein" variant="secondary" disabled={pending}>Nein, fehlt dort</Button>
+      </div>
       <FormSuccess message={state?.success} />
       <FormError message={state?.error} />
     </form>

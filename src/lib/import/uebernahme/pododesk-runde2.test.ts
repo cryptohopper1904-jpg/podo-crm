@@ -124,9 +124,13 @@ describe("AppSec A-B1: keine ReDoS in der Vorschau (betrifft alle Quellen)", () 
       `Geburtsdatum ${"„".repeat(32_000)}`,
       `Telefon ${"0 ".repeat(16_000)}`,
     ]) {
-      const t0 = performance.now();
-      maskPii(msg);
-      expect(performance.now() - t0).toBeLessThan(50);
+      // kleinster von fünf Läufen: Last auf dem Rechner macht einzelne Läufe langsamer, eine ReDoS ist in jedem langsam
+      const runs = Array.from({ length: 5 }, () => {
+        const t0 = performance.now();
+        maskPii(msg);
+        return performance.now() - t0;
+      });
+      expect(Math.min(...runs), msg.slice(0, 20)).toBeLessThan(50);
     }
   });
 

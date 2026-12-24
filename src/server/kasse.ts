@@ -42,6 +42,7 @@ import {
   type KasseMovement,
   type KassePayment,
   type MovementKind,
+  openBusinessDays,
   praxiskasseBonNr,
   REGISTER_METHODS,
   usesExternalRegister,
@@ -147,6 +148,8 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
       cancelsKind: cancelled.kind,
       voucherCode: vouchers.code,
       voucherPurpose: vouchers.purpose,
+      voucherOrigin: vouchers.origin,
+      cancelsInvoiceId: invoices.cancelsInvoiceId,
       ft: fiscalTransactions,
     })
     .from(payments)
@@ -165,11 +168,13 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
   const invoiceIds = [...new Set(payRows.map((r) => r.p.invoiceId))];
   // Steuersätze je Rechnung; bei angerechneten Quittungen/Anzahlungen nur der Rest (Restzahlung auf die Sammelrechnung)
   const vatByInvoice = await payableVatGroups(tx, org, invoiceIds);
+  // Gutscheinverkäufe: Verkaufsbeleg selbst und seine Stornorechnung (Erstattung = negativer Verkauf)
+  const saleOf = new Map(payRows.map((r) => [r.p.invoiceId, r.cancelsInvoiceId ?? r.p.invoiceId]));
   const sold = invoiceIds.length
     ? await tx
         .select({ invoiceId: vouchers.soldInvoiceId, code: vouchers.code, purpose: vouchers.purpose })
         .from(vouchers)
-        .where(and(eq(vouchers.organizationId, org), inArray(vouchers.soldInvoiceId, invoiceIds)))
+        .where(and(eq(vouchers.organizationId, org), inArray(vouchers.soldInvoiceId, [...new Set(saleOf.values())])))
         .orderBy(asc(vouchers.code))
     : [];
   const userIds = [...new Set([...payRows.map((r) => r.p.createdBy), ...movRows.map((m) => m.createdBy)].filter((x): x is string => !!x))];
@@ -177,7 +182,7 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
   const person = (id: string | null) => (id ? { id, name: names.find((n) => n.id === id)?.name ?? "" } : null);
   /** alle mit der Rechnung verkauften Gutscheine (nicht nur der erste); Einzweck nur, wenn alle Einzweck sind */
   const soldFor = (invoiceId: string) => {
-    const list = sold.filter((x) => x.invoiceId === invoiceId);
+    const list = sold.filter((x) => x.invoiceId === saleOf.get(invoiceId));
     if (!list.length) return null;
     return { code: list.map((x) => x.code).join(", "), purpose: list.every((x) => x.purpose === "single") ? "single" : "multi" };
   };
@@ -190,7 +195,8 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
     paidAt: r.p.paidAt,
     invoiceNumber: r.invoiceNumber,
     vatGroups: vatByInvoice.get(r.p.invoiceId) ?? [],
-    voucher: r.voucherCode ? { code: r.voucherCode, purpose: r.voucherPurpose ?? "multi" } : null,
+    vatParts: r.p.vatParts,
+    voucher: r.voucherCode ? { code: r.voucherCode, purpose: r.voucherPurpose ?? "multi", sold: r.voucherOrigin === "sold" } : null,
     soldVoucher: soldFor(r.p.invoiceId),
     deposit: r.invoiceKind === "deposit" || r.cancelsKind === "deposit",
     externalRef: r.p.externalRef,
@@ -246,16 +252,24 @@ export async function kasseOverview(auth: AuthContext) {
     const open = await loadItems(tx, org, { openUntil: now });
     const recent = await tx.select().from(cashClosings).where(eq(cashClosings.organizationId, org)).orderBy(desc(cashClosings.number)).limit(30);
     const openingCents = last ? last.countedCashCents : 0;
-    const calc = computeClosing({
-      zNumber: (last?.number ?? 0) + 1,
-      firstBonNr: (last?.lastBonNr ?? 0) + 1,
-      closedAt: now,
-      openingCents,
-      openingIsNew: !last,
-      denominations: {},
-      payments: open.payments,
-      movements: open.movements,
-    });
+    const closing = (items: typeof open, closedAt: Date) =>
+      computeClosing({
+        zNumber: (last?.number ?? 0) + 1,
+        firstBonNr: (last?.lastBonNr ?? 0) + 1,
+        closedAt,
+        openingCents,
+        openingIsNew: !last,
+        denominations: {},
+        payments: items.payments,
+        movements: items.movements,
+      });
+    const calc = closing(open, now);
+    // Vorschlag für den Abschluss: der älteste offene Tag (jeder Tag bekommt seinen eigenen Z-Bon, auch über den Jahreswechsel)
+    const openDays = openBusinessDays([...open.payments.map((p) => p.paidAt), ...open.movements.map((m) => m.occurredAt)], last?.businessDate ?? null, today);
+    const suggestedDay = openDays[0] ?? today;
+    const until = dayEnd(suggestedDay);
+    const due = { payments: open.payments.filter((p) => p.paidAt < until), movements: open.movements.filter((m) => m.occurredAt < until) };
+    const dueCalc = closing(due, now);
     const [orgRow] = await tx.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, org));
     // frühester Kassenvermerk (eigene Praxiskasse) – auch nach dem Zurückschalten abrufbar (Buchhaltung 5)
     const [firstExt] = await tx
@@ -274,6 +288,10 @@ export async function kasseOverview(auth: AuthContext) {
       openingCents,
       open,
       calc,
+      /** Tage mit offenen Vorgängen, ältester zuerst */
+      openDays,
+      /** Vorbelegung des Tagesabschlusses: ältester offener Tag mit seinem Soll (ohne Anfangsbestand) */
+      suggested: { day: suggestedDay, cents: dueCalc.cashPaymentsCents + dueCalc.movementsCents, entries: due.payments.length + due.movements.length },
       recent,
       tseMode: fiscalIsTestMode() ? ("none" as const) : ("fiskaly" as const),
     };

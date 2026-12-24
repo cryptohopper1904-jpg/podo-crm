@@ -4,6 +4,8 @@ export function issueBlockedReason(s: {
   ofDoc: string;
   /** Empfänger der gewählten Person wird noch geholt */
   loadingReceiver: boolean;
+  /** fehlende Pflichtangaben der Praxis für diesen Beleg (missingForDoc) – dieselbe Prüfung läuft beim Ausstellen im Server */
+  missingPracticeData: string[];
   alreadyBilled: boolean;
   totalCents: number;
   productError: boolean;
@@ -12,6 +14,7 @@ export function issueBlockedReason(s: {
   duplicateUnconfirmed: boolean;
 }): string | null {
   if (s.loadingReceiver) return "Der Rechnungsempfänger wird noch geladen – einen Moment bitte.";
+  if (s.missingPracticeData.length) return `Es fehlen Pflichtangaben deiner Praxis (${s.missingPracticeData.join(", ")}) – siehe Hinweis ganz oben.`;
   if (s.alreadyBilled) return "Mindestens eine Behandlung ist schon abgerechnet – bitte oben entfernen.";
   if (s.totalCents <= 0) return "Es fehlt noch eine Leistung oder ein Produkt mit Betrag.";
   if (s.productError) return "Bei den Produkten passt etwas nicht – siehe Meldung bei den Positionen.";

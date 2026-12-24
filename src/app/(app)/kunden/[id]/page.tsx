@@ -186,7 +186,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
         <Stat label="Behandlungen" value={data.records.length} sub={`${appointmentCount(data.appointments.length)} gesamt`} tone="primary" />
         {/* Beträge nur mit Rechnungs-Leserecht (getPatient liefert sonst null) */}
         {data.revenueCents !== null ? <Stat label="Umsatz (bezahlt)" value={money(data.revenueCents)} tone="info" /> : null}
-        {data.openCents !== null ? <Stat label="Offener Betrag" value={money(data.openCents)} tone={data.openCents > 0 ? "accent" : "neutral"} /> : null}
+        {data.openCents !== null ? <Stat label="Offener Betrag" value={money(data.openCents)} tone={data.openCents > 0 ? "accent" : "neutral"} sub={data.refundCents ? `zu erstatten: ${money(data.refundCents)}` : undefined} /> : null}
         <Stat label="Fotos" value={data.media.filter((m) => m.kind === "photo").length} sub="verschlüsselt gespeichert" tone="warn" />
       </div>
 

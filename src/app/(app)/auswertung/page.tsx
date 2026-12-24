@@ -90,7 +90,7 @@ export default async function FinancePage(props: PageProps<"/auswertung">) {
     <div className="max-w-7xl">
       <PageHeader
         title="Auswertung"
-        subtitle="Umsatz = eingegangene Zahlungen (Zuflussprinzip)"
+        subtitle="Umsatz = eingegangene Zahlungen (Zuflussprinzip), jeder Gutschein nur einmal"
         actions={
           <nav aria-label="Jahr wählen" className="flex items-center gap-1">
             <Link href={{ pathname: "/auswertung", query: { year: year - 1 } }} aria-label="Vorjahr" className="inline-flex size-11 items-center justify-center rounded-xl border border-border bg-surface hover:bg-surface-2">
@@ -123,6 +123,7 @@ export default async function FinancePage(props: PageProps<"/auswertung">) {
                   <span className="block">{IMPORTED_PAYMENTS_DATED_NOTE}</span>
                 </>
               ) : null}
+              {d.voucherSalesYear ? <span className="block">Dazu Gutscheine verkauft: {money(d.voucherSalesYear)} – wird erst bei der Einlösung zu Umsatz</span> : null}
             </>
           }
         />

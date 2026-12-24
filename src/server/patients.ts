@@ -15,6 +15,8 @@ import {
 } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
+import { revenuePaymentSql } from "./finance";
+import { withHashJoins } from "./hash-joins";
 import { assertPatientCapacity, PatientLimitError } from "./patient-limit";
 import { INACTIVE_AFTER_DAYS, INACTIVE_AFTER_OVERDUE_DAYS, patientStatus } from "@/lib/patient-status";
 import { DECEASED_KEY, deceasedInfo, isDeceased } from "@/lib/patient-deceased";
@@ -213,7 +215,8 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
     const open = tx
       .select({
         patientId: invoices.patientId,
-        openCents: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}), 0)`.as("open_cents"),
+        // nur Forderungen – offene Erstattungen (Stornorechnungen) mindern den offenen Betrag nicht
+        openCents: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}) filter (where ${invoices.totalCents} > 0), 0)`.as("open_cents"),
       })
       .from(invoices)
       .where(and(eq(invoices.organizationId, org), inArray(invoices.patientId, ids), sql`${invoices.status} in ('issued','partially_paid')`))
@@ -271,6 +274,19 @@ export async function getPatient(auth: AuthContext, id: string) {
         : Promise.resolve([]),
     );
     const lastDone = appts.find((a) => a.status === "done");
+    // Summen über alle Belege; Umsatz wie in der Auswertung (Zahlungen, angerechnete Quittungen/Gutscheine nur einmal)
+    const money = auth.can("invoices.read")
+      ? (
+          await withHashJoins(tx, () => tx.execute<{ open: number; refund: number; revenue: number }>(sql`
+            select
+              (select coalesce(sum(greatest(i.total_cents - i.paid_cents, 0)) filter (where i.total_cents > 0), 0) from invoices i
+                where i.organization_id = ${org} and i.patient_id = ${id} and i.status in ('issued', 'partially_paid'))::int as open,
+              (select coalesce(sum(i.paid_cents - i.total_cents) filter (where i.total_cents < 0), 0) from invoices i
+                where i.organization_id = ${org} and i.patient_id = ${id} and i.status in ('issued', 'partially_paid'))::int as refund,
+              (select coalesce(sum(p.amount_cents), 0) from payments p join invoices i on i.id = p.invoice_id and i.organization_id = p.organization_id
+                where p.organization_id = ${org} and i.patient_id = ${id} and ${revenuePaymentSql})::int as revenue`))
+        ).rows[0]
+      : null;
     return {
       patient: medicalView(auth, p),
       appointments: appts.map((a) => appointmentView(auth, a)),
@@ -282,8 +298,10 @@ export async function getPatient(auth: AuthContext, id: string) {
       status: patientStatus(lastDone ? lastDone.startsAt : null, p.visitIntervalWeeks),
       deceased: deceasedInfo(p.extra),
       /** null = kein Rechnungs-Leserecht: Beträge nicht anzeigen (Rechnungen werden dann auch nicht geladen) */
-      openCents: auth.can("invoices.read") ? invs.filter((i) => i.status === "issued" || i.status === "partially_paid").reduce((s, i) => s + i.totalCents - i.paidCents, 0) : null,
-      revenueCents: auth.can("invoices.read") ? invs.filter((i) => i.status !== "cancelled" && i.status !== "draft").reduce((s, i) => s + i.paidCents, 0) : null,
+      openCents: money ? money.open : null,
+      /** offene Erstattungen aus Stornorechnungen (getrennt vom offenen Betrag) */
+      refundCents: money ? money.refund : null,
+      revenueCents: money ? money.revenue : null,
     };
   });
   if (result) await audit({ organizationId: org, userId: auth.user.id, action: "patient.read", entity: "patient", entityId: id });
@@ -341,8 +359,8 @@ export function parseBirthDate(raw: FormDataEntryValue | null) {
   return s;
 }
 
-/** Kennung einer Anlage-Anfrage (Formular-Token gegen Doppel-Absenden): 16–64 Zeichen aus Buchstaben, Ziffern, „-“ */
-export const CREATE_REQUEST_ID = /^[A-Za-z0-9-]{16,64}$/;
+/** Kennung einer Anlage-Anfrage (Formular-Token gegen Doppel-Absenden) */
+export { REQUEST_ID as CREATE_REQUEST_ID } from "@/lib/request-id";
 /** Bereits mit dieser Anfrage-Kennung (von derselben Person) angelegte Patient:in (Audit „patient.create“ der letzten Minuten), sonst null */
 async function createdByRequest(tx: Tx, org: string, userId: string, requestId: string) {
   const [row] = await tx

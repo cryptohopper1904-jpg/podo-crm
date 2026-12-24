@@ -160,10 +160,10 @@ export async function loadPortalView(link: PortalLink & { id: string }) {
       : [];
     // Gutscheine der Person = über eine ihrer Rechnungen verkauft
     const vs = await tx
-      .select({ id: vouchers.id, code: vouchers.code, amountCents: vouchers.amountCents, validUntil: vouchers.validUntil })
+      .select({ id: vouchers.id, code: vouchers.code, amountCents: vouchers.amountCents, validUntil: vouchers.validUntil, openingRedeemedCents: vouchers.openingRedeemedCents })
       .from(vouchers)
       .innerJoin(invoices, eq(invoices.id, vouchers.soldInvoiceId))
-      .where(and(eq(vouchers.organizationId, org), eq(invoices.patientId, link.patientId)));
+      .where(and(eq(vouchers.organizationId, org), isNull(vouchers.cancelledAt), eq(invoices.patientId, link.patientId)));
     const used = vs.length
       ? await tx
           .select({ voucherId: payments.voucherId, amountCents: payments.amountCents })
@@ -180,7 +180,7 @@ export async function loadPortalView(link: PortalLink & { id: string }) {
         paymentLinkUrl: i.paymentLinkUrl && /^https:\/\//i.test(i.paymentLinkUrl) ? i.paymentLinkUrl : null,
       })),
       vouchers: vs
-        .map((v) => ({ code: v.code, validUntil: v.validUntil, balanceCents: voucherBalance(v.amountCents, used.filter((u) => u.voucherId === v.id)) }))
+        .map((v) => ({ code: v.code, validUntil: v.validUntil, balanceCents: voucherBalance(v.amountCents, used.filter((u) => u.voucherId === v.id), v.openingRedeemedCents) }))
         .filter((v) => v.balanceCents > 0),
     };
   });

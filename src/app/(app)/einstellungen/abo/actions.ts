@@ -8,6 +8,7 @@ import { audit } from "@/lib/audit";
 import { requestMeta, requireAuth, revokeUserSessions, type AuthContext } from "@/lib/auth/session";
 import { isPaidPlan, PLANS } from "@/lib/plans";
 import { applyMockSubscription, loadOrgBilling, switchToFreePlan, usedSeats } from "@/server/billing";
+import { openPortal, startCheckout } from "@/server/checkout";
 import { dateDe } from "@/lib/format";
 import { PROMO_INVALID, trialDaysLabel } from "@/lib/promo-codes";
 import { clientKey } from "@/lib/rate-limit";
@@ -47,28 +48,19 @@ export async function startCheckoutAction(_: AboState, form: FormData): Promise<
     revalidatePath("/", "layout");
     return { ok: `Testmodus: Tarif „${info.label}“ mit ${seats} Plätzen ist sofort aktiv (keine echte Zahlung).` };
   }
-  if (org.stripeCustomerId && ["active", "past_due", "trialing"].includes(org.subscriptionStatus) && org.plan !== "trial" && org.plan !== "free") {
-    return { error: "Es besteht bereits ein Abo. Tarif und Plätze änderst du über „Rechnungen & Zahlungsart“." };
-  }
   const base = publicBase();
   if (!base) return { error: "PUBLIC_URL ist nicht konfiguriert." };
-  let url: string;
-  try {
-    ({ url } = await port.createCheckoutSession({
-      organizationId: auth.organization.id,
-      plan,
-      seats,
-      customerId: org.stripeCustomerId,
-      email: auth.user.email,
-      successUrl: `${base}/einstellungen/abo?checkout=ok`,
-      cancelUrl: `${base}/einstellungen/abo?checkout=abgebrochen`,
-    }));
-  } catch (e) {
-    console.error("[billing] Checkout fehlgeschlagen", e instanceof Error ? e.message : e);
-    return { error: "Der Bezahlvorgang konnte nicht gestartet werden. Bitte später erneut versuchen." };
-  }
+  const r = await startCheckout(port, {
+    organizationId: auth.organization.id,
+    plan,
+    seats,
+    email: auth.user.email,
+    successUrl: `${base}/einstellungen/abo?checkout=ok`,
+    cancelUrl: `${base}/einstellungen/abo?checkout=abgebrochen`,
+  });
+  if ("error" in r) return { error: r.error };
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "billing.checkout_started", meta: { plan, seats } });
-  redirect(url);
+  redirect(r.url);
 }
 
 export async function openPortalAction(): Promise<void> {
@@ -78,7 +70,7 @@ export async function openPortalAction(): Promise<void> {
   const port = getBillingPort();
   if (!org?.stripeCustomerId || port.isMock) redirect("/einstellungen/abo?portal=nicht-verfuegbar");
   const base = publicBase();
-  const { url } = await port.createPortalSession({ customerId: org.stripeCustomerId, returnUrl: `${base}/einstellungen/abo` });
+  const { url } = await openPortal(port, { customerId: org.stripeCustomerId, returnUrl: `${base}/einstellungen/abo` });
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "billing.portal_opened" });
   redirect(url);
 }

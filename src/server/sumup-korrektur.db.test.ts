@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
-import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
+import { fixtures, TEST_DB, onDay } from "./__tests__/db-fixtures";
 
 const ownerUrlFrom = (url: string) => url.replace(/\/\/[^:@/]+(:[^@/]*)?@/, "//podo_owner:podo_owner@");
 const MIGRATION = readFileSync(path.join(__dirname, "../../drizzle/0048_sumup_zahlungen_korrektur.sql"), "utf8");
@@ -23,7 +23,7 @@ const MIGRATION = readFileSync(path.join(__dirname, "../../drizzle/0048_sumup_za
     ({ organization: { id: org, name: "Testpraxis Fuß", smallBusiness: false }, user: { id: user, name: "Test" }, can: () => true }) as never;
   const line = { serviceId: null, description: "Podologische Komplexbehandlung", quantity: 1, factor: 1, unitPriceCents: 6500, vatRate: 0 };
   const base = (patientId: string, patch: Record<string, unknown> = {}) =>
-    ({ kind: "invoice", patientId, billingContactId: null, issuedAt: "2026-11-13", dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], lines: [line], ...patch }) as never;
+    ({ kind: "invoice", patientId, billingContactId: null, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], lines: [line], ...patch }) as never;
   const row = (org: string, id: string) =>
     f.asOrg(org, async (c) => (await c.query("select paid_cents, status from invoices where id = $1", [id])).rows[0] as { paid_cents: number; status: string });
   const corrections = (org: string, id: string) =>
@@ -161,7 +161,7 @@ const MIGRATION = readFileSync(path.join(__dirname, "../../drizzle/0048_sumup_za
     const org = await f.org();
     const auth = authFor(org, await f.user(org));
     const patient = await f.patient(org);
-    const inv = await invoices.createInvoice(auth, base(patient));
+    const inv = await onDay("2026-11-13", () => invoices.createInvoice(auth, base(patient)));
     await webhooks.recordProviderPayment(org, { invoiceId: inv.id, externalRef: `sumup:teil-${inv.id}`, amountCents: 2500, method: "payment_link" });
     const bundle = (await withOrg(org, (tx) => invoices.loadInvoiceBundle(tx, org, inv.id)))!;
     const body = delivery.invoiceEmailText(bundle).body;

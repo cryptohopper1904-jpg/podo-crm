@@ -7,7 +7,8 @@
  */
 import { createHash } from "node:crypto";
 import { allocateByVat } from "@/integrations/tse/types";
-import { vatPortion } from "@/lib/invoice-math";
+import { berlinDateIso } from "@/lib/format";
+import { addDaysIso, vatPortion } from "@/lib/invoice-math";
 import { canonical } from "@/lib/records";
 import { countedTotal, isRegisterMethod, type KasseMethod, MOVEMENT_LABEL, type MovementKind, PRAXISKASSE_BON_RE } from "./labels";
 
@@ -27,8 +28,10 @@ export type KassePayment = {
   invoiceNumber: string | null;
   /** Beträge der Rechnung je Steuersatz (für die anteilige Aufteilung) */
   vatGroups: { rate: number; grossCents: number }[];
-  /** Zahlung mit Gutschein (Einlösung) */
-  voucher: { code: string; purpose: string } | null;
+  /** beim Buchen festgeschriebene Aufteilung (payments.vat_parts); fehlt bei Bestand → anteilig aus vatGroups */
+  vatParts?: { rate: number; grossCents: number; vatCents: number }[] | null;
+  /** Zahlung mit Gutschein (Einlösung); `sold` = Verkauf in PodoHero gebucht (Einzweck: USt schon beim Verkauf) */
+  voucher: { code: string; purpose: string; sold?: boolean } | null;
   /** die Rechnung ist ein Gutscheinverkauf */
   soldVoucher: { code: string; purpose: string } | null;
   /** Zahlung auf eine Anzahlungs-Quittung (bzw. deren Storno): DSFinV-K „AnzahlungEinstellung“ statt „Umsatz“ */
@@ -134,9 +137,9 @@ export type Bon = {
   note: string | null;
 };
 
-const line = (pos: number, text: string, gvTyp: GvTyp, key: number, grossCents: number, voucherCode: string | null = null): BonLine => {
+const line = (pos: number, text: string, gvTyp: GvTyp, key: number, grossCents: number, voucherCode: string | null = null, fixedVatCents?: number): BonLine => {
   const rate = UST_KEY_RATE[key] ?? 0;
-  const vatCents = rate ? vatPortion(grossCents, rate) : 0;
+  const vatCents = rate ? (fixedVatCents ?? vatPortion(grossCents, rate)) : 0;
   return { pos, text, gvTyp, ustKey: key, rate, grossCents, netCents: grossCents - vatCents, vatCents, voucherCode };
 };
 
@@ -155,14 +158,16 @@ export function parseTseRef(ref: string | null): BonTse | null {
 
 function paymentLines(p: KassePayment): BonLine[] {
   const ref = p.invoiceNumber ? ` ${p.invoiceNumber}` : "";
-  const parts = allocateByVat(p.amountCents, p.vatGroups).filter((a) => a.grossCents !== 0);
-  const split = parts.length ? parts : [{ vatRate: 0 as const, grossCents: p.amountCents }];
+  const parts: { vatRate: number; grossCents: number; vatCents?: number }[] = p.vatParts?.length
+    ? p.vatParts.map((a) => ({ vatRate: a.rate, grossCents: a.grossCents, vatCents: a.vatCents }))
+    : allocateByVat(p.amountCents, p.vatGroups).filter((a) => a.grossCents !== 0);
+  const split = parts.length ? parts : [{ vatRate: 0, grossCents: p.amountCents }];
   const out: BonLine[] = [];
   if (p.soldVoucher) {
     // Gutscheinverkauf: Mehrzweck = nicht steuerbar (USt erst bei Einlösung), Einzweck = USt beim Verkauf
     // TODO DSFinV-K prüfen: Einzweckgutschein-Verkauf mit dem Steuersatz der Rechnung
     if (p.soldVoucher.purpose === "single") {
-      for (const a of split) out.push(line(out.length + 1, `Einzweckgutschein ${p.soldVoucher.code}`, "EinzweckgutscheinKauf", ustKey(a.vatRate), a.grossCents, p.soldVoucher.code));
+      for (const a of split) out.push(line(out.length + 1, `Einzweckgutschein ${p.soldVoucher.code}`, "EinzweckgutscheinKauf", ustKey(a.vatRate), a.grossCents, p.soldVoucher.code, a.vatCents));
     } else {
       out.push(line(1, `Mehrzweckgutschein ${p.soldVoucher.code}`, "MehrzweckgutscheinKauf", 5, p.amountCents, p.soldVoucher.code));
     }
@@ -172,15 +177,20 @@ function paymentLines(p: KassePayment): BonLine[] {
     // Anzahlung: Umsatzsteuer entsteht mit Zahlungseingang (§ 13 Abs. 1 Nr. 1 a S. 4 UStG); die spätere Sammelrechnung
     // rechnet sie an und ist kein weiterer Kassenvorgang.
     // TODO DSFinV-K prüfen: „AnzahlungAufloesung“, falls die Schlussrechnung an der Kasse bezahlt wird
-    for (const a of split) out.push(line(out.length + 1, `Anzahlung${ref} (${a.vatRate} % USt)`, "AnzahlungEinstellung", ustKey(a.vatRate), a.grossCents));
+    for (const a of split) out.push(line(out.length + 1, `Anzahlung${ref} (${a.vatRate} % USt)`, "AnzahlungEinstellung", ustKey(a.vatRate), a.grossCents, null, a.vatCents));
     return out;
   }
-  for (const a of split) out.push(line(out.length + 1, `Zahlung zu Rechnung${ref} (${a.vatRate} % USt)`, "Umsatz", ustKey(a.vatRate), a.grossCents));
+  for (const a of split) out.push(line(out.length + 1, `Zahlung zu Rechnung${ref} (${a.vatRate} % USt)`, "Umsatz", ustKey(a.vatRate), a.grossCents, null, a.vatCents));
   if (p.method === "voucher" && p.voucher) {
     // Einlösung = negative Position, gleicht den Umsatz aus (kein Zahlungsmittel)
-    // TODO DSFinV-K prüfen: Einzweckgutschein-Einlösung mit gespiegeltem Steuersatz, Mehrzweck mit Schlüssel 5
-    if (p.voucher.purpose === "single") {
-      for (const a of split) out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "EinzweckgutscheinEinloesung", ustKey(a.vatRate), -a.grossCents, p.voucher.code));
+    // Einzweck mit gebuchtem Verkauf: gespiegelter Steuersatz – die USt entstand beim Verkauf und zählt hier nicht noch
+    // einmal. Mehrzweck: Schlüssel 5, die USt entsteht jetzt. Einzweck ohne gebuchten Verkauf (verschenkt/Altbestand):
+    // ebenfalls Schlüssel 5, die USt entsteht mit der Leistung (Bestand ohne festgeschriebene Aufteilung: wie bisher).
+    // TODO DSFinV-K prüfen: Zuordnung mit Steuerberatung abstimmen
+    if (p.voucher.purpose === "single" && !p.voucher.sold && p.vatParts?.length) {
+      out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "EinzweckgutscheinEinloesung", 5, -p.amountCents, p.voucher.code));
+    } else if (p.voucher.purpose === "single") {
+      for (const a of split) out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "EinzweckgutscheinEinloesung", ustKey(a.vatRate), -a.grossCents, p.voucher.code, a.vatCents === undefined ? undefined : -a.vatCents));
     } else {
       out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "MehrzweckgutscheinEinloesung", 5, -p.amountCents, p.voucher.code));
     }
@@ -329,6 +339,8 @@ export function computeClosing(input: {
   const bons = buildBons({ ...input, differenceCents });
 
   const bc = new Map<string, { gvTyp: string; ustKey: number; grossCents: number; netCents: number; vatCents: number }>();
+  // Steuersummen: Verkauf eines Einzweckgutscheins zählt, seine Einlösung nicht noch einmal
+  const redeemedSold = new Set(input.payments.filter((p) => p.voucher?.sold && p.voucher.purpose === "single").map((p) => p.id));
   const vat = new Map<number, { rate: number; grossCents: number; netCents: number; vatCents: number }>();
   for (const b of bons)
     for (const l of b.lines) {
@@ -338,7 +350,7 @@ export function computeClosing(input: {
       e.netCents += l.netCents;
       e.vatCents += l.vatCents;
       bc.set(k, e);
-      if (l.gvTyp === "Umsatz" || l.gvTyp === "AnzahlungEinstellung") {
+      if ((l.gvTyp === "Umsatz" && !redeemedSold.has(b.bonId)) || l.gvTyp === "AnzahlungEinstellung" || l.gvTyp === "EinzweckgutscheinKauf") {
         const v = vat.get(l.rate) ?? { rate: l.rate, grossCents: 0, netCents: 0, vatCents: 0 };
         v.grossCents += l.grossCents;
         v.netCents += l.netCents;
@@ -417,4 +429,17 @@ export function externalRegisterNote(externalRef: string | null | undefined): st
   if (externalRef?.toLowerCase().startsWith("sumup:")) return "Über SumUp eingegangen – in der Praxiskasse zu erfassen.";
   const nr = praxiskasseBonNr(externalRef);
   return `Zahlung in der Praxiskasse erfasst${nr ? ` (Bon-Nr. ${nr})` : ""}. Den Kassenbeleg gibt die Praxiskasse aus.`;
+}
+
+/**
+ * Buchungstage (Europe/Berlin) mit offenen Kassenvorgängen, ältester zuerst. Vorgänge nach dem Abschluss desselben Tages
+ * gehören in den nächsten Abschluss, frühestens zum Folgetag. Tage nach `today` entfallen (heute schon abgeschlossen).
+ */
+export function openBusinessDays(at: Date[], lastBusinessDate: string | null, today: string): string[] {
+  const min = lastBusinessDate ? addDaysIso(lastBusinessDate, 1) : null;
+  const days = at.map((d) => {
+    const day = berlinDateIso(new Date(d));
+    return min && day < min ? min : day;
+  });
+  return [...new Set(days)].filter((d) => d <= today).sort();
 }

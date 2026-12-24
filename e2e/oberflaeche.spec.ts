@@ -357,7 +357,24 @@ test("Einstellungen: eingeklappt mit Stand, Sprungmarke, Link und Fehler klappen
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/einstellungen/praxis");
   await expect(section("mahnwesen")).not.toHaveAttribute("open");
-  await expect(section("bankverbindung").locator("summary")).toContainText(/IBAN (hinterlegt|fehlt)/);
+  // Stand in der Kopfzeile: alles, was fehlt; sonst der IBAN-Stand
+  const summary = section("bankverbindung").locator("summary");
+  const before = await p.asOrg(async (c) => (await c.query("select tax_number, vat_id, iban from organizations where id = $1", [p.org])).rows[0]);
+  const bankData = (tax: string | null, vat: string | null, iban: string | null) => p.asOrg((c) => c.query("update organizations set tax_number = $2, vat_id = $3, iban = $4 where id = $1", [p.org, tax, vat, iban]));
+  const cases: [string | null, string | null, string[], string[]][] = [
+    [null, null, ["Steuernummer fehlt", "IBAN fehlt"], ["IBAN hinterlegt"]],
+    [null, "DE02120300000000202051", ["Steuernummer fehlt"], ["IBAN"]],
+    ["12/345/67890", null, ["IBAN fehlt"], ["Steuernummer fehlt"]],
+    ["12/345/67890", "DE02120300000000202051", ["IBAN hinterlegt"], ["fehlt"]],
+  ];
+  for (const [tax, iban, shown, hidden] of cases) {
+    await bankData(tax, null, iban);
+    await page.reload();
+    for (const t of shown) await expect(summary).toContainText(t);
+    for (const t of hidden) await expect(summary).not.toContainText(t);
+  }
+  await bankData(before.tax_number, before.vat_id, before.iban);
+  await page.reload();
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(4500);
   await page.goto("/einstellungen/praxis#mahnwesen");
   await expect(section("mahnwesen")).toHaveAttribute("open", "");

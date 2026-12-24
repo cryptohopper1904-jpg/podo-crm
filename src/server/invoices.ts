@@ -1,6 +1,7 @@
 import "server-only";
 import { servicesByUsage } from "./service-catalog";
-import { and, asc, desc, eq, ilike, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { invoiceBookingLink, MAX_DUE_DAYS, practiceWebsite, readDocumentSettings } from "@/lib/practice-documents";
 import { withOrg, type Tx } from "@/db";
@@ -8,7 +9,6 @@ import {
   appointments,
   billingContacts,
   fiscalTransactions,
-  integrationConnections,
   invoiceCredits,
   invoiceLines,
   invoices,
@@ -24,14 +24,16 @@ import {
 import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
-import { getAdapter } from "@/integrations/registry";
 import { fiscalRef } from "@/integrations/tse";
 import { isRegisterMethod, PRAXISKASSE_REF_PREFIX, PRAXISKASSE_BON_RE, usesExternalRegister } from "@/lib/kasse/model";
 import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, type SignedPayment } from "./fiscal";
-import { payableVatGroups, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE, stornoReceiptNumbers } from "./partial-vat";
+import { openVatParts, takePayment, takePaymentAtRate, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE } from "./partial-vat";
 import { depositAllowed } from "@/lib/deposit-rules";
-import { berlinDateIso, dateDe } from "@/lib/format";
-import { accountingServiceDate, monthSpanTaxHint, serviceDays, serviceRange } from "@/lib/invoice-view";
+import { withHashJoins } from "./hash-joins";
+import { openVoucherShares } from "./voucher-refund";
+import { missingPracticeData, practiceDataHref, practiceDataMessage, practiceGaps } from "@/lib/invoice-required";
+import { berlinDateIso, dateDe, money } from "@/lib/format";
+import { serviceDays, serviceRange } from "@/lib/invoice-view";
 import { nextNumber } from "@/lib/numbering";
 import {
   addDaysIso,
@@ -45,10 +47,10 @@ import {
   remainingVatGroups,
   statusFromPayments,
   validatePayments,
-  vatPortion,
+  type VatPart,
   voucherBalance,
 } from "@/lib/invoice-math";
-import { accountingRemark, CREATABLE_KINDS, DEPOSIT_METHODS, DEPOSIT_PAST_ERROR, IMPORTED_APPOINTMENT_NOT_BILLABLE, INTERNAL_NOTE_PREFIX, INVOICE_KIND_LABEL, PAYMENT_METHODS, THERAPEUTIC_LABEL } from "@/lib/invoice-labels";
+import { CREATABLE_KINDS, DEPOSIT_METHODS, DEPOSIT_PAST_ERROR, IMPORTED_APPOINTMENT_NOT_BILLABLE, INTERNAL_NOTE_PREFIX, INVOICE_KIND_LABEL, PAYMENT_METHODS, THERAPEUTIC_LABEL } from "@/lib/invoice-labels";
 import { inTreatmentSuffix, resolveProductVat, type VatRuleLine } from "@/lib/product-vat";
 import { bookSaleStock, lockProducts, ProductError, productsForInvoice, restoreSaleStock } from "./products";
 import { buildInvoiceSnapshot, copaymentNoteFor, readInvoiceSnapshot, smallBusinessNoteFor, withSnapshot } from "@/lib/invoice-snapshot";
@@ -61,9 +63,28 @@ import { isPrivateOnly } from "@/lib/features";
 import { loadDayUnits, sameDayDocuments, sameDayGroups, unitId, type DayUnit } from "./same-day-billing";
 import { insuranceTreatmentsFor, insuranceQuestion } from "./private-insurance-overlap";
 import { isoDateField } from "@/lib/form-fields";
-import { publicMessage } from "@/lib/public-error";
 
 export class InvoiceError extends Error {}
+
+/** Pflichtangaben der Praxis fehlen (§ 14 Abs. 4 UStG) – `link` führt direkt zu den Einstellungen */
+export class PracticeDataError extends InvoiceError {
+  /** Link zu den Praxisdaten – nur für Rollen, die sie auch ändern dürfen */
+  constructor(
+    message: string,
+    readonly link?: { href: string; label: string },
+  ) {
+    super(message);
+  }
+}
+
+/** vor dem Ausstellen: Ein Beleg ohne Pflichtangaben ließe sich danach nicht mehr korrigieren, nur stornieren */
+export function assertPracticeData(auth: AuthContext, o: OrgRow, doc: { kind: string; totalCents: number; multiVoucher?: boolean }) {
+  const missing = missingPracticeData(o, doc);
+  if (missing.length) {
+    const canFix = auth.can("settings.manage");
+    throw new PracticeDataError(practiceDataMessage(missing, canFix), canFix ? { href: practiceDataHref(missing), label: "Praxisdaten ergänzen" } : undefined);
+  }
+}
 
 /** Fehler der Bestandsbuchung (Grenzen) als Rechnungsfehler melden */
 async function asInvoiceError<T>(fn: () => Promise<T>): Promise<T> {
@@ -151,9 +172,9 @@ export const invoiceInput = z.object({
   kind: z.enum(CREATABLE_KINDS),
   patientId: optUuid,
   billingContactId: optUuid,
-  issuedAt: isoDate,
   /**
-   * Leistungsdatum (§ 14 Abs. 4 Nr. 6 UStG) für Positionen ohne Termin-/Doku-Bezug; leer → Rechnungsdatum.
+   * Leistungsdatum (§ 14 Abs. 4 Nr. 6 UStG) für Positionen ohne Termin-/Doku-Bezug; leer → Rechnungsdatum. Darf in der
+   * Vergangenheit liegen; das Rechnungsdatum selbst ist kein Eingabefeld (immer heute, siehe createInvoice).
    * Bei verknüpften Terminen/Behandlungen ignoriert – deren Datum gilt.
    */
   serviceDate: z.preprocess((v) => (v === "" || v === null ? undefined : v), isoDate.optional()),
@@ -263,9 +284,9 @@ export async function reportInvoiceArchivePending(org: string, r: { id: string; 
  * TSE Pflicht. Die vollständige Signatur landet in fiscal_transactions; bei Bar zusätzlich die Kurzreferenz in
  * payments.external_ref (Anzeige/Altbestand).
  */
-async function signPayment(inv: { id: string; number?: string | null }, method: string, amountCents: number, vatGroups: { rate: number; grossCents: number }[]) {
+async function signPayment(inv: { id: string; number?: string | null }, method: string, amountCents: number, vatParts: VatPart[]) {
   try {
-    return await signRegisterPayment({ reference: inv.number ?? inv.id, method, amountCents, vatGroups });
+    return await signRegisterPayment({ reference: inv.number ?? inv.id, method, amountCents, vatParts });
   } catch (e) {
     if (e instanceof FiscalSignError) throw new InvoiceError(e.message);
     throw e;
@@ -283,7 +304,6 @@ export async function applyPayments(
   inv: { id: string; totalCents: number; paidCents: number; number?: string | null },
   list: PaymentInput[],
   today: string,
-  vatGroups: { rate: number; grossCents: number }[] = [],
 ) {
   if (!list.length) return { paidCents: inv.paidCents, status: statusFromPayments(inv.totalCents, inv.paidCents), paymentIds: [] as string[] };
   const err = validatePayments(inv.totalCents - inv.paidCents, list.map((p) => p.amountCents));
@@ -296,7 +316,31 @@ export async function applyPayments(
   // Umschalten nimmt FOR UPDATE): so entsteht nie eine PodoHero-Zahlung nach der Umschalt-Prüfung.
   const [orgRow] = await tx.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, org)).for("share");
   const external = usesExternalRegister(orgRow?.settings);
-  for (const p of list) {
+  // offener Rest je Steuersatz (ohne angerechnete Teilbelege und frühere Zahlungen); jede Zahlung bekommt ihren Anteil
+  // fest zugeordnet – dieselben Werte stehen in TSE, Z-Bon und DSFinV-K
+  const open = await openVatParts(tx, org, inv.id);
+  const [head] = await tx
+    .select({ kind: invoices.kind, cancels: invoices.cancelsInvoiceId, cancelsKind: sql<string | null>`(select c.kind::text from invoices c where c.organization_id = ${org} and c.id = "invoices"."cancels_invoice_id")` })
+    .from(invoices)
+    .where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id)));
+  const voucherSale = head?.kind === "voucher_sale" || head?.cancelsKind === "voucher_sale";
+  // Erstattung: Mit Gutschein Bezahltes geht nur auf denselben Gutschein zurück, nie bar, per Karte oder Überweisung.
+  // Vorab für die ganze Eingabe prüfen – nach der ersten TSE-Signatur gibt es kein Zurück mehr.
+  const shares = head?.kind === "credit_note" && head.cancels ? await openVoucherShares(tx, org, inv.id, head.cancels) : [];
+  const locked = shares.reduce((s, v) => s + v.cents, 0);
+  if (locked) {
+    const byMoney = list.filter((p) => p.method !== "voucher").reduce((s, p) => s - p.amountCents, 0);
+    const free = Math.max(0, inv.paidCents - inv.totalCents - locked);
+    if (byMoney > free) {
+      throw new InvoiceError(
+        `${shares.map((v) => `${money(v.cents)} wurden mit Gutschein ${v.code} bezahlt`).join(", ")} und können nur auf diesen Gutschein zurück (Methode „Gutschein“). ${free ? `Bar, per Karte oder Überweisung sind höchstens ${money(free)} möglich.` : "Bar, per Karte oder Überweisung ist hier nichts zu erstatten."}`,
+      );
+    }
+  }
+  let reserved = false;
+  // Gutscheine zuerst: ein Einzweckgutschein braucht den vollen Rest seines Steuersatzes
+  const ordered = [...list].sort((a, b) => Number(b.method === "voucher") - Number(a.method === "voucher"));
+  for (const p of ordered) {
     // Kennzeichnung je Zahlung: nur Kassenvorgänge (Bar/Karte/Gutschein) wandern in die Praxiskasse; vom Client nie setzbar
     const register = external && isRegisterMethod(p.method) ? ("external" as const) : ("podohero" as const);
     const receiptParsed = paymentInput.shape.registerReceiptNo.safeParse(p.registerReceiptNo ?? null);
@@ -306,7 +350,10 @@ export async function applyPayments(
       throw new InvoiceError(external ? "Eine Bon-Nr. der Praxiskasse gibt es nur bei Bar-, Karten- und Gutscheinzahlungen." : "Bon-Nr. der Praxiskasse nur bei eingeschalteter eigener Praxiskasse.");
     }
     let voucherId: string | null = null;
+    /** in PodoHero verkaufter Einzweckgutschein: Steuersatz steht seit dem Verkauf fest */
+    let singleRate: number | null = null;
     if (p.method === "voucher") {
+      if (voucherSale) throw new InvoiceError("Ein Gutscheinverkauf kann nicht mit einem Gutschein bezahlt oder erstattet werden.");
       if (!p.voucherCode) throw new InvoiceError("Bitte den Gutscheincode angeben.");
       const [v] = await tx
         .select()
@@ -314,16 +361,25 @@ export async function applyPayments(
         .where(and(eq(vouchers.organizationId, org), eq(sql`upper(${vouchers.code})`, String(p.voucherCode).trim().toUpperCase())))
         .for("update");
       if (!v) throw new InvoiceError(`Gutschein ${p.voucherCode} nicht gefunden.`);
+      if (v.cancelledAt) throw new InvoiceError(`Der Verkauf von Gutschein ${v.code} wurde storniert – er ist nicht mehr gültig.`);
       if (p.amountCents > 0 && v.validUntil < today) throw new InvoiceError(`Gutschein ${v.code} ist abgelaufen (${dateDe(v.validUntil)}).`);
       const used = await tx
         .select({ amountCents: payments.amountCents })
         .from(payments)
         .where(and(eq(payments.organizationId, org), eq(payments.voucherId, v.id)));
-      const balance = voucherBalance(v.amountCents, used) - (voucherUse.get(v.id) ?? 0);
+      const balance = voucherBalance(v.amountCents, used, v.openingRedeemedCents) - (voucherUse.get(v.id) ?? 0);
       if (p.amountCents > balance) throw new InvoiceError(`Restguthaben von ${v.code} reicht nicht (${(balance / 100).toFixed(2).replace(".", ",")} €).`);
+      if (p.amountCents < 0) {
+        const share = shares.find((x) => x.voucherId === v.id);
+        if (!share || -p.amountCents > share.cents) {
+          throw new InvoiceError(`Auf Gutschein ${v.code} können ${share?.cents ? `höchstens ${money(share.cents)}` : "keine Beträge"} zurück – nur so viel, wie der stornierte Beleg damit bezahlt wurde.`);
+        }
+        share.cents += p.amountCents;
+      }
       if (balance - p.amountCents > v.amountCents) throw new InvoiceError("Erstattung übersteigt den Gutscheinwert.");
       voucherUse.set(v.id, (voucherUse.get(v.id) ?? 0) + p.amountCents);
       voucherId = v.id;
+      if (v.origin === "sold" && v.purpose === "single") singleRate = v.vatRate ?? 0;
     }
     let externalRef = p.externalRef ?? null;
     // TSE-Kurzreferenzen vergibt nur der Server (sonst ließe sich eine Signatur vortäuschen); „sumup:“ nur der
@@ -340,9 +396,22 @@ export async function applyPayments(
       if (externalRef) throw new InvoiceError("Bitte entweder eine Referenz oder die Bon-Nr. der Praxiskasse angeben.");
       externalRef = `${PRAXISKASSE_REF_PREFIX}${receiptNo}`;
     }
+    // Steht für einen Einzweckgutschein noch eine Erstattung aus, bleibt deren Anteil am Steuersatz für sie reserviert
+    if (p.method !== "voucher" && !reserved) {
+      for (const x of shares) if (x.cents > 0 && x.singleRate !== null) takePaymentAtRate(open, -x.cents, x.singleRate);
+      reserved = true;
+    }
+    const fixedParts = singleRate === null ? null : takePaymentAtRate(open, p.amountCents, singleRate);
+    if (singleRate !== null && !fixedParts) {
+      const left = Math.abs(open.rest.find((g) => g.rate === singleRate)?.grossCents ?? 0);
+      throw new InvoiceError(
+        `Der Einzweckgutschein ${p.voucherCode} gilt nur für Leistungen mit ${singleRate} % USt – davon sind auf diesem Beleg noch ${money(left)} offen.${inv.paidCents > 0 ? " Frühere Zahlungen haben schon einen Teil davon beglichen." : ""} Bitte höchstens diesen Betrag mit dem Gutschein bezahlen und den Rest anders.`,
+      );
+    }
+    const vatParts = fixedParts ?? takePayment(open, p.amountCents);
     let signed: SignedPayment | null = null;
     if (needsSignature(p.method) && register === "podohero") {
-      signed = await signPayment(inv, p.method, p.amountCents, vatGroups);
+      signed = await signPayment(inv, p.method, p.amountCents, vatParts);
       if (p.method === "cash") externalRef = fiscalRef(signed.signature);
     }
     const [row] = await tx
@@ -356,6 +425,7 @@ export async function applyPayments(
         voucherId,
         externalRef,
         register,
+        vatParts,
         createdBy: userId,
       })
       .returning({ id: payments.id });
@@ -736,11 +806,13 @@ async function creditPartials(tx: Tx, org: string, invoiceId: string, partials: 
  * Legt eine Rechnung an und stellt sie sofort aus (GoBD: Entwurf → Positionen → Nummer + Summen
  * in derselben Transaktion; danach sind Nummer/Beträge per DB-Trigger unveränderbar).
  */
-export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
+export async function createInvoice(auth: AuthContext, raw: InvoiceInput) {
   assertCan(auth, "invoices.write");
   const org = auth.organization.id;
   const today = berlinDateIso();
-  if (input.issuedAt > today) throw new InvoiceError("Das Rechnungsdatum darf nicht in der Zukunft liegen.");
+  // Ausstellungsdatum (§ 14 Abs. 4 Nr. 3 UStG) ist immer der heutige Tag: keine rückdatierten Belege in schon
+  // abgeschlossenen Tagen, Monaten oder Jahren und keine Lücke zwischen Belegdatum und Zahlung.
+  const input = { ...raw, issuedAt: today };
   if ((input.serviceDate && input.serviceDate > today) || (input.serviceDateTo && input.serviceDateTo > today)) {
     throw new InvoiceError("Das Leistungsdatum darf nicht in der Zukunft liegen – für eine Vorauszahlung bitte eine Anzahlung ausstellen.");
   }
@@ -964,6 +1036,7 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
     }
 
     const totals = computeTotals(lines);
+    assertPracticeData(auth, o, { kind: input.kind, totalCents: totals.totalCents });
     if (totals.totalCents <= 0) throw new InvoiceError("Der Rechnungsbetrag muss größer 0 sein.");
     if (input.kind === "receipt") {
       const sum = input.payments.reduce((s, p) => s + p.amountCents, 0);
@@ -1181,7 +1254,7 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
     const receiptCents = partials.receipts.reduce((s, d) => s + d.totalCents, 0);
 
     // 5) Zahlungen (Mischzahlung möglich)
-    const { paymentIds: _paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, { id: draft.id, number, totalCents: totals.totalCents, paidCents: creditedCents }, input.payments, today, payGroups);
+    const { paymentIds: _paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, { id: draft.id, number, totalCents: totals.totalCents, paidCents: creditedCents }, input.payments, today);
     void _paymentIds;
     const productLines = lines.filter((l) => l.productId).length;
     const productsInTreatment = lines.filter((l) => l.inTreatment).length;
@@ -1309,6 +1382,7 @@ export async function createDeposit(auth: AuthContext, input: DepositInput) {
     // Tag der verknüpften Behandlung festschreiben („Anzahlung … für die Behandlung am …“)
     const depositDays = await linkedServiceDays(tx, org, input.appointmentId ? [input.appointmentId] : [], input.treatmentRecordId ? [input.treatmentRecordId] : []);
     const totals = computeTotals([line]);
+    assertPracticeData(auth, o, { kind: "deposit", totalCents: totals.totalCents });
     const [draft] = await tx
       .insert(invoices)
       .values({ organizationId: org, patientId: input.patientId, kind: "deposit", status: "draft", serviceDate: depositDays[0] ?? null, serviceDateFixed: true, notes: input.notes ?? null, createdBy: auth.user.id })
@@ -1347,7 +1421,6 @@ export async function createDeposit(auth: AuthContext, input: DepositInput) {
       { id: draft.id, number, totalCents: totals.totalCents, paidCents: 0 },
       [{ method: input.method, amountCents: totals.totalCents, voucherCode: null, externalRef: null, registerReceiptNo: input.registerReceiptNo ?? null }],
       today,
-      totals.groups,
     );
     void _paymentIds;
     const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
@@ -1377,9 +1450,7 @@ export async function addPayments(auth: AuthContext, invoiceId: string, list: Pa
       .for("update");
     if (!inv) throw new InvoiceError("Rechnung nicht gefunden.");
     if (inv.status !== "issued" && inv.status !== "partially_paid") throw new InvoiceError("Für diese Rechnung kann keine Zahlung erfasst werden.");
-    // bei angerechneten Quittungen/Anzahlungen nur der Rest je Steuersatz (siehe payableVatGroups)
-    const groups = (await payableVatGroups(tx, org, [inv.id])).get(inv.id) ?? [];
-    const { paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, inv, list, berlinDateIso(), groups);
+    const { paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, inv, list, berlinDateIso());
     // Kassenbeleg über den Zahlungseingang (§ 146a Abs. 2 AO) je Bar-/Karten-/Gutscheinzahlung, mit TSE-Angaben:
     // Nummer und Angaben in dieser Transaktion, das PDF danach (Ablagefehler verhindern die Buchung nicht)
     // Savepoint: ein Fehler beim Anlegen des Belegs rollt die eben TSE-signierten Zahlungen nicht zurück (sonst
@@ -1473,6 +1544,14 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
     const creditedCents = credited.reduce((sum, d) => sum + d.totalCents, 0);
     const creditedReceipts = credited.filter((d) => d.kind === "receipt");
     const creditedDeposits = credited.filter((d) => d.kind === "deposit");
+    // Gutscheinverkauf: nur stornierbar, solange nichts eingelöst ist (Zeile gesperrt – Einlösungen sperren sie ebenfalls)
+    const soldVouchers =
+      orig.kind === "voucher_sale" ? await tx.select().from(vouchers).where(and(eq(vouchers.organizationId, org), eq(vouchers.soldInvoiceId, orig.id))).for("update") : [];
+    for (const v of soldVouchers) {
+      const used = await tx.select({ amountCents: payments.amountCents }).from(payments).where(and(eq(payments.organizationId, org), eq(payments.voucherId, v.id)));
+      const spent = used.reduce((s, u) => s + u.amountCents, 0);
+      if (spent !== 0) throw new InvoiceError(`Von Gutschein ${v.code} sind bereits ${money(spent)} eingelöst – der Verkauf kann nicht mehr storniert werden. Bitte zuerst die Rechnung mit der Einlösung stornieren und den Betrag auf den Gutschein erstatten.`);
+    }
     const origLines = await tx
       .select()
       .from(invoiceLines)
@@ -1497,6 +1576,7 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
         serviceDateFixed: true,
         notes: [
           `Storno zu ${orig.number} vom ${dateDe(orig.issuedAt)}.${reason ? ` Grund: ${reason}` : ""}`,
+          soldVouchers.length ? `Gutschein ${soldVouchers.map((v) => v.code).join(", ")} ist damit nicht mehr einlösbar.` : null,
           creditedDeposits.length ? `Angerechnete Anzahlungen (${creditedDeposits.map((d) => d.number).join(", ")}) bleiben gültig und werden auf die neue Rechnung angerechnet.` : null,
           creditedReceipts.length ? `Angerechnete Quittungen (${creditedReceipts.map((d) => d.number).join(", ")}) bleiben gültig und bezahlt.` : null,
           // für die Buchhaltungs-Übergabe: welche (schon einzeln gebuchten) Quittungen in der stornierten Sammelrechnung steckten
@@ -1555,6 +1635,9 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
       .update(invoices)
       .set({ status: "cancelled", paymentLinkUrl: null, checkoutRef: null })
       .where(and(eq(invoices.organizationId, org), eq(invoices.id, orig.id)));
+    if (soldVouchers.length) {
+      await tx.update(vouchers).set({ cancelledAt: new Date() }).where(and(eq(vouchers.organizationId, org), inArray(vouchers.id, soldVouchers.map((v) => v.id))));
+    }
     // verkaufte Produkte wieder ins Lager (nur was beim Verkauf abgebucht wurde)
     const restoredProducts = await asInvoiceError(() => restoreSaleStock(tx, org, auth.user.id, orig.id, draft.id, today, origLines, opts.restockLineIds));
     if (credited.length) {
@@ -1615,52 +1698,76 @@ export async function listInvoices(auth: AuthContext, opts: { filter?: InvoiceFi
         or(ilike(invoices.number, like), ilike(patients.lastName, like), ilike(patients.firstName, like), ilike(billingContacts.name, like))!,
       );
     }
-    const cash = tx
-      .select({ invoiceId: payments.invoiceId, cashCents: sql<number>`coalesce(sum(${payments.amountCents}), 0)`.as("cash_cents") })
-      .from(payments)
-      .where(eq(payments.organizationId, org))
-      .groupBy(payments.invoiceId)
-      .as("cash");
-    const rows = await tx
-      .select({
-        invoice: invoices,
-        cashCents: cash.cashCents,
-        // auf diese Sammelrechnung angerechnete normale Quittungen (schon als eigener Beleg gezählt)
-        receiptCreditCents: sql<number>`(select coalesce(sum(r.total_cents), 0)::int from invoices r where r.organization_id = ${org} and r.collective_invoice_id = ${invoices.id} and r.kind = 'receipt')`,
-        patientFirst: patients.firstName,
-        patientLast: patients.lastName,
-        billingName: billingContacts.name,
-      })
-      .from(invoices)
-      .leftJoin(patients, eq(patients.id, invoices.patientId))
-      .leftJoin(billingContacts, eq(billingContacts.id, invoices.billingContactId))
-      .leftJoin(cash, eq(cash.invoiceId, invoices.id))
-      .where(and(...where))
-      .orderBy(desc(invoices.issuedAt), desc(invoices.number))
-      .limit(opts.limit ?? 500);
-    const list = rows.map((r) => ({
-      ...r.invoice,
-      cashCents: Number(r.cashCents ?? 0),
-      receiptCreditCents: Number(r.receiptCreditCents ?? 0),
-      name: r.billingName
-        ? `${r.billingName}${r.patientLast ? ` (${[r.patientFirst, r.patientLast].filter(Boolean).join(" ")})` : ""}`
-        : [r.patientFirst, r.patientLast].filter(Boolean).join(" ") || "–",
-    }));
-    // Anzahlungen sind in der späteren Sammelrechnung enthalten – nicht doppelt als Rechnungsbetrag zählen. Angerechnete
-    // normale Quittungen sind dagegen eigene Belege (Umsatz bei Zahlung): bei der Sammelrechnung nur den Rest zählen.
-    const active = list.filter((i) => i.status !== "cancelled" && i.kind !== "credit_note" && i.kind !== "deposit");
-    return {
-      rows: list,
-      totals: {
-        count: list.length,
-        totalCents: active.reduce((s, i) => s + i.totalCents - i.receiptCreditCents, 0),
-        /** tatsächliche Zahlungseingänge (abzgl. Erstattungen) der angezeigten Belege */
-        paidCents: list.reduce((s, i) => s + i.cashCents, 0),
-        openCents: list
-          .filter((i) => i.status === "issued" || i.status === "partially_paid")
-          .reduce((s, i) => s + i.totalCents - i.paidCents, 0),
-      },
-    };
+    return withHashJoins(tx, async () => {
+      const rows = await tx
+        .select({
+          invoice: invoices,
+          patientFirst: patients.firstName,
+          patientLast: patients.lastName,
+          billingName: billingContacts.name,
+        })
+        .from(invoices)
+        .leftJoin(patients, eq(patients.id, invoices.patientId))
+        .leftJoin(billingContacts, eq(billingContacts.id, invoices.billingContactId))
+        .where(and(...where))
+        .orderBy(desc(invoices.issuedAt), desc(invoices.number))
+        .limit(opts.limit ?? 500);
+      const list = rows.map((r) => ({
+        ...r.invoice,
+        name: r.billingName
+          ? `${r.billingName}${r.patientLast ? ` (${[r.patientFirst, r.patientLast].filter(Boolean).join(" ")})` : ""}`
+          : [r.patientFirst, r.patientLast].filter(Boolean).join(" ") || "–",
+      }));
+      // Summen in der Datenbank über ALLE Treffer, nicht nur über die angezeigten Zeilen.
+      // Rechnungsbetrag: Anzahlungen sind in der späteren Sammelrechnung enthalten – nicht doppelt zählen. Angerechnete
+      // normale Quittungen sind dagegen eigene Belege (Umsatz bei Zahlung): bei der Sammelrechnung nur den Rest zählen.
+      // Gutscheinverkäufe sind keine Leistung – die steht auf der Rechnung, mit der der Gutschein eingelöst wird.
+      const billed = sql`${invoices.status} <> 'cancelled' and ${invoices.kind} not in ('credit_note', 'deposit', 'voucher_sale')`;
+      const outstanding = sql`${invoices.status} in ('issued', 'partially_paid')`;
+      // Zahlungen und angerechnete Quittungen je Beleg vorsummiert und im Ganzen verbunden (withHashJoins)
+      const paid = tx
+        .select({ invoiceId: payments.invoiceId, cents: sql<number>`sum(${payments.amountCents})`.as("money_cents") })
+        .from(payments)
+        .where(and(eq(payments.organizationId, org), ne(payments.method, "voucher")))
+        .groupBy(payments.invoiceId)
+        .as("paid");
+      const receipt = alias(invoices, "receipt");
+      const credited = tx
+        .select({ invoiceId: receipt.collectiveInvoiceId, cents: sql<number>`sum(${receipt.totalCents})`.as("credited_cents") })
+        .from(receipt)
+        .where(and(eq(receipt.organizationId, org), eq(receipt.kind, "receipt"), isNotNull(receipt.collectiveInvoiceId)))
+        .groupBy(receipt.collectiveInvoiceId)
+        .as("credited");
+      const [t] = await tx
+        .select({
+          count: sql<number>`count(*)::int`,
+          totalCents: sql<string>`coalesce(sum(${invoices.totalCents} - coalesce(${credited.cents}, 0)) filter (where ${billed}), 0)::bigint`,
+          openCents: sql<string>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}) filter (where ${outstanding} and ${invoices.totalCents} > 0), 0)::bigint`,
+          refundCents: sql<string>`coalesce(sum(${invoices.paidCents} - ${invoices.totalCents}) filter (where ${outstanding} and ${invoices.totalCents} < 0), 0)::bigint`,
+          paidCents: sql<string>`coalesce(sum(${paid.cents}), 0)::bigint`,
+        })
+        .from(invoices)
+        .leftJoin(patients, eq(patients.id, invoices.patientId))
+        .leftJoin(paid, eq(paid.invoiceId, invoices.id))
+        .leftJoin(credited, eq(credited.invoiceId, invoices.id))
+        .leftJoin(billingContacts, eq(billingContacts.id, invoices.billingContactId))
+        .where(and(...where));
+      return {
+        rows: list,
+        /** mehr Treffer als angezeigte Zeilen */
+        truncated: t.count > list.length,
+        totals: {
+          count: t.count,
+          totalCents: Number(t.totalCents),
+          /** Geldeingänge (abzgl. Erstattungen) auf alle Treffer; eingelöste Gutscheine sind kein neuer Eingang */
+          paidCents: Number(t.paidCents),
+          /** offene Forderungen */
+          openCents: Number(t.openCents),
+          /** offene Erstattungen aus Stornorechnungen – getrennt, damit sie die Forderungen nicht mindern */
+          refundCents: Number(t.refundCents),
+        },
+      };
+    });
   });
 }
 
@@ -1670,7 +1777,7 @@ export async function loadInvoiceBundle(tx: Tx, org: string, id: string) {
   if (!inv) return null;
   const lines = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.organizationId, org), eq(invoiceLines.invoiceId, id))).orderBy(asc(invoiceLines.position));
   const pays = await tx
-    .select({ payment: payments, voucherCode: vouchers.code, fiscal: fiscalTransactions })
+    .select({ payment: payments, voucherCode: vouchers.code, voucherPurpose: vouchers.purpose, voucherOrigin: vouchers.origin, voucherSale: sql<string | null>`(select s.number from invoices s where s.organization_id = ${org} and s.id = ${vouchers.soldInvoiceId})`, fiscal: fiscalTransactions })
     .from(payments)
     .leftJoin(vouchers, eq(vouchers.id, payments.voucherId))
     .leftJoin(fiscalTransactions, eq(fiscalTransactions.paymentId, payments.id))
@@ -1771,6 +1878,8 @@ export async function loadInvoiceBundle(tx: Tx, org: string, id: string) {
     payments: pays.map((p) => ({
       ...p.payment,
       voucherCode: p.voucherCode,
+      /** Einlösung eines in PodoHero verkauften Einzweckgutscheins: Nummer des Verkaufsbelegs (USt dort abgerechnet) */
+      singleVoucherSale: p.voucherOrigin === "sold" && p.voucherPurpose === "single" ? (p.voucherSale ?? "") : null,
       fiscal: p.fiscal
         ? {
             vendor: p.fiscal.vendor,
@@ -1936,6 +2045,7 @@ export async function invoiceFormData(auth: AuthContext, preselectPatientId?: st
       products: prods,
       billingContacts: contacts.map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
       smallBusiness: o.smallBusiness,
+      practiceGaps: practiceGaps(o),
       defaultDueDays: docSettings.dueDays,
       therapeuticDefault: docSettings.therapeuticDefault,
       today: berlinDateIso(),
@@ -1957,139 +2067,4 @@ export async function invoiceFormData(auth: AuthContext, preselectPatientId?: st
         }),
     };
   });
-}
-
-/**
- * Übergabe an die Buchhaltung (lexoffice, Voucher-API). Das CRM bleibt führend für Nummern;
- * lexoffice erhält nur den Beleg (Beträge je Steuersatz), keine Positionstexte/medizinischen Details.
- * Der externe Aufruf läuft außerhalb der DB-Transaktion.
- */
-export async function pushInvoiceToAccounting(auth: AuthContext, invoiceId: string): Promise<{ ok: boolean; message: string }> {
-  assertCan(auth, "invoices.write");
-  const org = auth.organization.id;
-  const prep = await withOrg(org, async (tx) => {
-    const [inv] = await tx.select().from(invoices).where(and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId)));
-    if (!inv || inv.status === "draft" || !inv.number || !inv.issuedAt) throw new InvoiceError("Rechnung nicht gefunden oder nicht ausgestellt.");
-    if (inv.kind === "deposit") throw new InvoiceError("Anzahlungen werden nicht einzeln übertragen – sie sind in der Sammelrechnung enthalten.");
-    // Buchhaltung L1: Altbestand aus dem Import ist schon in der bisherigen Buchhaltung; nichts doppelt übertragen
-    if (inv.source !== "crm") {
-      throw new InvoiceError("Übernommene Altrechnung (Import) – sie wurde in deiner bisherigen Software bzw. Buchhaltung erfasst und wird nicht an lexoffice übertragen.");
-    }
-    if (inv.externalSyncedAt) throw new InvoiceError(`Diese Rechnung wurde bereits am ${dateDe(berlinDateIso(inv.externalSyncedAt))} an lexoffice übertragen.`);
-    const lines = await tx
-      .select({ totalCents: invoiceLines.totalCents, vatRate: invoiceLines.vatRate })
-      .from(invoiceLines)
-      .where(and(eq(invoiceLines.organizationId, org), eq(invoiceLines.invoiceId, invoiceId)));
-    // Normale Quittungen sind eigene, schon einzeln zu übertragende Belege. Auf einer Sammelrechnung (bzw. deren
-    // Stornorechnung) angerechnet, wird nur der Rest übertragen – sonst stünde der Umsatz doppelt in der Buchhaltung.
-    let receiptIds: string[] = [];
-    let sign = 1;
-    if (inv.kind === "collective") {
-      receiptIds = (
-        await tx
-          .select({ id: invoices.id })
-          .from(invoices)
-          .where(and(eq(invoices.organizationId, org), eq(invoices.collectiveInvoiceId, inv.id), eq(invoices.kind, "receipt")))
-      ).map((r) => r.id);
-    } else if (inv.kind === "credit_note") {
-      const numbers = stornoReceiptNumbers(inv.notes);
-      sign = -1;
-      if (numbers.length) {
-        receiptIds = (
-          await tx
-            .select({ id: invoices.id })
-            .from(invoices)
-            .where(and(eq(invoices.organizationId, org), eq(invoices.kind, "receipt"), inArray(invoices.number, numbers)))
-        ).map((r) => r.id);
-        if (receiptIds.length !== numbers.length) throw new InvoiceError("Angerechnete Quittungen der Stornorechnung nicht gefunden – bitte manuell buchen.");
-      }
-    }
-    const receiptLines = receiptIds.length
-      ? await tx
-          .select({ totalCents: invoiceLines.totalCents, vatRate: invoiceLines.vatRate })
-          .from(invoiceLines)
-          .where(and(eq(invoiceLines.organizationId, org), inArray(invoiceLines.invoiceId, receiptIds)))
-      : [];
-    const [conn] = await tx
-      .select()
-      .from(integrationConnections)
-      .where(and(eq(integrationConnections.organizationId, org), eq(integrationConnections.provider, "lexoffice")));
-    const original = inv.cancelsInvoiceId
-      ? await tx
-          .select({ kind: invoices.kind, issuedAt: invoices.issuedAt, source: invoices.source })
-          .from(invoices)
-          .where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.cancelsInvoiceId)))
-          .then((r) => r[0] ?? null)
-      : null;
-    if (original && original.source !== "crm") {
-      throw new InvoiceError("Storno einer übernommenen Altrechnung – bitte in der Buchhaltung manuell gegen den Originalbeleg buchen.");
-    }
-    return { inv, lines, receiptLines, sign, conn: conn ?? null, original };
-  });
-  const { inv, lines, receiptLines, sign, conn, original } = prep;
-  const number = inv.number!;
-  const groups = remainingVatGroups(
-    computeTotals(lines).groups,
-    computeTotals(receiptLines).groups.map((g) => ({ rate: g.rate, grossCents: g.grossCents * sign })),
-  );
-  if (receiptLines.length && groups.some((g) => Math.sign(g.grossCents) !== sign)) {
-    throw new InvoiceError("Die angerechneten Quittungen passen nicht zu den Steuersätzen der Sammelrechnung – bitte manuell buchen.");
-  }
-  if (receiptLines.length && !groups.length) {
-    const message = "Vollständig durch Quittungen bezahlt (diese werden einzeln übertragen) – nichts zu übertragen.";
-    await withOrg(org, (tx) =>
-      tx.insert(syncLog).values({ organizationId: org, provider: "lexoffice", direction: "push", entity: "invoice", entityId: inv.id, ok: true, message: `${number}: ${message}`.slice(0, 500) }),
-    );
-    await audit({ organizationId: org, userId: auth.user.id, action: "invoice.push_accounting", entity: "invoice", entityId: invoiceId, meta: { number, ok: true, skipped: "covered_by_receipts" } });
-    return { ok: true, message };
-  }
-
-  let ok = true;
-  let message: string;
-  let externalId: string | null = null;
-  try {
-    const adapter = getAdapter("lexoffice", conn ? { provider: "lexoffice", status: conn.status, config: conn.config, secretEnc: conn.secretEnc, organizationId: org } : { status: "mock" });
-    const res = await adapter.pushVoucher({
-      invoiceId: inv.id,
-      number,
-      kind: inv.kind,
-      date: inv.issuedAt!,
-      serviceDate: accountingServiceDate(inv, original),
-      dueDate: inv.dueAt,
-      totalGrossCents: groups.reduce((s, g) => s + g.grossCents, 0),
-      totalTaxCents: groups.reduce((s, g) => s + vatPortion(g.grossCents, g.rate), 0),
-      lines: groups.map((g) => ({ grossCents: g.grossCents, vatRate: g.rate })),
-      // Storno einer Zuzahlungsquittung: „Storno Zuzahlungsquittung …“ statt „Stornorechnung …“
-      remark: accountingRemark(inv.kind, number, original?.kind, receiptLines.length > 0),
-      // TODO: Kontakt (upsertContact) und PDF-Belegbild übergeben, sobald PDF-Erzeugung vorhanden ist
-    });
-    externalId = res.externalId;
-    message = adapter.isMock ? "Schnittstelle im Testmodus – Beleg vorgemerkt" : "Beleg an lexoffice übertragen.";
-    const taxHint = monthSpanTaxHint(inv, groups);
-    if (taxHint) message += ` ${taxHint}`;
-  } catch (e) {
-    ok = false;
-    message = `Übertragung fehlgeschlagen: ${publicMessage(e, "bitte später erneut versuchen.")}`;
-  }
-
-  await withOrg(org, async (tx) => {
-    await tx.insert(syncLog).values({
-      organizationId: org,
-      provider: "lexoffice",
-      direction: "push",
-      entity: "invoice",
-      entityId: inv.id,
-      ok,
-      message: `${number}: ${message}`.slice(0, 500),
-    });
-    // externalRef/externalSyncedAt sind nicht durch den GoBD-Trigger gesperrt
-    if (ok && externalId && conn?.status === "connected") {
-      await tx
-        .update(invoices)
-        .set({ externalRef: externalId, externalSyncedAt: new Date() })
-        .where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id)));
-    }
-  });
-  await audit({ organizationId: org, userId: auth.user.id, action: "invoice.push_accounting", entity: "invoice", entityId: invoiceId, meta: { number, ok } });
-  return { ok, message };
 }

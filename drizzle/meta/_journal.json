@@ -544,6 +544,13 @@
     {
       "idx": 77,
       "version": "7",
+      "when": 1795089859152,
+      "tag": "0077_geld",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
       "when": 1795090459152,
       "tag": "0080_haertung_dezember",
       "breakpoints": true

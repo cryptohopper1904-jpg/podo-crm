@@ -31,7 +31,7 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
     description:
       "Buchhaltung: Kontakte und Belege (Voucher-API). Rechnungsnummern, Mischzahlungen und Gutscheine bleiben im CRM führend – lexoffice erhält nur Buchungsbelege.",
     privacy: "AVV mit Lexware nötig. Übertragen werden nur Name, Anschrift und Beträge – keine Diagnosen oder Befunde.",
-    docs: "https://developers.lexoffice.io/docs/",
+    docs: "https://developers.lexware.io/docs/",
     secretFields: [{ name: "apiKey", label: "API-Schlüssel" }],
     configFields: [],
   },
