@@ -118,8 +118,8 @@ test("Datenschutzhinweis am Formular und Abschnitt in der Datenschutzerklärung"
 test("ohne Sitzung erreichbar, ähnlich benannte Pfade nicht; llms.txt nur bei eingeschalteter Indexierung", async ({ request }) => {
   expect((await request.get("/kontakt", { maxRedirects: 0 })).status()).toBe(200);
   const similar = await request.get("/kontakte", { maxRedirects: 0 });
-  expect(similar.status()).toBeGreaterThanOrEqual(300);
-  expect(similar.headers().location).toMatch(/\/login$/);
+  expect(similar.status()).toBe(404); // unbekannte Adresse: 404 statt Anmeldung (src/proxy.ts), nie der Inhalt von /kontakt
+  expect(await similar.text()).not.toContain("Testzugang für PodoHero anfragen");
   // E2E läuft ohne PUBLIC_SITE_INDEX: die Datei gibt es dann nicht (und es wird nicht auf /login umgeleitet)
   const llms = await request.get("/llms.txt", { maxRedirects: 0 });
   expect(llms.status()).toBe(process.env.PUBLIC_SITE_INDEX === "true" ? 200 : 404);

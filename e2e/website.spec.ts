@@ -54,3 +54,44 @@ test("Ohne JavaScript: Testknopf im Kopfbereich und feste Leiste sind da", async
   await expect(bar(page).getByRole("link")).toHaveAttribute("href", /.+/);
   await ctx.close();
 });
+
+test("Unbekannte Adresse: 404 mit Weg zur Startseite, geschützte Seite: Anmeldung", async ({ page, request }) => {
+  const res = await page.goto("/gibt-es-nicht");
+  expect(res?.status()).toBe(404);
+  await expect(page).toHaveURL(/\/gibt-es-nicht$/);
+  await expect(page.getByRole("link", { name: "Zur Startseite" })).toBeVisible();
+  for (const p of ["/kunden", "/plattform/vertrieb", "/rechnungen/00000000-0000-4000-8000-000000000000"]) {
+    const r = await request.get(p, { maxRedirects: 0 });
+    expect(r.status(), p).toBe(307);
+    expect(r.headers().location, p).toContain("/login");
+  }
+});
+
+test("Hygiene-Checkliste: im Druck nur die Checkliste, auch bei dunkler Ansicht schwarz auf weiß", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/wissen/hygieneplan-podologie-checkliste");
+  await expect(page.getByRole("button", { name: "Checkliste drucken" })).toBeVisible();
+  await page.emulateMedia({ media: "print", colorScheme: "dark" });
+  const sheet = page.locator(".print-sheet");
+  await expect(sheet).toBeVisible();
+  await expect(page.getByRole("button", { name: "Checkliste drucken" })).toBeHidden();
+  for (const sel of ["header", "footer", "aside", "h1", "#kurz-gesagt", "#quellen", "[data-trial-bar]"]) await expect(page.locator(sel).first(), sel).toBeHidden();
+  expect(await sheet.locator("li").first().evaluate((el) => getComputedStyle(el).color)).toBe("rgb(0, 0, 0)");
+});
+
+test("„Zurück“ auf der Website lädt nicht neu; nach einem Besuch der App schon", async ({ page }) => {
+  await page.goto("/funktionen");
+  const loads = () => page.evaluate(() => Number(sessionStorage.getItem("n") ?? 0));
+  await page.addInitScript(() => sessionStorage.setItem("n", String(Number(sessionStorage.getItem("n") ?? 0) + 1)));
+  await page.reload();
+  const before = await loads();
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await page.waitForTimeout(500);
+  expect(await loads()).toBe(before);
+  await page.evaluate(() => {
+    history.pushState(null, "", "/heute");
+    history.replaceState(null, "", "/funktionen");
+  });
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })))]);
+  expect(await loads()).toBe(before + 1);
+});
