@@ -30,6 +30,15 @@ const CASES: Record<string, () => Parts> = {
     rows: many(50_000, (i) => `<row r="${i + 3}">${cell(`B${i + 3}`, "Muster")}</row>`),
     after: `<mergeCells>${many(50_000, (i) => `<mergeCell ref="C${i + 3}:D${i + 3}"/>`)}</mergeCells>`,
   }),
+  // Verbünde rechts der Tabelle: keine Zelle zu füllen, trotzdem dürfen nicht je Bereich alle Zeilen durchlaufen werden
+  "mergeCells-rechts": () => ({ rows: many(90_000, (i) => `<row r="${i + 3}"/>`), after: `<mergeCells>${`<mergeCell ref="Z1:Z99999"/>`.repeat(50_000)}</mergeCells>` }),
+  "mergeCells-anzahl": () => ({ rows: many(90_000, (i) => `<row r="${i + 3}"/>`), after: `<mergeCells>${`<mergeCell ref="Z1:Z99999"/>`.repeat(600_000)}</mergeCells>` }),
+  "mergeCells-verdreht": () => ({ rows: many(90_000, (i) => `<row r="${i + 3}"/>`), after: `<mergeCells>${`<mergeCell ref="C1:A99999"/>`.repeat(50_000)}</mergeCells>` }),
+  // eine Spalte, überlappende Bereiche: jede besuchte Zeile zählt
+  "mergeCells-einspaltig": () => ({ rows: many(90_000, (i) => `<row r="${i + 3}"/>`), after: `<mergeCells>${`<mergeCell ref="A1:A99999"/>`.repeat(50_000)}</mergeCells>` }),
+  "mergeCells-ueberlappend": () => ({ rows: many(90_000, (i) => `<row r="${i + 3}"/>`), after: `<mergeCells>${many(50_000, (i) => `<mergeCell ref="A${i + 1}:B99999"/>`)}</mergeCells>` }),
+  // nur die oberste Zeile vorhanden: Bereich je Zeile einmal
+  "mergeCells-eine-zeile": () => ({ after: `<mergeCells>${`<mergeCell ref="A2:A2"/>`.repeat(99_000)}</mergeCells>` }),
   // nur die Spalte ganz rechts: exceljs legt je Zeile 16.384 Plätze an
   "spalte-xfd": () => ({ rows: many(50_000, (i) => `<row r="${i + 3}"><c r="XFD${i + 3}"><v>1</v></c></row>`) }),
   "viele-zeilen": () => ({ rows: many(500_000, (i) => `<row r="${i + 3}"/>`) }),

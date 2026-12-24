@@ -874,8 +874,12 @@ const MAX_SLOTS = 4_000_000;
 /** Text aller Zellen zusammen; mehr geht nur, wenn dieselben langen Texte tausendfach wiederverwendet werden */
 const MAX_TEXT = 50_000_000;
 
-/** höchstens so viele Zellen bekommen ihren Wert aus einer verbundenen Zelle */
-const MAX_MERGED_CELLS = 500_000;
+/** Verbundbereiche in allen Blättern (20.000 Zeilen mit je 5 Verbünden) */
+const MAX_MERGES = 100_000;
+/** Aufwand beim Übertragen: jede besuchte Zeile und jede Zelle zählt, über alle Bereiche (auch überlappende) */
+const MAX_MERGE_STEPS = 1_000_000;
+
+const TOO_MANY_MERGES = "Zu viele verbundene Zellen. Bitte Verbünde in der Tabelle aufheben.";
 
 class WorkbookTooLargeError extends Error {}
 
@@ -893,6 +897,7 @@ function collectMerges(wb: ExcelJS.Workbook): Map<number, string[]> {
     get: () => model.get!.call(wb),
     set: (m: Model) => {
       let slots = 0;
+      let count = 0;
       for (const ws of m.worksheets ?? []) {
         for (const row of ws.rows ?? []) {
           if (row.number > MAX_ROW) throw new WorkbookTooLargeError("Zu viele Zeilen.");
@@ -900,6 +905,7 @@ function collectMerges(wb: ExcelJS.Workbook): Map<number, string[]> {
           for (const c of row.cells ?? []) last = Math.max(last, columnNumber(/^[A-Z]{1,3}/.exec(c.address ?? "")?.[0] ?? ""));
           if ((slots += last) > MAX_SLOTS) throw new WorkbookTooLargeError("Zu viele Spalten. Bitte leere Spalten rechts der Tabelle löschen.");
         }
+        if ((count += ws.mergeCells?.length ?? 0) > MAX_MERGES) throw new WorkbookTooLargeError(TOO_MANY_MERGES);
         merges.set(ws.id, ws.mergeCells ?? []);
         ws.mergeCells = undefined;
       }
@@ -916,7 +922,7 @@ const columnNumber = (letters: string) => [...letters].reduce((n, c) => n * 26 +
  * zweiten Zeile z. B. Nachname oder Patienten-ID. Nur vorhandene Zeilen und nur bis zur letzten Spalte mit Inhalt.
  */
 function fillMerged(wb: ExcelJS.Workbook, merges: Map<number, string[]>) {
-  let filled = 0;
+  let steps = 0;
   for (const name of SHEET_NAMES) {
     const ws = findSheet(wb, name);
     const ranges = ws ? (merges.get(ws.id) ?? []) : [];
@@ -936,6 +942,8 @@ function fillMerged(wb: ExcelJS.Workbook, merges: Map<number, string[]>) {
       const m = /^([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})$/.exec(ref);
       if (!m) continue;
       const [left, top, right, bottom] = [columnNumber(m[1]), Number(m[2]), Math.min(columnNumber(m[3]), lastCol), Number(m[4])];
+      // ganz rechts der belegten Spalten (oder verdreht angegeben): nichts zu übertragen
+      if (left > right) continue;
       const value = ws.findRow(top)?.findCell(left)?.value ?? null;
       // erste vorhandene Zeile ab „top“ (binäre Suche: viele Bereiche dürfen nicht jedes Mal von vorn beginnen)
       let i = 0;
@@ -945,9 +953,9 @@ function fillMerged(wb: ExcelJS.Workbook, merges: Map<number, string[]>) {
         else hi = mid;
       }
       for (; i < rows.length && rows[i].number <= bottom; i++) {
+        if ((steps += 1 + right - left) > MAX_MERGE_STEPS) throw new WorkbookTooLargeError(TOO_MANY_MERGES);
         for (let c = left; c <= right; c++) {
           if (rows[i].number === top && c === left) continue;
-          if (++filled > MAX_MERGED_CELLS) throw new WorkbookTooLargeError("Zu viele verbundene Zellen.");
           rows[i].getCell(c).value = value;
         }
       }
