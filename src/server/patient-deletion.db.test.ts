@@ -61,6 +61,7 @@ import type { AuthContext } from "@/lib/auth/session";
     );
     await f.consent(org, p, "marketing", true);
     await f.consent(org, p, "photo_documentation", true);
+    await f.consent(org, p, "recall_notices", true);
     const key = `${org}/mk-${Date.now()}`;
     files.set(key, Buffer.from("abc"));
     await addMedia(org, p, user, "marketing", key);
@@ -71,7 +72,7 @@ import type { AuthContext } from "@/lib/auth/session";
     await expect(f.asOrg(org, (c) => c.query("select podo_delete_patient($1)", [p]))).rejects.toThrow(/Aufbewahrungspflichtige/);
 
     const r = await del.erasePatientContact(ownerAuth(org, user), p);
-    expect(r).toEqual({ revoked: 1, photos: 1 });
+    expect(r).toEqual({ revoked: 2, photos: 1 }); // Werbung und Hinweise auf Folgetermine
     const row = (await f.asOrg(org, (c) => c.query("select email, phone_mobile, archived_at, contact_erased_at, last_name from patients where id = $1", [p]))).rows[0];
     expect(row).toMatchObject({ email: null, phone_mobile: null, last_name: "Akte" });
     expect(row.archived_at).not.toBeNull();

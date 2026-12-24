@@ -15,7 +15,7 @@ export async function addWaitlistAction(form: FormData) {
     weekdays: form.getAll("weekday").map(Number),
     dayparts: form.getAll("daypart").map(String).filter((d): d is Daypart => (DAYPARTS as readonly string[]).includes(d)),
     note: String(form.get("note") ?? "").slice(0, 500),
-  });
+  }, form.get("notify") === "on");
   revalidatePath("/kalender/warteliste");
   revalidatePath(`/kunden/${patientId}`);
 }

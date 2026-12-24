@@ -22,6 +22,8 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     delete process.env.INTEGRATIONS_MODE;
     process.env.SMTP_URL = "smtps://u:p@mail.example:465";
     process.env.SMTP_FROM = "noreply@example.org";
+    // Patientenmails über den Plattform-Server freigegeben (Standard: gesperrt)
+    process.env.PATIENT_MAIL_VIA_PLATFORM = "1";
     mail._setTransportFactory(() => ({ sendMail: async () => ({ messageId: `<${++sent}@x>` }), verify: async () => true }));
     mail._resetMailRateLimit();
   });
@@ -46,6 +48,25 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   const reminder = (org: string, i: number | string) =>
     mail.sendMail(org, { to: `p${i}@example.org`, subject: "Terminerinnerung", text: "Ihr Termin am 05.01.2027 um 09:30 Uhr." }, { purpose: "appointment_reminder", quota: "appointment_reminder" });
   const other = (org: string) => mail.sendMail(org, { to: "p@example.org", subject: "Hallo", text: "Text" }, { purpose: "invoice" });
+
+  it("Erinnerungslauf: Tageslimit und Kanalwahl wirken zusammen – 20 gesendet, Rest aufgeschoben ohne Fehlversuch", async () => {
+    const { org } = await trialOrg(false);
+    const reminders = await import("./reminders");
+    const start = new Date(Date.now() + 24 * 3600_000);
+    for (let i = 0; i < 22; i++) {
+      const p = await f.patient(org, { lastName: `Limit${i}`, email: `lauf${i}@example.org`, phoneMobile: "+49 170 1234567" });
+      await f.consent(org, p, "email_reminders");
+      // SMS erlaubt, aber nicht eingerichtet: kein Ausweichen
+      await f.consent(org, p, "sms_reminders");
+      const s = new Date(start.getTime() + i * 60_000);
+      await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned')", [org, p, s, new Date(s.getTime() + 30 * 60_000)]));
+    }
+    expect(await reminders.runRemindersForOrg({ id: org, name: "Testpraxis Fuß", phone: null, settings: { reminders: { r24: true } } }, new Date())).toMatchObject({ sent: 20, deferred: 2, failed: 0 });
+    expect(sent).toBe(20);
+    const rows = (await reminders.reminderLogFor(org)).map((r) => r.log);
+    expect(rows.every((r) => r.channel === "email")).toBe(true);
+    expect(rows.filter((r) => r.status === "deferred").map((r) => r.attempts)).toEqual([0, 0]);
+  }, 20_000);
 
   it("unbestätigte Inhaber-Adresse: 20 Erinnerungen je Tag, Hinweis auf das Bestätigen; danach gilt das normale Limit", async () => {
     const { org, owner } = await trialOrg(false);

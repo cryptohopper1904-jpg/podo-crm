@@ -174,7 +174,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
       // KI-Antwortvorschläge aus (Standard): kein Drittland
       expect(privacy).toContain("PodoHero übermittelt Ihre Daten nicht in Länder außerhalb der EU bzw. des EWR.");
       expect(privacy).not.toContain("KI-Dienst");
-      expect(privacy).toContain("Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO (sicherer Betrieb der Website); die Protokolldaten werden nach 7 Tagen gelöscht.");
+      expect(privacy).toContain("Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO (sicherer Betrieb der Website); die Protokolldaten von PodoHero werden nach 7 Tagen gelöscht.");
       expect(privacy).not.toContain("Datenschutzbeauftragte");
       expect(privacy).not.toContain("wird hier noch ergänzt");
       const imprint = renderToStaticMarkup(createElement(ImprintContent, { site: legal }));
@@ -266,7 +266,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
       await f.pool.query("update organizations set settings = jsonb_set(settings, '{imprint,owner}', '\"\"') where id = $1", [p.org]);
       expect((await web.loadPracticeLegal(slug))!.onlineBooking).toBe(false);
       expect(await render()).not.toContain("Online-Terminanfrage");
-      expect(await render()).toContain("Protokolldaten werden nach 7 Tagen gelöscht");
+      expect(await render()).toContain("Protokolldaten von PodoHero werden nach 7 Tagen gelöscht");
       expect((await web.loadPublicSite(slug))?.onlineBooking).toBe(false);
     });
 

@@ -360,6 +360,8 @@ test("Patientenportal: Link erzeugen, Termin buchen und verschieben", async ({ b
   await pp.getByRole("group", { name: "Uhrzeit wählen" }).getByRole("button").first().click();
   await pp.getByRole("button", { name: /Verbindlich buchen/ }).click();
   await expect(pp.getByText(/ist gebucht/)).toBeVisible();
+  // Formular weg → Bestätigung hat den Fokus (sonst <body>, nichts wird vorgelesen)
+  await expect(pp.getByRole("status").filter({ hasText: "ist gebucht" })).toBeFocused();
 
   await pp.goto("/portal");
   await pp.getByRole("link", { name: "Verschieben" }).first().click();
@@ -368,7 +370,7 @@ test("Patientenportal: Link erzeugen, Termin buchen und verschieben", async ({ b
   await days.nth(5).click();
   await pp.getByRole("group", { name: "Uhrzeit wählen" }).getByRole("button").last().click();
   await pp.getByRole("button", { name: /Verschieben auf/ }).click();
-  await expect(pp.getByText(/wurde auf .* verschoben/)).toBeVisible();
+  await expect(pp.getByRole("status").filter({ hasText: /wurde auf .* verschoben/ })).toBeFocused();
   await ctx.close();
 
   // Praxis sieht beides im Posteingang

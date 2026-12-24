@@ -32,7 +32,9 @@ import { failingCalendarFeeds } from "@/server/calendar-feeds";
 import { voiceQuotaFor } from "@/server/voice";
 import { VoiceQuotaBanner } from "@/components/voice-quota-banner";
 import { BookingImprintNotice } from "@/components/booking-imprint-notice";
-import { bookingBlockedByImprint } from "@/server/portal-booking";
+import { MailBlockedNotice } from "@/components/mail-blocked-notice";
+import { remindersWithoutMail } from "@/server/mail-status";
+import { imprintWarning } from "@/server/website";
 import { pendingAvvPrevious } from "@/server/avv-notice";
 import { AvvBanner } from "../einstellungen/avv-banner";
 import { todaySections } from "@/lib/view-level";
@@ -100,8 +102,10 @@ export default async function TodayPage(props: PageProps<"/heute">) {
   const billed = doneIds.length ? await billedAppointmentIds(auth, doneIds) : new Set<string>();
   const overlaps = feedOverlapIds(appts);
   const feedErrors = auth.can("integrations.manage") ? await failingCalendarFeeds(org) : [];
-  // Online-Buchung eingeschaltet, aber wegen fehlender Impressumsangaben gesperrt (nur wer es beheben darf)
-  const imprintMissing = auth.can("settings.manage") ? await bookingBlockedByImprint(org) : null;
+  // Impressum unvollständig: Online-Buchung gesperrt bzw. Patientenseiten betroffen (nur wer es beheben darf)
+  const imprintMissing = auth.can("settings.manage") ? await imprintWarning(org) : null;
+  // Erinnerungen eingeschaltet, aber kein E-Mail-Konto der Praxis verbunden → nichts geht raus
+  const mailBlocked = await remindersWithoutMail(auth);
   // Aktualisierte AVV noch nicht akzeptiert → Hinweis auch hier für die Inhaber:in (Code-Review S1)
   const avvPrevious = await pendingAvvPrevious(auth);
   const homeVisits = active.filter((r) => r.a.homeVisit).length;
@@ -181,7 +185,8 @@ export default async function TodayPage(props: PageProps<"/heute">) {
         </Notice>
       ) : null}
       {avvPrevious !== undefined ? <div className="mb-6 max-md:order-3"><AvvBanner previous={avvPrevious} /></div> : null}
-      {imprintMissing ? <div className="mb-6"><BookingImprintNotice missing={imprintMissing} /></div> : null}
+      {mailBlocked ? <div className="mb-6"><MailBlockedNotice canConnect={auth.can("integrations.manage")} /></div> : null}
+      {imprintMissing ? <div className="mb-6"><BookingImprintNotice {...imprintMissing} /></div> : null}
 
       {lowStock.shown.length ? (
         <Notice tone="warn" role="status" className="mb-6 max-md:order-2">

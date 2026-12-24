@@ -33,11 +33,12 @@ import { storedPracticeHours } from "@/lib/opening-hours";
 import { slotCheck, slotProblem } from "./slot-availability";
 import { adapterFor } from "./integrations";
 import { mailMessagingPort } from "./mail";
+import { availableChannels, channelMissingReason, isNotConfigured } from "./message-channels";
 
 const PROVIDER: Record<ReminderChannel, MessagingProvider> = { email: "email_imap", sms: "sms", whatsapp: "whatsapp" };
 const REMINDER_CONSENTS = ["email_reminders", "sms_reminders", "whatsapp"] as const;
 export const offerKey = (linkId: string) => `wloffer:${linkId}`;
-const wlCols = { wishes: waitlist.wishes, serviceIds: waitlist.serviceIds, weekdays: waitlist.weekdays, dayparts: waitlist.dayparts, note: waitlist.note };
+const wlCols = { wishes: waitlist.wishes, serviceIds: waitlist.serviceIds, weekdays: waitlist.weekdays, dayparts: waitlist.dayparts, note: waitlist.note, notifyWanted: waitlist.notifyWanted };
 
 /**
  * Basis-URL für Angebots-Links: absolut und HTTPS (Token im Link = Annahme im Namen der Person). http nur für
@@ -59,6 +60,8 @@ const shortName = (first: string | null, last: string) => `${first ?? ""} ${last
 export type OfferDeps = {
   now?: Date;
   getPort?: (org: string, provider: MessagingProvider) => Promise<MessagingPort>;
+  /** eingerichtete Versandwege (Standard: aus den Schnittstellen der Praxis; mit eigenem getPort: alle) */
+  available?: ReadonlySet<ReminderChannel>;
   /** Basis-URL für den Link (Standard: PUBLIC_URL) */
   baseUrl?: string;
   /**
@@ -90,13 +93,16 @@ async function offeringOrg(org: string, now: Date) {
   return !o || o.deletionRequestedAt || entitlements(o, now).readOnly ? null : o;
 }
 
+/** Warum keine Nachricht? kein Wunsch bzw. keine Einwilligung/Adresse („consent“) oder erlaubter Weg nicht eingerichtet */
+type ManualReason = "consent" | { missing: ReminderChannel };
+
 type Slot = { id: string; patientId: string | null; therapistId: string | null; startsAt: Date; endsAt: Date };
 
 /**
  * Wer bekäme ein Angebot für den frei gewordenen Termin? Nur lesend – benutzt vom Versand (offerFreedSlot, dort unter
  * Sperre) und von der Vorschau nach dem Absagen (previewFreedSlot), damit Meldung und Versand dieselbe Auswahl treffen.
  */
-async function selectForSlot(tx: Tx, org: string, a: Slot, now: Date) {
+async function selectForSlot(tx: Tx, org: string, a: Slot, now: Date, available?: ReadonlySet<ReminderChannel>) {
   const expiresAt = offerExpiry(a.startsAt, now);
   if (!expiresAt) return { skipped: "too_soon" as const };
   // Zeit bei dieser Behandler:in inzwischen belegt oder sie ist nicht da (Krankheit, Sperrzeit, Dienstplan)?
@@ -143,13 +149,18 @@ async function selectForSlot(tx: Tx, org: string, a: Slot, now: Date) {
     .from(consents)
     .where(and(eq(consents.organizationId, org), inArray(consents.patientId, ids), inArray(consents.type, [...REMINDER_CONSENTS])))
     .orderBy(desc(consents.recordedAt));
-  /** Versandweg mit Einwilligung, sonst null (→ Anruf-Vorschlag) */
-  const channelOf = (p: (typeof ps)[number]) => {
+  // ausdrücklich keine Nachricht gewünscht (null = Altbestand, nicht festgehalten → wie bisher)
+  const callOnly = new Set(entries.filter((e) => e.notifyWanted === false && picked.some((c) => c.id === e.id)).map((e) => e.patientId));
+  /** Versandweg mit Einwilligung, der auch eingerichtet ist – sonst der Grund (→ Anruf-Vorschlag) */
+  const channelOf = (p: (typeof ps)[number]): { channel: ReminderChannel; to: string } | { manual: ManualReason } => {
+    if (callOnly.has(p.id)) return { manual: "consent" };
     const extra = (p.extra ?? {}) as Record<string, unknown>;
-    return chooseChannel(
-      { id: p.id, firstName: p.firstName, email: p.email, phoneMobile: p.phoneMobile, preferredChannel: p.preferredChannel, noReminders: noRemindersFlag(extra), deceased: isDeceased(extra) },
-      grantedConsents(cons.filter((r) => r.patientId === p.id)),
-    );
+    const who = { id: p.id, firstName: p.firstName, email: p.email, phoneMobile: p.phoneMobile, preferredChannel: p.preferredChannel, noReminders: noRemindersFlag(extra), deceased: isDeceased(extra) };
+    const granted = grantedConsents(cons.filter((r) => r.patientId === p.id));
+    const usable = chooseChannel(who, granted, available);
+    if (usable) return usable;
+    const wanted = chooseChannel(who, granted);
+    return { manual: wanted ? { missing: wanted.channel } : "consent" };
   };
   return { expiresAt, picked, ps, svcList, channelOf };
 }
@@ -170,6 +181,8 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
   if (!o) return { offered: 0, manual: 0, skipped: "org" };
   const base = offerBaseUrl(deps.baseUrl ?? process.env.PUBLIC_URL);
   if (!base) return { offered: 0, manual: 0, skipped: "no_https_url" };
+
+  const available = deps.available ?? (deps.getPort ? undefined : await availableChannels(org));
 
   type Planned = { linkId: string; token: string; patientId: string; firstName: string | null; label: string; channel: ReminderChannel; to: string; expiresAt: Date };
   const prepared = await withOrg(org, async (tx) => {
@@ -192,22 +205,23 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
         .limit(1);
       if (wave) return { skipped: "already_offered" as const };
     }
-    const sel = await selectForSlot(tx, org, a, now);
+    const sel = await selectForSlot(tx, org, a, now, available);
     if ("skipped" in sel) return { skipped: sel.skipped };
     const { expiresAt, picked, ps, svcList, channelOf } = sel;
     const planned: Planned[] = [];
-    const manual: { patientId: string; name: string; wishes: string }[] = [];
+    const manual: { patientId: string; name: string; wishes: string; reason: ManualReason }[] = [];
     for (const c of picked) {
       const p = ps.find((x) => x.id === c.patientId);
       if (!p) continue;
       const ch = channelOf(p);
       const label = shortName(p.firstName, p.lastName);
-      if (!ch) {
-        manual.push({ patientId: p.id, name: `${p.firstName ?? ""} ${p.lastName}`.trim(), wishes: describeWishes(c.wishes, svcList) });
+      if ("manual" in ch) {
+        const why = ch.manual === "consent" ? "keine Einwilligung/Adresse oder keine Nachricht gewünscht" : channelMissingReason(ch.manual.missing);
+        manual.push({ reason: ch.manual, patientId: p.id, name: `${p.firstName ?? ""} ${p.lastName}`.trim(), wishes: describeWishes(c.wishes, svcList) });
         // auch ohne Versand protokollieren → beim nächsten Aufruf nicht erneut vorschlagen
         await tx
           .insert(reminderLog)
-          .values({ organizationId: org, patientId: p.id, appointmentId: a.id, kind: OFFER_KIND, channel: "none", status: "skipped", detail: "keine Einwilligung/Adresse – Vorschlag im Posteingang", dedupeKey: `wloffer-manual:${a.id}:${p.id}` })
+          .values({ organizationId: org, patientId: p.id, appointmentId: a.id, kind: OFFER_KIND, channel: "none", status: "skipped", detail: `${why} – Anruf-Vorschlag im Posteingang`, dedupeKey: `wloffer-manual:${a.id}:${p.id}` })
           .onConflictDoNothing({ target: [reminderLog.organizationId, reminderLog.dedupeKey] });
         continue;
       }
@@ -234,6 +248,8 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
   /** Testmodus (Mock-Adapter): nur protokolliert, nicht wirklich versendet */
   const testOnly: string[] = [];
   const failed: string[] = [];
+  /** Gründe der Fehlschläge (ohne Zugangsdaten) – die Praxis soll wissen, warum nichts rausging */
+  const failReasons = new Set<string>();
   const unclear: string[] = [];
   // Versandnachweis; ein Widerruf durch „Rückgängig“ steht davon unabhängig in revoked_at
   const setLog = (linkId: string, status: "unclear" | "sent" | "failed", detail: string) =>
@@ -270,6 +286,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
       // womöglich zugestellt → Link bleibt gültig; sicher nicht zugestellt → Link sofort ungültig
       const maybe = deliveryUnclear(e);
       (maybe ? unclear : failed).push(r.label);
+      if (!maybe) failReasons.add(isNotConfigured(e) ? channelMissingReason(r.channel) : describeError(e));
       if (!maybe) await db.update(patientLinks).set({ revokedAt: new Date() }).where(and(eq(patientLinks.organizationId, org), eq(patientLinks.id, r.linkId)));
       await setLog(r.linkId, maybe ? "unclear" : "failed", `${maybe ? "Ausgang unklar: " : ""}${describeError(e)}`.slice(0, 300)).catch((err: unknown) => problem("status", r.linkId, err));
       continue;
@@ -298,6 +315,8 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
     }
   }
 
+  const notSetUp = manual.filter((m) => m.reason !== "consent");
+  const noConsent = manual.length - notSetUp.length;
   if (sent.length || testOnly.length || failed.length || unclear.length || manual.length) {
     const when = `${dateDe(slot.startsAt)} um ${timeDe(slot.startsAt)} Uhr`;
     await withOrg(org, (tx) =>
@@ -314,8 +333,9 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
           sent.length ? `Angebot verschickt an: ${sent.join(", ")}.` : null,
           unclear.length ? `Versand unklar, womöglich zugestellt (der Link gilt): ${unclear.join(", ")}.` : null,
           testOnly.length ? `Testmodus, nicht versendet: ${testOnly.join(", ")}.` : null,
-          failed.length ? `Versand fehlgeschlagen: ${failed.join(", ")}.` : null,
-          manual.length ? `${manual.length} passende Person(en) ohne Einwilligung für Nachrichten – Anruf-Vorschläge stehen als eigene Nachrichten bei der jeweiligen Akte.` : null,
+          failed.length ? `Versand fehlgeschlagen: ${failed.join(", ")}. Grund: ${[...failReasons].join("; ")} Bitte ruf diese Personen an.` : null,
+          notSetUp.length ? `${notSetUp.length} passende Person(en) konnten keine Nachricht bekommen: ${[...new Set(notSetUp.map((m) => channelMissingReason((m.reason as { missing: ReminderChannel }).missing)))].join(" ")} Bitte ruf an – die Vorschläge stehen als eigene Nachrichten bei der jeweiligen Akte.` : null,
+          noConsent ? `${noConsent} passende Person(en) ohne Einwilligung für Nachrichten oder ohne Wunsch danach – Anruf-Vorschläge stehen als eigene Nachrichten bei der jeweiligen Akte.` : null,
         ]
           .filter(Boolean)
           .join("\n"),
@@ -335,7 +355,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
           channel: "none" as const,
           direction: "inbound" as const,
           subject: `Warteliste: bitte anrufen – freier Termin ${when}`,
-          body: `Der freie Termin am ${when} passt zum Wartelisten-Wunsch (${m.wishes}) von ${m.name}. Für Nachrichten liegt keine Einwilligung vor – bitte ggf. anrufen (Telefon in der Akte).`,
+          body: `Der freie Termin am ${when} passt zum Wartelisten-Wunsch (${m.wishes}) von ${m.name}. ${m.reason === "consent" ? "Eine Nachricht ist nicht gewünscht oder nicht erlaubt (keine Einwilligung)." : `Eine Nachricht konnte nicht raus: ${channelMissingReason(m.reason.missing)}`} Bitte ggf. anrufen (Telefon in der Akte).`,
           status: "suggested" as const,
           aiSuggestion: "Vorschlag: Person anrufen und den freien Termin anbieten.",
           threadKey: `waitlist:${slot.id}:${m.patientId}`,
@@ -358,13 +378,14 @@ export async function previewFreedSlot(auth: AuthContext, appointmentId: string,
   if (!z.uuid().safeParse(appointmentId).success) return null;
   // dieselben Bedingungen wie offerFreedSlot – was nicht verschickt wird, wird auch nicht angekündigt
   if (!offerBaseUrl(baseUrl) || !(await offeringOrg(org, now))) return null;
+  const available = await availableChannels(org);
   return withOrg(org, async (tx) => {
     const [a] = await tx
       .select({ id: appointments.id, patientId: appointments.patientId, therapistId: appointments.therapistId, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status })
       .from(appointments)
       .where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId)));
     if (!a || a.status !== "cancelled") return null;
-    const sel = await selectForSlot(tx, org, a, now);
+    const sel = await selectForSlot(tx, org, a, now, available);
     if ("skipped" in sel) {
       if (sel.skipped === "no_match") return { offers: 0, calls: 0 };
       if (!("blocked" in sel) || !sel.blocked) return null;
@@ -380,7 +401,7 @@ export async function previewFreedSlot(auth: AuthContext, appointmentId: string,
       const hoursMissing = sel.blocked === "hours" && !storedPracticeHours(o?.settings) && auth.can("settings.manage");
       return { offers: 0, calls: 0, blocked: sel.blocked, ...(hoursMissing ? { hoursMissing } : {}) };
     }
-    const offers = sel.ps.filter((p) => sel.channelOf(p)).length;
+    const offers = sel.ps.filter((p) => !("manual" in sel.channelOf(p))).length;
     return { offers, calls: sel.ps.length - offers };
   });
 }
@@ -398,8 +419,8 @@ export async function offerFreedSlotSafe(org: string, appointmentId: string) {
 // ───────────── Angebot annehmen (öffentlich, Einmal-Link) ─────────────
 
 export type OfferView =
-  | { state: "valid"; startsAt: Date; endsAt: Date; practice: { name: string; phone: string | null }; firstName: string | null }
-  | { state: "taken" | "expired" | "accepted"; practice: { name: string; phone: string | null }; startsAt?: Date }
+  | { state: "valid"; organizationId: string; startsAt: Date; endsAt: Date; practice: { name: string; phone: string | null }; firstName: string | null }
+  | { state: "taken" | "expired" | "accepted"; /** persönlicher Link noch nicht abgelaufen (für Impressum/Datenschutz) */ linkValid: boolean; organizationId: string; practice: { name: string; phone: string | null }; startsAt?: Date }
   | { state: "invalid" };
 
 async function findOffer(token: string, now: Date) {
@@ -436,14 +457,16 @@ export async function loadOffer(token: string, now = new Date()): Promise<OfferV
   const f = await findOffer(token, now);
   if (!f) return { state: "invalid" };
   const { link, practice, slot } = f;
-  if (f.blocked) return { state: "expired", practice };
-  if (link.usedAt) return { state: "accepted", practice, startsAt: slot.startsAt };
-  if (link.revokedAt) return { state: "taken", practice };
-  if (link.expiresAt <= now || slot.startsAt <= now) return { state: "expired", practice };
+  const { organizationId } = link;
+  const linkValid = link.expiresAt > now;
+  if (f.blocked) return { state: "expired", linkValid, organizationId, practice };
+  if (link.usedAt) return { state: "accepted", linkValid, organizationId, practice, startsAt: slot.startsAt };
+  if (link.revokedAt) return { state: "taken", linkValid, organizationId, practice };
+  if (link.expiresAt <= now || slot.startsAt <= now) return { state: "expired", linkValid, organizationId, practice };
   const taken = await withOrg(link.organizationId, (tx) => slotProblem(tx, link.organizationId, { therapistId: slot.therapistId, start: slot.startsAt, end: slot.endsAt, excludeId: slot.id }));
-  if (taken) return { state: "taken", practice };
+  if (taken) return { state: "taken", linkValid, organizationId, practice };
   const [p] = await withOrg(link.organizationId, (tx) => tx.select({ firstName: patients.firstName }).from(patients).where(and(eq(patients.organizationId, link.organizationId), eq(patients.id, link.patientId))));
-  return { state: "valid", startsAt: slot.startsAt, endsAt: slot.endsAt, practice, firstName: p?.firstName ?? null };
+  return { state: "valid", organizationId, startsAt: slot.startsAt, endsAt: slot.endsAt, practice, firstName: p?.firstName ?? null };
 }
 
 export type AcceptResult = { ok: true; message: string; appointmentId: string } | { ok: false; state: "taken" | "expired" | "invalid" | "accepted"; error: string };
@@ -559,12 +582,13 @@ export async function listWaitlist(auth: AuthContext, patientId?: string) {
       .orderBy(asc(waitlist.createdAt));
     return rows.map((r) => {
       const w = wishesOfRow(r, svc);
-      return { id: r.id, patientId: r.patientId, createdAt: r.createdAt, firstName: r.firstName, lastName: r.lastName, label: describeWishes(w, svc), note: r.wishes?.trim() && !r.wishes.trim().startsWith("{") ? r.wishes : w.note };
+      return { id: r.id, patientId: r.patientId, createdAt: r.createdAt, firstName: r.firstName, lastName: r.lastName, notifyWanted: r.notifyWanted, label: describeWishes(w, svc), note: r.wishes?.trim() && !r.wishes.trim().startsWith("{") ? r.wishes : w.note };
     });
   });
 }
 
-export async function addWaitlistEntry(auth: AuthContext, patientId: string, wishes: Partial<WaitlistWishes>) {
+/** `notify`: Die Person hat beim Eintragen darum gebeten, bei einem freien Termin eine Nachricht zu bekommen. */
+export async function addWaitlistEntry(auth: AuthContext, patientId: string, wishes: Partial<WaitlistWishes>, notify: boolean) {
   assertCan(auth, "appointments.write");
   const org = auth.organization.id;
   if (!z.uuid().safeParse(patientId).success) throw new Error("Person nicht gefunden.");
@@ -575,11 +599,11 @@ export async function addWaitlistEntry(auth: AuthContext, patientId: string, wis
     const w = normalizeWishes(wishes);
     const [row] = await tx
       .insert(waitlist)
-      .values({ organizationId: org, patientId, wishes: null, serviceIds: w.serviceIds, weekdays: w.weekdays, dayparts: w.dayparts, note: w.note })
+      .values({ organizationId: org, patientId, wishes: null, serviceIds: w.serviceIds, weekdays: w.weekdays, dayparts: w.dayparts, note: w.note, notifyWanted: notify })
       .returning({ id: waitlist.id });
     return row.id;
   });
-  await audit({ organizationId: org, userId: auth.user.id, action: "waitlist.add", entity: "patient", entityId: patientId });
+  await audit({ organizationId: org, userId: auth.user.id, action: "waitlist.add", entity: "patient", entityId: patientId, meta: { notifyWanted: notify } });
   return id;
 }
 
@@ -615,6 +639,7 @@ export async function waitlistOverview(auth: AuthContext) {
         id: r.id,
         patientId: r.patientId,
         createdAt: r.createdAt,
+        notifyWanted: r.notifyWanted,
         name: [r.firstName, r.lastName].filter(Boolean).join(" "),
         wishes: describeWishes(w, svc),
         note: r.wishes?.trim() && !r.wishes.trim().startsWith("{") ? r.wishes : w.note,

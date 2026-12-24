@@ -7,7 +7,7 @@ import { createRateLimiter } from "@/lib/rate-limit";
 import { formWithinLimits } from "@/lib/form-limits";
 import { ONLINE_CONSENTS, submitOnlineAnamnesis, type OnlineConsent } from "@/server/anamnesis";
 
-export type OnlineAnamnesisState = { error?: string; done?: boolean } | undefined;
+export type OnlineAnamnesisState = { error?: string; /** Feld zur Meldung */ field?: string; done?: boolean } | undefined;
 
 // Drosselung je IP (Prozessspeicher mit Eviction; für mehrere Instanzen: Redis)
 const limiter = createRateLimiter({ windowMs: 3600_000, max: 10, maxKeys: 5000 });
@@ -23,7 +23,7 @@ export async function submitOnlineAnamnesisAction(_: OnlineAnamnesisState, form:
   if (!isWellFormedToken(token)) return { error: INVALID };
   if (form.get("privacy") !== "on") return { error: "Bitte bestätigen Sie, dass Sie die Datenschutzhinweise gelesen haben." };
   const parsed = parseAnamnesis(Object.fromEntries(form), "online");
-  if (!parsed.ok) return { error: parsed.error };
+  if (!parsed.ok) return { error: parsed.error, field: parsed.field };
   const granted = ONLINE_CONSENTS.filter((c): c is OnlineConsent => form.get(`consent_${c}`) === "on");
   const res = await submitOnlineAnamnesis(token, parsed.data, granted, { ip });
   if (!res.ok) return { error: INVALID };

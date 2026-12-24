@@ -7,7 +7,8 @@
  *
  * Angebot: Wird ein Termin frei, bekommen passende Personen (älteste Einträge zuerst, höchstens
  * MAX_OFFERS_PER_SLOT) einen persönlichen Einmal-Link (patient_links, Zweck „waitlist_offer“) – nur mit
- * Erinnerungs-Einwilligung für den Kanal. Wer zuerst annimmt, bekommt den Termin (Sperre); alle
+ * Erinnerungs-Einwilligung für den Kanal und, wenn die Person beim Eintragen um eine Nachricht gebeten hat
+ * (waitlist.notify_wanted; null = Altbestand, nicht festgehalten). Wer zuerst annimmt, bekommt den Termin (Sperre); alle
  * anderen sehen „leider schon vergeben“.
  */
 import { berlinDateIso, dateDe, TZ, timeDe } from "./format";
@@ -56,6 +57,10 @@ export function offerPreviewText({ offers, calls, blocked }: OfferPreview): stri
   if (!offers) return `${who} – bitte anrufen, der Hinweis kommt gleich in den Posteingang.`;
   return `${who}. ${offers} ${prepared}, ${calls} bitte anrufen – Ergebnis im Posteingang.`;
 }
+
+/** Anzeige des Benachrichtigungswunschs (Akte, Warteliste) */
+export const notifyLabel = (wanted: boolean | null) =>
+  wanted === null ? "Benachrichtigungswunsch nicht festgehalten (älterer Eintrag)" : wanted ? "möchte eine Nachricht bei freiem Termin" : "keine Nachricht gewünscht, bitte anrufen";
 
 const uniq = <T,>(a: T[]) => [...new Set(a)];
 
