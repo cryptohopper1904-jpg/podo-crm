@@ -1,6 +1,6 @@
 import "server-only";
 import { UUID } from "./patient-route";
-import { and, asc, count, desc, eq, ilike, isNull, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import {
@@ -155,51 +155,53 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
     const where = [eq(patients.organizationId, org), isNull(patients.archivedAt)];
     const match = q ? patientSearchCondition(q) : null;
     if (match) where.push(match);
+    // letzter erledigter Termin je Person: gezielt über den Index (Person, Beginn) nachgeschlagen statt alle Termine der
+    // Praxis zusammenzurechnen – bleibt auch direkt nach einem großen Import schnell
     const lastVisit = tx
-      .select({ patientId: appointments.patientId, last: max(appointments.startsAt).as("last") })
+      .select({ last: max(appointments.startsAt).as("last") })
       .from(appointments)
-      .where(and(eq(appointments.organizationId, org), eq(appointments.status, "done")))
-      .groupBy(appointments.patientId)
+      .where(and(eq(appointments.organizationId, org), eq(appointments.patientId, patients.id), eq(appointments.status, "done")))
       .as("lv");
     if (opts.status) where.push(patientStatusFilter(opts.status, sql`${lastVisit.last}`, now));
     const [c] = opts.status
-      ? await tx.select({ n: count() }).from(patients).leftJoin(lastVisit, eq(lastVisit.patientId, patients.id)).where(and(...where))
+      ? await tx.select({ n: count() }).from(patients).leftJoinLateral(lastVisit, sql`true`).where(and(...where))
       : await tx.select({ n: count() }).from(patients).where(and(...where));
     const total = Number(c?.n ?? 0);
     const pages = Math.max(1, Math.ceil(total / perPage));
     // Seite hinter dem Ende (z. B. nach dem Archivieren) → letzte Seite
     const page = Math.min(Math.max(1, Math.trunc(opts.page ?? 1) || 1), pages);
+    const offset = (page - 1) * perPage;
+    // eindeutige Reihenfolge (id), sonst könnten Namensgleiche beim Blättern doppelt oder gar nicht erscheinen
+    const order = [asc(patients.lastName), asc(patients.firstName), asc(patients.id)];
+    // erst die Personen der Seite, dann Termine und Rechnungen nur für sie
+    const ids = (
+      opts.status
+        ? await tx.select({ id: patients.id }).from(patients).leftJoinLateral(lastVisit, sql`true`).where(and(...where)).orderBy(...order).limit(perPage).offset(offset)
+        : await tx.select({ id: patients.id }).from(patients).where(and(...where)).orderBy(...order).limit(perPage).offset(offset)
+    ).map((r) => r.id);
     const open = tx
       .select({
         patientId: invoices.patientId,
         openCents: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}), 0)`.as("open_cents"),
       })
       .from(invoices)
-      .where(and(eq(invoices.organizationId, org), sql`${invoices.status} in ('issued','partially_paid')`))
+      .where(and(eq(invoices.organizationId, org), inArray(invoices.patientId, ids), sql`${invoices.status} in ('issued','partially_paid')`))
       .groupBy(invoices.patientId)
       .as("op");
-    // eindeutige Reihenfolge (id), sonst könnten Namensgleiche beim Blättern doppelt oder gar nicht erscheinen
-    const order = [asc(patients.lastName), asc(patients.firstName), asc(patients.id)];
     // Offene Beträge nur mit Rechnungs-Leserecht – ohne (z. B. Azubi) wird die Summe gar nicht erst abgefragt
     const withMoney = auth.can("invoices.read");
-    const found = withMoney
-      ? await tx
-          .select({ p: patients, last: lastVisit.last, openCents: open.openCents })
-          .from(patients)
-          .leftJoin(lastVisit, eq(lastVisit.patientId, patients.id))
-          .leftJoin(open, eq(open.patientId, patients.id))
-          .where(and(...where))
-          .orderBy(...order)
-          .limit(perPage)
-          .offset((page - 1) * perPage)
-      : await tx
-          .select({ p: patients, last: lastVisit.last })
-          .from(patients)
-          .leftJoin(lastVisit, eq(lastVisit.patientId, patients.id))
-          .where(and(...where))
-          .orderBy(...order)
-          .limit(perPage)
-          .offset((page - 1) * perPage);
+    const onPage = and(eq(patients.organizationId, org), inArray(patients.id, ids));
+    const found = !ids.length
+      ? []
+      : withMoney
+        ? await tx
+            .select({ p: patients, last: lastVisit.last, openCents: open.openCents })
+            .from(patients)
+            .leftJoinLateral(lastVisit, sql`true`)
+            .leftJoin(open, eq(open.patientId, patients.id))
+            .where(onPage)
+            .orderBy(...order)
+        : await tx.select({ p: patients, last: lastVisit.last }).from(patients).leftJoinLateral(lastVisit, sql`true`).where(onPage).orderBy(...order);
     await audit({ organizationId: org, userId: auth.user.id, action: "patients.list", meta: { q: q ? "[suche]" : null, n: found.length, ...(pages > 1 ? { page } : {}) } });
     const rows = found.map((r) => ({
       ...r.p,
