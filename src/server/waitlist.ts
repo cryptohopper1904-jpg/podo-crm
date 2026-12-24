@@ -29,6 +29,7 @@ import { deliveryUnclear } from "@/integrations/delivery";
 import { describeError } from "@/integrations/test-connection";
 import type { MessagingPort, MessagingProvider } from "@/integrations/types";
 import { isCalendarMember } from "./appointments";
+import { slotProblem } from "./slot-availability";
 import { adapterFor } from "./integrations";
 import { mailMessagingPort } from "./mail";
 
@@ -88,7 +89,7 @@ async function offeringOrg(org: string, now: Date) {
   return !o || o.deletionRequestedAt || entitlements(o, now).readOnly ? null : o;
 }
 
-type Slot = { id: string; patientId: string | null; startsAt: Date; endsAt: Date };
+type Slot = { id: string; patientId: string | null; therapistId: string | null; startsAt: Date; endsAt: Date };
 
 /**
  * Wer bekäme ein Angebot für den frei gewordenen Termin? Nur lesend – benutzt vom Versand (offerFreedSlot, dort unter
@@ -97,12 +98,9 @@ type Slot = { id: string; patientId: string | null; startsAt: Date; endsAt: Date
 async function selectForSlot(tx: Tx, org: string, a: Slot, now: Date) {
   const expiresAt = offerExpiry(a.startsAt, now);
   if (!expiresAt) return { skipped: "too_soon" as const };
-  // Zeit inzwischen anderweitig belegt?
-  const overlap = await tx
-    .select({ id: appointments.id, status: appointments.status })
-    .from(appointments)
-    .where(and(eq(appointments.organizationId, org), lt(appointments.startsAt, a.endsAt), gt(appointments.endsAt, a.startsAt)));
-  if (overlap.some((r) => r.id !== a.id && r.status !== "cancelled")) return { skipped: "taken" as const };
+  // Zeit bei dieser Behandler:in inzwischen belegt oder sie ist nicht da (Krankheit, Sperrzeit, Dienstplan)?
+  const problem = await slotProblem(tx, org, { therapistId: a.therapistId, start: a.startsAt, end: a.endsAt, excludeId: a.id });
+  if (problem) return { skipped: problem };
   const serviceIds = (
     await tx.select({ id: appointmentServices.serviceId }).from(appointmentServices).where(and(eq(appointmentServices.organizationId, org), eq(appointmentServices.appointmentId, a.id)))
   ).map((s) => s.id);
@@ -179,7 +177,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
     // sind, und widerruft sie dann mit – ohne Sperre könnte es zwischen diesem Lesen und dem Commit durchlaufen und die
     // gerade entstehenden Links nicht sehen. Reihenfolge hier: wl:-Sperre → Zeile; dort: book:-Sperre → Zeile (kein Zyklus).
     const [a] = await tx
-      .select({ id: appointments.id, patientId: appointments.patientId, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, updatedAt: appointments.updatedAt })
+      .select({ id: appointments.id, patientId: appointments.patientId, therapistId: appointments.therapistId, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, updatedAt: appointments.updatedAt })
       .from(appointments)
       .where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId)))
       .for("update");
@@ -360,7 +358,7 @@ export async function previewFreedSlot(auth: AuthContext, appointmentId: string,
   if (!offerBaseUrl(baseUrl) || !(await offeringOrg(org, now))) return null;
   return withOrg(org, async (tx) => {
     const [a] = await tx
-      .select({ id: appointments.id, patientId: appointments.patientId, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status })
+      .select({ id: appointments.id, patientId: appointments.patientId, therapistId: appointments.therapistId, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status })
       .from(appointments)
       .where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId)));
     if (!a || a.status !== "cancelled") return null;
@@ -426,13 +424,7 @@ export async function loadOffer(token: string, now = new Date()): Promise<OfferV
   if (link.usedAt) return { state: "accepted", practice, startsAt: slot.startsAt };
   if (link.revokedAt) return { state: "taken", practice };
   if (link.expiresAt <= now || slot.startsAt <= now) return { state: "expired", practice };
-  const taken = await withOrg(link.organizationId, async (tx) => {
-    const rows = await tx
-      .select({ id: appointments.id, status: appointments.status })
-      .from(appointments)
-      .where(and(eq(appointments.organizationId, link.organizationId), lt(appointments.startsAt, slot.endsAt), gt(appointments.endsAt, slot.startsAt)));
-    return rows.some((r) => r.id !== slot.id && r.status !== "cancelled");
-  });
+  const taken = await withOrg(link.organizationId, (tx) => slotProblem(tx, link.organizationId, { therapistId: slot.therapistId, start: slot.startsAt, end: slot.endsAt, excludeId: slot.id }));
   if (taken) return { state: "taken", practice };
   const [p] = await withOrg(link.organizationId, (tx) => tx.select({ firstName: patients.firstName }).from(patients).where(and(eq(patients.organizationId, link.organizationId), eq(patients.id, link.patientId))));
   return { state: "valid", startsAt: slot.startsAt, endsAt: slot.endsAt, practice, firstName: p?.firstName ?? null };
@@ -441,6 +433,7 @@ export async function loadOffer(token: string, now = new Date()): Promise<OfferV
 export type AcceptResult = { ok: true; message: string; appointmentId: string } | { ok: false; state: "taken" | "expired" | "invalid" | "accepted"; error: string };
 
 const TAKEN_MSG = "Leider schon vergeben – jemand anderes war schneller. Sie bleiben auf der Warteliste.";
+const UNAVAILABLE_MSG = "Dieser Termin ist leider nicht mehr verfügbar. Sie bleiben auf der Warteliste.";
 
 /**
  * Annahme: wer zuerst bestätigt, bekommt den Termin. Gleiche Buchungssperre wie /buchen und das Portal;
@@ -472,14 +465,11 @@ export async function acceptOffer(token: string, now = new Date()): Promise<Acce
     }
     slot = { id: cur.id, startsAt: cur.startsAt, endsAt: cur.endsAt, therapistId: cur.therapistId, locationId: cur.locationId, title: cur.title };
     if (l.expiresAt <= now || slot.startsAt <= now) return { ok: false, state: "expired", error: "Das Angebot ist abgelaufen." };
-    const rows = await tx
-      .select({ id: appointments.id, status: appointments.status })
-      .from(appointments)
-      .where(and(eq(appointments.organizationId, org), lt(appointments.startsAt, slot.endsAt), gt(appointments.endsAt, slot.startsAt)));
     // kein Ausschluss des Ursprungstermins mehr nötig: er ist (geprüft) abgesagt
-    if (rows.some((r) => r.status !== "cancelled")) {
+    const problem = await slotProblem(tx, org, { therapistId: slot.therapistId, start: slot.startsAt, end: slot.endsAt });
+    if (problem) {
       await tx.update(patientLinks).set({ revokedAt: now }).where(and(eq(patientLinks.organizationId, org), eq(patientLinks.id, l.id)));
-      return { ok: false, state: "taken", error: TAKEN_MSG };
+      return { ok: false, state: "taken", error: problem === "taken" ? TAKEN_MSG : UNAVAILABLE_MSG };
     }
     const [p] = await tx.select({ firstName: patients.firstName, lastName: patients.lastName, archivedAt: patients.archivedAt, extra: patients.extra }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, l.patientId)));
     if (!p || p.archivedAt || isDeceased(p.extra)) return { ok: false, state: "invalid", error: "Der Link ist ungültig." };

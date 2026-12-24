@@ -29,6 +29,7 @@ import { PORTAL_LOCKED_MSG, portalLockedAppointmentIds } from "./portal-locks";
 import { bookableStaff } from "./staff";
 import { blocksFor } from "@/lib/calendar-blocks";
 import { loadBlockOccurrences } from "./calendar-blocks";
+import { slotProblem } from "./slot-availability";
 import { isDeceased } from "@/lib/patient-deceased";
 
 /** Drosselung je Person (zusätzlich zur IP-Drosselung des Portals): Buchen/Verschieben. */
@@ -72,11 +73,13 @@ async function loadOrg(org: string): Promise<OrgRow | null> {
 /**
  * Verfügbare Zeitfenster des Teams je Tag (Arbeitszeiten, Abwesenheiten, Sperrzeiten, Feiertage; ohne gepflegte
  * Arbeitszeiten die Öffnungszeiten der Praxis je Wochentag). Lädt alles in drei Abfragen statt je Tag und Person.
+ * `perPerson`: Fenster je Person statt zusammengelegt (sonst entstünden Zeiten, die nur zwei Personen nacheinander
+ * abdecken); `therapistId`: nur diese Behandler:in.
  */
-export async function teamDayRanges(o: Pick<OrgRow, "id" | "state" | "settings">, days: string[]): Promise<{ dateIso: string; ranges: TimeRange[] }[]> {
+export async function teamDayRanges(o: Pick<OrgRow, "id" | "state" | "settings">, days: string[], opts: { perPerson?: boolean; therapistId?: string } = {}): Promise<{ dateIso: string; ranges: TimeRange[] }[]> {
   if (!days.length) return [];
   const org = o.id;
-  const staff = await bookableStaff(org);
+  const staff = (await bookableStaff(org)).filter((s) => !opts.therapistId || s.id === opts.therapistId);
   const ids = staff.map((s) => s.id);
   const opening = practiceHours(o.settings);
   const { hours, abs, blocks } = await withOrg(org, async (tx) => ({
@@ -99,7 +102,7 @@ export async function teamDayRanges(o: Pick<OrgRow, "id" | "state" | "settings">
     .map((d) => {
       const holiday = holidayOn(d, o.state as StateCode);
       const ranges = staff.length
-        ? mergeRanges(
+        ? (opts.perPerson ? (r: TimeRange[]) => r : mergeRanges)(
             staff.flatMap(
               (s) =>
                 computeAvailability({
@@ -118,15 +121,16 @@ export async function teamDayRanges(o: Pick<OrgRow, "id" | "state" | "settings">
     .filter((d) => d.ranges.length > 0);
 }
 
-/** Belegte Zeiten (ohne Abgesagte) + Online-Buchungen je Tag im Zeitraum. */
-async function busyBetween(tx: Tx, org: string, from: Date, to: Date) {
+/** Belegte Zeiten (ohne Abgesagte; mit `therapistId` nur ihre und nicht zugeordnete) + Online-Buchungen je Tag im Zeitraum. */
+async function busyBetween(tx: Tx, org: string, from: Date, to: Date, therapistId?: string) {
   const rows = await tx
-    .select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, source: appointments.source })
+    .select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, source: appointments.source, therapistId: appointments.therapistId })
     .from(appointments)
     .where(and(eq(appointments.organizationId, org), lt(appointments.startsAt, to), gte(appointments.endsAt, from)));
-  const busy = rows.filter((r) => r.status !== "cancelled");
+  const all = rows.filter((r) => r.status !== "cancelled");
+  const busy = therapistId ? all.filter((r) => r.therapistId === null || r.therapistId === therapistId) : all;
   const onlinePerDay = new Map<string, number>();
-  for (const r of busy) if (r.source === "online" || r.source === "portal") onlinePerDay.set(berlinDateIso(r.startsAt), (onlinePerDay.get(berlinDateIso(r.startsAt)) ?? 0) + 1);
+  for (const r of all) if (r.source === "online" || r.source === "portal") onlinePerDay.set(berlinDateIso(r.startsAt), (onlinePerDay.get(berlinDateIso(r.startsAt)) ?? 0) + 1);
   return { busy, onlinePerDay };
 }
 
@@ -135,16 +139,16 @@ const windowDays = (now: Date) => dayRange(berlinDateIso(now), PORTAL_BOOKING_WE
 /** Freie Startzeiten für eine Dauer (alle Tage des Buchungsfensters oder nur `onlyDay`). */
 export async function portalFreeSlots(
   o: Pick<OrgRow, "id" | "state" | "settings">,
-  input: { durationMin: number; now?: Date; onlyDay?: string; excludeId?: string; cfg?: OnlineBookingSettings },
+  input: { durationMin: number; now?: Date; onlyDay?: string; excludeId?: string; cfg?: OnlineBookingSettings; /** Verschieben: nur freie Zeiten dieser Behandler:in */ therapistId?: string },
 ) {
   const now = input.now ?? new Date();
   const cfg = input.cfg ?? parseOnlineBookingSettings(o.settings);
   const all = windowDays(now);
-  const days = await teamDayRanges(o, input.onlyDay ? all.filter((d) => d === input.onlyDay) : all);
+  const days = await teamDayRanges(o, input.onlyDay ? all.filter((d) => d === input.onlyDay) : all, { perPerson: true, therapistId: input.therapistId });
   if (!days.length) return [];
   const from = berlinToUtc(days[0].dateIso, "00:00");
   const to = new Date(berlinToUtc(days[days.length - 1].dateIso, "00:00").getTime() + 26 * 3600_000);
-  const { busy, onlinePerDay } = await withOrg(o.id, (tx) => busyBetween(tx, o.id, from, to));
+  const { busy, onlinePerDay } = await withOrg(o.id, (tx) => busyBetween(tx, o.id, from, to, input.therapistId));
   return portalSlots({ days, busy, durationMin: input.durationMin, earliest: earliestStart(now, cfg.leadHours), maxPerDay: cfg.maxPerDay, onlinePerDay, excludeId: input.excludeId });
 }
 
@@ -210,11 +214,13 @@ export async function portalBookingOptions(link: PortalLink, opts: { rescheduleI
   const blocked = bookingBlocked(o, now);
   if (blocked) return { practice, blocked, services: [], days: [], reschedule: null };
   let reschedule: PortalBookingOptions["reschedule"] = null;
+  // Verschieben: die Person bleibt bei ihrer Behandler:in → nur deren freie Zeiten
+  let therapistId: string | undefined;
   if (opts.rescheduleId) {
     if (!z.uuid().safeParse(opts.rescheduleId).success) return { practice, blocked: "Termin nicht gefunden.", services: [], days: [], reschedule: null };
     const r = await withOrg(o.id, async (tx) => {
       const [a] = await tx
-        .select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, source: appointments.source })
+        .select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, source: appointments.source, therapistId: appointments.therapistId })
         .from(appointments)
         .where(and(eq(appointments.organizationId, o.id), eq(appointments.id, opts.rescheduleId!), eq(appointments.patientId, link.patientId)));
       if (!a || (a.status !== "planned" && a.status !== "confirmed")) return null;
@@ -224,6 +230,7 @@ export async function portalBookingOptions(link: PortalLink, opts: { rescheduleI
         .from(appointmentServices)
         .innerJoin(services, eq(services.id, appointmentServices.serviceId))
         .where(and(eq(appointmentServices.organizationId, o.id), eq(appointmentServices.appointmentId, a.id)));
+      therapistId = a.therapistId && (await isCalendarMember(tx, o.id, a.therapistId)) ? a.therapistId : undefined;
       return { id: a.id, startsAt: a.startsAt, durationMin: Math.round((a.endsAt.getTime() - a.startsAt.getTime()) / 60_000), services: svc.map((s) => s.name) };
     });
     if (!r) return { practice, blocked: "Termin nicht gefunden oder bereits abgesagt.", services: [], days: [], reschedule: null };
@@ -237,7 +244,7 @@ export async function portalBookingOptions(link: PortalLink, opts: { rescheduleI
   const byDay = new Map<string, Record<number, string[]>>();
   for (const dur of durations) {
     // nacheinander (keine parallelen Transaktionen)
-    const days = await portalFreeSlots(o, { durationMin: dur, now, cfg, excludeId: reschedule?.id });
+    const days = await portalFreeSlots(o, { durationMin: dur, now, cfg, excludeId: reschedule?.id, therapistId });
     for (const d of days) {
       const rec = byDay.get(d.dateIso) ?? {};
       rec[dur] = d.slots.map((s) => s.toISOString());
@@ -263,19 +270,10 @@ const parseStart = (v: string) => {
 };
 
 /** Ist `start` (exakt) ein freier Startzeitpunkt des Buchungsfensters? */
-async function isFreeSlot(o: OrgRow, start: Date, durationMin: number, now: Date, excludeId?: string) {
+async function isFreeSlot(o: OrgRow, start: Date, durationMin: number, now: Date, excludeId?: string, therapistId?: string) {
   const day = berlinDateIso(start);
-  const days = await portalFreeSlots(o, { durationMin, now, onlyDay: day, excludeId });
+  const days = await portalFreeSlots(o, { durationMin, now, onlyDay: day, excludeId, therapistId });
   return days.some((d) => d.slots.some((s) => s.getTime() === start.getTime()));
-}
-
-/** Überschneidung mit einem nicht abgesagten Termin (innerhalb der Buchungssperre prüfen). */
-export async function clashes(tx: Tx, org: string, start: Date, end: Date, excludeId?: string) {
-  const rows = await tx
-    .select({ id: appointments.id, status: appointments.status, startsAt: appointments.startsAt, endsAt: appointments.endsAt })
-    .from(appointments)
-    .where(and(eq(appointments.organizationId, org), lt(appointments.startsAt, end), gte(appointments.endsAt, start)));
-  return rows.some((r) => r.id !== excludeId && r.status !== "cancelled" && r.startsAt < end && r.endsAt > start);
 }
 
 export async function overDayLimit(tx: Tx, org: string, cfg: OnlineBookingSettings, start: Date) {
@@ -326,7 +324,7 @@ export async function bookPortalAppointment(link: PortalLink, input: { serviceId
         ),
       );
     if (open.length >= MAX_OPEN_PORTAL_BOOKINGS) return { ok: false, error: `Sie haben bereits ${open.length} online gebuchte Termine. Für weitere Termine rufen Sie uns bitte an.` };
-    if (await clashes(tx, org, start, end)) return { ok: false, error: TAKEN };
+    if (await slotProblem(tx, org, { therapistId: null, start, end })) return { ok: false, error: TAKEN };
     if (await overDayLimit(tx, org, cfg, start)) return { ok: false, error: "An diesem Tag sind keine Online-Termine mehr frei. Bitte wählen Sie einen anderen Tag." };
     const [a] = await tx
       .insert(appointments)
@@ -376,15 +374,17 @@ export async function reschedulePortalAppointment(link: PortalLink, input: { app
   const blocked = bookingBlocked(o, now);
   if (blocked) return { ok: false, error: blocked };
   const cfg = parseOnlineBookingSettings(o.settings);
-  const [cur] = await withOrg(org, (tx) =>
-    tx
-      .select({ startsAt: appointments.startsAt, endsAt: appointments.endsAt })
+  const cur = await withOrg(org, async (tx) => {
+    const [a] = await tx
+      .select({ startsAt: appointments.startsAt, endsAt: appointments.endsAt, therapistId: appointments.therapistId })
       .from(appointments)
-      .where(and(eq(appointments.organizationId, org), eq(appointments.id, input.appointmentId), eq(appointments.patientId, link.patientId))),
-  );
+      .where(and(eq(appointments.organizationId, org), eq(appointments.id, input.appointmentId), eq(appointments.patientId, link.patientId)));
+    if (!a) return null;
+    return { ...a, therapistId: a.therapistId && (await isCalendarMember(tx, org, a.therapistId)) ? a.therapistId : undefined };
+  });
   if (!cur) return { ok: false, error: "Termin nicht gefunden." };
   const durationMin = Math.round((cur.endsAt.getTime() - cur.startsAt.getTime()) / 60_000);
-  if (!(await isFreeSlot(o, start, durationMin, now, input.appointmentId))) return { ok: false, error: TAKEN };
+  if (!(await isFreeSlot(o, start, durationMin, now, input.appointmentId, cur.therapistId))) return { ok: false, error: TAKEN };
 
   const res = await withOrg(org, async (tx): Promise<PortalRescheduleResult> => {
     await lockBooking(tx, org);
@@ -404,7 +404,8 @@ export async function reschedulePortalAppointment(link: PortalLink, input: { app
       return { ok: false, error: "Bitte einen späteren Termin wählen." };
     }
     const end = new Date(start.getTime() + (a.endsAt.getTime() - a.startsAt.getTime()));
-    if (await clashes(tx, org, start, end, a.id)) return { ok: false, error: TAKEN };
+    // Behandler:in des Termins muss an diesem Tag da und frei sein (Abwesenheit, Dienstplan, Sperrzeit, Termine)
+    if (await slotProblem(tx, org, { therapistId: a.therapistId, start, end, excludeId: a.id })) return { ok: false, error: TAKEN };
     if (berlinDateIso(start) !== berlinDateIso(a.startsAt) && (await overDayLimit(tx, org, cfg, start))) return { ok: false, error: "An diesem Tag sind keine Online-Termine mehr frei." };
     const svc = await tx
       .select({ serviceId: appointmentServices.serviceId, quantity: appointmentServices.quantity })

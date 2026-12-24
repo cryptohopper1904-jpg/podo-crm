@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { hashPortalToken, newPortalToken } from "@/lib/portal";
+import { holidayOn } from "@/lib/holidays";
 import { berlinDateIso, berlinToUtc } from "@/lib/format";
 import type { MessagingPort } from "@/integrations/types";
 import { fixtures, insertLegacy, TEST_DB } from "./__tests__/db-fixtures";
@@ -19,7 +20,7 @@ function futureWeekday(minDays: number) {
   for (;;) {
     const iso = berlinDateIso(new Date(t));
     const wd = new Date(`${iso}T12:00:00Z`).getUTCDay();
-    if (wd >= 2 && wd <= 4) return iso;
+    if (wd >= 2 && wd <= 4 && !holidayOn(iso, "BB")) return iso;
     t += 86400_000;
   }
 }
