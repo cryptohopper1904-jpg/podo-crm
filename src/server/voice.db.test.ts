@@ -54,6 +54,23 @@ const TUE_0900 = "2030-03-05T08:00:00.000Z"; // Dienstag 09:00 Berlin
     expect(slots.map((s) => s.toISOString())).toEqual(["2030-03-05T09:00:00.000Z", "2030-03-05T09:30:00.000Z"]);
   });
 
+  it("Zeit muss EINE Person ganz abdecken; direkt nach einem Termin lässt sich auch buchen", async () => {
+    const org = await practice();
+    for (const [von, bis] of [["10:00", "12:00"], ["12:00", "14:00"]]) {
+      const u = await f.user();
+      await f.asOrg(org, async (c) => {
+        await c.query("insert into memberships (organization_id, user_id, role) values ($1,$2,'therapist')", [org, u]);
+        await c.query("insert into working_hours (organization_id, user_id, weekday, start_time, end_time) values ($1,$2,2,$3,$4)", [org, u, von, bis]);
+      });
+    }
+    const slots = await voice.findVoiceSlots(org, { state: "BB", settings: {} }, { fromIso: "2030-03-05", toIso: "2030-03-05", durationMin: 40, limit: 50, earliest: NOW });
+    const iso = slots.map((s) => s.toISOString());
+    expect(iso).not.toContain("2030-03-05T10:30:00.000Z"); // 11:30–12:10 Uhr
+    expect(iso).toContain("2030-03-05T11:00:00.000Z");
+    await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, starts_at, ends_at, title) values ($1, '2030-03-05T10:20:00Z', '2030-03-05T11:00:00Z', 'belegt')", [org]));
+    expect(await tool(org, "call-next", "termin_buchen", { vorname: "Max", nachname: "Muster", leistung: "PK", termin: "2030-03-05T11:00:00.000Z" })).toMatch(/vorgemerkt/);
+  });
+
   it("termin_buchen: Termin OHNE Aktenbezug (auch bei gleichem Namen/Telefon), Quelle voice_agent, Posteingang, Anrufprotokoll", async () => {
     const org = await practice();
     const existing = await f.patient(org, { firstName: "Erika", lastName: "Musterfrau", phoneMobile: "+4915100000023" });

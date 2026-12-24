@@ -29,7 +29,8 @@ import { deliveryUnclear } from "@/integrations/delivery";
 import { describeError } from "@/integrations/test-connection";
 import type { MessagingPort, MessagingProvider } from "@/integrations/types";
 import { isCalendarMember } from "./appointments";
-import { slotProblem } from "./slot-availability";
+import { storedPracticeHours } from "@/lib/opening-hours";
+import { slotCheck, slotProblem } from "./slot-availability";
 import { adapterFor } from "./integrations";
 import { mailMessagingPort } from "./mail";
 
@@ -99,8 +100,8 @@ async function selectForSlot(tx: Tx, org: string, a: Slot, now: Date) {
   const expiresAt = offerExpiry(a.startsAt, now);
   if (!expiresAt) return { skipped: "too_soon" as const };
   // Zeit bei dieser Behandler:in inzwischen belegt oder sie ist nicht da (Krankheit, Sperrzeit, Dienstplan)?
-  const problem = await slotProblem(tx, org, { therapistId: a.therapistId, start: a.startsAt, end: a.endsAt, excludeId: a.id });
-  if (problem) return { skipped: problem };
+  const check = await slotCheck(tx, org, { therapistId: a.therapistId, start: a.startsAt, end: a.endsAt, excludeId: a.id });
+  if (check) return { skipped: check.problem, blocked: check.problem === "unavailable" ? check.reason : undefined };
   const serviceIds = (
     await tx.select({ id: appointmentServices.serviceId }).from(appointmentServices).where(and(eq(appointmentServices.organizationId, org), eq(appointmentServices.appointmentId, a.id)))
   ).map((s) => s.id);
@@ -348,6 +349,7 @@ export async function offerFreedSlot(org: string, appointmentId: string, deps: O
 
 /**
  * Was passiert mit der Warteliste, wenn dieser (gerade abgesagte) Termin frei bleibt? Liest nur, verschickt nichts.
+ * Wird die Zeit nicht angeboten (Abwesenheit, Feiertag, Sperrzeit, außerhalb der Zeiten), steht der Grund dabei.
  * null = keine Aussage (Termin nicht abgesagt, Warteliste leer, zu kurzfristig, Zeit schon belegt, Versand nicht möglich).
  */
 export async function previewFreedSlot(auth: AuthContext, appointmentId: string, { now = new Date(), baseUrl = process.env.PUBLIC_URL }: { now?: Date; baseUrl?: string } = {}): Promise<OfferPreview | null> {
@@ -363,7 +365,21 @@ export async function previewFreedSlot(auth: AuthContext, appointmentId: string,
       .where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId)));
     if (!a || a.status !== "cancelled") return null;
     const sel = await selectForSlot(tx, org, a, now);
-    if ("skipped" in sel) return sel.skipped === "no_match" ? { offers: 0, calls: 0 } : null;
+    if ("skipped" in sel) {
+      if (sel.skipped === "no_match") return { offers: 0, calls: 0 };
+      if (!("blocked" in sel) || !sel.blocked) return null;
+      // nur sagen, wenn überhaupt jemand wartet
+      const [waiting] = await tx
+        .select({ id: waitlist.id })
+        .from(waitlist)
+        .innerJoin(patients, eq(patients.id, waitlist.patientId))
+        .where(and(eq(waitlist.organizationId, org), isNull(waitlist.resolvedAt), isNull(patients.archivedAt), notDeceased()))
+        .limit(1);
+      if (!waiting) return null;
+      const [o] = await tx.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, org));
+      const hoursMissing = sel.blocked === "hours" && !storedPracticeHours(o?.settings) && auth.can("settings.manage");
+      return { offers: 0, calls: 0, blocked: sel.blocked, ...(hoursMissing ? { hoursMissing } : {}) };
+    }
     const offers = sel.ps.filter((p) => sel.channelOf(p)).length;
     return { offers, calls: sel.ps.length - offers };
   });

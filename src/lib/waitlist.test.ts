@@ -80,6 +80,7 @@ describe("Warteliste: Angebot", () => {
 describe("Meldung nach dem Absagen (A-02)", () => {
   it("nennt nur Anzahlen und was als Nächstes passiert", () => {
     expect(offerPreviewText({ offers: 0, calls: 0 })).toBe("Niemand auf der Warteliste passt.");
+    expect(offerPreviewText({ offers: 0, calls: 0, blocked: "hours" })).toBe("Kein Angebot an die Warteliste: die Zeit liegt außerhalb der Arbeits- bzw. Öffnungszeiten.");
     expect(offerPreviewText({ offers: 1, calls: 0 })).toBe("1 Person auf der Warteliste passt. Angebot wird vorbereitet – Ergebnis im Posteingang.");
     expect(offerPreviewText({ offers: 2, calls: 0 })).toBe("2 Personen auf der Warteliste passen. Angebote werden vorbereitet – Ergebnis im Posteingang.");
     expect(offerPreviewText({ offers: 0, calls: 1 })).toContain("bitte anrufen");

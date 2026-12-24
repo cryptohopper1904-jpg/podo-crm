@@ -75,6 +75,24 @@ function workday(minDays: number) {
     expect(await wl.offerFreedSlot(online.org, await appt(online.org, { therapist: online.a, start: ten, status: "cancelled" }), deps)).toMatchObject({ skipped: "taken" });
   });
 
+  it("Absage-Meldung nennt den Grund, wenn nichts angeboten wird; Link nur ohne hinterlegte Zeiten und mit Recht", async () => {
+    const url = { baseUrl: deps.baseUrl };
+    const authOf = (org: string, can: (p: string) => boolean = () => true) => ({ organization: { id: org }, user: { id: "x", name: "Test" }, support: null, can }) as never;
+    const s = await setup();
+    const late = await appt(s.org, { therapist: s.a, start: berlinToUtc(day, "19:00"), status: "cancelled" });
+    expect(await wl.previewFreedSlot(authOf(s.org), late, url)).toEqual({ offers: 0, calls: 0, blocked: "hours", hoursMissing: true });
+    expect(await wl.previewFreedSlot(authOf(s.org, (p) => p !== "settings.manage"), late, url)).toEqual({ offers: 0, calls: 0, blocked: "hours" });
+    await f.pool.query(`update organizations set settings = settings || '{"practiceHours":[{"weekday":1,"from":"08:00","to":"12:00"}]}'::jsonb where id = $1`, [s.org]);
+    expect(await wl.previewFreedSlot(authOf(s.org), late, url)).toEqual({ offers: 0, calls: 0, blocked: "hours" });
+    const sick = await setup();
+    await absent(sick.org, sick.a, day);
+    const freed = await appt(sick.org, { therapist: sick.a, start: ten, status: "cancelled" });
+    expect(await wl.previewFreedSlot(authOf(sick.org), freed, url)).toEqual({ offers: 0, calls: 0, blocked: "absence" });
+    // niemand wartet → keine Aussage
+    await f.asOrg(sick.org, (c) => c.query("update waitlist set resolved_at = now() where organization_id = $1", [sick.org]));
+    expect(await wl.previewFreedSlot(authOf(sick.org), freed, url)).toBeNull();
+  });
+
   it("zwei Behandler:innen: ein Termin der anderen sperrt das Angebot nicht; Annahme behält die Behandler:in", async () => {
     const p = await setup();
     await appt(p.org, { therapist: p.b, start: ten });
