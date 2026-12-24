@@ -25,6 +25,22 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-24-d",
+    date: "2026-12-24",
+    title: "Belege, Gutscheine und Buchhaltung",
+    items: [
+      { tag: "neu", text: "Gutschein verkaufen: Zahlart wählen, fertig ist der Verkaufsbeleg. Das Geld steht am selben Tag in Kasse und Tagesabschluss. Bei Einzweckgutscheinen fällt die Umsatzsteuer beim Verkauf an, bei Mehrzweckgutscheinen erst beim Einlösen – gezählt wird nur einmal. Verschenkte und ältere Gutscheine kannst du weiter ohne Verkauf anlegen.", href: "/gutscheine" },
+      { tag: "neu", text: "Buchhaltung prüfen: Unter Rechnungen siehst du Anzahlungen, die nie angerechnet wurden, fehlende Stornos und unklare Übertragungen an lexoffice.", href: "/rechnungen" },
+      { tag: "verbessert", text: "Jeder neue Beleg trägt das heutige Datum als Rechnungsdatum. Den Tag der Behandlung gibst du wie bisher als Leistungsdatum an." },
+      { tag: "verbessert", text: "Fehlen Name oder Anschrift deiner Praxis, erstellt PodoHero keine Rechnung mehr, sondern führt dich zu den Praxisdaten. Über 250 € ist auch die Steuernummer oder USt-IdNr. nötig. Quittungen über die Zuzahlung gehen immer.", href: "/einstellungen/praxis" },
+      { tag: "verbessert", text: "Beleg zur Behandlung: Vorgeschlagen werden die dokumentierten Leistungen. Fehlt die Doku, nimmt PodoHero die des Termins und sagt es dazu. Kassenleistungen aus einer Verordnung schlägt es nicht noch einmal privat vor." },
+      { tag: "verbessert", text: "Tagesabschluss: Der älteste offene Tag wird zuerst vorgeschlagen, auch über den Jahreswechsel.", href: "/kasse" },
+      { tag: "verbessert", text: "lexoffice: Kein Beleg wird mehr doppelt gesendet. Bricht die Verbindung ab, fragt PodoHero nach, statt still zu wiederholen. Ein Storno geht nur hinüber, wenn der ursprüngliche Beleg dort ist." },
+      { tag: "behoben", text: "Rechnungsliste: Die Summen zählen jetzt alle Treffer, nicht nur die angezeigten. Offene Beträge und Erstattungen stehen getrennt.", href: "/rechnungen" },
+      { tag: "behoben", text: "Wird ein Beleg in mehreren Teilen bezahlt, stimmt die Umsatzsteuer in Kasse und Auswertung auf den Cent." },
+    ],
+  },
+  {
     id: "2026-12-23-h",
     date: "2026-12-23",
     title: "Abrechnung: weniger doppelt, weniger übersehen",
