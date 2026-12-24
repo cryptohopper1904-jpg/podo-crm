@@ -19,6 +19,7 @@
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Pool, type PoolClient } from "pg";
+import { scrubDbError } from "../src/db/scrub-errors";
 
 /** Tabellen mit Dateiverweis (storage_key) – bei neuen Tabellen hier ergänzen */
 export const KNOWN_TABLES = ["billing_batch_exports", "billing_batch_payouts", "document_archive", "media", "organization_logos", "treatment_signatures"] as const;
@@ -114,6 +115,7 @@ async function main() {
 }
 
 main().catch((e) => {
+  scrubDbError(e);
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

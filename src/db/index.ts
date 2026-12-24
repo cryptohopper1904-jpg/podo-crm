@@ -3,6 +3,8 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 import * as schema from "./schema";
+// Fehler jeder Abfrage ohne übergebene Werte (Namen, Geburtsdaten …) – gilt für alles, was `db` benutzt
+import "./scrub-errors";
 
 const globalForDb = globalThis as unknown as { pool?: Pool };
 

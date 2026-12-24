@@ -23,6 +23,7 @@ import path from "node:path";
 import { Pool } from "pg";
 import { getBillingPort } from "../src/integrations/stripe";
 import { assertTableOwner, findDueOrganizations, purgeOrganization } from "../src/server/purge-organization";
+import { scrubDbError } from "../src/db/scrub-errors";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -85,7 +86,7 @@ async function main() {
         if (!execute) for (const [t, n] of Object.entries(r.rows)) if (n) console.log(`    ${t.padEnd(26)} ${n}`);
       } catch (e) {
         failed++;
-        console.error(`FEHLER bei ${o.slug} (${o.id}): ${(e as Error).message}`);
+        console.error(`FEHLER bei ${o.slug} (${o.id}): ${(scrubDbError(e) as Error).message}`);
       }
     }
     // Verwaiste Ablage-Ordner (Praxis existiert nicht mehr, z. B. weil das Löschen der Dateien nach dem DB-Commit
@@ -103,7 +104,7 @@ async function main() {
               console.log(`verwaiste Ablage entfernt: ${id}`);
             } catch (e) {
               failed++;
-              console.error(`FEHLER beim Entfernen der Ablage ${id}: ${(e as Error).message}`);
+              console.error(`FEHLER beim Entfernen der Ablage ${id}: ${(scrubDbError(e) as Error).message}`);
             }
           } else console.log(`würde verwaiste Ablage entfernen: ${id}`);
         }
@@ -117,6 +118,7 @@ async function main() {
 }
 
 main().catch((e) => {
+  scrubDbError(e);
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

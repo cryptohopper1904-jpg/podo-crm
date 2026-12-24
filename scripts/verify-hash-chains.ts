@@ -14,6 +14,7 @@
 import { Pool, types } from "pg";
 import { verifyClosingRows, type ClosingChainRow } from "../src/lib/kasse/chain";
 import { chainHash, treatmentContent } from "../src/lib/records";
+import { scrubDbError } from "../src/db/scrub-errors";
 
 // „date“ als Text (wie Drizzle), sonst ändert sich der Inhalts-Hash des Buchungstags
 types.setTypeParser(1082, (v: string) => v);
@@ -249,6 +250,7 @@ async function main() {
 }
 
 main().catch((e) => {
+  scrubDbError(e);
   console.error("Prüfung fehlgeschlagen:", e instanceof Error ? e.message : e);
   process.exit(1);
 });

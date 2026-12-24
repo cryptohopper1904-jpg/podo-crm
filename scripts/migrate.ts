@@ -4,6 +4,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { appRoleProblem } from "../src/lib/app-role";
 import { appliedMigrations, missing, readJournal, skippedError, willBeSkipped } from "../src/db/migration-check";
+import { scrubDbError } from "../src/db/scrub-errors";
 
 /**
  * Migration 0048 legt den eindeutigen Index je SumUp-Transaktion nur an, wenn es keine doppelten Referenzen gibt.
@@ -120,6 +121,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e);
+  console.error(scrubDbError(e));
   process.exit(1);
 });
