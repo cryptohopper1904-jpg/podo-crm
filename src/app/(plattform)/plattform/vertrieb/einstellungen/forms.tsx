@@ -46,7 +46,7 @@ export function LeadSearchForm({
   return (
     <ActionForm action={action} submit="Praxissuche speichern">
       <Checkbox name="enabled" defaultChecked={values.enabled} label="Jede Nacht automatisch den nächsten Ring durchsuchen" />
-      <Field label="Startort" hint="Adresse oder PLZ und Ort (wird einmal über Photon/OpenStreetMap in Koordinaten umgewandelt) oder Koordinaten wie „52.39, 13.06“">
+      <Field label="Startort" hint="Koordinaten wie „52.39, 13.06“. Adresse oder PLZ und Ort geht nur, wenn eine eigene Adresssuche eingerichtet ist.">
         <Input name="centerText" maxLength={200} defaultValue={values.centerText} />
       </Field>
       <div className="grid grid-cols-2 gap-3">

@@ -10,7 +10,7 @@ import { absoluteUrl, pageMeta } from "../_content/site";
 export const metadata = pageMeta({
   title: "Wissen für Podologie-Praxen",
   description:
-    "Praxiswissen für Podologie-Praxen: Abrechnung, Umsatzsteuer, Verordnungen, Hygiene und Hausbesuche – kompakt erklärt, mit Quellen zum Nachlesen.",
+    "Praxiswissen für Podologie-Praxen: Kassenabrechnung, Zuzahlung, Verordnungen, TI, Hygiene und Praxisgründung – kompakt erklärt, mit Quellen.",
   path: "/wissen",
 });
 

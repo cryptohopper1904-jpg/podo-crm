@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { passwordResets, sessions, users } from "@/db/schema";
 import { MailNotConfiguredError, type MailPort } from "@/integrations/mail/mail";
@@ -144,8 +144,9 @@ export async function resetPassword(token: string, newPassword: string, now = ne
       .where(and(eq(passwordResets.tokenHash, sha256(token)), isNull(passwordResets.usedAt), gt(passwordResets.expiresAt, now)))
       .returning({ userId: passwordResets.userId });
     if (!r) return null;
-    // eigenes Passwort per Link an die E-Mail-Adresse: ein Startpasswort der Praxis gilt damit nicht mehr
-    await tx.update(users).set({ passwordHash, mustChangePassword: false, failedLogins: 0, lockedUntil: null, calendarFeedNonce: null }).where(eq(users.id, r.userId));
+    // eigenes Passwort per Link an die E-Mail-Adresse: ein Startpasswort der Praxis gilt damit nicht mehr;
+    // wer den Link aus der E-Mail hat, hat auch die Adresse nachgewiesen (email-verification.ts)
+    await tx.update(users).set({ passwordHash, mustChangePassword: false, failedLogins: 0, lockedUntil: null, calendarFeedNonce: null, emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` }).where(eq(users.id, r.userId));
     await tx.update(passwordResets).set({ usedAt: now }).where(and(eq(passwordResets.userId, r.userId), isNull(passwordResets.usedAt)));
     await tx.delete(sessions).where(eq(sessions.userId, r.userId));
     return r.userId;

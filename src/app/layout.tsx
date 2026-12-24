@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { appleWebApp, PWA_COLORS, PWA_ICONS } from "@/lib/pwa/app-meta";
+import { bfcacheScript } from "@/lib/public-site";
 
 export const metadata: Metadata = {
   title: { default: "PodoHero", template: "%s · PodoHero" },
@@ -36,10 +37,10 @@ export const viewport: Viewport = {
 };
 
 /** Setzt das Theme vor dem ersten Paint (kein Aufblitzen). Gespeichert in localStorage, sonst Systemeinstellung. */
-// Übergabe-Modus: Seiten aus dem Browser-Zwischenspeicher („Zurück“, bfcache) immer neu laden – der Server prüft dann die Sperre
+// bfcacheScript: „Zurück“ aus dem Browser-Zwischenspeicher lädt neu, sobald das Dokument eine App-Seite gezeigt hat (src/lib/public-site.ts)
 // theme-color: eigenes <meta> vorn im <head> (die erste passende gewinnt) folgt dem gewählten Theme (Statusleiste der App).
 // beforeinstallprompt: früh merken, falls es vor dem Hydrieren kommt (src/components/pwa/install-store.ts).
-const themeScript = `addEventListener('pageshow',function(e){if(e.persisted)location.reload()});addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__podoBip=e});(function(){var r=document.documentElement;try{var t=localStorage.getItem('podo-theme');if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}r.dataset.theme=t}catch(e){r.dataset.theme='light'}try{var m=document.createElement('meta');m.name='theme-color';var s=function(){m.content=r.dataset.theme==='dark'?'${PWA_COLORS.themeDark}':'${PWA_COLORS.themeLight}'};s();document.head.insertBefore(m,document.head.firstChild);new MutationObserver(s).observe(r,{attributes:true,attributeFilter:['data-theme']})}catch(e){}})()`;
+const themeScript = `${bfcacheScript()}addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__podoBip=e});(function(){var r=document.documentElement;try{var t=localStorage.getItem('podo-theme');if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}r.dataset.theme=t}catch(e){r.dataset.theme='light'}try{var m=document.createElement('meta');m.name='theme-color';var s=function(){m.content=r.dataset.theme==='dark'?'${PWA_COLORS.themeDark}':'${PWA_COLORS.themeLight}'};s();document.head.insertBefore(m,document.head.firstChild);new MutationObserver(s).observe(r,{attributes:true,attributeFilter:['data-theme']})}catch(e){}})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

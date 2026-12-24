@@ -281,6 +281,11 @@ export const users = pgTable("users", {
    * und keine Einladung annehmbar, bis die Person ein eigenes Passwort festgelegt hat (/login/passwort-festlegen).
    */
   mustChangePassword: boolean("must_change_password").notNull().default(false),
+  /**
+   * E-Mail-Adresse nachweislich bestätigt (Migration 0075) – null = nicht bestätigt: Einladungen anderer Praxen lassen
+   * sich nicht annehmen (src/server/invites.ts, src/server/email-verification.ts).
+   */
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   totpSecretEnc: text("totp_secret_enc"),
   totpEnabled: boolean("totp_enabled").notNull().default(false),
   /** zuletzt akzeptierter TOTP-Zeitschritt – verhindert Wiederverwendung (Replay) */
@@ -403,6 +408,23 @@ export const passwordResets = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("password_resets_token").on(t.tokenHash), index("password_resets_user").on(t.userId)],
+);
+
+/** E-Mail-Adresse bestätigen: Einmal-Links wie password_resets (nur sha256, 30 Minuten, keine RLS). */
+export const emailVerifications = pgTable(
+  "email_verifications",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdIp: text("created_ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("email_verifications_token").on(t.tokenHash), index("email_verifications_user").on(t.userId)],
 );
 
 // ───────────────────────── Patienten ─────────────────────────
@@ -2015,6 +2037,20 @@ export const docSnippets = pgTable(
   (t) => [index("doc_snippets_org_title").on(t.organizationId, t.title)],
 );
 
+/** Tageskontingent auf dem Plattform-Mailserver (Migration 0075, src/server/mail-quota.ts) – nur Anzahlen, keine Empfänger */
+export const mailRelayCounters = pgTable(
+  "mail_relay_counters",
+  {
+    id: id(),
+    organizationId: orgId(),
+    /** Berliner Kalendertag */
+    day: date("day").notNull(),
+    quota: text("quota").notNull(),
+    sent: integer("sent").notNull().default(0),
+  },
+  (t) => [uniqueIndex("mail_relay_counters_day").on(t.organizationId, t.day, t.quota)],
+);
+
 export const newsItems = pgTable(
   "news_items",
   {
@@ -2181,7 +2217,7 @@ export const trips = pgTable(
     purpose: text("purpose").notNull().default("Hausbesuch"),
     distanceM: integer("distance_m").notNull(),
     durationSec: integer("duration_sec"),
-    /** route (Routing-Dienst) | estimate (Luftlinie × 1,3) | manual */
+    /** route (Routing-Dienst) | estimate (Luftlinie × 1,3) | manual | open (nicht berechnet, km offen; distance_m = 0) */
     distanceSource: text("distance_source").notNull(),
     provider: text("provider"),
     appointmentId: uuid("appointment_id"),
@@ -2239,7 +2275,7 @@ export const routeCache = pgTable(
   (t) => [uniqueIndex("route_cache_org_key").on(t.organizationId, t.keyHash)],
 );
 
-/** Geokodierung (Photon) je Praxis: sha256 der normalisierten Adresse → Koordinaten (4 Nachkommastellen), 90 Tage. */
+/** Geokodierung (nur eigene Photon-Instanz) je Praxis: sha256 der normalisierten Adresse → Koordinaten (4 Nachkommastellen), 90 Tage. */
 export const geocodeCache = pgTable(
   "geocode_cache",
   {

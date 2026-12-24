@@ -255,7 +255,7 @@ Architekturprinzip: **Ports & Adapters.** Jede Integration implementiert ein Int
 | 6.1 | **lexoffice (Lexware Office)** | Kontakte, Rechnungen, Gutschriften, Zahlungsstatus, Belege | Public REST API (`api.lexoffice.io` bzw. `api.lexware.io`), API-Key pro Mandant, Event-Subscriptions (Webhooks) | ✅ gut dokumentiert. API-Zugang ist in dieser Umgebung bereits freigeschaltet. Rate-Limit ca. 2 Anfragen/s |
 | 6.2 | **Doctolib** | Termine und Patienten synchronisieren | **Partner-API nur für zugelassene Partner** (Doku passwortgeschützt). Bis dahin: **CSV-Import/-Export** (wie im Excel-Blatt) und **iCal/E-Mail-Bestätigungen parsen** | ⚠️ größtes Risiko. Früh Partnerantrag stellen. Alternative: eigenes Buchungs-Widget |
 | 6.3 | **SumUp** | Kartenzahlung am Terminal, Zahlungslinks, Transaktionen | REST API, OAuth2, **Cloud API für Solo-Reader**, Checkouts, Webhooks | ✅ gut machbar |
-| 6.4 | **GKV-Abrechnung / TI / KIM** | § 302-Datenträgeraustausch, **TI-Anschluss für Heilmittelerbringer laut DigiG ab 01.01.2026 Pflicht**, eVerordnung Heilmittel geplant (Termin prüfen), KIM | Über einen **Abrechnungszentrum-Partner** (z. B. opta data, AZH, RZH) oder TI-Dienstleister, kein Eigenbau in P1 | ⚠️ hoher Aufwand und Zertifizierung, deshalb P3 |
+| 6.4 | **GKV-Abrechnung / TI / KIM** | § 302-Datenträgeraustausch, **TI-Anschluss für Heilmittelerbringer bis 01.10.2027 Pflicht (§ 360 Abs. 8 SGB V)**, eVerordnung Heilmittel geplant (Termin prüfen), KIM | Über einen **Abrechnungszentrum-Partner** (z. B. opta data, AZH, RZH) oder TI-Dienstleister, kein Eigenbau in P1 | ⚠️ hoher Aufwand und Zertifizierung, deshalb P3 |
 | 6.5 | **Google Business Profile** | Bewertungen lesen und beantworten | Google My Business API (Freischaltung beantragen), OAuth | ⚠️ Antrag bei Google nötig |
 | 6.6 | **E-Mail** | Posteingang | IMAP/SMTP, Gmail API, Microsoft Graph | ✅ |
 | 6.7 | **WhatsApp Business** | Kommunikation, Erinnerungen | Meta Cloud API über BSP (z. B. 360dialog, EU), Vorlagen-Freigabe | ✅, ⚠️ Datenschutz (Meta) → Einwilligung |
@@ -388,7 +388,7 @@ Die vollständigen Reviews stehen in `docs/reviews/`. Was **übereinstimmend** k
 ### 14.1 Korrigierte Fehler
 - GebüH/BEB gilt nicht für Podologen → korrigiert (eigener Privatkatalog)
 - „lexoffice-Kasse mit TSE“ gibt es nicht → korrigiert (SumUp POS/fiskaly)
-- TI-Pflicht für Heilmittelerbringer ab 01.01.2026 (DigiG) → ergänzt. **Das macht GKV/TI strategisch wichtiger** (siehe 14.3)
+- TI-Pflicht für Heilmittelerbringer (inzwischen: bis 01.10.2027, § 360 Abs. 8 SGB V) → ergänzt. **Das macht GKV/TI strategisch wichtiger** (siehe 14.3)
 - **USt:** 0 % nach § 4 Nr. 14 UStG nur bei Heilbehandlung mit therapeutischem Ziel. Das lässt sich nicht pauschal je Leistungscode festlegen. Bei Selbstzahlern muss der Nachweis (Privatrezept, Diagnose, Befund) hinterlegt sein → **USt-Wächter** pro Behandlung, Klärung mit dem Steuerberater
 - Rechtsgrundlage für die Doku ist **Art. 9 Abs. 2 lit. h DSGVO + § 22 BDSG**, nicht die Einwilligung. Einwilligungen nur für Marketing, Fotos zu Werbezwecken, WhatsApp, Aufzeichnungen und KI-Telefon
 - Aufbewahrung bei **Minderjährigen**: länger (Volljährigkeit plus Frist), Löschmatrix je Datenklasse

@@ -171,7 +171,7 @@ export function fixtures(url: string) {
      * author_id …) oder ihr zugeordnet wird, muss dort Mitglied sein (Trigger podo_user_in_org, *_user_praxis_abgleich).
      */
     async user(org?: string, role = "owner") {
-      const id = (await pool.query("insert into users (email, name, password_hash) values ($1, 'Test', 'x') returning id", [`u-${sfx()}@example.org`])).rows[0].id as string;
+      const id = (await pool.query("insert into users (email, name, password_hash, email_verified_at) values ($1, 'Test', 'x', now()) returning id", [`u-${sfx()}@example.org`])).rows[0].id as string;
       if (org) await pool.query("insert into memberships (organization_id, user_id, role) values ($1,$2,$3)", [org, id, role]);
       return id;
     },

@@ -9,6 +9,7 @@ import { ManualNoticeForm } from "./manual-notice-form";
 import { MANUAL_NOTICE_VIAS } from "@/lib/readonly-expiry";
 import { OpenDemoButton } from "@/components/org-switcher";
 import { loadSwitcherModel } from "@/server/org-switcher";
+import { ConfirmEmailForm } from "./confirm-email-form";
 import { ResetButton } from "./reset-button";
 import { WEBSITE_ADDON_PLANS } from "@/lib/website";
 import { enterSupportAction, extendTrialAction, setPlanAction, setVoiceAddonAction, setWebsiteAddonAction } from "./actions";
@@ -116,6 +117,14 @@ export default async function PlatformPage({ searchParams }: PageProps<"/plattfo
         </Card>
       ) : null}
       <UsageDashboard usage={usage} />
+      <Card className="mt-6">
+        <h2 className="font-display text-xl font-semibold">E-Mail-Adresse von Hand bestätigen</h2>
+        <p className="mt-1 text-sm text-muted">
+          Nur wenn der Bestätigungslink nicht ankommt oder kein E-Mail-Versand eingerichtet ist. Mit bestätigter Adresse kann das Konto Einladungen von Praxen
+          annehmen – deshalb vorher prüfen, wem die Adresse gehört. Wird protokolliert.
+        </p>
+        <ConfirmEmailForm />
+      </Card>
       <h2 className="mt-10 font-display text-2xl font-semibold">Praxen verwalten</h2>
       <Card className="mt-4 p-0">
         <Table>

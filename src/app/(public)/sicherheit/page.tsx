@@ -14,7 +14,7 @@ export const metadata = pageMeta({
 const MEASURES = [
   {
     title: "Hosting in Deutschland",
-    text: "Die PodoHero-Cloud läuft bei Hetzner in Deutschland (Docker, PostgreSQL, automatisches HTTPS). Patienten- und Behandlungsdaten speichern wir nicht bei US-Cloud-Anbietern. Zahlungsdaten Ihres Abos verarbeitet Stripe (siehe Datenschutzerklärung). Optionale Schnittstellen (z. B. WhatsApp, Google-Bewertungen, KI-Telefon) übermitteln erst nach Ihrer Aktivierung die jeweils nötigen Daten an den gewählten Anbieter. Ausnahme: Adress-Vorschläge (siehe Unterauftragnehmer). Tägliche verschlüsselte Datensicherung, am Server 14 Tage aufbewahrt; zusätzlich Server-Sicherungen beim Hoster in Deutschland. An einem zweiten Standort (Deutschland), sobald eingerichtet, höchstens 30 Tage.",
+    text: "Die PodoHero-Cloud läuft bei Hetzner in Deutschland (Docker, PostgreSQL, automatisches HTTPS). Patienten- und Behandlungsdaten speichern wir nicht bei US-Cloud-Anbietern. Zahlungsdaten Ihres Abos verarbeitet Stripe (siehe Datenschutzerklärung). Optionale Schnittstellen (z. B. WhatsApp, Google-Bewertungen, KI-Telefon) übermitteln erst nach Ihrer Aktivierung die jeweils nötigen Daten an den gewählten Anbieter. Tägliche verschlüsselte Datensicherung, am Server 14 Tage aufbewahrt; zusätzlich Server-Sicherungen beim Hoster in Deutschland. An einem zweiten Standort (Deutschland), sobald eingerichtet, höchstens 30 Tage.",
   },
   {
     title: "Verschlüsselung",
@@ -54,6 +54,9 @@ const INTEGRATIONS: { name: string; state: "real" | "test" | "planned"; note: st
   { name: "SMS, WhatsApp", state: "test", note: "Testmodus; nur Organisatorisches, nur mit Einwilligung" },
   { name: "Google-Bewertungen", state: "test", note: "Testmodus bis zur API-Freigabe" },
   { name: "Sprachbericht (Transkription, KI)", state: "test", note: "standardmäßig aus; Sie wählen den Anbieter selbst und bestätigen AVV und Geheimhaltung" },
+  { name: "Verordnung per Foto auslesen (KI)", state: "test", note: "standardmäßig aus; Sie wählen den Anbieter selbst und bestätigen AVV und Verarbeitung" },
+  { name: "Kalender-Abo", state: "real", note: "Anbindung implementiert; aktiv erst, wenn Sie eine private Kalenderadresse eintragen. PodoHero liest nur" },
+  { name: "KIM (Telematikinfrastruktur)", state: "test", note: "vorbereitet, noch nicht mit einer echten TI-Umgebung getestet; Anbieter wählen Sie selbst" },
   { name: "Kassen-TSE (fiskaly)", state: "planned", note: "in Vorbereitung – bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen" },
   { name: "KI-Telefon (Vapi, Retell AI)", state: "planned", note: "Pilot in Vorbereitung; Echtbetrieb erst mit Ihrem eigenen Anbietervertrag inkl. AVV, bis dahin Testmodus; nach dem Start voraussichtlich im Tarif Plus enthalten, im Tarif Praxis als Zusatzmodul (Preis wird vor Buchung genannt)" },
 ];
@@ -81,6 +84,10 @@ export default function SecurityPage() {
           <li>Externer Penetrationstest vor dem Start mit fremden Praxen</li>
           <li>Externe Signatur der Hash-Kette (manipulationssicherer Zeitstempel)</li>
           <li>Zweiter Standort für Datensicherungen, Schlüsselverwaltung in einem externen Tresor</li>
+          <li>
+            C5-Testat nach § 393 SGB V (Cloud-Nutzung im Gesundheitswesen): liegt nicht vor. Ob und wie die Vorschrift auf PodoHero und Ihre Praxis
+            anzuwenden ist, ist noch nicht geklärt
+          </li>
           <li>Anwaltliche Prüfung von AGB, AVV und Datenschutzerklärung</li>
         </ul>
       </section>
@@ -138,6 +145,7 @@ export default function SecurityPage() {
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <LinkButton href="/avv" variant="secondary">Auftragsverarbeitung (AVV)</LinkButton>
+            <LinkButton href="/tom" variant="secondary">Schutzmaßnahmen (TOM)</LinkButton>
             <LinkButton href="/unterauftragnehmer" variant="secondary">Unterauftragnehmer</LinkButton>
             <LinkButton href="/datenschutz" variant="secondary">Datenschutzerklärung</LinkButton>
           </div>
