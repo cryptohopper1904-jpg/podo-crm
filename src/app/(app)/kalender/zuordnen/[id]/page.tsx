@@ -5,6 +5,7 @@ import { withOrg } from "@/db";
 import { appointments, calendarFeedEvents, calendarFeeds, patients } from "@/db/schema";
 import { requireAuth } from "@/lib/auth/session";
 import { berlinDateIso, dateDe, timeDe } from "@/lib/format";
+import { appointmentView } from "@/server/medical-view";
 import { AssignForm } from "./assign-form";
 
 export const metadata = { title: "Patient:in zuordnen" };
@@ -32,7 +33,7 @@ export default async function AssignFeedAppointmentPage(props: PageProps<"/kalen
     return { ...row, pts };
   });
   if (!data) notFound();
-  const { a } = data;
+  const a = appointmentView(auth, data.a);
   return (
     <div className="max-w-4xl">
       <PageHeader title="Patient:in zuordnen" subtitle={`aus Kalender-Abo „${data.feedLabel}“`} back={{ href: `/kalender?datum=${berlinDateIso(a.startsAt)}`, label: "Kalender" }} />

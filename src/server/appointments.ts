@@ -15,7 +15,7 @@ import { DURATION_RANGE_ERROR, isValidDurationMin } from "@/lib/appointment-dura
 import { invoicedAppointmentIdsInTx } from "./appointment-invoiced";
 import { lockBooking } from "./portal-booking";
 import { describeBlockConflicts, type BlockOccurrence } from "@/lib/calendar-blocks";
-import { medicalView } from "./medical-view";
+import { appointmentView, medicalView } from "./medical-view";
 import { blockClashesInTx } from "./calendar-blocks";
 import { DECEASED_BLOCKED_MSG, patientIsDeceased } from "./patient-deceased";
 import { PATIENT_NOT_IN_ORG_MSG, patientInOrg } from "./patient-route";
@@ -42,7 +42,7 @@ export async function listAppointments(auth: AuthContext, fromIso: string, days:
       .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, from), lt(appointments.startsAt, to)))
       .orderBy(asc(appointments.startsAt)),
   );
-  return rows.map(({ feedLabel, feedConflict, ...r }) => ({ ...r, patient: r.patient && medicalView(auth, r.patient), feed: feedLabel !== null ? { label: feedLabel, conflict: feedConflict } : null }));
+  return rows.map(({ feedLabel, feedConflict, ...r }) => ({ ...r, a: appointmentView(auth, r.a), patient: r.patient && medicalView(auth, r.patient), feed: feedLabel !== null ? { label: feedLabel, conflict: feedConflict } : null }));
 }
 
 /**
@@ -263,7 +263,7 @@ export async function getAppointment(auth: AuthContext, id: string) {
     const fromFeed = row.feedEventId !== null;
     const billed = await isAppointmentBilled(tx, org, id);
     return {
-      appointment: row.a,
+      appointment: appointmentView(auth, row.a),
       patient: row.patient?.id ? row.patient : null,
       therapist: row.therapist,
       services: svc.map((s) => ({ ...s, quantity: Number(s.quantity) || 1 })),

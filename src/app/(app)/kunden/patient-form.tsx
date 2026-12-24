@@ -4,13 +4,11 @@ import { keepValues } from "@/lib/forms";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { useActionState, useState, type FormEvent } from "react";
-import type { patients } from "@/db/schema";
+import type { PatientFormValues } from "./patient-form-values";
 import { Button, Card, Checkbox, Field, FieldSlot, FormActions, FormError, Input, Select, Textarea } from "@/components/ui";
 import { AddressAutocomplete, ZipInput } from "@/components/address-autocomplete";
 import { savePatientAction } from "./actions";
 import { INSURED_STATUS } from "@/lib/rules/gkv-ids";
-
-type P = typeof patients.$inferSelect;
 
 function toDe(iso?: string | null) {
   if (!iso) return "";
@@ -19,7 +17,7 @@ function toDe(iso?: string | null) {
 }
 
 /** privateOnly: Praxis nur für Privat-/Selbstzahler (src/lib/features.ts) → Kassendaten eingeklappt und optional */
-export function PatientForm({ patient, privateOnly = false, risks = false }: { patient?: P; privateOnly?: boolean; /** Risiken anzeigen und ändern (medical.write) – der Empfang sieht den Teil nicht */ risks?: boolean }) {
+export function PatientForm({ patient, privateOnly = false, risks = false }: { patient?: PatientFormValues; privateOnly?: boolean; /** Risiken anzeigen und ändern (medical.write) – der Empfang sieht den Teil nicht */ risks?: boolean }) {
   const [state, action, pending] = useActionState(savePatientAction, undefined);
   const r = patient?.riskFlags ?? {};
   // Pflichtfeld Nachname: Meldung am Feld (statt Browser-Blase in Systemsprache), Fokus dorthin

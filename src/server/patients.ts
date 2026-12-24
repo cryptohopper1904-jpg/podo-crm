@@ -22,7 +22,7 @@ import { sequential } from "@/lib/seq";
 import { queryTokens } from "@/lib/patient-search";
 import type { RiskFlags } from "@/db/schema";
 import { berlinDateIso } from "@/lib/format";
-import { medicalView } from "./medical-view";
+import { appointmentView, medicalView } from "./medical-view";
 import { isValidIsoDate } from "@/lib/iso-date";
 
 /** Schlüssel aus dem Risiko-Teil des Formulars; andere (z. B. `other` aus der Anamnese) bleiben beim Speichern stehen */
@@ -235,7 +235,7 @@ export async function getPatient(auth: AuthContext, id: string) {
     const lastDone = appts.find((a) => a.status === "done");
     return {
       patient: medicalView(auth, p),
-      appointments: appts,
+      appointments: appts.map((a) => appointmentView(auth, a)),
       records: recs,
       media: photos,
       invoices: invs,

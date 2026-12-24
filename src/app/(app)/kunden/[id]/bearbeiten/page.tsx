@@ -7,6 +7,7 @@ import { deletionStatus } from "@/server/patient-deletion";
 import { getPatient } from "@/server/patients";
 import { DeletePatientCard } from "./delete-card";
 import { PatientForm } from "../../patient-form";
+import { patientFormValues } from "../../patient-form-values";
 
 export const metadata = { title: "Patient bearbeiten" };
 
@@ -19,7 +20,7 @@ export default async function EditPatientPage(props: PageProps<"/kunden/[id]/bea
   return (
     <div className={contentNarrow}>
       <PageHeader title={fullName(data.patient)} subtitle={`Patient #${data.patient.number} bearbeiten`} back={{ href: `/kunden/${id}`, label: `Akte ${fullName(data.patient)}` }} />
-      <PatientForm patient={data.patient} risks={auth.can("medical.read") && auth.can("medical.write")} privateOnly={isPrivateOnly(auth.organization)} />
+      <PatientForm patient={patientFormValues(data.patient)} risks={auth.can("medical.read") && auth.can("medical.write")} privateOnly={isPrivateOnly(auth.organization)} />
       {status ? <DeletePatientCard id={id} number={data.patient.number} status={status} /> : null}
     </div>
   );

@@ -19,6 +19,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
 vi.setConfig({ testTimeout: 30_000 });
 const RISKS = { diabetes: true, diabetesType: "Typ Erfunden", anticoagulation: true, mrsa: true, allergies: "Erfundolatex", other: "Sturzgefahr erfunden" };
+const TINANA_NOTE = "Bitte klingeln\nHeilmittel (Tinana): Mittel erfunden\nDokumentation (Tinana): Ulkus erfunden\nzweite Zeile erfunden\nÜbernommen aus Tinana";
 const SECRET = /Erfund|erfunden|"diabetes":true|"mrsa":true|"anticoagulation":true/;
 
 (TEST_DB ? describe : describe.skip)("Empfang ohne medizinische Inhalte (DB)", () => {
@@ -42,9 +43,9 @@ const SECRET = /Erfund|erfunden|"diabetes":true|"mrsa":true|"anticoagulation":tr
     await dbm.withOrg(org, async (tx) => {
       const [h] = await tx.insert(schema.billingContacts).values({ organizationId: org, kind: "care_home", name: "Haus Beispiel" }).returning({ id: schema.billingContacts.id });
       home = h.id;
-      await tx.update(schema.patients).set({ riskFlags: RISKS, careHomeId: home, notes: "Klingel defekt", extra: { crucialInfo: "Erfundenes Leiden" } }).where(eq(schema.patients.id, patient));
+      await tx.update(schema.patients).set({ riskFlags: RISKS, careHomeId: home, notes: "Klingel defekt", extra: { crucialInfo: "Erfundenes Leiden" }, copaymentExemptions: [{ id: "1", validFrom: "2026-01-01", validTo: "2026-12-31", note: "chronisch, erfunden" }] }).where(eq(schema.patients.id, patient));
       const at = new Date(`${berlinDateIso()}T10:00:00Z`);
-      await tx.insert(schema.appointments).values({ organizationId: org, patientId: patient, startsAt: at, endsAt: new Date(at.getTime() + 1800_000) });
+      await tx.insert(schema.appointments).values({ organizationId: org, patientId: patient, startsAt: at, endsAt: new Date(at.getTime() + 1800_000), source: "import", externalId: "tinana:probe", notes: TINANA_NOTE });
     });
   });
   afterAll(async () => {
@@ -66,6 +67,26 @@ const SECRET = /Erfund|erfunden|"diabetes":true|"mrsa":true|"anticoagulation":tr
     expect(reception).toContain("Beispielrisiko");
     expect(reception).not.toMatch(SECRET);
     if (name !== "Suche") expect(JSON.stringify(await load(auth("therapist")))).toContain("Erfundolatex");
+  });
+
+  it("Termin aus Tinana: Heilmittel und Dokumentation nur mit medizinischem Recht; Verschieben durch den Empfang lässt sie stehen", async () => {
+    const appts = await import("./appointments");
+    const [{ id }] = await dbm.withOrg(org, (tx) => tx.select({ id: schema.appointments.id }).from(schema.appointments).where(eq(schema.appointments.patientId, patient)));
+    expect((await appts.getAppointment(auth("reception"), id))!.appointment.notes).toBe("Bitte klingeln\nÜbernommen aus Tinana");
+    expect((await appts.getAppointment(auth("therapist"), id))!.appointment.notes).toBe(TINANA_NOTE);
+    const row = (await appts.listAppointments(auth("reception"), berlinDateIso(), 1)).find((r) => r.a.id === id)!;
+    expect(row.a.notes).toBe("Bitte klingeln\nÜbernommen aus Tinana");
+    const res = await appts.rescheduleAppointment(auth("reception"), id, { startsAt: row.a.startsAt, durationMin: 45, therapistId: await f.user(org, "therapist"), allowConflict: true });
+    expect(res).toMatchObject({ ok: true });
+    expect((await appts.getAppointment(auth("owner"), id))!.appointment.notes).toBe(TINANA_NOTE);
+  });
+
+  it("Bearbeiten-Formular bekommt nur seine Felder (keine Befreiungen, keine Importdaten)", async () => {
+    const { patientFormValues } = await import("@/app/(app)/kunden/patient-form-values");
+    const p = patientFormValues(await stored());
+    expect(p).toMatchObject({ id: patient, lastName: "Beispielrisiko" });
+    expect(p).not.toHaveProperty("copaymentExemptions");
+    expect(p).not.toHaveProperty("extra");
   });
 
   it("allgemeine Notizen bleiben für den Empfang sichtbar", async () => {
