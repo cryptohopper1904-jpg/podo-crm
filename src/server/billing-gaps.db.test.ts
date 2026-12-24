@@ -5,6 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/audit", async (orig) => ({ audit: vi.fn((await orig<typeof import("@/lib/audit")>()).audit) }));
 import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinToUtc } from "@/lib/format";
 import { RULES_VERSION } from "@/lib/rules/prescription";
@@ -577,6 +578,28 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const r = (await c.receipt("2026-12-15")) as { id: string };
     expect(await copay.refundCopaymentReceipt(c.w.auth, { invoiceId: r.id, patientId: c.w.patient, method: "transfer", reason: "Beginn war falsch" })).not.toHaveProperty("error");
     expect((await c.w.due(c.vo)).copaymentDue).toMatchObject({ startUnclear: true, openCents: 2019, restIfLater: null });
+  });
+
+  it("7: Protokoll der Quittung (mit Behandlungsbeginn) in derselben Transaktion – scheitert es, gibt es keine Quittung", async () => {
+    const w = await world();
+    in2027();
+    const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+    await treatedAt(w, vo, "2027-01-14");
+    const receipt = () => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents: null, method: "transfer", startedOn: "2026-12-15" });
+    const { audit } = await import("@/lib/audit");
+    const real = vi.mocked(audit).getMockImplementation()!;
+    vi.mocked(audit).mockImplementation(async (e, tx) => {
+      if (e.action === "prescription.copayment_receipt") throw new Error("Protokoll nicht erreichbar");
+      return real(e, tx);
+    });
+    try {
+      await expect(receipt()).rejects.toThrow(/Protokoll nicht erreichbar/);
+    } finally {
+      vi.mocked(audit).mockImplementation(real);
+    }
+    expect(await w.q("select 1 from invoices where prescription_id = $1", [vo])).toHaveLength(0);
+    expect(await receipt()).toMatchObject({ amountCents: 1519 });
+    expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 0, startedOn: "2026-12-15" });
   });
 
   it("3: Hinweis auf Nachtragen nur, wenn Nachtragen möglich ist (automatisch abgelaufen, nicht von Hand)", async () => {

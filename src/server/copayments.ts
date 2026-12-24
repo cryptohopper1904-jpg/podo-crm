@@ -170,6 +170,8 @@ export type CopaymentDue = {
    * Nur ein Hinweis, kein offener Betrag. `startedOn`: beim Quittieren angegebener Beginn (null = unbekannt).
    */
   restIfLater: { cents: number; startedOn: string | null } | null;
+  /** abgerechnete Übernahme: beim Quittieren angegebener (ggf. berichtigter) Behandlungsbeginn */
+  startedOn: string | null;
   /** Preisstand nach geändertem Behandlungsbeginn veraltet (nicht mehr anzeigen) */
   snapshotStale: boolean;
 };
@@ -187,7 +189,7 @@ export function copaymentDue(
   // ohne Behandlung storniert/verfallen: keine Leistung, also keine Zuzahlung – alles Quittierte ist zurückzuzahlen
   const ended = untreatedEnd(vo, dates);
   if (ended) {
-    return { manual: false, expectedCents: 0, openCents: 0, overpaidCents: collectedCents(receipts), estimated: false, flatChangeNote: null, beforeTreatment: false, startUnclear: false, startAtReceipt: false, untreatedEnd: ended, backdatable: ended === "expired" && autoExpired(vo.expiredReason), restIfLater: null, snapshotStale: false };
+    return { manual: false, expectedCents: 0, openCents: 0, overpaidCents: collectedCents(receipts), estimated: false, flatChangeNote: null, beforeTreatment: false, startUnclear: false, startAtReceipt: false, untreatedEnd: ended, backdatable: ended === "expired" && autoExpired(vo.expiredReason), restIfLater: null, startedOn: null, snapshotStale: false };
   }
   const startingOn = (on: string) => expectedCopayment({ ...vo, importData: withTreatmentStart(vo.importData, { on }) }, patient, dates, today);
   const unknown = expectedCopayment(vo, patient, dates, today);
@@ -195,7 +197,7 @@ export function copaymentDue(
   const startAtReceipt = unknown.startUnclear && !!vo.status && !treatmentStartEditable({ status: vo.status });
   const known = startAtReceipt ? receiptStart : null;
   const exp = known ? startingOn(known) : unknown;
-  const start = { startAtReceipt, beforeTreatment: exp.estimated && dates.length === 0, startUnclear: exp.startUnclear, untreatedEnd: null, backdatable: false, restIfLater: null, snapshotStale: exp.snapshotStale };
+  const start = { startAtReceipt, beforeTreatment: exp.estimated && dates.length === 0, startUnclear: exp.startUnclear, untreatedEnd: null, backdatable: false, restIfLater: null, startedOn: known, snapshotStale: exp.snapshotStale };
   // ohne Preis: frei einzugebender Betrag – außer der Altvermerk gilt als vollständig erhalten (Paket-B-Nachzug)
   // ohne Preis (manuell) lässt sich nicht sagen, ob die Pauschale anfällt → Hinweis trotzdem zeigen
   const flatChangeNote = exp.firstDayAssumed && (!exp.snapshot.complete || exp.snapshot.flatFeeCents > 0) ? copaymentFlatChangeNote(today, vo.startBy ?? null) : null;
@@ -283,7 +285,8 @@ export async function receiptStarts(tx: Tx, org: string, receipts: Map<string, C
     .select({ prescriptionId: auditLog.entityId, meta: auditLog.meta })
     .from(auditLog)
     .where(and(eq(auditLog.organizationId, org), eq(auditLog.action, "prescription.copayment_receipt"), inArray(auditLog.entityId, ids)))
-    .orderBy(desc(auditLog.at), desc(auditLog.id));
+    // laufende Nummer statt Zeit: `at` ist der Beginn der Transaktion, geschrieben wird unter der Sperre der Verordnung
+    .orderBy(desc(auditLog.id));
   for (const r of rows) {
     const id = r.prescriptionId!;
     const on = r.meta?.startedOn;
@@ -430,18 +433,24 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
           totals.groups,
         );
         const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
-        return { id: draft.id, number, amountCents: totals.totalCents, archived, expected: manual ? null : exp.breakdown.totalCents, already, estimated: exp.estimated, manual, usedStart };
+        const expected = manual ? null : exp.breakdown.totalCents;
+        // in derselben Transaktion: Am protokollierten Behandlungsbeginn hängt die weitere Berechnung (receiptStarts) –
+        // eine Quittung ohne diesen Eintrag darf es nicht geben
+        await audit(
+          {
+            organizationId: org,
+            userId: auth.user.id,
+            action: "prescription.copayment_receipt",
+            entity: "prescription",
+            entityId: input.prescriptionId,
+            meta: { invoiceId: draft.id, number, cents: totals.totalCents, method: input.method, expectedCents: expected, estimated: exp.estimated, manual, ...(usedStart ? { startedOn: usedStart } : {}), overpayConfirmed: !!input.confirmOverpay },
+          },
+          tx,
+        );
+        return { id: draft.id, number, amountCents: totals.totalCents, archived, expected, already };
       }),
     );
     await reportInvoiceArchivePending(org, result);
-    await audit({
-      organizationId: org,
-      userId: auth.user.id,
-      action: "prescription.copayment_receipt",
-      entity: "prescription",
-      entityId: input.prescriptionId,
-      meta: { invoiceId: result.id, number: result.number, cents: result.amountCents, method: input.method, expectedCents: result.expected, estimated: result.estimated, manual: result.manual, ...(result.usedStart ? { startedOn: result.usedStart } : {}), overpayConfirmed: !!input.confirmOverpay },
-    });
     return { id: result.id, number: result.number, amountCents: result.amountCents, warning: copaymentPaidHint(result.already + result.amountCents, result.expected) };
   } catch (e) {
     if (e instanceof InvoiceError) return { error: e.message };
