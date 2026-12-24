@@ -1,9 +1,10 @@
 "use client";
 
 import { keepValues } from "@/lib/forms";
-import { useActionState, useRef, useState, type FormEvent } from "react";
+import { useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { AnamnesisFields } from "@/components/anamnesis-fields";
+import { revealMessage } from "@/components/form-error";
 import { Button, Card, Checkbox, FormActions, FormError } from "@/components/ui";
 import { RECALL_CONSENT_TEXT } from "@/lib/consents";
 import { submitOnlineAnamnesisAction, type OnlineAnamnesisState } from "./actions";
@@ -19,6 +20,22 @@ export function PracticeExitLink({ label = "Praxis: Übergabe beenden" }: { labe
     >
       <Lock size={16} aria-hidden /> {label}
     </a>
+  );
+}
+
+/** Bestätigung nach dem Absenden: ersetzt den Bogen und bekommt den Fokus (sonst fiele er auf <body>, nichts wird vorgelesen) */
+function DoneCard({ className, children }: { className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ref.current) revealMessage(ref.current);
+  }, []);
+  return (
+    <div ref={ref} tabIndex={-1} role="region" aria-labelledby="anamnese-danke" className="mt-6 rounded-[var(--radius-card)]">
+      <Card className={className}>
+        <h2 id="anamnese-danke" className="font-display text-2xl font-semibold">Vielen Dank!</h2>
+        {children}
+      </Card>
+    </div>
   );
 }
 
@@ -41,22 +58,20 @@ export function OnlineAnamnesisForm({ token, onSite = false, privacyHref }: { to
   }
   if (state?.done && onSite) {
     return (
-      <Card className="mt-6 text-center">
-        <h2 className="font-display text-2xl font-semibold">Vielen Dank!</h2>
+      <DoneCard className="text-center">
         <p className="mt-2 text-lg">Ihre Angaben sind gespeichert. Bitte geben Sie das Gerät jetzt an die Praxis zurück.</p>
         <p className="mt-6">
           <PracticeExitLink label="Praxis: Gerät entsperren" />
         </p>
-      </Card>
+      </DoneCard>
     );
   }
   if (state?.done) {
     return (
-      <Card className="mt-6">
-        <h2 className="font-display text-2xl font-semibold">Vielen Dank!</h2>
+      <DoneCard>
         <p className="mt-2">Ihr Fragebogen ist bei uns angekommen. Wir besprechen Ihre Angaben beim nächsten Termin mit Ihnen.</p>
         <p className="mt-2 text-sm text-muted">Sie können dieses Fenster jetzt schließen. Der Link ist nicht mehr gültig.</p>
-      </Card>
+      </DoneCard>
     );
   }
   return (
@@ -67,9 +82,9 @@ export function OnlineAnamnesisForm({ token, onSite = false, privacyHref }: { to
         <label>Website <input name="website" tabIndex={-1} autoComplete="off" /></label>
       </div>
       <FormError message={state?.error} revealKey={state} />
-      <AnamnesisFields mode="online" />
+      <AnamnesisFields mode="online" error={!pending && state?.error ? { field: state.field, message: state.error } : null} />
       <Card>
-        <h3 className="mb-2 font-display text-lg font-semibold">Einwilligungen</h3>
+        <h2 className="mb-2 font-display text-lg font-semibold">Einwilligungen</h2>
         <Checkbox
           ref={privacyRef}
           name="privacy"

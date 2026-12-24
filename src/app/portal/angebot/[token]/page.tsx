@@ -22,7 +22,7 @@ export default async function OfferPage(props: PageProps<"/portal/angebot/[token
   if (portalFailLimiter.exceeded(key) || portalLimiter.limited(`offer-view:${key}`)) {
     return (
       <PortalShell legal={null}>
-        <Empty title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
+        <Empty titleAs="h1" title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
       </PortalShell>
     );
   }
@@ -43,15 +43,15 @@ export default async function OfferPage(props: PageProps<"/portal/angebot/[token
           <AcceptOfferForm token={token} label={`${dateDe(offer.startsAt)}, ${timeDe(offer.startsAt)} Uhr`} />
         </Card>
       ) : offer.state === "taken" ? (
-        <Empty title="Leider schon vergeben">Jemand anderes war schneller. Sie bleiben auf der Warteliste und wir melden uns beim nächsten freien Termin.{tel}</Empty>
+        <Empty titleAs="h1" title="Leider schon vergeben">Jemand anderes war schneller. Sie bleiben auf der Warteliste und wir melden uns beim nächsten freien Termin.{tel}</Empty>
       ) : offer.state === "accepted" ? (
         <OfferAcceptedNotice labelledBy="angebot-angenommen">
           <AcceptedNotice token={token} titleId="angebot-angenommen">{offer.startsAt ? `Ihr Termin: ${dateDe(offer.startsAt)}, ${timeDe(offer.startsAt)} Uhr.` : ""}{tel}</AcceptedNotice>
         </OfferAcceptedNotice>
       ) : offer.state === "expired" ? (
-        <Empty title="Angebot abgelaufen">Dieses Angebot gilt nicht mehr.{tel}</Empty>
+        <Empty titleAs="h1" title="Angebot abgelaufen">Dieses Angebot gilt nicht mehr.{tel}</Empty>
       ) : (
-        <Empty title="Link ungültig">Der Link ist ungültig. Bitte wenden Sie sich an Ihre Praxis.</Empty>
+        <Empty titleAs="h1" title="Link ungültig">Der Link ist ungültig. Bitte wenden Sie sich an Ihre Praxis.</Empty>
       )}
     </PortalShell>
   );

@@ -22,7 +22,7 @@ export default async function PortalBookingPage(props: PageProps<"/portal/buchen
   if (portalFailLimiter.exceeded(key) || portalLimiter.limited(`view:${key}`)) {
     return (
       <PortalShell legal={null}>
-        <Empty title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
+        <Empty titleAs="h1" title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
       </PortalShell>
     );
   }
@@ -31,7 +31,7 @@ export default async function PortalBookingPage(props: PageProps<"/portal/buchen
   if (!link || !opts) {
     return (
       <PortalShell legal={null}>
-        <Empty title="Sitzung abgelaufen oder Link ungültig">Bitte öffnen Sie den persönlichen Link aus der Nachricht Ihrer Praxis erneut.</Empty>
+        <Empty titleAs="h1" title="Sitzung abgelaufen oder Link ungültig">Bitte öffnen Sie den persönlichen Link aus der Nachricht Ihrer Praxis erneut.</Empty>
       </PortalShell>
     );
   }
@@ -53,7 +53,7 @@ export default async function PortalBookingPage(props: PageProps<"/portal/buchen
         ) : null}
       </div>
       {opts.blocked ? (
-        <Empty title="Online-Buchung nicht möglich">{opts.blocked}{!opts.blocked.includes("anrufen") && opts.practice.phone ? ` Telefon: ${opts.practice.phone}` : ""}</Empty>
+        <Empty titleAs="h2" title="Online-Buchung nicht möglich">{opts.blocked}{!opts.blocked.includes("anrufen") && opts.practice.phone ? ` Telefon: ${opts.practice.phone}` : ""}</Empty>
       ) : (
         <PortalBookingForm
           services={opts.services}
