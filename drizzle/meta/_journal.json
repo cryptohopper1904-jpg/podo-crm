@@ -540,6 +540,13 @@
       "when": 1795089659152,
       "tag": "0076_einwilligung_folgetermine",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795089859152,
+      "tag": "0077_geld",
+      "breakpoints": true
     }
   ]
 }

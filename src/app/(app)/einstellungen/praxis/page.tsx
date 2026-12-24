@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { organizations } from "@/db/schema";
 import { requireAuth } from "@/lib/auth/session";
 import { STATES } from "@/lib/holidays";
+import { missingTaxId } from "@/lib/invoice-required";
 import { imprintSettings, missingImprintFields } from "@/lib/imprint";
 import { PRIVATE_ONLY_LABEL, isPrivateOnly, privateOnlyNote } from "@/lib/features";
 import { readDunningSettings } from "@/lib/dunning";
@@ -52,7 +53,7 @@ export default async function PracticeSettings() {
     <div className="flex flex-col gap-6">
     {/* Lange Seite: Name und Anschrift offen, alles Weitere eingeklappt mit Stand in der Kopfzeile. Sprungmarken und Fehler klappen auf. */}
     <ImprintWarning org={o} settings={o.settings} />
-    <Card>
+    <Card id="anschrift" className="scroll-mt-24">
       <h2 className="mb-4 font-display text-lg font-semibold">Name, Anschrift und Kontakt</h2>
       <ActionForm action={savePracticeAction} stickyActions>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -118,7 +119,12 @@ export default async function PracticeSettings() {
         </div>
       </div>
     </HashDetails>
-    <HashDetails id="bankverbindung" title="Bankverbindung & Steuer (Rechnungen)" status={o.iban ? <Badge tone="primary">IBAN hinterlegt</Badge> : <Badge tone="warn">IBAN fehlt</Badge>}>
+    <HashDetails id="bankverbindung" title="Bankverbindung & Steuer (Rechnungen)" status={
+      <span className="flex flex-wrap justify-end gap-1">
+        {missingTaxId(o) ? <Badge tone="warn">Steuernummer fehlt</Badge> : null}
+        {!o.iban ? <Badge tone="warn">IBAN fehlt</Badge> : missingTaxId(o) ? null : <Badge tone="primary">IBAN hinterlegt</Badge>}
+      </span>
+    }>
       <div>
         <p className="mb-4 text-sm text-muted">Erscheint in der Fußzeile jeder Rechnung. Mit gültiger IBAN druckt PodoHero auf offene Rechnungen einen GiroCode zum Bezahlen per Banking-App.</p>
         <PayeeForm action={saveBankTaxAction} support={!!auth.support}>

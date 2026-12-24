@@ -35,7 +35,7 @@ describe("Kurze Texte", () => {
 });
 
 describe("Rechnung ausstellen: Grund am gesperrten Knopf", () => {
-  const ok = { ofDoc: "der Rechnung", loadingReceiver: false, alreadyBilled: false, totalCents: 4500, productError: false, needsConfirm: false, openAfterDepositsCents: 4500, duplicateUnconfirmed: false };
+  const ok = { ofDoc: "der Rechnung", loadingReceiver: false, missingPracticeData: [], alreadyBilled: false, totalCents: 4500, productError: false, needsConfirm: false, openAfterDepositsCents: 4500, duplicateUnconfirmed: false };
   it("alles da: kein Grund", () => expect(issueBlockedReason(ok)).toBeNull());
   it.each([
     [{ loadingReceiver: true }, /Rechnungsempfänger wird noch geladen/],

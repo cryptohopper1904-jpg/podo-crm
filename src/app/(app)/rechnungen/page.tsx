@@ -5,9 +5,11 @@ import { MoreMenu, moreMenuItemCls } from "@/components/more-menu";
 import { requireAuth } from "@/lib/auth/session";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE } from "@/lib/invoice-labels";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
+import { accountingChecks } from "@/server/accounting";
 import { listInvoices, type InvoiceFilter } from "@/server/invoices";
 import { returnPath, withReturn } from "@/lib/back-link";
 import { sealSearch, searchFromParams } from "@/server/search-token";
+import { AccountingChecks } from "./accounting-checks";
 
 export const metadata = { title: "Rechnungen" };
 
@@ -18,7 +20,7 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
   // in Links steht der Suchtext nur verschlüsselt (Namen nie in Adresse/Protokollen)
   const s = q ? sealSearch(auth, q) : "";
   const filter: InvoiceFilter = sp.filter === "paid" ? "paid" : sp.filter === "all" ? "all" : "open";
-  const { rows, totals } = await listInvoices(auth, { filter, q });
+  const [{ rows, totals, truncated }, checks] = await Promise.all([listInvoices(auth, { filter, q }), accountingChecks(auth)]);
   const from = returnPath("/rechnungen", { s, filter: filter === "open" ? "" : filter }); // Rücksprung aus der Rechnung
   const today = berlinDateIso();
   const filters: { key: InvoiceFilter; label: string }[] = [
@@ -46,10 +48,11 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
         }
       />
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-        <Stat label="Rechnungsbetrag (Auswahl)" value={money(totals.totalCents)} tone="info" sub="ohne Stornos" />
-        <Stat label="Zahlungseingänge" value={money(totals.paidCents)} tone="primary" sub="abzgl. Erstattungen" />
-        <Stat label="Offen" value={money(totals.openCents)} tone={totals.openCents > 0 ? "accent" : "neutral"} />
+        <Stat label="Rechnungsbetrag (Auswahl)" value={money(totals.totalCents)} tone="info" sub="ohne Stornos und Gutscheinverkäufe" />
+        <Stat label="Zahlungseingänge" value={money(totals.paidCents)} tone="primary" sub="abzgl. Erstattungen, ohne eingelöste Gutscheine" />
+        <Stat label="Offen" value={money(totals.openCents)} tone={totals.openCents > 0 ? "accent" : "neutral"} sub={totals.refundCents ? `zu erstatten: ${money(totals.refundCents)}` : undefined} />
       </div>
+      <AccountingChecks rows={checks} from={from} />
       <form role="search" method="post" action="/api/suche" className="mb-4 flex flex-wrap items-center gap-2">
         <input type="hidden" name="ziel" value="rechnungen" />
         <input type="hidden" name="filter" value={filter} />
@@ -62,6 +65,7 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
           items={filters.map((f) => ({ href: { pathname: "/rechnungen", query: { ...(s ? { s } : {}), filter: f.key } }, label: f.label, active: filter === f.key }))}
         />
       </form>
+      {truncated ? <p className="mb-3 text-sm text-muted">Angezeigt sind die neuesten {rows.length} von {totals.count} Belegen – bitte nach Nummer oder Name suchen. Die Summen oben zählen alle.</p> : null}
       {rows.length === 0 ? (
         <Empty
           title={q ? "Keine Treffer" : filter === "open" ? "Keine offenen Rechnungen" : "Noch keine Rechnungen"}
@@ -101,7 +105,7 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
                   <td className="text-sm">{INVOICE_KIND_LABEL[i.kind]}</td>
                   <td className="text-right tabular-nums">{money(i.totalCents)}</td>
                   <td className="text-right tabular-nums">
-                    {open !== 0 ? <span className="font-semibold text-danger">{money(open)}</span> : "–"}
+                    {open > 0 ? <span className="font-semibold text-danger">{money(open)}</span> : open < 0 ? <span className="text-sm">{money(-open)} zu erstatten</span> : "–"}
                   </td>
                   <td className="whitespace-nowrap">
                     <Badge tone={INVOICE_STATUS_TONE[i.status]}>{INVOICE_STATUS_LABEL[i.status]}</Badge>

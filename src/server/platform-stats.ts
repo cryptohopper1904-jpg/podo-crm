@@ -138,7 +138,7 @@ async function monthlyFor(tx: Tx, org: string): Promise<MonthlyUsage[]> {
         where r.organization_id = invoices.organization_id and r.collective_invoice_id = invoices.id and r.kind = 'receipt'
       )), 0)::float8 from invoices
       where organization_id = ${org} and issued_at >= ${startLocal}::date and status not in ('draft', 'cancelled')
-        and kind not in ('credit_note', 'deposit') and cancels_invoice_id is null group by 2
+        and kind not in ('credit_note', 'deposit', 'voucher_sale') and cancels_invoice_id is null group by 2
     union all
     select 'onlineBookings', ${month(sql.raw("created_at"))}, count(*)::float8 from appointments
       where organization_id = ${org} and created_at >= ${since} and source = 'online' group by 2

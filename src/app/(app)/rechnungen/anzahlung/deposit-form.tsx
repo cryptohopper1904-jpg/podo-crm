@@ -40,7 +40,13 @@ export function DepositForm({
       <input type="hidden" name="patientId" value={defaults.patientId} />
       <input type="hidden" name="appointmentId" value={defaults.appointmentId ?? ""} />
       <input type="hidden" name="treatmentRecordId" value={defaults.treatmentRecordId ?? ""} />
-      <FormError message={state?.error} />
+      {state?.link ? (
+        <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">
+          {state.error} <Link href={state.link.href} className="underline">{state.link.label}</Link>
+        </p>
+      ) : (
+        <FormError message={state?.error} />
+      )}
       <Card>
         <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
           <Field label="Text auf der Quittung" className="sm:col-span-2" hint="keine Diagnosen">

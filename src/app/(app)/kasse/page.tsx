@@ -203,14 +203,26 @@ export default async function KassePage(props: PageProps<"/kasse">) {
               Heute ist bereits abgeschlossen. Spätere Zahlungen gehen in den nächsten Abschluss.
             </Notice>
           ) : (
+            <>
+            {data.openDays.some((d) => d < data.today) ? (
+              <Notice tone="warn" className="mb-4">
+                <strong>{data.openDays.length === 1 ? "Ein Tag ist noch nicht abgeschlossen" : `${data.openDays.length} Tage sind noch nicht abgeschlossen`}:</strong>{" "}
+                {data.openDays.slice(0, 7).map((d) => dateDe(d)).join(", ")}{data.openDays.length > 7 ? " …" : ""}. Beginne mit dem ältesten – er ist schon ausgewählt.
+                {data.openDays[0].slice(0, 4) < data.today.slice(0, 4) ? ` Schließe zuerst alle Tage aus ${data.openDays[0].slice(0, 4)} ab, damit kein Umsatz ins neue Jahr rutscht.` : ""}
+              </Notice>
+            ) : null}
             <CloseDayForm
+              key={data.suggested.day}
               today={data.today}
-              minDate={data.lastClosing?.businessDate ?? null}
-              expectedWithoutOpeningCents={expectedWithoutOpening}
-              entries={data.open.payments.length + data.open.movements.length}
+              openDays={data.openDays}
+              initialDay={data.suggested.day}
+              minDate={data.lastClosing ? addDaysIso(data.lastClosing.businessDate, 1) : null}
+              expectedWithoutOpeningCents={data.suggested.cents}
+              entries={data.suggested.entries}
               openingCents={data.openingCents}
               needsOpening={data.needsOpening}
             />
+            </>
           )}
         </section>
       ) : null}

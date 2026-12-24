@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, eq, gte, inArray, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
-import { appointmentServices, archiveCatchupAttempts, billingContacts, invoiceLines, invoices, messages, patients, services, treatmentRecords } from "@/db/schema";
+import { appointments, archiveCatchupAttempts, billingContacts, invoiceLines, invoices, messages, patients, treatmentRecords } from "@/db/schema";
 import { MailNotConfiguredError, MailSendError } from "@/integrations/mail/mail";
 import { describeError } from "@/integrations/test-connection";
 import { audit } from "@/lib/audit";
@@ -18,6 +18,9 @@ import { loadLogos } from "./practice-logos";
 import { logSync } from "./integrations";
 import { mailMessagingPort } from "./mail";
 import { InvoiceError, loadInvoiceBundle, type InvoiceBundle } from "./invoices";
+import { billingCheck, loadServiceSource } from "./appointment-billing";
+import { billableServices } from "@/lib/documented-services";
+import { isPrivateOnly } from "@/lib/features";
 import { IMPORTED_INVOICE_LOCKED } from "@/lib/invoice-labels";
 
 /** Welche Fassung ausgeliefert wurde (Audit, Anzeige) */
@@ -256,14 +259,15 @@ export const collectiveLineKey = (p: { lastName: string; firstName: string | nul
 
 /**
  * Vorschlag für eine Sammelrechnung an ein Pflegeheim: je Behandlung (Doku-Eintrag) der Bewohner:innen
- * (patients.care_home_id = Pflegeheim) im gewählten Monat eine Position – mit den Leistungen des
- * verknüpften Termins (Katalogpreis), sonst als Freitext ohne Preis.
+ * (patients.care_home_id = Pflegeheim) im gewählten Monat die dokumentierten Leistungen (Katalogpreis), ohne erkannte Leistung
+ * in der Doku die des verknüpften Termins, sonst Freitext ohne Preis. Behandlungen auf Verordnung: nur private
+ * Zusatzleistungen – den Rest bezahlt die Krankenkasse.
  *
  * „Noch nicht abgerechnet“: übersprungen wird ein Eintrag, wenn
  *  - eine nicht stornierte Rechnung bereits eine Position mit diesem Doku-Eintrag oder seinem Termin hat, oder
  *  - (Altbestand ohne Bezug) für die Person am selben Tag bereits eine eigene Rechnung ausgestellt wurde.
  * createInvoice prüft die Doppelabrechnung zusätzlich verbindlich.
- * Es werden nur Datum/Termin der Doku gelesen, keine medizinischen Inhalte.
+ * Aus der Doku werden nur Datum, Termin, Verordnungsbezug und Katalogleistungen gelesen, keine medizinischen Inhalte.
  */
 export async function collectiveSuggestion(auth: AuthContext, billingContactId: string, month: string) {
   assertCan(auth, "invoices.write");
@@ -278,21 +282,22 @@ export async function collectiveSuggestion(auth: AuthContext, billingContactId: 
       .select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName })
       .from(patients)
       .where(and(eq(patients.organizationId, org), eq(patients.careHomeId, billingContactId)));
-    if (!residents.length) return { contact, lines: [] as CollectiveSuggestionLine[], skipped: 0, records: 0 };
+    if (!residents.length) return { contact, lines: [] as CollectiveSuggestionLine[], skipped: 0, insured: 0, check: { fromAppointment: 0, otherText: 0 }, records: 0 };
     const byId = new Map(residents.map((r) => [r.id, r]));
     const recs = await tx
-      .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId })
+      .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId, servicesText: treatmentRecords.servicesText })
       .from(treatmentRecords)
       .where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.patientId, [...byId.keys()]), gte(treatmentRecords.treatedAt, from), lt(treatmentRecords.treatedAt, to)))
       .orderBy(asc(treatmentRecords.treatedAt));
     const apptIds = [...new Set(recs.map((r) => r.appointmentId).filter((x): x is string => !!x))];
-    const svcRows = apptIds.length
-      ? await tx
-          .select({ appointmentId: appointmentServices.appointmentId, quantity: appointmentServices.quantity, serviceId: services.id, name: services.name, priceCents: services.priceCents, vatRate: services.vatRate })
-          .from(appointmentServices)
-          .innerJoin(services, eq(services.id, appointmentServices.serviceId))
-          .where(and(eq(appointmentServices.organizationId, org), inArray(appointmentServices.appointmentId, apptIds)))
-      : [];
+    const src = await loadServiceSource(tx, org, apptIds);
+    const privateOnly = isPrivateOnly(auth.organization);
+    // Verordnung kann auch nur am Termin vermerkt sein
+    const apptPrescription = new Set(
+      apptIds.length
+        ? (await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.organizationId, org), inArray(appointments.id, apptIds), isNotNull(appointments.prescriptionId)))).map((a) => a.id)
+        : [],
+    );
     // bereits abgerechnet? → exakt über invoice_lines.treatment_record_id (nicht stornierte Rechnungen)
     const recIds = recs.map((r) => r.id);
     // … oder über den verknüpften Termin (Quittung vor der Doku, Behandlung evtl. an einem anderen Tag)
@@ -314,6 +319,9 @@ export async function collectiveSuggestion(auth: AuthContext, billingContactId: 
 
     const lines: CollectiveSuggestionLine[] = [];
     let skipped = 0;
+    /** Behandlungen auf Verordnung ohne private Zusatzleistung (bezahlt die Krankenkasse) */
+    let insured = 0;
+    const proposed: { appointmentId: string | null; documentedText: string | null; prescription: boolean }[] = [];
     for (const r of recs) {
       const p = byId.get(r.patientId)!;
       if (billed.has(r.id) || (r.appointmentId && billedAppts.has(r.appointmentId)) || ownKeys.has(`${r.patientId}|${berlinDateIso(r.treatedAt)}`)) {
@@ -321,14 +329,24 @@ export async function collectiveSuggestion(auth: AuthContext, billingContactId: 
         continue;
       }
       const key = collectiveLineKey(p, r.treatedAt);
-      const svc = r.appointmentId ? svcRows.filter((x) => x.appointmentId === r.appointmentId) : [];
+      const item = {
+        appointmentId: r.appointmentId,
+        documentedText: r.servicesText,
+        prescription: !privateOnly && !!(r.prescriptionId || (r.appointmentId && apptPrescription.has(r.appointmentId))),
+      };
+      const { services: svc } = billableServices({ documentedText: item.documentedText, booked: src.booked.get(r.appointmentId ?? "") ?? [], catalog: src.catalog, prescription: item.prescription });
+      if (item.prescription && !svc.length) {
+        insured++;
+        continue;
+      }
+      proposed.push(item);
       if (svc.length) {
         for (const x of svc) lines.push({ treatmentRecordId: r.id, serviceId: x.serviceId, description: `${key}: ${x.name}`, quantity: Number(x.quantity) || 1, unitPriceCents: x.priceCents, vatRate: x.vatRate });
       } else {
         lines.push({ treatmentRecordId: r.id, serviceId: null, description: `${key}: Behandlung`, quantity: 1, unitPriceCents: null, vatRate: 0 });
       }
     }
-    return { contact, lines, skipped, records: recs.length };
+    return { contact, lines, skipped, insured, check: billingCheck(proposed, src), records: recs.length };
   });
   if (result) await audit({ organizationId: org, userId: auth.user.id, action: "invoice.collective_suggest", entity: "billing_contact", entityId: billingContactId, meta: { month, lines: result.lines.length, skipped: result.skipped } });
   return result ? { ...result, month, contact: { id: result.contact.id, name: result.contact.name, kind: result.contact.kind } } : null;

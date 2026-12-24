@@ -8,7 +8,7 @@ vi.mock("server-only", () => ({}));
 import { PDFPage } from "pdf-lib";
 import { invoiceAsIssued } from "@/lib/invoice-view";
 import { renderInvoicePdf } from "@/lib/invoice-pdf";
-import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
+import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
 
 let drawn: string[] = [];
 beforeEach(() => {
@@ -31,7 +31,7 @@ afterEach(() => vi.restoreAllMocks());
     ({ organization: { id: org, name: "Testpraxis Fuß", smallBusiness: false }, user: { id: user, name: "Test" }, can: () => true }) as never;
   const line = { serviceId: null, description: "Podologische Komplexbehandlung", quantity: 1, factor: 1, unitPriceCents: 6500, vatRate: 0 };
   const base = (patientId: string, patch: Record<string, unknown> = {}) =>
-    ({ kind: "invoice", patientId, billingContactId: null, issuedAt: "2026-11-13", dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], lines: [line], ...patch }) as never;
+    ({ kind: "invoice", patientId, billingContactId: null, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], lines: [line], ...patch }) as never;
   const pay = (method: string, amountCents: number) => ({ method, amountCents, voucherCode: null, externalRef: null }) as never;
   /**
    * Belegtext (aus den gespeicherten Daten im Stand der Ausstellung gezeichnet). Download, E-Mail-Versand und
@@ -69,7 +69,7 @@ afterEach(() => vi.restoreAllMocks());
     const auth = authFor(org, await f.user(org));
     const patient = await f.patient(org);
     await f.asOrg(org, (c) => c.query("update organizations set iban = 'DE02120300000000202051' where id = $1", [org]));
-    const inv = await invoices.createInvoice(auth, base(patient));
+    const inv = await onDay("2026-11-13", () => invoices.createInvoice(auth, base(patient)));
     const before = await pdfText(org, inv.id);
     const beforeBytes = await pdfBytes(org, inv.id);
     expect(before).toContain("Zahlbar bis:");

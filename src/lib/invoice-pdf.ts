@@ -23,6 +23,7 @@ import {
   creditedReceiptsNote,
   serviceYear,
   taxNotes,
+  voucherVatNotes,
   invoiceAsIssued,
   invoiceHeading,
   invoiceService,
@@ -94,6 +95,8 @@ export type InvoicePdfData = {
     method: string;
     amountCents: number;
     voucherCode?: string | null;
+    /** Einlösung eines verkauften Einzweckgutscheins: Nummer des Verkaufsbelegs (leer = unbekannt) */
+    singleVoucherSale?: string | null;
     externalRef?: string | null;
     /** TSE-Signatur des Kassenvorgangs (fiscal_transactions) – Pflichtangaben nach § 6 KassenSichV auf dem Beleg */
     fiscal?: FiscalInfo | null;
@@ -484,6 +487,7 @@ export async function renderInvoicePdf(input: InvoicePdfData): Promise<Uint8Arra
   if (rb.rows.length) notes.push({ t: creditedReceiptsNote(serviceYear(data.serviceDates ?? [], inv.issuedAt)) });
   const pub = publicNotes(inv.notes);
   if (pub) notes.push({ t: pub });
+  for (const t of voucherVatNotes(inv, data.payments)) notes.push({ t });
   for (const n of paymentNoteLines(inv, data.payments, o, { dateDe, money }, { giroCode: !!giro })) notes.push({ t: n });
   if (inv.kind !== "credit_note" && inv.status !== "cancelled") notes.push({ t: "Vielen Dank für Ihr Vertrauen" });
   if (data.reproduction) notes.push({ t: reproductionNote(data.reproduction.generatedAt, data.reproduction.fromSnapshot), strong: true });

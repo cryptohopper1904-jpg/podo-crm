@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { greeting } from "@/lib/greeting";
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Check, Circle, RotateCcw } from "lucide-react";
 import { AppointmentRow } from "@/components/appointment-row";
 import type { TherapistColor } from "@/lib/therapist-colors";
@@ -12,7 +12,7 @@ import { Badge, Card, CardTitle, Empty, LinkButton, Notice, Stat, pageTitleBox, 
 import { withOrg } from "@/db";
 import { AI_APPROVAL_PAUSED_HINT, aiProcessingApproved, envAiApproved, isAiProvider } from "@/integrations/ai-approval";
 import { hasOwnApiKey } from "@/server/integrations";
-import { integrationConnections, invoices, messages, patients, payments, treatmentRecords } from "@/db/schema";
+import { integrationConnections, messages, patients, treatmentRecords } from "@/db/schema";
 import { HiddenAreaNotice } from "@/components/hidden-area-notice";
 import { requireAuth } from "@/lib/auth/session";
 import { feature, isGkvArea } from "@/lib/features";
@@ -31,6 +31,7 @@ import { MarkLegend } from "@/components/appointment-marks";
 import { failingCalendarFeeds } from "@/server/calendar-feeds";
 import { voiceQuotaFor } from "@/server/voice";
 import { VoiceQuotaBanner } from "@/components/voice-quota-banner";
+import { PracticeDataNotice } from "@/components/practice-data-notice";
 import { BookingImprintNotice } from "@/components/booking-imprint-notice";
 import { MailBlockedNotice } from "@/components/mail-blocked-notice";
 import { remindersWithoutMail } from "@/server/mail-status";
@@ -70,10 +71,16 @@ export default async function TodayPage(props: PageProps<"/heute">) {
   const marks = appts.length ? await appointmentMarks(auth, appts.map((r) => r.a.id)) : new Map<string, AppointmentMark>();
   const stats = await withOrg(org, async (tx) => {
     const [open] = auth.can("invoices.read")
-      ? await tx.select({ n: count(), sum: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}),0)` }).from(invoices).where(and(eq(invoices.organizationId, org), inArray(invoices.status, ["issued", "partially_paid"])))
-      : [{ n: 0, sum: 0 }];
+      ? // offene Forderungen; offene Erstattungen (Stornorechnungen) getrennt, damit sie den Betrag nicht mindern
+        (await tx.execute<{ n: number; sum: number; refund: number }>(sql`
+          select count(*) filter (where total_cents > 0)::int as n,
+                 coalesce(sum(total_cents - paid_cents) filter (where total_cents > 0), 0)::bigint as sum,
+                 coalesce(sum(paid_cents - total_cents) filter (where total_cents < 0), 0)::bigint as refund
+          from invoices where organization_id = ${org} and status in ('issued', 'partially_paid')`)).rows
+      : [{ n: 0, sum: 0, refund: 0 }];
     const [paidToday] = auth.can("invoices.read")
-      ? await tx.select({ sum: sql<number>`coalesce(sum(${payments.amountCents}),0)` }).from(payments).where(and(eq(payments.organizationId, org), sql`${payments.paidAt} >= ${dayStart}`))
+      ? // Geldeingang: Gutscheinverkäufe zählen, das Einlösen eines Gutscheins bringt kein Geld
+        (await tx.execute<{ sum: number }>(sql`select coalesce(sum(p.amount_cents), 0)::bigint as sum from payments p where p.organization_id = ${org} and p.paid_at >= ${dayStart} and p.method <> 'voucher'`)).rows
       : [{ sum: 0 }];
     const [newMsgs] = auth.can("messages.read")
       ? await tx.select({ n: count(), ai: count(messages.aiSuggestion) }).from(messages).where(and(eq(messages.organizationId, org), eq(messages.status, "new")))
@@ -204,6 +211,8 @@ export default async function TodayPage(props: PageProps<"/heute">) {
         </Notice>
       ) : null}
       {avvPrevious !== undefined ? <div className="mb-6 max-md:order-3"><AvvBanner previous={avvPrevious} /></div> : null}
+      {/* Inhaber:innen: Pflichtangaben für Belege fehlen – hier sehen, bevor jemand am Empfang nicht abrechnen kann */}
+      {auth.role === "owner" && !auth.support ? <PracticeDataNotice auth={auth} /> : null}
       {mailBlocked ? <div className="mb-6"><MailBlockedNotice canConnect={auth.can("integrations.manage")} /></div> : null}
       {imprintMissing ? <div className="mb-6"><BookingImprintNotice {...imprintMissing} /></div> : null}
 
@@ -225,11 +234,11 @@ export default async function TodayPage(props: PageProps<"/heute">) {
       {show.stats ? (
         <section aria-label="Kennzahlen" className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4 max-md:order-3">
           <Stat label="Termine heute" value={active.length} sub={homeVisits ? `davon ${homeVisits} Hausbesuch${homeVisits > 1 ? "e" : ""}` : "keine Hausbesuche"} tone="primary" href={auth.can("appointments.read") ? "/kalender" : undefined} />
-          <Stat label="Heute kassiert" value={money(Number(stats.paidToday.sum))} sub="alle Zahlarten" tone="neutral" href={auth.can("cash.read") ? "/kasse" : auth.can("invoices.read") ? "/rechnungen?filter=paid" : undefined} />
+          <Stat label="Heute kassiert" value={money(Number(stats.paidToday.sum))} sub="alle Zahlarten, ohne eingelöste Gutscheine" tone="neutral" href={auth.can("cash.read") ? "/kasse" : auth.can("invoices.read") ? "/rechnungen?filter=paid" : undefined} />
           <Stat
             label="Unbezahlte Rechnungen"
             value={stats.open.n}
-            sub={money(Number(stats.open.sum))}
+            sub={`${money(Number(stats.open.sum))}${Number(stats.open.refund) ? ` · zu erstatten ${money(Number(stats.open.refund))}` : ""}`}
             tone={stats.open.n > 0 ? "accent" : "neutral"}
             href={auth.can("invoices.read") ? "/rechnungen" : undefined}
           />

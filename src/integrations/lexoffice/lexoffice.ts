@@ -1,16 +1,19 @@
 /**
  * lexoffice / Lexware Office – echter Adapter (PLAN 6.1, 14.4).
  *
- * Doku: https://developers.lexoffice.io/docs/
- * - Basis: https://api.lexoffice.io/v1 (neu auch https://api.lexware.io/v1 – über config.baseUrl umstellbar)
+ * Doku: https://developers.lexware.io/docs/
+ * - Basis: https://api.lexware.io/v1 (das alte Gateway api.lexoffice.io war nur bis Dezember 2025 zugesagt; über
+ *   config.baseUrl umstellbar)
  * - Auth:  `Authorization: Bearer <API-Key>` (Key pro Mandant, verschlüsselt in integration_connections)
- * - Rate-Limit: ca. 2 Anfragen/s → Limiter mit 500 ms Abstand + Retry bei HTTP 429
+ * - Rate-Limit: ca. 2 Anfragen/s → Limiter mit 500 ms Abstand + Retry bei HTTP 429; Belege werden sonst nie
+ *   automatisch wiederholt (nach 5xx kann der Beleg schon angelegt sein)
  *
  * Grundsatz: Das CRM ist führend für Rechnungsnummern, Mischzahlungen und Gutscheine.
  * lexoffice erhält nur Buchungsbelege über die Voucher-API (`POST /vouchers`, taxType "gross"),
  * ohne medizinische Inhalte (Diagnosen, Befunde) – nur Beträge, Steuersätze, Nummer, Datum.
  */
 import { IntegrationNotConfiguredError } from "../errors";
+import { vatPortion } from "@/lib/invoice-math";
 import { RateLimiter, requestJson } from "../http";
 import { dateToLexofficeTimestamp } from "../time";
 import type {
@@ -21,10 +24,17 @@ import type {
   FetchLike,
 } from "../types";
 
-export const LEXOFFICE_DEFAULT_BASE_URL = "https://api.lexoffice.io/v1";
-/** lexoffice-Buchungskategorie „Einnahmen“ (Standard). Für steuerfreie Heilbehandlung ggf. andere Kategorie konfigurieren. */
-export const LEXOFFICE_CATEGORY_REVENUE = "8f8664a8-fd86-11e1-a21f-0800200c9a66";
-const DOCS = "https://developers.lexoffice.io/docs/";
+export const LEXOFFICE_DEFAULT_BASE_URL = "https://api.lexware.io/v1";
+/** Buchungskategorien laut Doku („List of CategoryIds“, salesinvoice/salescreditnote); je Praxis über config änderbar */
+export const LEXOFFICE_CATEGORY = {
+  /** Dienstleistungen */
+  service: "8f8664a0-fd86-11e1-a21f-0800200c9a66",
+  /** Warenverkäufe */
+  goods: "8f8664a8-fd86-11e1-a21f-0800200c9a66",
+  /** Einnahmen als Kleinunternehmer (§ 19 UStG, nur 0 %) */
+  smallBusiness: "f5c7fee8-f184-4e7a-ab04-8f7e7ad6c207",
+} as const;
+const DOCS = "https://developers.lexware.io/docs/";
 
 /** Ein Limiter pro API-Key (prozessweit), damit parallele Requests das Limit nicht reißen. */
 const limiters = new Map<string, RateLimiter>();
@@ -90,7 +100,7 @@ export class LexofficeAdapter implements AccountingPort {
     this.limiter = opts.limiter ?? limiterFor(this.apiKey);
   }
 
-  private req<T>(method: string, path: string, body?: unknown, rawBody?: BodyInit): Promise<T> {
+  private req<T>(method: string, path: string, body?: unknown, rawBody?: BodyInit, retryOn?: readonly number[]): Promise<T> {
     return requestJson<T>({
       provider: "lexoffice",
       fetch: this.fetchFn,
@@ -102,6 +112,7 @@ export class LexofficeAdapter implements AccountingPort {
       headers: { Authorization: `Bearer ${this.apiKey}` },
       limiter: this.limiter,
       sleep: this.opts.sleep,
+      retryOn,
     });
   }
 
@@ -143,21 +154,26 @@ export class LexofficeAdapter implements AccountingPort {
 
   /** Baut den Voucher-Body (Bruttobeträge in Euro, taxType "gross"). */
   voucherBody(input: AccountingVoucherInput): Record<string, unknown> {
-    // Positionen nach Steuersatz zusammenfassen – lexoffice braucht keine Einzelleistungen
-    const byRate = new Map<number, number>();
-    for (const l of input.lines) byRate.set(l.vatRate, (byRate.get(l.vatRate) ?? 0) + l.grossCents);
-    const voucherItems = [...byRate.entries()].map(([rate, gross]) => {
-      const tax = Math.round((gross * rate) / (100 + rate));
-      const explicit = input.lines.find((l) => l.vatRate === rate && l.categoryId)?.categoryId;
-      return {
-        amount: euro(gross),
-        taxAmount: euro(tax),
-        taxRatePercent: rate,
-        categoryId:
-          explicit ??
-          (rate === 0 ? this.opts.categoryIdTaxFree : this.opts.categoryIdTaxable) ??
-          LEXOFFICE_CATEGORY_REVENUE,
-      };
+    // Positionen nach Steuersatz und Buchungskategorie zusammenfassen – lexoffice braucht keine Einzelleistungen
+    const items = new Map<string, { rate: number; categoryId: string; gross: number }>();
+    for (const l of input.lines) {
+      const categoryId =
+        l.categoryId ??
+        (l.vatRate === 0 ? this.opts.categoryIdTaxFree : this.opts.categoryIdTaxable) ??
+        (input.smallBusiness && l.vatRate === 0 ? LEXOFFICE_CATEGORY.smallBusiness : LEXOFFICE_CATEGORY[l.kind ?? "service"]);
+      const key = `${l.vatRate}|${categoryId}`;
+      const item = items.get(key) ?? { rate: l.vatRate, categoryId, gross: 0 };
+      item.gross += l.grossCents;
+      items.set(key, item);
+    }
+    // USt je Steuersatz auf den ganzen Betrag; die letzte Position des Satzes trägt den Cent-Rest (Summe = totalTaxAmount)
+    const list = [...items.values()];
+    const voucherItems = list.map((it, i) => {
+      const same = list.filter((x) => x.rate === it.rate);
+      const last = !list.slice(i + 1).some((x) => x.rate === it.rate);
+      const before = same.slice(0, -1).reduce((s, x) => s + vatPortion(x.gross, x.rate), 0);
+      const tax = last ? vatPortion(same.reduce((s, x) => s + x.gross, 0), it.rate) - before : vatPortion(it.gross, it.rate);
+      return { amount: euro(it.gross), taxAmount: euro(tax), taxRatePercent: it.rate, categoryId: it.categoryId };
     });
     return {
       type: mapKind(input.kind),
@@ -176,7 +192,8 @@ export class LexofficeAdapter implements AccountingPort {
   }
 
   async pushVoucher(input: AccountingVoucherInput): Promise<{ externalId: string }> {
-    const res = await this.req<{ id: string }>("POST", "/vouchers", this.voucherBody(input));
+    // nur bei 429 (sicher nicht angenommen) wiederholen – nach 502/503/504 kann der Beleg schon angelegt sein
+    const res = await this.req<{ id: string }>("POST", "/vouchers", this.voucherBody(input), undefined, [429]);
     if (input.pdf) {
       const form = new FormData();
       form.append("file", new Blob([input.pdf.data as BlobPart], { type: "application/pdf" }), input.pdf.filename);
@@ -205,7 +222,7 @@ export class LexofficeAdapter implements AccountingPort {
  * lexoffice-Event-Subscriptions (Webhooks) → normalisiertes Ereignis.
  * Payload: { organizationId, eventType: "voucher.changed" | "payment.changed" | …, resourceId, eventDate }.
  * Signatur: Header `X-Lxo-Signature` (RSA-SHA512, öffentlicher Schlüssel von lexoffice) – TODO prüfen,
- * siehe https://developers.lexoffice.io/docs/#event-subscriptions-endpoint-signature
+ * siehe https://developers.lexware.io/docs/#event-subscriptions-endpoint-signature
  * Bis dahin: Payload nie vertrauen, sondern Status per API nachladen (needsFetch).
  */
 export function handleLexofficeWebhook(payload: unknown) {

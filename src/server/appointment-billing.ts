@@ -9,49 +9,84 @@ import { isPrivateOnly } from "@/lib/features";
 import { berlinDateIso, berlinToUtc, dateDe, fullName } from "@/lib/format";
 import { estimateCents, type UnbilledLine } from "@/lib/year-end";
 import { IMPORTED_APPOINTMENT_NOT_BILLABLE, NOT_BILLING_KINDS } from "@/lib/invoice-labels";
+import { billableServices, type CatalogService, isInsurable, type PerformedService } from "@/lib/documented-services";
 import { openDepositsFor, openReceiptsFor } from "./invoices";
 
 /**
  * Abrechnung direkt aus Termin bzw. Behandlung (Doku-Eintrag) und die Sammelrechnung zum Jahresende.
  *
  * „Abrechenbar“ sind Doku-Einträge und vergangene, nicht abgesagte Termine ohne Doku-Eintrag (dieselbe Zählung wie
- * in der Auswertung) – ohne Kassenleistungen auf Verordnung (die laufen über die GKV-Abrechnung; bei „nur Privat“
+ * in der Auswertung) – bei Verordnungen nur private Zusatzleistungen, keine Kassenleistungen (die laufen über die GKV-Abrechnung; bei „nur Privat“
  * gibt es keine Verordnungen). „Abgerechnet“ ist eine Leistung, wenn eine ausgestellte, nicht stornierte Rechnung
  * (keine Anzahlung) eine Position mit diesem Doku-Eintrag bzw. Termin hat – oder (Altbestand ohne Bezug) wenn für die
  * Person am selben Tag eine eigene Rechnung/Quittung ausgestellt wurde. createInvoice prüft verbindlich.
- * Es werden nur Datum, Termin und Leistungen gelesen – keine medizinischen Inhalte.
+ * Positionen: Dokumentierte Leistungen haben Vorrang vor den gebuchten des Termins (src/lib/documented-services.ts); bei
+ * Behandlungen auf Verordnung wird nichts vorgeschlagen, was die Krankenkasse bezahlt.
+ * Aus der Doku werden nur Datum, Termin, Verordnungsbezug und die Katalognamen unter „Durchgeführte Behandlung“ gelesen –
+ * keine medizinischen Inhalte, kein freier Text.
  * Übernommene Termine (Quelle „import“, Übernahme-Assistent) zählen nie als offen: Sammelrechnung, Jahresvorschlag,
  * Heute-Hinweis und Jahresend-Schätzung nutzen alle unbilledItems (Code-Review CR2).
  */
 
-type Item = { patientId: string; at: Date; recordId: string | null; appointmentId: string | null; title: string | null };
-type Svc = { appointmentId: string; serviceId: string; name: string; priceCents: number; vatRate: number; quantity: number };
+type Item = {
+  patientId: string;
+  at: Date;
+  recordId: string | null;
+  appointmentId: string | null;
+  title: string | null;
+  /** „Durchgeführte Behandlung“ der Doku – nur zum Wiedererkennen der Katalogleistungen */
+  documentedText: string | null;
+  /** läuft über eine Verordnung (Doku oder Termin) – bei „nur Privat“ immer false */
+  prescription: boolean;
+};
+/** Leistungskatalog der Praxis und gebuchte Leistungen je Termin */
+export type ServiceSource = { catalog: CatalogService[]; booked: Map<string, PerformedService[]> };
 
 const BILLED_STATUS_EXCLUDED = ["cancelled", "draft"] as const;
 
 /** Rechnung/Quittung zu einem übernommenen Termin (Quelle „import“) – gesperrt (Code-Review Runde 2 S1) */
 export { IMPORTED_APPOINTMENT_NOT_BILLABLE };
 
-async function servicesOf(tx: Tx, org: string, apptIds: string[]) {
-  const rows = apptIds.length
+export async function loadServiceSource(tx: Tx, org: string, apptIds: string[]): Promise<ServiceSource> {
+  const rows = await tx
+    .select({ serviceId: services.id, name: services.name, priceCents: services.priceCents, vatRate: services.vatRate, active: services.active, gkvPosition: services.gkvPosition, requiresTherapeuticPurpose: services.requiresTherapeuticPurpose, category: services.category })
+    .from(services)
+    .where(eq(services.organizationId, org))
+    .orderBy(asc(services.code));
+  const catalog = rows.map(({ gkvPosition, requiresTherapeuticPurpose, category, ...s }) => ({ ...s, insurable: isInsurable({ gkvPosition, requiresTherapeuticPurpose, category, vatRate: s.vatRate }) }));
+  const byId = new Map(catalog.map((s) => [s.serviceId, s]));
+  const links = apptIds.length
     ? await tx
-        .select({ appointmentId: appointmentServices.appointmentId, serviceId: services.id, name: services.name, priceCents: services.priceCents, vatRate: services.vatRate, quantity: appointmentServices.quantity })
+        .select({ appointmentId: appointmentServices.appointmentId, serviceId: appointmentServices.serviceId, quantity: appointmentServices.quantity })
         .from(appointmentServices)
-        .innerJoin(services, eq(services.id, appointmentServices.serviceId))
         .where(and(eq(appointmentServices.organizationId, org), inArray(appointmentServices.appointmentId, apptIds)))
     : [];
-  const map = new Map<string, Svc[]>();
-  for (const r of rows) map.set(r.appointmentId, [...(map.get(r.appointmentId) ?? []), { ...r, quantity: Number(r.quantity) || 1 }]);
-  return map;
+  const booked = new Map<string, PerformedService[]>();
+  for (const l of links) {
+    const s = byId.get(l.serviceId);
+    if (s) booked.set(l.appointmentId, [...(booked.get(l.appointmentId) ?? []), { ...s, quantity: Number(l.quantity) || 1 }]);
+  }
+  return { catalog, booked };
 }
 
-/** Positionen zu einer Leistung: je Leistung des Termins (Katalogpreis), sonst Freitext ohne Preis. */
-function linesFor(item: Item, svc: Map<string, Svc[]>, withDate: boolean): UnbilledLine[] {
+const servicesFor = (item: Pick<Item, "appointmentId" | "documentedText" | "prescription">, src: ServiceSource) =>
+  billableServices({ documentedText: item.documentedText, booked: item.appointmentId ? (src.booked.get(item.appointmentId) ?? []) : [], catalog: src.catalog, prescription: item.prescription });
+
+/** Positionen zu einer Behandlung: je Leistung (Katalogpreis), sonst Freitext ohne Preis – auf Verordnung dann keine. */
+function linesFor(item: Item, src: ServiceSource, withDate: boolean): UnbilledLine[] {
   const prefix = withDate ? `${dateDe(item.at)}: ` : "";
   const ref = { treatmentRecordId: item.recordId, appointmentId: item.appointmentId };
-  const list = item.appointmentId ? (svc.get(item.appointmentId) ?? []) : [];
+  const { services: list } = servicesFor(item, src);
   if (list.length) return list.map((s) => ({ ...ref, serviceId: s.serviceId, description: `${prefix}${s.name}`, quantity: s.quantity, unitPriceCents: s.priceCents, vatRate: s.vatRate }));
+  if (item.prescription) return [];
   return [{ ...ref, serviceId: null, description: `${prefix}${item.title?.trim() || "Podologische Behandlung"}`, quantity: 1, unitPriceCents: null, vatRate: 0 }];
+}
+
+/** Behandlungen, deren Vorschlag nicht aus der Doku stammt oder dort mehr steht als übernommen – zum Prüfen vor dem Ausstellen */
+export type BillingCheck = { /** gebuchte statt dokumentierte Leistungen übernommen */ fromAppointment: number; /** Doku enthält Text, der zu keiner Katalogleistung passt */ otherText: number };
+export function billingCheck(items: Pick<Item, "appointmentId" | "documentedText" | "prescription">[], src: ServiceSource): BillingCheck {
+  const all = items.map((i) => servicesFor(i, src));
+  return { fromAppointment: all.filter((x) => x.basis === "termin").length, otherText: all.filter((x) => x.basis === "doku" && x.other).length };
 }
 
 /**
@@ -62,7 +97,7 @@ async function unbilledItems(tx: Tx, org: string, opts: { from: Date; to: Date; 
   const to = opts.to < opts.now ? opts.to : opts.now;
   const byPatient = (col: Parameters<typeof inArray>[0]) => (opts.patientIds ? [inArray(col, opts.patientIds)] : []);
   const recsAll = await tx
-    .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId })
+    .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId, servicesText: treatmentRecords.servicesText })
     .from(treatmentRecords)
     .where(and(eq(treatmentRecords.organizationId, org), gte(treatmentRecords.treatedAt, opts.from), lt(treatmentRecords.treatedAt, opts.to), ...byPatient(treatmentRecords.patientId)))
     .orderBy(asc(treatmentRecords.treatedAt));
@@ -89,10 +124,12 @@ async function unbilledItems(tx: Tx, org: string, opts: { from: Date; to: Date; 
     : [];
   const linkedSet = new Set(linked.map((l) => l.appointmentId));
   const recDays = new Set(recsAll.filter((r) => !r.appointmentId).map((r) => `${r.patientId}|${berlinDateIso(r.treatedAt)}`));
-  const recs = recsAll.filter((r) => opts.includePrescriptions || !r.prescriptionId);
+  // Verordnungs-Behandlungen bleiben nur mit privaten Zusatzleistungen übrig (Filter am Ende)
+  const recs = recsAll;
+  const insured = (prescriptionId: string | null) => !opts.includePrescriptions && !!prescriptionId;
   const appts = apptsAll.filter(
     (a): a is typeof a & { patientId: string } =>
-      !!a.patientId && (opts.includePrescriptions || !a.prescriptionId) && !linkedSet.has(a.id) && !recDays.has(`${a.patientId}|${berlinDateIso(a.startsAt)}`),
+      !!a.patientId && !linkedSet.has(a.id) && !recDays.has(`${a.patientId}|${berlinDateIso(a.startsAt)}`),
   );
 
   // exakt abgerechnet (Position mit Doku-/Terminbezug; Anzahlungen zählen nicht)
@@ -132,28 +169,34 @@ async function unbilledItems(tx: Tx, org: string, opts: { from: Date; to: Date; 
   let skipped = 0;
   for (const r of recs) {
     if (billedRecs.has(r.id) || (r.appointmentId && billedAppts.has(r.appointmentId)) || ownDays.has(`${r.patientId}|${berlinDateIso(r.treatedAt)}`)) {
-      skipped++;
+      if (!insured(r.prescriptionId)) skipped++;
       continue;
     }
-    items.push({ patientId: r.patientId, at: r.treatedAt, recordId: r.id, appointmentId: r.appointmentId, title: null });
+    items.push({ patientId: r.patientId, at: r.treatedAt, recordId: r.id, appointmentId: r.appointmentId, title: null, documentedText: r.servicesText, prescription: insured(r.prescriptionId) });
   }
   for (const a of appts) {
     if (billedAppts.has(a.id) || ownDays.has(`${a.patientId}|${berlinDateIso(a.startsAt)}`)) {
-      skipped++;
+      if (!insured(a.prescriptionId)) skipped++;
       continue;
     }
-    items.push({ patientId: a.patientId, at: a.startsAt, recordId: null, appointmentId: a.id, title: a.title });
+    items.push({ patientId: a.patientId, at: a.startsAt, recordId: null, appointmentId: a.id, title: a.title, documentedText: null, prescription: insured(a.prescriptionId) });
   }
   items.sort((x, y) => x.at.getTime() - y.at.getTime());
   // Titel der verknüpften Termine für Doku-Einträge ohne Leistungen
   const recAppt = items.filter((i) => i.recordId && i.appointmentId).map((i) => i.appointmentId!);
   if (recAppt.length) {
-    const titles = await tx.select({ id: appointments.id, title: appointments.title }).from(appointments).where(and(eq(appointments.organizationId, org), inArray(appointments.id, recAppt)));
-    const t = new Map(titles.map((x) => [x.id, x.title]));
-    for (const i of items) if (i.recordId && i.appointmentId) i.title = t.get(i.appointmentId) ?? null;
+    const titles = await tx.select({ id: appointments.id, title: appointments.title, prescriptionId: appointments.prescriptionId }).from(appointments).where(and(eq(appointments.organizationId, org), inArray(appointments.id, recAppt)));
+    const t = new Map(titles.map((x) => [x.id, x]));
+    for (const i of items)
+      if (i.recordId && i.appointmentId) {
+        i.title = t.get(i.appointmentId)?.title ?? null;
+        // Verordnung nur am Termin vermerkt (Doku ohne): Kassenleistungen ebenfalls nicht privat vorschlagen
+        i.prescription ||= insured(t.get(i.appointmentId)?.prescriptionId ?? null);
+      }
   }
-  const svc = await servicesOf(tx, org, [...new Set(items.map((i) => i.appointmentId).filter((x): x is string => !!x))]);
-  return { items, svc, skipped };
+  const svc = await loadServiceSource(tx, org, [...new Set(items.map((i) => i.appointmentId).filter((x): x is string => !!x))]);
+  // nur Kassenleistungen auf Verordnung → nichts privat abzurechnen
+  return { items: items.filter((i) => !i.prescription || linesFor(i, svc, false).length), svc, skipped };
 }
 
 const yearRange = (year: number) => ({ from: berlinToUtc(`${year}-01-01`, "00:00"), to: berlinToUtc(`${year + 1}-01-01`, "00:00") });
@@ -175,10 +218,10 @@ export async function billingFromSource(auth: AuthContext, src: BillingSource) {
   if (!apptIn && !recIn) return null;
   const privateOnly = isPrivateOnly(auth.organization);
   return withOrg(org, async (tx) => {
-    let record: { id: string; patientId: string; treatedAt: Date; appointmentId: string | null; prescriptionId: string | null } | null = null;
+    let record: { id: string; patientId: string; treatedAt: Date; appointmentId: string | null; prescriptionId: string | null; servicesText: string | null } | null = null;
     if (recIn) {
       const [r] = await tx
-        .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId })
+        .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId, servicesText: treatmentRecords.servicesText })
         .from(treatmentRecords)
         .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.id, recIn)));
       if (!r) return null;
@@ -196,7 +239,7 @@ export async function billingFromSource(auth: AuthContext, src: BillingSource) {
     if (appt?.source === "import") return { patient: null, error: IMPORTED_APPOINTMENT_NOT_BILLABLE } as const;
     if (!record && appt) {
       const [r] = await tx
-        .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId })
+        .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId, servicesText: treatmentRecords.servicesText })
         .from(treatmentRecords)
         .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.appointmentId, appt.id)))
         .orderBy(asc(treatmentRecords.treatedAt))
@@ -211,9 +254,12 @@ export async function billingFromSource(auth: AuthContext, src: BillingSource) {
       .where(and(eq(patients.organizationId, org), eq(patients.id, patientId)));
     if (!p) return null;
     const at = record?.treatedAt ?? appt!.startsAt;
-    const item: Item = { patientId, at, recordId: record?.id ?? null, appointmentId: appt?.id ?? null, title: appt?.title ?? null };
-    const svc = await servicesOf(tx, org, item.appointmentId ? [item.appointmentId] : []);
+    /** Kassenleistung auf Verordnung (Abrechnung über die Krankenkasse) – bei „nur Privat“ nie */
+    const prescription = !privateOnly && !!(record?.prescriptionId || appt?.prescriptionId);
+    const item: Item = { patientId, at, recordId: record?.id ?? null, appointmentId: appt?.id ?? null, title: appt?.title ?? null, documentedText: record?.servicesText ?? null, prescription };
+    const svc = await loadServiceSource(tx, org, item.appointmentId ? [item.appointmentId] : []);
     const lines = linesFor(item, svc, true);
+    const used = servicesFor(item, svc);
 
     // vorhandene Belege zu dieser Leistung (inkl. Anzahlungen)
     const conds: SQL[] = [];
@@ -235,8 +281,9 @@ export async function billingFromSource(auth: AuthContext, src: BillingSource) {
       at,
       lines,
       estimateCents: estimateCents(lines),
-      /** Kassenleistung auf Verordnung (Abrechnung über die Krankenkasse) – bei „nur Privat“ nie */
-      prescription: !privateOnly && !!(record?.prescriptionId || appt?.prescriptionId),
+      prescription,
+      /** Herkunft der Positionen (Doku vor Termin) und weggelassene Kassenleistungen – für die Hinweise im Formular */
+      services: { basis: used.basis, other: used.other, insured: used.insured },
       documents: docs,
       billedBy,
       error: null,
@@ -266,7 +313,7 @@ export async function patientYearSuggestion(auth: AuthContext, patientId: string
     const lines = items.flatMap((i) => linesFor(i, svc, true));
     const deposits = await openDepositsFor(tx, org, patientId);
     const receipts = await openReceiptsFor(tx, org, patientId, year);
-    return { patient: { ...p, name: fullName(p) }, year, lines, items: items.length, skipped, deposits, receipts };
+    return { patient: { ...p, name: fullName(p) }, year, lines, items: items.length, check: billingCheck(items, svc), skipped, deposits, receipts };
   });
 }
 

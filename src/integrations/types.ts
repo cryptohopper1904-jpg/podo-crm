@@ -57,6 +57,8 @@ export interface AccountingVoucherLine {
   grossCents: number;
   /** 0, 7 oder 19 */
   vatRate: number;
+  /** Warenverkauf oder Dienstleistung (Standard) – bestimmt die Buchungskategorie */
+  kind?: "goods" | "service";
   /** optional abweichende lexoffice-Buchungskategorie */
   categoryId?: string;
 }
@@ -69,7 +71,7 @@ export interface AccountingVoucherInput {
   invoiceId: string;
   /** Rechnungsnummer aus dem CRM */
   number: string;
-  kind: "invoice" | "receipt" | "collective" | "credit_note" | "no_show_fee" | "deposit" | "copayment";
+  kind: "invoice" | "receipt" | "collective" | "credit_note" | "no_show_fee" | "deposit" | "copayment" | "voucher_sale";
   /** YYYY-MM-DD */
   date: string;
   /** Leistungsdatum (YYYY-MM-DD, lexoffice „shippingDate“); fehlt → Belegdatum. Siehe accountingServiceDate */
@@ -78,6 +80,8 @@ export interface AccountingVoucherInput {
   totalGrossCents: number;
   totalTaxCents: number;
   lines: AccountingVoucherLine[];
+  /** Beleg einer Praxis, die beim Ausstellen Kleinunternehmerin war (§ 19 UStG) → eigene Buchungskategorie */
+  smallBusiness?: boolean;
   contactExternalId?: string | null;
   /** Freitext ohne Gesundheitsdaten, z. B. „Rechnung 2026-0012“ */
   remark?: string;
