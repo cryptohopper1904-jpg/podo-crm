@@ -89,7 +89,7 @@ services:
       TRANSCRIPTION_BASE_URL:
       TRANSCRIPTION_API_KEY:
       TRANSCRIPTION_MODEL:
-      # Touren/Fahrtenbuch: Routing (osrm|ors|off); Geokodierung (Photon) – auch für die Adress-Vervollständigung
+      # Touren/Fahrtenbuch: Routing (osrm|ors|off); Adresssuche nur mit ADDRESS_PROVIDER=photon und eigener PHOTON_URL (Standard: aus)
       ROUTING_PROVIDER:
       OSRM_URL:
       ORS_API_KEY:
@@ -113,6 +113,7 @@ services:
       MAIL_RATE_PER_HOUR:
       MAIL_RELAY_TRIAL_PER_DAY:
       MAIL_RELAY_TRIAL_REMINDERS_PER_DAY:
+      MAIL_RELAY_UNVERIFIED_REMINDERS_PER_DAY:
       SENTRY_DSN:
       ERROR_WEBHOOK_URL:
       ERROR_WEBHOOK_TOKEN:

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildPhotonUrl, citiesForZip, expandAbbreviations, firstCoordinate, normalizePhoton, typedHouseNumber, validateQuery, validateZip } from "./photon";
 
 /** gekürzte, echte Photon-Antwortform (GeoJSON FeatureCollection) */
@@ -27,6 +27,27 @@ const FIXTURE = {
     "kaputt",
   ],
 };
+
+describe("ownPhotonUrl", () => {
+  it("photon ohne gültige eigene Adresse: aus und genau eine Warnung ohne den Wert", async () => {
+    vi.resetModules();
+    const { log } = await import("@/lib/log");
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
+    const { ownPhotonUrl } = await import("./photon");
+    expect(ownPhotonUrl({})).toBeNull();
+    expect(ownPhotonUrl({ ADDRESS_PROVIDER: "photon", PHOTON_URL: "https://photon.example.org/" })).toBe("https://photon.example.org");
+    expect(warn).not.toHaveBeenCalled();
+    // Adresse mit erfundenen Zugangsdaten, zusammengesetzt statt als Literal (Geheimnis-Scan)
+    const withLogin = new URL("https://photon.komoot.io");
+    withLogin.username = "geheim";
+    withLogin.password = "geheim";
+    expect(withLogin.href).toContain("geheim");
+    for (const PHOTON_URL of [withLogin.href, "kaputt-geheim", undefined]) expect(ownPhotonUrl({ ADDRESS_PROVIDER: "photon", PHOTON_URL })).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("geheim");
+    warn.mockRestore();
+  });
+});
 
 describe("normalizePhoton", () => {
   it("wandelt Photon-GeoJSON in Straße/Hausnr./PLZ/Ort um, dedupliziert und filtert", () => {

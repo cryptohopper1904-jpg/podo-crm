@@ -24,9 +24,11 @@ Für die Kontaktaufnahme mit Praxen (siehe [Datenschutzerklärung](/datenschutz#
 
 **Hinweis Zahlungsabwicklung:** Für die Abrechnung des Abonnements der Praxis nutzen wir Stripe Payments Europe Ltd., Dublin (Irland). Stripe verarbeitet nur Rechnungs- und Zahlungsdaten der Praxis, **keine Patientendaten**, und handelt dabei als eigenständig Verantwortlicher – das ist **keine Auftragsverarbeitung** (siehe [Datenschutzerklärung](/datenschutz), Abschnitt 5).
 
-### Adress-Vorschläge (vom Betreiber eingeschaltet)
+### Adresssuche und Streckenberechnung
 
-Für Adress-Vorschläge bei der Eingabe von Anschriften nutzt PodoHero den Dienst Photon (Komoot GmbH, OpenStreetMap-Daten, EU). Diese Funktion schaltet nicht die Praxis ein, sondern der Betreiber. Der Dienst wird nur genutzt, solange die Funktion eingeschaltet ist (Einstellung des Betreibers, derzeit standardmäßig an; der Betreiber kann sie abschalten oder eine selbst gehostete Instanz ohne Dritte verwenden). Übertragen wird nur der eingetippte Adresstext bzw. die PLZ – keine Namen, keine Gesundheitsdaten, keine Client-IP. Öffentlicher Dienst ohne AVV.
+PodoHero sendet Anschriften und Koordinaten von Patientinnen und Patienten an **keinen** externen Adress- oder Kartendienst. Vorschläge beim Eingeben einer Anschrift sind ausgeschaltet. Der Betreiber kann sie nur mit einer selbst betriebenen Adresssuche einschalten. Setzen wir dafür oder für die Streckenberechnung später einen Dienstleister ein, tragen wir ihn vorher in die Tabelle oben ein und informieren die Praxen (Abschnitt 3).
+
+Öffnet eine Person der Praxis selbst die Navigation oder eine Karte (Google Maps, Apple Karten, OpenStreetMap), erhält der gewählte Anbieter die Zieladresse bzw. die Koordinaten der Strecke, keine Namen.
 
 ## 2. Dienste, die die Praxis selbst aktiviert
 

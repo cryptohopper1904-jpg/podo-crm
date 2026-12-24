@@ -301,8 +301,9 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
       .returning();
     const [user] = await tx
       .insert(users)
+      // Erstinstallation (SETUP_TOKEN des Betreibers): Adresse gilt als bestätigt; Selbstregistrierung: erst per Link
       // neue Praxen starten mit der Ansicht „Einfach“ (UX H-01); bestehende Konten bleiben unberührt
-      .values({ email: d.email, name: d.name, passwordHash, isPlatformAdmin: n === 0, prefs: { view: NEW_PRACTICE_VIEW_LEVEL } })
+      .values({ email: d.email, name: d.name, passwordHash, isPlatformAdmin: n === 0, emailVerifiedAt: n === 0 ? new Date() : null, prefs: { view: NEW_PRACTICE_VIEW_LEVEL } })
       .returning();
     if (n > 0) {
       await tx.update(organizations).set({ settings: { ...NEW_PRACTICE_ONLINE_BOOKING, legalAcceptance: legalAcceptance(user.id) } }).where(eq(organizations.id, org.id));
@@ -375,6 +376,7 @@ export async function respondInviteAction(form: FormData) {
   const accept = form.get("answer") === "accept";
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) redirect(INVITES_PATH);
   if (accept && row.user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
+  // unbestätigte E-Mail-Adresse: respondToInvite nimmt nicht an, die Seite bietet dann den Bestätigungslink an
   const r = await respondToInvite(row.user.id, id, accept);
   // Ablehnung ohne Benutzer-ID: Die Person gehört nicht zur Praxis – das Protokoll nennt weder Name, Konto noch IP-Adresse
   if (r) await audit({ organizationId: r.organizationId, userId: accept ? row.user.id : null, action: accept ? "member.invite_accepted" : "member.invite_declined", entity: "membership", entityId: id, meta: { role: r.role }, withoutIp: !accept });

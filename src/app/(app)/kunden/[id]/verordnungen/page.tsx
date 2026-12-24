@@ -19,7 +19,7 @@ import type { PriceSnapshot } from "@/lib/rules/prescription";
 import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
-import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm, CopaymentRestForm } from "./copayment-form";
+import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm, CopaymentRestForm, CopaymentStartForm } from "./copayment-form";
 import { PrescriptionForm, type PrescriptionInitial } from "./prescription-form";
 import { TreatmentStartForm } from "./treatment-start-form";
 import { StatusControls } from "./status-controls";
@@ -170,6 +170,9 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
             // auch mit altem Preisstand: „abrechnungsreif“ verlangt den Beginn nach demselben Maßstab
             const startUnclear = vo.copaymentDue.startUnclear || treatmentStartUnclear(vo, vo.dates, berlinDateIso());
             const collected = copaymentCollectedLabel(vo.copaymentCollectedCents, vo.copaymentLegacyCents);
+            // Kreuz „zuzahlungsfrei“ einer Übernahme gilt nur, solange keine Bescheinigung hinterlegt ist – sonst zählt der
+            // Befreiungsstand am tatsächlichen Beginn (abgerechnete Übernahme mit unbekanntem Beginn)
+            const crossExempt = vo.copaymentExempt && !current && !(vo.copaymentDue.startAtReceipt && data.patient.copaymentExemptions?.length);
             const group = DIAGNOSIS_GROUPS[vo.diagnosisGroup as DiagnosisGroup];
             return (
               <Card key={vo.id}>
@@ -197,7 +200,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       {/* neues Regelwerk: Befreiung nur per Bescheinigung je Behandlungstag – das Kreuz auf der VO ist nur Info */}
                       {/* Betrag wie beim Quittieren berechnet (Server, Review R3-2): Preis-Snapshot bzw. Schätzung */}
                       <span className="font-semibold">
-                        {vo.copaymentExempt && !current ? "befreit" : vo.copaymentDue.manual ? "nicht berechenbar (Preis fehlt)" : money(vo.copaymentDue.expectedCents)}
+                        {crossExempt ? "befreit" : vo.copaymentDue.manual ? "nicht berechenbar (Preis fehlt)" : money(vo.copaymentDue.expectedCents)}
                       </span>
                       {!vo.copaymentDue.manual && vo.copaymentDue.estimated && (vo.copaymentDue.expectedCents ?? 0) > 0 ? <span className="text-xs text-muted">{vo.copaymentDue.beforeTreatment ? "(geschätzt – noch keine Behandlung)" : "(geschätzt)"}</span> : null}
                       {vo.copaymentExempt && current ? <Badge>„zuzahlungsfrei“ angekreuzt</Badge> : null}
@@ -211,9 +214,9 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                         </Badge>
                       ) : null}
                       {/* quittiert (ZZ-Beleg) und Altvermerk getrennt (Paket-B-Nachzug); voller Altvermerk ohne Preis: nichts offen */}
-                      {(current || !vo.copaymentExempt) && vo.copaymentDue.manual ? (
+                      {!crossExempt && vo.copaymentDue.manual ? (
                         vo.copaymentDue.openCents === 0 ? null : collected ? <Badge tone="primary">{collected} (Betrag manuell)</Badge> : <Badge tone="warn">offen – Betrag manuell eingeben</Badge>
-                      ) : (current || !vo.copaymentExempt) && (vo.copaymentDue.expectedCents ?? 0) > 0 ? (
+                      ) : !crossExempt && (vo.copaymentDue.expectedCents ?? 0) > 0 ? (
                         vo.copaymentDue.openCents === 0 ? (
                           <Badge tone="primary">{collected ?? "nichts offen"}</Badge>
                         ) : collected ? (
@@ -239,11 +242,14 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       ) : null}
                       {canCash && legacy(vo) ? <CopaymentLegacyReset id={vo.id} patientId={id} /> : null}
                       {/* offen laut Berechnung (Altvermerk angerechnet, Review R3-3) oder ohne Preis: Betrag frei eingeben (R3-2) */}
-                      {canCash && (current || !vo.copaymentExempt) && vo.status !== "cancelled" && copaymentFormVisible(vo.copaymentDue) && (!vo.copaymentDue.startUnclear || vo.copaymentDue.startAtReceipt || vo.copaymentDue.manual) ? (
+                      {canCash && !crossExempt && vo.status !== "cancelled" && copaymentFormVisible(vo.copaymentDue) && (!vo.copaymentDue.startUnclear || vo.copaymentDue.startAtReceipt || vo.copaymentDue.manual) ? (
                         <CopaymentReceiptForm prescriptionId={vo.id} patientId={id} openCents={vo.copaymentDue.openCents} manual={vo.copaymentDue.manual} external={external} estimated={vo.copaymentDue.beforeTreatment} askStart={vo.copaymentDue.startAtReceipt && !vo.copaymentDue.manual ? { min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() } : undefined} />
                       ) : null}
-                      {canCash && (current || !vo.copaymentExempt) && vo.copaymentDue.restIfLater ? (
-                        <CopaymentRestForm prescriptionId={vo.id} patientId={id} external={external} rest={money(vo.copaymentDue.restIfLater.cents)} startedOnText={vo.copaymentDue.restIfLater.startedOn ? dateDe(vo.copaymentDue.restIfLater.startedOn) : null} askStart={{ min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() }} />
+                      {canCash && !crossExempt && vo.status !== "cancelled" && vo.copaymentDue.restIfLater ? (
+                        <CopaymentRestForm prescriptionId={vo.id} patientId={id} external={external} rest={money(vo.copaymentDue.restIfLater.cents)} exemption={vo.copaymentDue.restIfLater.exemption} startedOnText={vo.copaymentDue.restIfLater.startedOn ? dateDe(vo.copaymentDue.restIfLater.startedOn) : null} askStart={{ min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() }} />
+                      ) : null}
+                      {canCash && !crossExempt && vo.status !== "cancelled" && vo.copaymentDue.startAtReceipt && !vo.copaymentDue.manual && (vo.copaymentDue.startedOn || vo.copaymentDue.restIfLater || vo.copaymentCollectedCents > 0) ? (
+                        <CopaymentStartForm prescriptionId={vo.id} patientId={id} startedOn={vo.copaymentDue.startedOn} min={vo.issuedAt} max={vo.dates[0] ?? berlinDateIso()} />
                       ) : null}
                     </dd>
                   </div>
