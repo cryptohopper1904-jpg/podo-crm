@@ -222,3 +222,21 @@ Im Code als `// TODO DSFinV-K prüfen` markiert:
     **Eigene Praxiskasse** (`register = 'external'`): Die Einnahme steht im Z-Bon der Praxiskasse; der ZZ-Beleg ist nur
     Quittung und wird weder über lexoffice noch über den PodoHero-Kassenexport ein zweites Mal gemeldet (er erscheint
     ohnehin nicht in DSFinV-K/Z-Bon von PodoHero). Mit der Steuerberatung klären.
+
+## Übergabe an lexoffice (Buchhaltung)
+
+Quelle: `src/server/accounting.ts` (Übergabe, Klärung, Prüfliste) und `src/integrations/lexoffice`.
+
+- **Nie doppelt:** Vor dem Senden steht am Beleg `accounting_state = sending`. Eine Ablehnung (HTTP 4xx) gibt ihn wieder
+  frei. Bei Zeitüberschreitung, HTTP 5xx, Abbruch oder Neustart ist der Ausgang **unklar**: Es wird nichts still erneut
+  gesendet; die Praxis sieht in lexoffice nach und gibt am Beleg an, ob er dort vorhanden ist.
+- **Storno** nur, wenn der stornierte Beleg übertragen ist. Umgekehrt erinnert die Prüfliste an fehlende Stornos.
+- **Gutscheine:** Einzweck – der Verkaufsbeleg wird übertragen, eingelöste Beträge werden von der Rechnung abgezogen.
+  Mehrzweck – der Verkauf ist kein Umsatz und wird nicht übertragen.
+- **Anzahlungen** gehen nur mit der Rechnung mit, auf die sie angerechnet werden. Nicht angerechnete aus früheren Monaten
+  stehen unter *Rechnungen → Buchhaltung prüfen* mit ihrer USt.
+- **Buchungskategorien** (developers.lexware.io, „List of CategoryIds“): Dienstleistungen, Warenverkäufe für verkaufte
+  Produkte, „Einnahmen als Kleinunternehmer“ nach dem Stand beim Ausstellen. Je Praxis über `categoryIdTaxFree` und
+  `categoryIdTaxable` der Verbindung änderbar.
+- Vor dem ersten echten Einsatz mit der Steuerberatung prüfen: Vorzeichen bei Storno-Belegen (`salescreditnote`, wir
+  senden negative Beträge – die Doku sagt dazu nichts) und die Kategorie für steuerfreie Heilbehandlung.

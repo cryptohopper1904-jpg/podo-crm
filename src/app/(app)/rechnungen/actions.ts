@@ -18,8 +18,8 @@ import {
   invoiceInput,
   openReceiptsForPatient,
   paymentInput,
-  pushInvoiceToAccounting,
 } from "@/server/invoices";
+import { pushInvoiceToAccounting, resolveAccounting } from "@/server/accounting";
 import { createPaymentLink, sendPaymentLink, simulateTestPayment, startTerminalPayment } from "@/server/card-payments";
 import { sendInvoiceEmail } from "@/server/invoice-delivery";
 import { ArchiveIntegrityError } from "@/server/document-archive";
@@ -178,7 +178,24 @@ export async function pushToLexofficeAction(_: SimpleState, form: FormData): Pro
   const invoiceId = String(form.get("invoiceId") ?? "");
   try {
     const r = await pushInvoiceToAccounting(auth, invoiceId);
+    revalidatePath(`/rechnungen/${invoiceId}`);
     return r.ok ? { success: r.message } : { error: r.message };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** Ausgang einer unklaren Übertragung nach Blick in lexoffice festhalten */
+export async function resolveAccountingAction(_: SimpleState, form: FormData): Promise<SimpleState> {
+  const auth = await requireAuth("invoices.write");
+  const id = invoiceIdOf(form);
+  const found = String(form.get("found") ?? "");
+  if (!id.success || (found !== "ja" && found !== "nein")) return { error: "Bitte angeben, ob der Beleg in lexoffice vorhanden ist." };
+  try {
+    const success = await resolveAccounting(auth, id.data, found === "ja");
+    revalidatePath(`/rechnungen/${id.data}`);
+    revalidatePath("/rechnungen");
+    return { success };
   } catch (e) {
     return { error: errorMessage(e) };
   }

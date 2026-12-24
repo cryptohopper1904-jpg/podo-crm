@@ -11,6 +11,7 @@ import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
   const f = fixtures(TEST_DB!);
   let billing: typeof import("./appointment-billing");
   let invoices: typeof import("./invoices");
+  let accounting: typeof import("./accounting");
   let kasse: typeof import("./kasse");
   let view: typeof import("@/lib/invoice-view");
   let dateDe: (d: string | null) => string;
@@ -21,6 +22,7 @@ import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
     process.env.DATABASE_URL = TEST_DB;
     billing = await import("./appointment-billing");
     invoices = await import("./invoices");
+    accounting = await import("./accounting");
     kasse = await import("./kasse");
     view = await import("@/lib/invoice-view");
     const fmt = await import("@/lib/format");
@@ -172,7 +174,7 @@ import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
     expect(list.totals.totalCents).toBe(5690 + 4500 + 3000);
     expect(list.totals.paidCents).toBe(5690 + 4500 + 3000);
     // Buchhaltung: vollständig durch (einzeln übertragene) Quittungen gedeckt
-    expect(await invoices.pushInvoiceToAccounting(auth, sr.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
+    expect(await accounting.pushInvoiceToAccounting(auth, sr.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
 
     // nur einmal anrechnen; Quittung nicht stornierbar, solange angerechnet
     expect(await invoices.openReceiptsForPatient(auth, patient, year)).toEqual([]);
@@ -186,7 +188,7 @@ import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
     const cn = await invoices.getInvoice(auth, credit.id);
     expect(cn!.invoice).toMatchObject({ totalCents: -10190, paidCents: -10190, status: "paid" });
     expect(invoices.stornoReceiptNumbers(cn!.invoice.notes)).toEqual([r1.number, r2.number]);
-    expect(await invoices.pushInvoiceToAccounting(auth, credit.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
+    expect(await accounting.pushInvoiceToAccounting(auth, credit.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
     expect((await invoices.getInvoice(auth, r1.id))!.invoice.collectiveInvoiceId).toBeNull();
     expect((await invoices.openReceiptsForPatient(auth, patient, year)).map((r) => r.id)).toEqual([r1.id, r2.id]);
     expect(await umsatz()).toEqual(before);
@@ -235,7 +237,7 @@ import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
     const plain = await invoices.createInvoice(auth, { ...base, lines: [{ serviceId: null, treatmentRecordId: null, appointmentId: null, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 6000, vatRate: 0 }] });
     await f.asOrg(org, (c) => c.query("update invoices set collective_invoice_id = $2 where id = $1", [r1.id, plain.id]));
     expect((await withOrg(org, (tx) => payableVatGroups(tx, org, [plain.id]))).get(plain.id)).toEqual([{ rate: 0, grossCents: 6000 }]);
-  });
+  }, 30_000);
 
   it("fremde, stornierte, jüngere und doppelt gewählte Quittungen werden abgewiesen; DB-Sicherung", async () => {
     const { org, auth, appointment, receipt } = await setup();

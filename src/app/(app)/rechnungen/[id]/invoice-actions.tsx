@@ -9,6 +9,7 @@ import {
   cancelInvoiceAction,
   createPaymentLinkAction,
   pushToLexofficeAction,
+  resolveAccountingAction,
   sendInvoiceEmailAction,
   sendPaymentReceiptEmailAction,
   createMissingReceiptAction,
@@ -183,6 +184,25 @@ export function LexofficeButton({ invoiceId }: { invoiceId: string }) {
       <Button type="submit" variant="secondary" disabled={pending}>
         <Send size={18} aria-hidden /> {pending ? "Sende …" : "An lexoffice senden"}
       </Button>
+      <FormSuccess message={state?.success} />
+      <FormError message={state?.error} />
+    </form>
+  );
+}
+
+/** Ausgang der letzten Übertragung unklar: erst in lexoffice nachsehen, dann entscheiden – nie blind erneut senden */
+export function LexofficeResolve({ invoiceId, number }: { invoiceId: string; number: string }) {
+  const [state, action, pending] = useActionState(resolveAccountingAction, undefined);
+  return (
+    <form action={action} className="flex w-full flex-col gap-2 rounded-xl bg-accent-soft p-3 text-sm text-accent-soft-text">
+      <input type="hidden" name="invoiceId" value={invoiceId} />
+      <p>
+        <strong>Übertragung an lexoffice unklar.</strong> Suche dort nach {number}. Ist der Beleg vorhanden?
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" name="found" value="ja" variant="secondary" disabled={pending}>Ja, ist vorhanden</Button>
+        <Button type="submit" name="found" value="nein" variant="secondary" disabled={pending}>Nein, fehlt dort</Button>
+      </div>
       <FormSuccess message={state?.success} />
       <FormError message={state?.error} />
     </form>

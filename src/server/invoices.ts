@@ -8,7 +8,6 @@ import {
   appointments,
   billingContacts,
   fiscalTransactions,
-  integrationConnections,
   invoiceCredits,
   invoiceLines,
   invoices,
@@ -24,15 +23,14 @@ import {
 import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
-import { getAdapter } from "@/integrations/registry";
 import { fiscalRef } from "@/integrations/tse";
 import { isRegisterMethod, PRAXISKASSE_REF_PREFIX, PRAXISKASSE_BON_RE, usesExternalRegister } from "@/lib/kasse/model";
 import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, type SignedPayment } from "./fiscal";
-import { openVatParts, takePayment, takePaymentAtRate, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE, stornoReceiptNumbers } from "./partial-vat";
+import { openVatParts, takePayment, takePaymentAtRate, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE } from "./partial-vat";
 import { depositAllowed } from "@/lib/deposit-rules";
 import { missingPracticeData, PRACTICE_DATA_HREF, practiceDataMessage } from "@/lib/invoice-required";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
-import { accountingServiceDate, monthSpanTaxHint, serviceDays, serviceRange } from "@/lib/invoice-view";
+import { serviceDays, serviceRange } from "@/lib/invoice-view";
 import { nextNumber } from "@/lib/numbering";
 import {
   addDaysIso,
@@ -47,10 +45,9 @@ import {
   statusFromPayments,
   validatePayments,
   type VatPart,
-  vatPortion,
   voucherBalance,
 } from "@/lib/invoice-math";
-import { accountingRemark, CREATABLE_KINDS, DEPOSIT_METHODS, DEPOSIT_PAST_ERROR, IMPORTED_APPOINTMENT_NOT_BILLABLE, INTERNAL_NOTE_PREFIX, INVOICE_KIND_LABEL, PAYMENT_METHODS, THERAPEUTIC_LABEL } from "@/lib/invoice-labels";
+import { CREATABLE_KINDS, DEPOSIT_METHODS, DEPOSIT_PAST_ERROR, IMPORTED_APPOINTMENT_NOT_BILLABLE, INTERNAL_NOTE_PREFIX, INVOICE_KIND_LABEL, PAYMENT_METHODS, THERAPEUTIC_LABEL } from "@/lib/invoice-labels";
 import { inTreatmentSuffix, resolveProductVat, type VatRuleLine } from "@/lib/product-vat";
 import { bookSaleStock, lockProducts, ProductError, productsForInvoice, restoreSaleStock } from "./products";
 import { buildInvoiceSnapshot, copaymentNoteFor, readInvoiceSnapshot, smallBusinessNoteFor, withSnapshot } from "@/lib/invoice-snapshot";
@@ -2009,139 +2006,4 @@ export async function invoiceFormData(auth: AuthContext, preselectPatientId?: st
         }),
     };
   });
-}
-
-/**
- * Übergabe an die Buchhaltung (lexoffice, Voucher-API). Das CRM bleibt führend für Nummern;
- * lexoffice erhält nur den Beleg (Beträge je Steuersatz), keine Positionstexte/medizinischen Details.
- * Der externe Aufruf läuft außerhalb der DB-Transaktion.
- */
-export async function pushInvoiceToAccounting(auth: AuthContext, invoiceId: string): Promise<{ ok: boolean; message: string }> {
-  assertCan(auth, "invoices.write");
-  const org = auth.organization.id;
-  const prep = await withOrg(org, async (tx) => {
-    const [inv] = await tx.select().from(invoices).where(and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId)));
-    if (!inv || inv.status === "draft" || !inv.number || !inv.issuedAt) throw new InvoiceError("Rechnung nicht gefunden oder nicht ausgestellt.");
-    if (inv.kind === "deposit") throw new InvoiceError("Anzahlungen werden nicht einzeln übertragen – sie sind in der Sammelrechnung enthalten.");
-    // Buchhaltung L1: Altbestand aus dem Import ist schon in der bisherigen Buchhaltung; nichts doppelt übertragen
-    if (inv.source !== "crm") {
-      throw new InvoiceError("Übernommene Altrechnung (Import) – sie wurde in deiner bisherigen Software bzw. Buchhaltung erfasst und wird nicht an lexoffice übertragen.");
-    }
-    if (inv.externalSyncedAt) throw new InvoiceError(`Diese Rechnung wurde bereits am ${dateDe(berlinDateIso(inv.externalSyncedAt))} an lexoffice übertragen.`);
-    const lines = await tx
-      .select({ totalCents: invoiceLines.totalCents, vatRate: invoiceLines.vatRate })
-      .from(invoiceLines)
-      .where(and(eq(invoiceLines.organizationId, org), eq(invoiceLines.invoiceId, invoiceId)));
-    // Normale Quittungen sind eigene, schon einzeln zu übertragende Belege. Auf einer Sammelrechnung (bzw. deren
-    // Stornorechnung) angerechnet, wird nur der Rest übertragen – sonst stünde der Umsatz doppelt in der Buchhaltung.
-    let receiptIds: string[] = [];
-    let sign = 1;
-    if (inv.kind === "collective") {
-      receiptIds = (
-        await tx
-          .select({ id: invoices.id })
-          .from(invoices)
-          .where(and(eq(invoices.organizationId, org), eq(invoices.collectiveInvoiceId, inv.id), eq(invoices.kind, "receipt")))
-      ).map((r) => r.id);
-    } else if (inv.kind === "credit_note") {
-      const numbers = stornoReceiptNumbers(inv.notes);
-      sign = -1;
-      if (numbers.length) {
-        receiptIds = (
-          await tx
-            .select({ id: invoices.id })
-            .from(invoices)
-            .where(and(eq(invoices.organizationId, org), eq(invoices.kind, "receipt"), inArray(invoices.number, numbers)))
-        ).map((r) => r.id);
-        if (receiptIds.length !== numbers.length) throw new InvoiceError("Angerechnete Quittungen der Stornorechnung nicht gefunden – bitte manuell buchen.");
-      }
-    }
-    const receiptLines = receiptIds.length
-      ? await tx
-          .select({ totalCents: invoiceLines.totalCents, vatRate: invoiceLines.vatRate })
-          .from(invoiceLines)
-          .where(and(eq(invoiceLines.organizationId, org), inArray(invoiceLines.invoiceId, receiptIds)))
-      : [];
-    const [conn] = await tx
-      .select()
-      .from(integrationConnections)
-      .where(and(eq(integrationConnections.organizationId, org), eq(integrationConnections.provider, "lexoffice")));
-    const original = inv.cancelsInvoiceId
-      ? await tx
-          .select({ kind: invoices.kind, issuedAt: invoices.issuedAt, source: invoices.source })
-          .from(invoices)
-          .where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.cancelsInvoiceId)))
-          .then((r) => r[0] ?? null)
-      : null;
-    if (original && original.source !== "crm") {
-      throw new InvoiceError("Storno einer übernommenen Altrechnung – bitte in der Buchhaltung manuell gegen den Originalbeleg buchen.");
-    }
-    return { inv, lines, receiptLines, sign, conn: conn ?? null, original };
-  });
-  const { inv, lines, receiptLines, sign, conn, original } = prep;
-  const number = inv.number!;
-  const groups = remainingVatGroups(
-    computeTotals(lines).groups,
-    computeTotals(receiptLines).groups.map((g) => ({ rate: g.rate, grossCents: g.grossCents * sign })),
-  );
-  if (receiptLines.length && groups.some((g) => Math.sign(g.grossCents) !== sign)) {
-    throw new InvoiceError("Die angerechneten Quittungen passen nicht zu den Steuersätzen der Sammelrechnung – bitte manuell buchen.");
-  }
-  if (receiptLines.length && !groups.length) {
-    const message = "Vollständig durch Quittungen bezahlt (diese werden einzeln übertragen) – nichts zu übertragen.";
-    await withOrg(org, (tx) =>
-      tx.insert(syncLog).values({ organizationId: org, provider: "lexoffice", direction: "push", entity: "invoice", entityId: inv.id, ok: true, message: `${number}: ${message}`.slice(0, 500) }),
-    );
-    await audit({ organizationId: org, userId: auth.user.id, action: "invoice.push_accounting", entity: "invoice", entityId: invoiceId, meta: { number, ok: true, skipped: "covered_by_receipts" } });
-    return { ok: true, message };
-  }
-
-  let ok = true;
-  let message: string;
-  let externalId: string | null = null;
-  try {
-    const adapter = getAdapter("lexoffice", conn ? { provider: "lexoffice", status: conn.status, config: conn.config, secretEnc: conn.secretEnc, organizationId: org } : { status: "mock" });
-    const res = await adapter.pushVoucher({
-      invoiceId: inv.id,
-      number,
-      kind: inv.kind,
-      date: inv.issuedAt!,
-      serviceDate: accountingServiceDate(inv, original),
-      dueDate: inv.dueAt,
-      totalGrossCents: groups.reduce((s, g) => s + g.grossCents, 0),
-      totalTaxCents: groups.reduce((s, g) => s + vatPortion(g.grossCents, g.rate), 0),
-      lines: groups.map((g) => ({ grossCents: g.grossCents, vatRate: g.rate })),
-      // Storno einer Zuzahlungsquittung: „Storno Zuzahlungsquittung …“ statt „Stornorechnung …“
-      remark: accountingRemark(inv.kind, number, original?.kind, receiptLines.length > 0),
-      // TODO: Kontakt (upsertContact) und PDF-Belegbild übergeben, sobald PDF-Erzeugung vorhanden ist
-    });
-    externalId = res.externalId;
-    message = adapter.isMock ? "Schnittstelle im Testmodus – Beleg vorgemerkt" : "Beleg an lexoffice übertragen.";
-    const taxHint = monthSpanTaxHint(inv, groups);
-    if (taxHint) message += ` ${taxHint}`;
-  } catch (e) {
-    ok = false;
-    message = e instanceof Error ? `Übertragung fehlgeschlagen: ${e.message}` : "Übertragung fehlgeschlagen.";
-  }
-
-  await withOrg(org, async (tx) => {
-    await tx.insert(syncLog).values({
-      organizationId: org,
-      provider: "lexoffice",
-      direction: "push",
-      entity: "invoice",
-      entityId: inv.id,
-      ok,
-      message: `${number}: ${message}`.slice(0, 500),
-    });
-    // externalRef/externalSyncedAt sind nicht durch den GoBD-Trigger gesperrt
-    if (ok && externalId && conn?.status === "connected") {
-      await tx
-        .update(invoices)
-        .set({ externalRef: externalId, externalSyncedAt: new Date() })
-        .where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id)));
-    }
-  });
-  await audit({ organizationId: org, userId: auth.user.id, action: "invoice.push_accounting", entity: "invoice", entityId: invoiceId, meta: { number, ok } });
-  return { ok, message };
 }

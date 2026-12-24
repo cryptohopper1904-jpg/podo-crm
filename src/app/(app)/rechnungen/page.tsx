@@ -5,8 +5,10 @@ import { MoreMenu, moreMenuItemCls } from "@/components/more-menu";
 import { requireAuth } from "@/lib/auth/session";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE } from "@/lib/invoice-labels";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
+import { accountingChecks } from "@/server/accounting";
 import { listInvoices, type InvoiceFilter } from "@/server/invoices";
 import { returnPath, withReturn } from "@/lib/back-link";
+import { AccountingChecks } from "./accounting-checks";
 
 export const metadata = { title: "Rechnungen" };
 
@@ -15,7 +17,7 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
   const sp = await props.searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
   const filter: InvoiceFilter = sp.filter === "paid" ? "paid" : sp.filter === "all" ? "all" : "open";
-  const { rows, totals, truncated } = await listInvoices(auth, { filter, q });
+  const [{ rows, totals, truncated }, checks] = await Promise.all([listInvoices(auth, { filter, q }), accountingChecks(auth)]);
   const from = returnPath("/rechnungen", { q, filter: filter === "open" ? "" : filter }); // Rücksprung aus der Rechnung
   const today = berlinDateIso();
   const filters: { key: InvoiceFilter; label: string }[] = [
@@ -47,6 +49,7 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
         <Stat label="Zahlungseingänge" value={money(totals.paidCents)} tone="primary" sub="abzgl. Erstattungen, ohne eingelöste Gutscheine" />
         <Stat label="Offen" value={money(totals.openCents)} tone={totals.openCents > 0 ? "accent" : "neutral"} sub={totals.refundCents ? `zu erstatten: ${money(totals.refundCents)}` : undefined} />
       </div>
+      <AccountingChecks rows={checks} from={from} />
       <form className="mb-4 flex flex-wrap items-center gap-2">
         <input type="hidden" name="filter" value={filter} />
         <div className="min-w-0 flex-[1_1_14rem] sm:max-w-md">
