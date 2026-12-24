@@ -27,7 +27,7 @@ const variants: Record<Variant, string> = {
   danger: "bg-surface text-danger border border-border hover:bg-accent-soft",
 };
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-xl px-4 h-11 text-[15px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap";
+  "inline-flex items-center justify-center gap-2 rounded-xl px-4 h-11 text-[15px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:cursor-not-allowed cursor-pointer whitespace-nowrap";
 
 export function Button({ variant = "primary", className, ...props }: ComponentProps<"button"> & { variant?: Variant }) {
   return <button className={cx(base, variants[variant], className)} {...props} />;
@@ -419,12 +419,13 @@ export function Checkbox({ label, className, ...props }: ComponentProps<"input">
 /**
  * Leerer Zustand; `action` zeigt den nächsten Schritt (z. B. „+ Termin“, „Alle anzeigen“) – seitenweite leere Zustände
  * haben immer einen. `variant="inline"`: für die Nutzung in einer Karte (kein eigener Rahmen, weniger Luft).
- * `titleId`: id der Überschrift (für aria-labelledby).
+ * `titleId`: id der Überschrift (für aria-labelledby). `titleAs="h1"`: wenn die Seite sonst keine Überschrift hat
+ * (z. B. abgelaufene Sitzung).
  */
-export function Empty({ title, children, action, titleId, variant = "page" }: { title: string; children?: ReactNode; action?: ReactNode; titleId?: string; variant?: "page" | "inline" }) {
+export function Empty({ title, children, action, titleId, titleAs: Title = "p", variant = "page" }: { title: string; children?: ReactNode; action?: ReactNode; titleId?: string; titleAs?: "p" | "h1" | "h2"; variant?: "page" | "inline" }) {
   return (
     <div data-empty={variant} className={cx("text-center", variant === "inline" ? "py-6" : "rounded-[var(--radius-card)] border border-dashed border-border-strong p-8")}>
-      <p id={titleId} className="font-semibold">{title}</p>
+      <Title id={titleId} className="font-semibold">{title}</Title>
       {children ? <div className="mt-2 text-sm text-muted">{children}</div> : null}
       {action ? <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
