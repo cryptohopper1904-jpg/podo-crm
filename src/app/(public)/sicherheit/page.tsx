@@ -86,7 +86,7 @@ export default function SecurityPage() {
           <li>Zweiter Standort für Datensicherungen, Schlüsselverwaltung in einem externen Tresor</li>
           <li>
             C5-Testat nach § 393 SGB V (Cloud-Nutzung im Gesundheitswesen): liegt nicht vor. Ob und wie die Vorschrift auf PodoHero und Ihre Praxis
-            anzuwenden ist, lassen wir klären
+            anzuwenden ist, ist noch nicht geklärt
           </li>
           <li>Anwaltliche Prüfung von AGB, AVV und Datenschutzerklärung</li>
         </ul>

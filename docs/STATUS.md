@@ -60,7 +60,7 @@ Noch offen nach Phase 2: echter SMTP-Versand, fiskaly-Vertrag und DSFinV-K-Expor
 | **Sicherheit** | Automatische Tests: jede Route/API/Server-Action ist geschützt oder ausdrücklich öffentlich, Sicherheits-Header; Pentest-Checkliste `docs/compliance/PENTEST-CHECKLISTE.md`; externe Reviews (4 Modelle) – alle kritischen/hohen Befunde behoben (`docs/reviews/code/phase3-*`) |
 
 ### Was du vor dem Verkauf tun musst
-- Rechtstexte (`docs/legal/*`) und Platzhalter wie [FIRMENNAME] **anwaltlich prüfen lassen** und ausfüllen. Fragen dafür: `docs/legal/OFFENE-PUNKTE.md`.
+- Rechtstexte (`docs/legal/*`) und Platzhalter wie [FIRMENNAME] **anwaltlich prüfen lassen** und ausfüllen.
 - Stripe-Konto anlegen, Produkte/Preise anlegen, `STRIPE_*`-Variablen setzen (siehe `.env.example`), Webhook auf `/api/billing/webhook`.
 - Preise final festlegen (aktuell vorläufig).
 - Für den Telefonagenten: Vapi-Konto + AVV mit Vapi, Telefonnummer, Vorlage einfügen.

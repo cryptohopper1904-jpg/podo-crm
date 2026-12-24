@@ -17,6 +17,11 @@ describe("Wissensartikel: Fachangaben stimmen mit den Regeln im Code überein", 
       const line = a.sections.flatMap((s) => s.list ?? []).find((l) => l.startsWith(p));
       expect(line, p).toContain(`${euro(priceFor(p, a.modified)!.cents)} €`);
     }
+    // Anlage 1c zum Podologie-Vertrag, Teil 1 I.1 und Teil 2 I.3 (Leistungsbeschreibung vom 01.07.2025)
+    expect(all).toMatch(/78110 Erstbefundung klein: [^\n]*Regelfall/);
+    expect(all).toMatch(/78100 Erstbefundung groß: [^\n]*nur bei Bedarf[^\n]*einmal je Person im Kalenderjahr/);
+    expect(all).toMatch(/78510 [^\n]*UI2, sonst nur im begründeten und dokumentierten Ausnahmefall/);
+    expect(all).toContain("rechnen Sie eine Kontrolle ab statt einer Nachregulierung");
     expect(all).toContain(`höchstens ${DIAGNOSIS_GROUPS.UI1.maxUnitsPerPrescription} bei UI1, höchstens ${DIAGNOSIS_GROUPS.UI2.maxUnitsPerPrescription} bei UI2`);
   });
 
@@ -24,6 +29,9 @@ describe("Wissensartikel: Fachangaben stimmen mit den Regeln im Code überein", 
     const all = texts(get("zuzahlung-heilmittel-2027-podologie")).join("\n");
     expect(copaymentFlatCents("2026-12-29")).toBe(1000);
     expect(copaymentFlatCents("2027-01-04")).toBe(1500);
+    const price = priceFor("78020", "2027-01-04")!;
+    expect(all).toContain(`${euro(price.cents)} `);
+    expect(all).toContain(`${euro(price.copayCents!)} `);
     const share = 6 * priceFor("78020", "2027-01-04")!.copayCents!;
     expect(all).toContain(`${euro(share)} Euro, dazu 15 Euro`);
     expect(all).toContain(`zusammen ${euro(share + 1500)} Euro`);

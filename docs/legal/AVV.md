@@ -81,5 +81,5 @@ und Pitt Petruschke, Einzelunternehmer, handelnd unter „PodoHero“, Veltener 
 
 ## Anlagen
 
-1. [Technische und organisatorische Maßnahmen (TOM)](/tom) – Fassung: Entwurf, Stand 13.11.2026
+1. [Technische und organisatorische Maßnahmen (TOM)](/tom) – Fassung: Entwurf, Stand 24.12.2026
 2. [Liste der Unterauftragnehmer](/unterauftragnehmer)

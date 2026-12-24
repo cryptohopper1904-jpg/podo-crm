@@ -2,7 +2,9 @@
 
 > **Entwurf – vor Verwendung anwaltlich prüfen lassen.**
 >
-> Fassung: Entwurf, Stand 13.11.2026 · am 24.12.2026 nur sprachlich für die Website überarbeitet
+> Fassung: Entwurf, Stand 24.12.2026
+>
+> Änderungen gegenüber der Fassung vom 13.11.2026: für die Website neu gefasst. Inhaltlich ergänzt oder berichtigt: Verarbeitung durch KI-Dienste, Initialen im Kalender-Feed, Protokollierung bei Support-Zugriffen, Ausnahmen für vorgesehene Löschwege und die Liste „Noch offen“.
 
 Anlage zum [Vertrag zur Auftragsverarbeitung (AVV)](/avv). Auftragsverarbeiter und Betreiber von PodoHero ist Pitt Petruschke; Anschrift und Kontakt stehen im [Impressum](/impressum). Was noch aussteht, steht hier ausdrücklich dabei und auf der Seite [Sicherheit](/sicherheit#offen).
 
@@ -16,8 +18,8 @@ Anlage zum [Vertrag zur Auftragsverarbeitung (AVV)](/avv). Auftragsverarbeiter u
 | Mandantentrennung | Jede Abfrage ist in der Anwendung auf die eigene Praxis beschränkt. Zusätzlich trennt die Datenbank die Praxen selbst (Row-Level-Security); die Anwendung hat dort keine Sonderrechte. Automatische Tests prüfen die Trennung |
 | Verschlüsselung gespeicherter Daten | Fotos, Audio und Dokumente werden vor dem Speichern mit AES-256-GCM verschlüsselt, ebenso Zugangsdaten zu Schnittstellen und Geheimnisse der Zwei-Faktor-Anmeldung |
 | Verschlüsselung der Übertragung | HTTPS mit automatisch erneuerten Zertifikaten; Browser werden angewiesen, nur verschlüsselt zu verbinden (HSTS) |
-| Datensparsamkeit gegenüber Dritten | An Kartendienste geht für Routen nur die Adresse, an lexoffice gehen keine medizinischen Angaben, im eigenen Kalender-Feed stehen nur Initialen. Texte an KI-Dienste werden vorher um bekannte Namen gekürzt und gehen erst nach Freigabe an den Dienst |
-| Zugriff des Betreibers | Kein Dauerzugriff auf Patientendaten in der Anwendung. Zugriff nur mit zeitlich begrenzter, an eine Person gebundener Support-Freigabe der Praxis, standardmäßig nur lesend. Erteilen, Widerrufen, Betreten und jede Seitenansicht stehen im Zugriffsprotokoll der Praxis |
+| Datensparsamkeit gegenüber Dritten | An Kartendienste geht für Routen nur die Adresse, an lexoffice gehen keine medizinischen Angaben, im eigenen Kalender-Feed stehen nur Initialen. KI-Funktionen sind standardmäßig aus und senden erst nach Freigabe durch die Praxis Daten an den gewählten Anbieter. Texte für Antwortvorschläge und Sprachberichte werden vorher um bekannte Namen gekürzt, soweit technisch möglich. Sprachaufnahmen und Fotos von Verordnungen gehen ungekürzt an den Anbieter; sie enthalten personenbezogene Daten und Gesundheitsdaten, bei Verordnungen auch Name, Geburtsdatum und Versichertennummer |
+| Zugriff des Betreibers | Kein Dauerzugriff auf Patientendaten in der Anwendung. Zugriff nur mit zeitlich begrenzter, an eine Person gebundener Support-Freigabe der Praxis, standardmäßig nur lesend. Erteilen, Widerrufen, Betreten, jede Änderung und die aufgerufenen Seiten stehen im Zugriffsprotokoll der Praxis; wird dieselbe Seite mehrmals aufgerufen, höchstens einmal je Minute |
 
 ## 2. Integrität
 
@@ -46,5 +48,5 @@ Anlage zum [Vertrag zur Auftragsverarbeitung (AVV)](/avv). Auftragsverarbeiter u
 ## 5. Noch offen
 
 - Externer Penetrationstest vor dem Start mit fremden Praxen.
-- Ein C5-Testat liegt nicht vor. Ob und wie § 393 SGB V auf PodoHero anzuwenden ist, wird geklärt.
+- Ein C5-Testat liegt nicht vor. Ob und wie § 393 SGB V auf PodoHero anzuwenden ist, ist noch nicht geklärt.
 - Vorgaben für die Arbeitsgeräte des Betreibers (Bildschirmsperre, Geräteverschlüsselung) sind hier noch zu ergänzen.

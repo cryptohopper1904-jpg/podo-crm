@@ -37,7 +37,7 @@ export const PRACTICE_ARTICLES: Article[] = [
         list: [
           "1. Januar 2027: Ärztinnen und Ärzte müssen Heilmittel elektronisch verordnen, soweit das technisch möglich ist (§ 360 Abs. 7 SGB V).",
           "1. Oktober 2027: Heilmittelpraxen müssen an die TI angeschlossen sein (§ 360 Abs. 8 SGB V).",
-          "Im Gesetzgebungsverfahren: Der Entwurf auf Bundestagsdrucksache 21/8279 verschiebt den Start der elektronischen Heilmittelverordnung auf den 1. Juni 2029. Die Anschlussfrist für Heilmittelpraxen bleibt darin beim 1. Oktober 2027. Beschlossen ist er noch nicht (Stand 24.12.2026).",
+          "Im Gesetzgebungsverfahren: Der Entwurf auf Bundestagsdrucksache 21/8279 (§ 360 Abs. 7 im Entwurf) würde den Start der elektronischen Heilmittelverordnung auf den 1. Juni 2029 verschieben. Die Anschlussfrist für Heilmittelpraxen bleibt darin beim 1. Oktober 2027. Beschlossen ist er noch nicht (Stand 24.12.2026).",
         ],
         links: [{ href: "https://www.bundesgesundheitsministerium.de/service/gesetze-und-verordnungen/detail/gedig", label: "Stand des Gesetzes beim Bundesgesundheitsministerium" }],
       },
@@ -241,7 +241,7 @@ export const PRACTICE_ARTICLES: Article[] = [
       {
         heading: "So rechnet PodoHero",
         paragraphs: [
-          "PodoHero ermittelt den Betrag nach dem ersten Behandlungstag und die 10 % je Behandlung, begrenzt auf die Kosten. Befreiungen und das Alter werden berücksichtigt. Beginnt eine Dezember-Verordnung erst im Januar, steht in der Akte ein Hinweis. Eine Zuzahlungsquittung lässt sich erstellen. Für Bareinnahmen im Echtbetrieb ist sie erst mit TSE-Anbindung geeignet, und die ist noch nicht freigeschaltet.",
+          "PodoHero ermittelt den Betrag nach dem ersten Behandlungstag und die 10 % je Behandlung, begrenzt auf die Kosten. Befreiungen und das Alter werden berücksichtigt. Solange im Jahr 2026 der Beginn einer Verordnung noch offen ist und er ins neue Jahr fallen kann, weist die Akte auf die 15 Euro hin. Eine Zuzahlungsquittung lässt sich erstellen. Für Bareinnahmen im Echtbetrieb ist sie erst mit TSE-Anbindung geeignet, und die ist noch nicht freigeschaltet.",
         ],
         links: [
           { href: "/funktionen/verordnungen", label: "Zuzahlung und Verordnungen in PodoHero" },
@@ -310,8 +310,8 @@ export const PRACTICE_ARTICLES: Article[] = [
         list: [
           "Erstbefundung, einmal zu Beginn der Behandlungsserie für diesen Nagel. Bei UI2 vor Beginn fotografieren.",
           "Spangensystem auswählen, Nagel vorbereiten, Spange anlegen.",
-          "Kontrolle auf Sitz und Passform. Bei UI2 ist sie nach der ersten Anlage vorgeschrieben.",
-          "Nachregulieren oder erneuern, falls nötig.",
+          "Kontrolle auf Sitz und Passform. Bei UI2 ist sie nach der ersten Anlage vorgeschrieben. Weitere Kontrollen, auch bei UI1, sind nur in Ausnahmefällen möglich, zum Beispiel bei Schmerzen. Den Grund dokumentieren.",
+          "Nachregulieren oder erneuern. Zeigt der Folgetermin keinen Behandlungsbedarf, rechnen Sie eine Kontrolle ab statt einer Nachregulierung.",
           "Spange entfernen und abschließen. Bei UI2 wieder fotografieren.",
         ],
         after: [
@@ -321,11 +321,11 @@ export const PRACTICE_ARTICLES: Article[] = [
       {
         heading: "Positionsnummern und Preise seit 1. Juli 2026",
         list: [
-          "78100 Erstbefundung groß: 57,52 €, höchstens einmal im Kalenderjahr.",
-          "78110 Erstbefundung klein: 28,63 €, wenn die Person schon in podologischer Behandlung ist.",
+          "78110 Erstbefundung klein: 28,63 €. Das ist der Regelfall (20 Minuten).",
+          "78100 Erstbefundung groß: 57,52 €, nur bei Bedarf (45 Minuten), zum Beispiel bei mehreren Erkrankungen. Höchstens einmal je Person im Kalenderjahr.",
           "78610 Nagelspangenbehandlung: 57,20 €, bis zu zweimal am Tag.",
           "78620 Aufschlag für besonderen Aufwand: 17,33 €, bis zu zweimal je Termin, bei Kindern bis 14 Jahre oder im Stadium 2 und 3. Den Grund dokumentieren.",
-          "78510 Kontrolle auf Sitz und Passform: 17,64 €. Nicht mehr Kontrollen als verordnete Einheiten.",
+          "78510 Kontrolle auf Sitz und Passform: 17,64 €. Pflicht nach der ersten Anlage bei UI2, sonst nur im begründeten und dokumentierten Ausnahmefall. Nicht mehr Kontrollen als verordnete Einheiten.",
           "78520 Abschluss und Entfernung der Spange: 26,59 €.",
           "78530 Therapiebericht UI2: 17,33 €, ohne Zuzahlung.",
         ],
@@ -364,7 +364,7 @@ export const PRACTICE_ARTICLES: Article[] = [
       "Wer eine Podologie-Praxis eröffnen will, braucht die Erlaubnis nach dem Podologengesetz. Für Kassenpatient:innen kommt die Zulassung nach § 124 SGB V dazu: mit einem geschlossenen Behandlungsraum von 8 m², Pflichtausstattung und Hygieneplan. Beim Finanzamt und bei der Unfallversicherung gelten kurze Meldefristen.",
     faq: [
       ["Wer darf sich Podologin oder Podologe nennen?", "Nur wer die Erlaubnis nach § 1 Podologengesetz hat. Die Ausbildung dauert in Vollzeit zwei Jahre, in Teilzeit höchstens vier. Wer die Bezeichnung ohne Erlaubnis führt, riskiert ein Bußgeld bis 2.500 Euro."],
-      ["Brauche ich eine Kassenzulassung?", "Nur, wenn Sie Verordnungen gesetzlicher Krankenkassen annehmen möchten. Ohne Zulassung behandeln Sie Selbstzahler:innen."],
+      ["Brauche ich eine Kassenzulassung?", "Nur, wenn Sie Verordnungen gesetzlicher Krankenkassen annehmen möchten. Ohne Zulassung behandeln Sie Selbstzahler:innen. Auch dann gilt: Behandlungen, die zur Heilkunde zählen, setzen eine ärztliche Verordnung oder eine auf die Podologie beschränkte Heilpraktikererlaubnis voraus (Bundesverwaltungsgericht, Urteil vom 29.08.2024, 3 C 4.23)."],
       ["Wie groß muss der Behandlungsraum sein?", "Für die Kassenzulassung mindestens 8 m², mit festen Wänden und Tür. Die Deckenhöhe soll 2,40 m nicht unterschreiten (Anlage 5 zum Podologie-Vertrag)."],
       ["Wie lange muss die Praxis geöffnet sein?", "Wer zugelassen ist, muss mindestens 25 Stunden in der Woche für gesetzlich Versicherte da sein (§ 12 des Podologie-Vertrags)."],
     ],
@@ -381,7 +381,7 @@ export const PRACTICE_ARTICLES: Article[] = [
         ordered: true,
         list: [
           "Berufserlaubnis nach dem Podologengesetz bereithalten.",
-          "Entscheiden: mit Kassenzulassung oder nur Selbstzahler:innen?",
+          "Entscheiden: mit Kassenzulassung oder nur Selbstzahler:innen? Heilkundliche Behandlungen brauchen auch bei Selbstzahler:innen eine ärztliche Verordnung oder die Heilpraktikererlaubnis für Podologie.",
           "Räume suchen und vor der Unterschrift mit Anlage 5 des Podologie-Vertrags vergleichen. Klären Sie mit Vermieter und Bauamt, ob eine Praxis dort erlaubt ist.",
           "Hygiene planen: Aufbereitung der Instrumente, Hygieneplan, Kontakt zum Gesundheitsamt.",
           "Ausstattung beschaffen und Geräteliste anlegen.",
@@ -461,6 +461,7 @@ export const PRACTICE_ARTICLES: Article[] = [
     ],
     sources: [
       { label: "Podologengesetz (PodG)", url: G("podg/BJNR332010001.html") },
+      { label: "BVerwG, Urteil vom 29.08.2024, 3 C 4.23 – Heilpraktikererlaubnis Podologie (Landesanwaltschaft Bayern, PDF)", url: "https://www.anwaltschaft.bayern.de/media/themenbereiche/gewerbe_und_berufe/2025-01-10_heilpraktikererlaubnis.pdf" },
       { label: "§ 124 SGB V – Zulassung", url: G("sgb_5/__124.html") },
       CONTRACT,
       { label: "GKV-Heilmittel – Anlage 5: Zulassungsvoraussetzungen (PDF)", url: PODOLOGY_ADMISSION },
