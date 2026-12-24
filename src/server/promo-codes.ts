@@ -1,6 +1,6 @@
 import "server-only";
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
-import { db, withBillingWrite, withOrg, type Tx } from "@/db";
+import { desc, eq, inArray, sql } from "drizzle-orm";
+import { db, withBillingWrite, withOrg, withPlatformRead, type Tx } from "@/db";
 import { organizations, promoCodes, promoRedemptions, salesCampaigns, salesLeads } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { PLANS, type PaidPlan } from "@/lib/plans";
@@ -24,7 +24,8 @@ import { stopAutoDeletion } from "./readonly-expiry";
 
 /**
  * Aktionscodes für eine verlängerte Testphase (Plattform-Betreiber). Regeln in src/lib/promo-codes.ts.
- * - Tabellen promo_codes/promo_redemptions sind plattformweit (keine RLS, wie sales_*); Zugriff NUR über diese Datei.
+ * - promo_codes ist plattformweit (keine RLS, wie sales_*). promo_redemptions: jede Praxis nur die eigene Einlösung (RLS,
+ *   Migration 0080); Auswertung über alle Praxen nur mit withPlatformRead, Anzahl je Code über podo_promo_redemption_count.
  * - Verwaltung (create/deactivate/list): Aufrufer prüfen vorher requirePlatformAdmin() (Admin + 2FA).
  * - Einlösen: bei der Registrierung (setupAction, in deren Transaktion) oder durch die Inhaber:in auf der Abo-Seite.
  *   Atomar: Code-Zeile FOR UPDATE, Obergrenze/Gültigkeit zusätzlich per DB-Trigger, je Praxis höchstens eine Einlösung (unique).
@@ -150,10 +151,13 @@ export async function listPromoCodes(now = new Date()): Promise<PromoCodeListIte
   });
 }
 
+/** Einlösungen eines Codes über alle Praxen (SECURITY DEFINER, nur die Anzahl) */
+const redemptionCount = (codeId: string | typeof promoCodes.id) => sql<number>`podo_promo_redemption_count(${codeId})`;
+
 /** Alle Einlösungen mit Praxisname und Abo-Stand (keine Patientendaten). */
 export async function listRedemptions(codeIds?: string[]): Promise<RedemptionRow[]> {
   if (codeIds && !codeIds.length) return [];
-  const rows = await db
+  const rows = await withPlatformRead((tx) => tx
     .select({
       id: promoRedemptions.id,
       codeId: promoRedemptions.codeId,
@@ -169,7 +173,7 @@ export async function listRedemptions(codeIds?: string[]): Promise<RedemptionRow
     .innerJoin(organizations, eq(organizations.id, promoRedemptions.organizationId))
     .where(codeIds ? inArray(promoRedemptions.codeId, codeIds) : undefined)
     .orderBy(desc(promoRedemptions.redeemedAt))
-    .limit(2000);
+    .limit(2000));
   return rows.map((r) => ({ ...r, converted: isPayingOrg(r) }));
 }
 
@@ -181,9 +185,9 @@ export type PromoOffer = { code: string; trialDays: number; grantPlan: PaidPlan 
 export async function lookupPromoCode(input: unknown, now = new Date()): Promise<PromoOffer | null> {
   const code = normalizePromoCode(input);
   if (!code) return null;
-  const [c] = await db.select().from(promoCodes).where(eq(promoCodes.code, code));
-  if (!c) return null;
-  const [{ n }] = await db.select({ n: count() }).from(promoRedemptions).where(eq(promoRedemptions.codeId, c.id));
+  const [row] = await db.select({ c: promoCodes, n: redemptionCount(promoCodes.id) }).from(promoCodes).where(eq(promoCodes.code, code));
+  if (!row) return null;
+  const { c, n } = row;
   if (!promoCodeUsable({ ...c, redemptions: Number(n) }, now)) return null;
   return { code: c.code, trialDays: c.trialDays, grantPlan: (c.grantPlan as PaidPlan | null) ?? null, validUntil: c.validUntil, limited: c.maxRedemptions !== null };
 }
@@ -214,6 +218,8 @@ export async function redeemPromoCodeTx(
   opts: { input: unknown; organizationId: string; userId: string | null; via: "signup" | "abo"; now?: Date },
 ): Promise<RedeemResult> {
   const now = opts.now ?? new Date();
+  // Praxis-Kontext für promo_redemptions (RLS); beide Aufrufer arbeiten ohnehin in dieser Praxis
+  await tx.execute(sql`select set_config('app.org_id', ${opts.organizationId}, true)`);
   // Reihenfolge der Sperren überall gleich: erst Praxis, dann Code (der Trigger sperrt den Code erneut).
   // Praxis-Gründe (laufendes Abo, schon eingelöst) VOR der Code-Prüfung – sonst verrieten sie, ob ein Code gültig ist.
   const [org] = await tx.select().from(organizations).where(eq(organizations.id, opts.organizationId)).for("update");
@@ -226,7 +232,8 @@ export async function redeemPromoCodeTx(
   if (!code) throw new PromoCodeError();
   const [c] = await tx.select().from(promoCodes).where(eq(promoCodes.code, code)).for("update");
   if (!c) throw new PromoCodeError();
-  const [{ n }] = await tx.select({ n: count() }).from(promoRedemptions).where(eq(promoRedemptions.codeId, c.id));
+  // nach der Sperre zählen (eigene Abfrage, sieht gerade bestätigte Einlösungen anderer Praxen)
+  const [{ n }] = await tx.select({ n: redemptionCount(c.id) }).from(promoCodes).where(eq(promoCodes.id, c.id));
   if (!promoCodeUsable({ ...c, redemptions: Number(n) }, now)) throw new PromoCodeError();
 
   // Testphase läuft schon (registriert oder trialing): bisheriges Ende zählt; sonst (abgelaufen/Kostenlos/beendet) ab jetzt
@@ -283,11 +290,11 @@ export async function redeemPromoCodeForOrganization(organizationId: string, use
 
 /** Einlösung der Praxis (für die Abo-Seite), null = noch keine */
 export async function redemptionForOrganization(organizationId: string) {
-  const [r] = await db
+  const [r] = await withOrg(organizationId, (tx) => tx
     .select({ code: promoCodes.code, trialDays: promoCodes.trialDays, redeemedAt: promoRedemptions.redeemedAt, trialEndsAfter: promoRedemptions.trialEndsAfter, previousPlan: promoRedemptions.previousPlan })
     .from(promoRedemptions)
     .innerJoin(promoCodes, eq(promoCodes.id, promoRedemptions.codeId))
-    .where(and(eq(promoRedemptions.organizationId, organizationId)));
+    .where(eq(promoRedemptions.organizationId, organizationId)));
   return r ?? null;
 }
 
@@ -297,7 +304,7 @@ export async function usableCodesFor(opts: { campaignIds: string[]; leadIds: str
   const byLead = new Map<string, string>();
   if (!opts.campaignIds.length && !opts.leadIds.length) return { byCampaign, byLead };
   const rows = await db
-    .select({ c: promoCodes, n: sql<number>`(select count(*)::int from ${promoRedemptions} r where r.code_id = "promo_codes"."id")` })
+    .select({ c: promoCodes, n: redemptionCount(promoCodes.id) })
     .from(promoCodes)
     .where(
       sql`${promoCodes.active} and (${opts.campaignIds.length ? inArray(promoCodes.campaignId, opts.campaignIds) : sql`false`} or ${opts.leadIds.length ? inArray(promoCodes.leadId, opts.leadIds) : sql`false`})`,

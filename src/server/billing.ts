@@ -23,7 +23,8 @@ export type BillingResult = "processed" | "duplicate" | "ignored" | "unassigned"
  */
 export async function processBillingEvent(ev: StripeEvent, opts: { prices?: PriceIds } = {}): Promise<BillingResult> {
   const prices = opts.prices ?? priceIdsFromEnv();
-  return db.transaction(async (tx) => {
+  // billing_events ist nur mit dieser Freigabe les- und schreibbar (RLS, Migration 0080)
+  return withBillingWrite(db, async (tx) => {
     await tx
       .insert(billingEvents)
       .values({ provider: "stripe", externalId: ev.id, type: ev.type, payload: minimalPayload(ev) })
@@ -166,7 +167,7 @@ async function applyPatch(
     .where(eq(organizations.id, organizationId)));
 }
 
-/** Datensparsam: keine Namen/E-Mails/Adressen der Stripe-Kunden plattformweit speichern (billing_events hat kein RLS). */
+/** Datensparsam: keine Namen/E-Mails/Adressen der Stripe-Kunden plattformweit speichern (billing_events gehört keiner einzelnen Praxis). */
 function minimalPayload(ev: StripeEvent) {
   const o = (ev.data?.object ?? {}) as Record<string, unknown>;
   const id = (v: unknown) => (typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string" ? (v as { id: string }).id : null);

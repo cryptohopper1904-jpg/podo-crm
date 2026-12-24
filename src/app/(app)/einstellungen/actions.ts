@@ -8,9 +8,10 @@ import { z } from "zod";
 import { db, withOrg, type Tx } from "@/db";
 import { memberships, organizations, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/password";
+import { hashPassword, passwordProblem } from "@/lib/auth/password";
 import { requireAuth, revokeUserSessions } from "@/lib/auth/session";
 import { generateTotpSecret, matchTotpStep } from "@/lib/auth/totp";
+import { passwordCheckProblem } from "@/lib/auth/password-check";
 import { ROLES } from "@/lib/auth/permissions";
 import { parseMoney } from "@/lib/format";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
@@ -455,8 +456,8 @@ export async function confirmTotpAction(_: SettingsState, form: FormData): Promi
 
 export async function changePasswordAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth();
-  const [u] = await db.select().from(users).where(eq(users.id, auth.user.id));
-  if (!(await verifyPassword(u.passwordHash, String(form.get("current") ?? "")))) return { error: "Aktuelles Passwort stimmt nicht." };
+  const denied = await passwordCheckProblem({ userId: auth.user.id, organizationId: auth.organization.id, via: "password_change" }, String(form.get("current") ?? ""), "Aktuelles Passwort stimmt nicht.");
+  if (denied) return { error: denied };
   const next = String(form.get("next") ?? "");
   const p = passwordProblem(next);
   if (p) return { error: p };
@@ -476,8 +477,8 @@ const weakPin = (pin: string) =>
 /** Entsperr-PIN für den Übergabe-Modus setzen oder entfernen (nur eigenes Konto, mit Passwort bestätigt). */
 export async function setUnlockPinAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth();
-  const [u] = await db.select().from(users).where(eq(users.id, auth.user.id));
-  if (!(await verifyPassword(u.passwordHash, String(form.get("current") ?? "")))) return { error: "Passwort stimmt nicht." };
+  const denied = await passwordCheckProblem({ userId: auth.user.id, organizationId: auth.organization.id, via: "unlock_pin" }, String(form.get("current") ?? ""), "Passwort stimmt nicht.");
+  if (denied) return { error: denied };
   if (form.get("remove") === "1") {
     await db.update(users).set({ unlockPinHash: null }).where(eq(users.id, auth.user.id));
     await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "unlock_pin.removed" });
