@@ -16,6 +16,15 @@ import { InvoiceForm, type InvoicePreset } from "../invoice-form";
 
 export const metadata = { title: "Neue Rechnung" };
 
+/** Hinweis, welche Positionen vor dem Ausstellen mit der Doku abzugleichen sind (Sammelrechnung, Pflegeheim) */
+function checkHint(c: { fromAppointment: number; otherText: number }): string | null {
+  const parts = [
+    c.fromAppointment ? `Bei ${c.fromAppointment} Behandlung(en) ist in der Doku keine Leistung aus dem Katalog vermerkt – übernommen sind die gebuchten Leistungen des Termins.` : null,
+    c.otherText ? `Bei ${c.otherText} Behandlung(en) steht in der Doku noch etwas, das keiner Leistung im Katalog entspricht.` : null,
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(" ")} Bitte vor dem Ausstellen mit der Doku abgleichen.` : null;
+}
+
 const prevMonth = () => {
   const [y, m] = berlinDateIso().split("-").map(Number);
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
@@ -98,8 +107,16 @@ export default async function NewInvoicePage(props: PageProps<"/rechnungen/neu">
               <p className="flex items-center gap-2 font-display text-lg font-semibold">
                 <CalendarCheck size={20} aria-hidden /> {sp.art === "quittung" ? "Quittung" : "Rechnung"} zur Behandlung am {dateDe(source.at)} – {source.patient.name}
               </p>
+              {source.services.basis === "termin" ? (
+                <p className="font-semibold text-warn-soft-text">
+                  {source.recordId ? "In der Doku ist keine Leistung aus dem Katalog vermerkt." : "Diese Behandlung ist noch nicht dokumentiert."} Vorausgefüllt sind die gebuchten Leistungen des Termins – bitte prüfen, ob sie wirklich so erbracht wurden.
+                </p>
+              ) : null}
+              {source.services.basis === "doku" && source.services.other ? (
+                <p className="font-semibold text-warn-soft-text">In der Doku steht noch etwas, das keiner Leistung im Katalog entspricht – bitte prüfen, ob eine Position fehlt.</p>
+              ) : null}
               <p className="text-muted">
-                Mit den Leistungen des Termins vorausgefüllt. Weitere Positionen (z. B. Pflegeprodukte, Wegegeld) ergänzt du unten mit „+ Position“ – erst „ausstellen“ macht die Rechnung endgültig.
+                {source.services.basis === "doku" && source.lines.length ? "Mit den dokumentierten Leistungen vorausgefüllt. " : ""}Weitere Positionen (z. B. Pflegeprodukte, Wegegeld) ergänzt du unten mit „+ Position“ – erst „ausstellen“ macht die Rechnung endgültig.
               </p>
               {source.billedBy.length ? (
                 <p className="font-semibold text-danger">
@@ -116,7 +133,7 @@ export default async function NewInvoicePage(props: PageProps<"/rechnungen/neu">
               ) : null}
               {source.prescription ? (
                 <p className="flex gap-2 rounded-xl bg-info-soft p-3 text-info-soft-text">
-                  <Info size={18} className="mt-0.5 shrink-0" aria-hidden /> Behandlung auf Verordnung – die Leistung selbst rechnest du mit der Krankenkasse ab. Hier nur Zusatzleistungen berechnen.
+                  <Info size={18} className="mt-0.5 shrink-0" aria-hidden /> Behandlung auf Verordnung – die Leistung selbst rechnest du mit der Krankenkasse ab{source.services.insured ? " und ist hier deshalb nicht vorausgefüllt" : ""}. Hier nur Zusatzleistungen berechnen.
                 </p>
               ) : null}
             </div>
@@ -147,6 +164,7 @@ export default async function NewInvoicePage(props: PageProps<"/rechnungen/neu">
                   : ""}{" "}
                 Bitte prüfen – Positionen ohne Preis ergänzen.
               </p>
+              {checkHint(yearSug.check) ? <p className="font-semibold text-warn-soft-text">{checkHint(yearSug.check)}</p> : null}
               {!yearSug.lines.length && !yearSug.receipts.length && !yearSug.deposits.length ? <p className="font-semibold">Keine offenen Behandlungen gefunden – bitte die Positionen selbst eintragen.</p> : null}
               <Link href={`/rechnungen/sammelrechnungen?jahr=${year}`} className="self-start font-semibold text-primary">← Übersicht Sammelrechnungen {year}</Link>
             </div>
@@ -177,7 +195,8 @@ export default async function NewInvoicePage(props: PageProps<"/rechnungen/neu">
             {suggestion ? (
               <p className="w-full text-sm text-muted">
                 {suggestion.records} Behandlung(en) der Bewohner:innen im Monat gefunden, {suggestion.lines.length} Position(en) vorgeschlagen
-                {suggestion.skipped ? `, ${suggestion.skipped} vermutlich bereits abgerechnet (übersprungen)` : ""}. Bitte prüfen – Positionen ohne Preis ergänzen.
+                {suggestion.skipped ? `, ${suggestion.skipped} vermutlich bereits abgerechnet (übersprungen)` : ""}{suggestion.insured ? `, ${suggestion.insured} auf Verordnung (bezahlt die Krankenkasse)` : ""}. Bitte prüfen – Positionen ohne Preis ergänzen.
+                {checkHint(suggestion.check) ? <span className="mt-1 block font-semibold text-warn-soft-text">{checkHint(suggestion.check)}</span> : null}
               </p>
             ) : careHomeId ? (
               <p className="w-full text-sm text-danger">Pflegeheim nicht gefunden.</p>
