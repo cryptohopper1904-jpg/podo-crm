@@ -189,6 +189,9 @@ describe.skipIf(!TEST_DB)("Terminal-Zahlung nicht doppelt (DB)", () => {
     const w = await world();
     await w.q("update invoices set checkout_ref = 'reader:alt' where id = $1");
     expect(await w.start()).toMatchObject({ status: "confirm", ref: "alt" });
+    // der bestätigte Neustart verdrängt die alte Kennung nicht
+    expect(await w.start("alt")).toMatchObject({ status: "started" });
+    expect((await w.row()).terminal_refs).toEqual(["alt", `ct-${w.inv}-1`]);
     const t = await world(4000);
     await t.start();
     await t.q("update invoices set paid_cents = 1500, status = 'partially_paid' where id = $1");

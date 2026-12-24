@@ -102,7 +102,7 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string,
     : await withOrg(org, (tx) =>
         tx
           .update(invoices)
-          .set({ terminalRefs: sql`array_append(${invoices.terminalRefs}, ${claim})` })
+          .set({ terminalRefs: legacy && !inv.terminalRefs.length ? [legacy, claim] : sql`array_append(${invoices.terminalRefs}, ${claim})` })
           .where(and(row, eq(invoices.status, inv.status), eq(invoices.paidCents, inv.paidCents), sql`cardinality(${invoices.terminalRefs}) = ${inv.terminalRefs.length}`))
           .returning({ id: invoices.id }),
       );
@@ -112,7 +112,7 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string,
     if (confirm) return { status: "confirm" as const, ref: last!, mock: port.isMock };
     throw new InvoiceError("Die Rechnung hat sich gerade geändert, zum Beispiel durch einen Start an einem anderen Gerät. Bitte am Terminal nachsehen und die Seite neu laden.");
   }
-  const settle = (set: { terminalRefs: SQL; checkoutRef?: string }) => withOrg(org, (tx) => tx.update(invoices).set(set).where(row));
+  const settle = (set: { terminalRefs: SQL; checkoutRef?: SQL }) => withOrg(org, (tx) => tx.update(invoices).set(set).where(row));
   let clientTransactionId: string;
   try {
     ({ clientTransactionId } = await port.startTerminalPayment({
@@ -135,8 +135,8 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string,
   }
   await settle({
     terminalRefs: sql`array_replace(${invoices.terminalRefs}, ${claim}, ${clientTransactionId})`,
-    // ein Zahlungslink bleibt vermerkt, damit ihn ein Storno abschalten kann
-    ...(inv.checkoutRef && !legacy ? {} : { checkoutRef: `${READER}${clientTransactionId}` }),
+    // ein Zahlungslink (auch einer, der eben erst entstand) bleibt vermerkt, damit ihn ein Storno abschalten kann
+    checkoutRef: sql`case when ${invoices.checkoutRef} like 'checkout:%' then ${invoices.checkoutRef} else ${`${READER}${clientTransactionId}`} end`,
   });
   await logSync(org, "sumup", { direction: "out", ok: true, message: `Terminal-Zahlung ${money(open)} gestartet${port.isMock ? " (Testmodus)" : ""}`, entity: "invoice", entityId: inv.id });
   await audit({ organizationId: org, userId: auth.user.id, action: "invoice.terminal_start", entity: "invoice", entityId: inv.id, meta: { amountCents: open, mock: port.isMock } });
