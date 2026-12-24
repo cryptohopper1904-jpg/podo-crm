@@ -64,14 +64,18 @@ export function NewAppointmentHost({ enabled, fallbackDate, children }: { enable
   /** Desktop: Fokus per Tastatur im Kalender, Fenster offen → Knopf „Zum Fenster“ zeigen */
   const [focusOutside, setFocusOutside] = useState(false);
 
-  const load = useCallback(async () => {
+  /** laufende Anfrage: eine ältere Antwort überschreibt nie die Daten eines neu geöffneten Fensters */
+  const loadNo = useRef(0);
+  const load = useCallback(async (patientId?: string) => {
+    const no = ++loadNo.current;
     setLoadError(null);
     try {
-      const res = await fetch("/kalender/neu/daten", { headers: { accept: "application/json" }, cache: "no-store" });
+      const res = await fetch(`/kalender/neu/daten${patientId ? `?patient=${encodeURIComponent(patientId)}` : ""}`, { headers: { accept: "application/json" }, cache: "no-store" });
       if (!res.ok || !res.headers.get("content-type")?.includes("json")) throw new Error(String(res.status));
-      setData((await res.json()) as NewAppointmentData);
+      const json = (await res.json()) as NewAppointmentData;
+      if (no === loadNo.current) setData(json);
     } catch {
-      setLoadError("Daten konnten nicht geladen werden – bitte erneut versuchen.");
+      if (no === loadNo.current) setLoadError("Daten konnten nicht geladen werden – bitte erneut versuchen.");
     }
   }, []);
 
@@ -116,7 +120,9 @@ export function NewAppointmentHost({ enabled, fallbackDate, children }: { enable
     const anchor = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null;
     setPos(initialPosition({ width: innerWidth, height: innerHeight }, SIZE, anchor));
     setOpen({ prefill, anchor, key: Date.now() });
-    void load();
+    // Daten vom letzten Öffnen nur weiterverwenden, wenn die vorausgewählte Person dieselbe ist
+    if (prefill.patientId !== data?.patient?.id) setData(null);
+    void load(prefill.patientId);
   };
 
   // Größe nach dem Öffnen messen und im Bild halten (auch bei Fenstergröße/Drehung)
@@ -282,7 +288,7 @@ export function NewAppointmentHost({ enabled, fallbackDate, children }: { enable
             {loadError ? (
               <div className="flex flex-col items-start gap-3 pb-4">
                 <p role="alert" className="text-sm font-medium text-danger">{loadError}</p>
-                <button type="button" onClick={() => void load()} className="h-11 cursor-pointer rounded-xl border border-border px-4 font-semibold hover:bg-surface-2">
+                <button type="button" onClick={() => void load(p?.patientId)} className="h-11 cursor-pointer rounded-xl border border-border px-4 font-semibold hover:bg-surface-2">
                   Erneut versuchen
                 </button>
               </div>
@@ -305,11 +311,10 @@ export function NewAppointmentHost({ enabled, fallbackDate, children }: { enable
                 blocksTab={data.blocksTab}
                 canCreatePatients={data.canCreatePatients}
                 gkv={data.gkv}
-                patients={data.patients}
+                patient={data.patient}
                 services={data.services}
                 team={team}
                 defaults={{
-                  patientId: p?.patientId ?? "",
                   date: p?.date ?? fallbackDate,
                   time: p?.time ?? "09:00",
                   therapistId: p?.therapistId && team.some((t) => t.id === p.therapistId) ? p.therapistId : data.defaultTherapistId,

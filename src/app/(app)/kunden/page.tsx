@@ -10,6 +10,7 @@ import { withOrg } from "@/db";
 import { listPatients } from "@/server/patients";
 import { patientQuota } from "@/server/patient-limit";
 import { returnPath, withReturn } from "@/lib/back-link";
+import { sealSearch, searchFromParams } from "@/server/search-token";
 
 export const metadata = { title: "Patienten" };
 
@@ -23,12 +24,14 @@ const statusTone: Record<PatientStatus, "primary" | "info" | "warn" | "neutral">
 export default async function PatientsPage(props: PageProps<"/kunden">) {
   const auth = await requireAuth("patients.read");
   const sp = await props.searchParams;
-  const q = typeof sp.q === "string" ? sp.q : "";
+  const q = searchFromParams(auth, sp);
+  // in Links steht der Suchtext nur verschlüsselt (Namen nie in Adresse/Protokollen)
+  const s = q ? sealSearch(auth, q) : "";
   const status = typeof sp.status === "string" ? sp.status : "";
   const rows = await listPatients(auth, { q, status });
   // Offene Beträge nur mit Rechnungs-Leserecht (listPatients lädt sie sonst gar nicht)
   const showMoney = auth.can("invoices.read");
-  const from = returnPath("/kunden", { q, status }); // Akte → „Zurück“ landet wieder auf dieser gefilterten Liste
+  const from = returnPath("/kunden", { s, status }); // Akte → „Zurück“ landet wieder auf dieser gefilterten Liste
   // Kostenlos-Tarif: „x von 20 Patient:innen“
   const quota = await withOrg(auth.organization.id, (tx) => patientQuota(tx, auth.organization.id));
   const filters: { key: string; label: string }[] = [
@@ -62,7 +65,8 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
           {auth.role === "owner" ? <> <Link href="/einstellungen/abo" className="font-semibold underline">Tarif ansehen</Link></> : null}
         </p>
       ) : null}
-      <form role="search" className="mb-4 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+      <form role="search" method="post" action="/api/suche" className="mb-4 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+        <input type="hidden" name="ziel" value="kunden" />
         <SearchInput
           id="search"
           name="q"
@@ -77,7 +81,7 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
         <SegmentedControl
           label="Filter nach Status"
           items={filters.map((f) => ({
-            href: { pathname: "/kunden", query: { ...(q ? { q } : {}), ...(f.key ? { status: f.key } : {}) } },
+            href: { pathname: "/kunden", query: { ...(s ? { s } : {}), ...(f.key ? { status: f.key } : {}) } },
             label: f.label,
             active: status === f.key,
           }))}

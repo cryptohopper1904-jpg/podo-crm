@@ -6,6 +6,7 @@ import { billingContacts, patients, services, treatmentRecords } from "@/db/sche
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import { assertCan } from "./authz";
+import { notDeceased } from "./patient-deceased";
 import { feature } from "@/lib/features";
 import { bookablePrescriptionsFor, type BookablePrescription } from "./prescriptions";
 
@@ -50,13 +51,7 @@ export async function getCareHome(auth: AuthContext, id: string) {
       .from(patients)
       .where(and(eq(patients.organizationId, org), eq(patients.careHomeId, id), isNull(patients.archivedAt)))
       .orderBy(asc(patients.lastName), asc(patients.firstName));
-    const candidates = await tx
-      .select({ id: patients.id, number: patients.number, firstName: patients.firstName, lastName: patients.lastName, birthDate: patients.birthDate })
-      .from(patients)
-      .where(and(eq(patients.organizationId, org), isNull(patients.archivedAt), or(isNull(patients.careHomeId), ne(patients.careHomeId, id))))
-      .orderBy(asc(patients.lastName), asc(patients.firstName))
-      .limit(1000);
-    return { home, residents, candidates };
+    return { home, residents };
   });
   if (res) await audit({ organizationId: org, userId: auth.user.id, action: "care_home.read", entity: "billing_contact", entityId: id, meta: { residents: res.residents.length } });
   return res;
@@ -78,7 +73,7 @@ export async function saveCareHome(auth: AuthContext, d: CareHomeInput) {
   return id;
 }
 
-/** Bewohner:in zuordnen; optional das Pflegeheim auch als Rechnungsempfänger setzen. */
+/** Bewohner:in zuordnen (nicht archiviert, nicht verstorben); optional das Pflegeheim auch als Rechnungsempfänger setzen. */
 export async function assignResident(auth: AuthContext, input: { careHomeId: string; patientId: string; billToHome: boolean }) {
   assertCan(auth, "patients.write");
   const org = auth.organization.id;
@@ -88,7 +83,7 @@ export async function assignResident(auth: AuthContext, input: { careHomeId: str
     const [p] = await tx
       .update(patients)
       .set({ careHomeId: home.id, ...(input.billToHome ? { billingContactId: home.id } : {}), updatedAt: new Date() })
-      .where(and(eq(patients.organizationId, org), eq(patients.id, input.patientId)))
+      .where(and(eq(patients.organizationId, org), eq(patients.id, input.patientId), isNull(patients.archivedAt), notDeceased()))
       .returning({ id: patients.id });
     return !!p;
   });
