@@ -25,6 +25,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-24-h",
+    date: "2026-12-24",
+    title: "Mehr Schutz für Gesundheitsangaben",
+    items: [
+      { tag: "verbessert", text: "Der Empfang sieht und ändert Risiken, Allergien und wichtige medizinische Hinweise nicht mehr. Was die Behandlung eingetragen hat, bleibt beim Speichern durch den Empfang unverändert. Allgemeine Notizen sehen weiterhin alle – dort bitte keine Gesundheitsangaben eintragen.", href: "/patienten" },
+      { tag: "verbessert", text: "Die Patientenliste für Doctolib exportiert nur noch die Inhaber:in." },
+      { tag: "verbessert", text: "Passwort ändern und Entsperr-PIN: Nach fünf falschen Passwörtern ist die Eingabe für 15 Minuten gesperrt.", href: "/einstellungen" },
+      { tag: "behoben", text: "Falsche Eingaben, zum Beispiel der 31.02., eine unvollständige Postleitzahl oder ein negativer Preis, führen zu einer verständlichen Meldung. Deine Eingaben bleiben stehen." },
+      { tag: "behoben", text: "Excel-Import: Ungewöhnlich aufgebaute Dateien bremsen PodoHero nicht mehr aus. Du bekommst einen Hinweis, was an der Datei nicht passt." },
+    ],
+  },
+  {
     id: "2026-12-23-h",
     date: "2026-12-23",
     title: "Abrechnung: weniger doppelt, weniger übersehen",
