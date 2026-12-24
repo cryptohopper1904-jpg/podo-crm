@@ -30,7 +30,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Übersichtlicher und leichter zu bedienen",
     items: [
       { tag: "neu", text: "Letzter Befund: In der Akte und beim Dokumentieren steht der letzte Eintrag jetzt ganz oben, mit markierten Stellen am Fuß und Empfehlung. Sichtbar ist er nur für alle, die Behandlungsdaten sehen dürfen." },
-      { tag: "neu", text: "Ungespeicherte Doku: PodoHero fragt nach, bevor du die Seite neu lädst, über das Menü wechselst oder zurückgehst – aber nur, wenn du etwas geändert hast." },
+      { tag: "neu", text: "Ungespeicherte Doku: PodoHero fragt nach, bevor du die Seite neu lädst, über das Menü wechselst, dich abmeldest oder zurückgehst – aber nur, wenn du etwas geändert hast." },
+      { tag: "verbessert", text: "Funkloch beim Speichern: In der Doku, der Anamnese, bei Patienten, Terminen, Verordnungen und vielen Einstellungen bleiben deine Eingaben stehen, und PodoHero sagt dir, was los ist. Eine Doku kannst du danach einfach noch einmal speichern, sie wird nicht doppelt angelegt." },
       { tag: "verbessert", text: "„Heute“ zeigt den laufenden oder nächsten Termin groß mit allen Aktionen. Die übrigen Termine stehen kompakt darunter, weitere Aktionen findest du dort unter „⋯“.", href: "/heute" },
       { tag: "verbessert", text: "Einwilligungen haben einen deutlichen Knopf neben dem Status. Vor dem Erfassen und Widerrufen fragt PodoHero nach." },
       { tag: "verbessert", text: "Verordnungen am Handy und Tablet: Frist und Hinweis siehst du ohne seitliches Wischen. Die Ampel hat jetzt je Stand ein eigenes Zeichen und ist auch ohne Farbe zu unterscheiden.", href: "/verordnungen" },

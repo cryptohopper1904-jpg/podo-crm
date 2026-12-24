@@ -134,6 +134,114 @@ test("Ungespeicherte Doku: Neuladen, Menü und Zurück fragen nach – ohne Änd
   }
 });
 
+test("Ungespeicherte Doku: Sprungmarke fragt nicht, danach fragen Menü und Abmelden weiter", async () => {
+  const url = `/kunden/${patient}/doku/neu`;
+  const dialogs: string[] = [];
+  const onDialog = async (d: import("@playwright/test").Dialog) => {
+    dialogs.push(d.type());
+    await d.dismiss();
+  };
+  await page.goto(`/kunden/${patient}`);
+  await page.goto(url);
+  await closeDialog(page);
+  const findings = page.locator('textarea[name="findings"]');
+  await findings.fill("E2E Sprungmarke");
+  page.on("dialog", onDialog);
+  try {
+    const skip = page.getByRole("link", { name: "Zum Inhalt springen" });
+    await skip.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#inhalt$/);
+    await page.waitForTimeout(300);
+    expect(dialogs).toEqual([]);
+    await page.getByRole("link", { name: "Kalender", exact: true }).first().click();
+    await expect.poll(() => dialogs.length).toBe(1);
+    await page.getByRole("button", { name: "Abmelden" }).first().click();
+    await expect.poll(() => dialogs.length).toBe(2);
+    // Zurück: erst die Sprungmarke (keine Frage), dann die Seite selbst (Frage)
+    await page.goBack();
+    await page.waitForTimeout(300);
+    expect(dialogs).toHaveLength(2);
+    await page.goBack().catch(() => undefined);
+    await expect.poll(() => dialogs.length).toBe(3);
+    await expect(page).toHaveURL(new RegExp(url));
+    await expect(findings).toHaveValue("E2E Sprungmarke");
+  } finally {
+    page.off("dialog", onDialog);
+    page.once("dialog", (d) => d.accept());
+    await page.goto("/heute");
+  }
+});
+
+test("Verbindung weg beim Speichern: Eingaben bleiben, zweites Speichern legt nichts doppelt an", async () => {
+  const other = await p.asOrg(async (c) => (await c.query("insert into patients (organization_id, number, first_name, last_name) values ($1,3,'Olga','Beispiel') returning id", [p.org])).rows[0].id as string);
+  const url = `/kunden/${other}/doku/neu`;
+  const saved = () => p.asOrg(async (c) => (await c.query("select findings from treatment_records where patient_id = $1", [other])).rows.map((r) => r.findings));
+  await page.goto(`/kunden/${other}`);
+  await page.goto(url);
+  await closeDialog(page);
+  const findings = page.locator('textarea[name="findings"]');
+  const save = page.getByRole("button", { name: "Prüfen und abschließen" });
+  const alert = page.getByRole("alert");
+  await findings.fill("E2E Funkloch");
+  await page.locator('input[name="confirm"]').check();
+  // offline: sicher nichts gespeichert
+  await page.context().setOffline(true);
+  await save.click();
+  await expect(alert.filter({ hasText: "es wurde nichts gespeichert" }).first()).toBeVisible();
+  await expect(findings).toHaveValue("E2E Funkloch");
+  await page.context().setOffline(false);
+  expect(await saved()).toEqual([]);
+  // Server speichert, die Antwort geht verloren: Ausgang offen
+  const lose = async (route: import("@playwright/test").Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fetch({ maxRedirects: 0 });
+    await route.abort("connectionreset");
+  };
+  await page.route(`**${url}`, lose);
+  await save.click();
+  await expect(alert.filter({ hasText: "unklar, ob schon gespeichert" }).first()).toBeVisible();
+  await page.unroute(`**${url}`, lose);
+  expect(await saved()).toEqual(["E2E Funkloch"]);
+  await expect(findings).toHaveValue("E2E Funkloch");
+  // spätere Änderung wird nicht still verworfen
+  await findings.fill("E2E Funkloch, ergänzt");
+  await save.click();
+  await expect(alert.filter({ hasText: "ohne deine späteren Änderungen" }).first()).toBeVisible();
+  await findings.fill("E2E Funkloch");
+  await save.click();
+  await expect(page).toHaveURL(/doku\/[0-9a-f-]{36}\?gespeichert=1/);
+  expect(await saved()).toEqual(["E2E Funkloch"]);
+  // „Zurück“ zeigt das leere Formular höchstens einmal
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/kunden/${other}$`));
+});
+
+test("Einstellungen offline speichern: Meldung statt Fehlerseite, danach klappt es", async () => {
+  await page.goto("/einstellungen/praxis");
+  const form = page.locator("form", { has: page.getByLabel("Praxisname", { exact: true }) });
+  await page.getByLabel("Praxisname", { exact: true }).fill("E2E Praxis offline");
+  await page.context().setOffline(true);
+  await form.getByRole("button", { name: "Speichern" }).click();
+  await expect(form.getByRole("alert").filter({ hasText: "es wurde nichts gespeichert" }).first()).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(page.getByLabel("Praxisname", { exact: true })).toHaveValue("E2E Praxis offline");
+  await form.getByRole("button", { name: "Speichern" }).click();
+  await expect(form.getByRole("status").filter({ hasText: /peicher/ }).first()).toBeVisible();
+});
+
+test("Heute, erledigt: „Quittung“ und „Details“ auf gleicher Höhe", async () => {
+  await p.asOrg((c) => c.query("insert into appointments (organization_id, patient_id, therapist_id, starts_at, ends_at, status, source, title) values ($1,$2,$3,date_trunc('day', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin' + interval '1 minute',date_trunc('day', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin' + interval '2 minutes','done','manual','Behandlung')", [p.org, patient, p.user]));
+  for (const width of [390, 820, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/heute");
+    const row = page.locator('[data-appt-row="kompakt"]', { hasText: "erledigt" }).first();
+    const [a, b] = await Promise.all(["Quittung", "Details"].map((name) => row.getByRole("link", { name, exact: true }).boundingBox()));
+    expect(Math.abs(a!.y - b!.y), `${width} px`).toBeLessThan(1);
+  }
+});
+
 test("Heute: laufender Termin groß mit allen Aktionen, der nächste kompakt mit „⋯“", async () => {
   await page.goto("/heute");
   const now = page.locator('[data-heute-fokus="now"]');

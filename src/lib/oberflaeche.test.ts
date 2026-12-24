@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
-import { submitLock } from "./forms";
+import { NOTHING_SAVED, SAVE_UNCLEAR, submitLock, withConnection } from "./forms";
 import { issueBlockedReason } from "./invoice-blocked";
 import { appointmentCount, newMessagesHint, todayFocus } from "./today-focus";
-import { formSignature, replacesPage } from "./unsaved";
+import { formSignature, onlyHashChanged, replacesPage } from "./unsaved";
 
 const at = (t: string) => new Date(`2026-12-24T${t}:00Z`);
 const appt = (id: string, from: string, to: string, status = "planned", therapistId: string | null = "ich") => ({ a: { id, startsAt: at(from), endsAt: at(to), status, therapistId } });
@@ -84,5 +84,30 @@ describe("Rückfrage bei ungespeicherten Eingaben", () => {
     expect(formSignature([["befund", "x"]])).toBe(a);
     expect(formSignature([["befund", "y"]])).not.toBe(a);
     expect(formSignature([["f", new File(["1"], "a.jpg")]])).not.toBe(formSignature([["f", new File([], "")]]));
+  });
+});
+
+describe("Verbindungsabbruch beim Speichern", () => {
+  const fail = (e: unknown) => withConnection<{ error?: string } | undefined>(async () => { throw e; });
+  it("Netzfehler werden zur Meldung: offline sicher nichts gespeichert, sonst Ausgang offen", async () => {
+    for (const e of [new TypeError("Failed to fetch"), new TypeError("NetworkError when attempting to fetch resource."), new TypeError("Load failed"), new TypeError("network error"), new Error("Connection closed."), new Error("An unexpected response was received from the server.")]) {
+      expect(await fail(e)(undefined, new FormData()), e.message).toEqual({ error: SAVE_UNCLEAR });
+    }
+    vi.stubGlobal("navigator", { onLine: false });
+    expect(await fail(new TypeError("Failed to fetch"))(undefined, new FormData())).toEqual({ error: NOTHING_SAVED });
+    vi.unstubAllGlobals();
+  });
+  it("Weiterleitungen, Anwendungs- und Programmfehler gehen unverändert durch", async () => {
+    for (const e of [Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/x;303;" }), Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" }), new TypeError("x is not a function"), new Error("Keine Berechtigung")]) {
+      await expect(fail(e)(undefined, new FormData())).rejects.toBe(e);
+    }
+  });
+});
+
+describe("onlyHashChanged", () => {
+  it("nur eine andere Sprungmarke derselben Seite zählt", () => {
+    expect(onlyHashChanged("https://x/a?b=1", "https://x/a?b=1#inhalt")).toBe(true);
+    expect(onlyHashChanged("https://x/a", "https://x/a")).toBe(false);
+    expect(onlyHashChanged("https://x/a", "https://x/b#inhalt")).toBe(false);
   });
 });
