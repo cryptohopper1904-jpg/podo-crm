@@ -54,7 +54,8 @@ describe("Vorlagen: Platzhalter", () => {
       expect(t.body).not.toMatch(/\b(du|dich|dir|dein)\b/i);
     }
     expect(DEFAULT_TEMPLATES[0].body).toContain(PRODUCT_URL);
-    expect(DEFAULT_TEMPLATES[0].body).toMatch(/30 Minuten/);
+    for (const t of DEFAULT_TEMPLATES) expect(t.body).not.toMatch(/30 Minuten/);
+    expect(DEFAULT_TEMPLATES[0].body).toMatch(/20 Minuten/); // wie im Kontaktformular
     expect(DEFAULT_TEMPLATES[1].body).toMatch(/Doctolib/);
     expect(DEFAULT_TEMPLATES[2].body).toMatch(/letzte Nachricht/);
   });

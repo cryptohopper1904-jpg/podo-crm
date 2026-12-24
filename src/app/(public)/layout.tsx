@@ -47,6 +47,7 @@ const LEGAL = [
   ["/datenschutz", "Datenschutz"],
   ["/agb", "AGB"],
   ["/avv", "AVV"],
+  ["/tom", "TOM"],
   ["/unterauftragnehmer", "Unterauftragnehmer"],
 ] as const;
 

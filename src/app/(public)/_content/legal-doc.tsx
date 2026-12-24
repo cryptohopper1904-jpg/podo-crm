@@ -7,6 +7,7 @@ export const LEGAL_FILES = {
   avv: "AVV.md",
   datenschutz: "DATENSCHUTZ.md",
   impressum: "IMPRESSUM.md",
+  tom: "TOM.md",
   unterauftragnehmer: "UNTERAUFTRAGNEHMER.md",
 } as const;
 

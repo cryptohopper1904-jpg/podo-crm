@@ -5,6 +5,7 @@ import { ArrowRight, ExternalLink, Info } from "lucide-react";
 import { articleBySlug, ARTICLES, relatedArticles } from "../../_content/articles";
 import { Breadcrumbs, FaqList } from "../../_content/faq-list";
 import { articleLd, breadcrumbLd, faqLd, JsonLd } from "../../_content/json-ld";
+import { PrintChecklist } from "../../_content/print-checklist";
 import { pageMeta } from "../../_content/site";
 import { TrialButton } from "../../_content/trial-cta";
 
@@ -34,7 +35,7 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
   ];
   const more = relatedArticles(a);
   return (
-    <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+    <div className="print-page mx-auto max-w-6xl px-4 py-14 sm:px-6">
       <JsonLd data={[breadcrumbLd(trail), articleLd({ title: a.title, description: a.description, path, published: a.published, modified: a.modified }), ...(a.faq?.length ? [faqLd(a.faq)] : [])]} />
       <Breadcrumbs trail={trail} />
       <div className="mt-6 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_280px]">
@@ -71,17 +72,24 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
                   <ul className="mt-3 list-disc space-y-2 pl-6 leading-relaxed">{s.list.map((l) => <li key={l}>{l}</li>)}</ul>
                 )
               ) : null}
+              {s.after?.map((p) => <p key={p} className="mt-3 text-[16px] leading-relaxed">{p}</p>)}
               {s.links?.length ? (
                 <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
                   {s.links.map((l) => (
                     <li key={l.href}>
-                      <Link href={l.href} className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary hover:underline">{l.label} <ArrowRight size={14} aria-hidden /></Link>
+                      {l.href.startsWith("https://") ? (
+                        <a href={l.href} rel="noopener noreferrer" target="_blank" className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary hover:underline">{l.label} <ExternalLink size={14} aria-hidden className="shrink-0" /></a>
+                      ) : (
+                        <Link href={l.href} className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary hover:underline">{l.label} <ArrowRight size={14} aria-hidden /></Link>
+                      )}
                     </li>
                   ))}
                 </ul>
               ) : null}
             </section>
           ))}
+
+          {a.print ? <PrintChecklist checklist={a.print} path={path} /> : null}
 
           {a.faq?.length ? (
             <div className="mt-12">
@@ -95,7 +103,7 @@ export default async function ArticlePage({ params }: PageProps<"/wissen/[slug]"
               {a.sources.map((s) => (
                 <li key={s.url}>
                   <a href={s.url} rel="noopener noreferrer" target="_blank" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-                    {s.label} <ExternalLink size={14} aria-hidden />
+                    {s.label} <ExternalLink size={14} aria-hidden className="shrink-0" />
                   </a>
                 </li>
               ))}
