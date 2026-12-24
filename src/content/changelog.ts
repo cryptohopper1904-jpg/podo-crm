@@ -42,6 +42,18 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    id: "2026-12-24-a",
+    date: "2026-12-24",
+    title: "Einladungen, Adressen und Zuzahlung",
+    items: [
+      { tag: "neu", text: "Einladungen sind besser geschützt: Wer mit einem bestehenden Konto in ein Team eingeladen wird, kann erst annehmen, wenn die eigene E-Mail-Adresse bestätigt ist. An der Anmeldung und deinen bisherigen Praxen ändert sich nichts. Bestätigen kannst du unter Einstellungen → Sicherheit. Neue Teammitglieder mit Startpasswort steigen wie gewohnt ein." },
+      { tag: "neu", text: "Verordnung aus einem anderen Programm, schon abgerechnet: Hast du beim Quittieren ein falsches Datum für die erste Behandlung eingetragen, kannst du es ohne Storno berichtigen, wenn danach nichts mehr zu zahlen ist.", href: "/verordnungen" },
+      { tag: "verbessert", text: "Zuzahlung bei solchen Verordnungen: Beginnt oder endet eine Befreiung zum Jahreswechsel, zählt der Tag der ersten Behandlung. Möglicherweise fällige 10 € und zu viel gezahlte Beträge zeigt PodoHero jetzt an.", href: "/verordnungen" },
+      { tag: "verbessert", text: "Mehr Datenschutz bei Adressen: PodoHero fragt keine öffentliche Adresssuche im Internet mehr an. Ohne eigene Adresssuche tippst du Adressen von Hand ein und trägst bei Fahrten die Kilometer selbst ein.", href: "/touren" },
+      { tag: "verbessert", text: "Testphase: Solange die E-Mail-Adresse der Inhaberin oder des Inhabers nicht bestätigt ist, verschickt PodoHero höchstens 20 Terminerinnerungen am Tag. Bestätigen kannst du sie unter Einstellungen → Sicherheit.", href: "/einstellungen/sicherheit" },
+    ],
+  },
+  {
     id: "2026-12-23-h",
     date: "2026-12-23",
     title: "Abrechnung: weniger doppelt, weniger übersehen",

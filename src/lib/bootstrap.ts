@@ -188,7 +188,7 @@ async function bootstrapAdmin(db: Db, env: Env, warnings: string[]): Promise<Boo
   if (problem) throw new BootstrapError(`BOOTSTRAP_ADMIN_PASSWORD: ${problem}`);
   const [u] = await db
     .insert(schema.users)
-    .values({ email, name, passwordHash: await hashPassword(password), isPlatformAdmin: true })
+    .values({ email, name, passwordHash: await hashPassword(password), isPlatformAdmin: true, emailVerifiedAt: new Date() })
     .onConflictDoNothing({ target: schema.users.email })
     .returning({ id: schema.users.id });
   if (!u) return "exists"; // parallel angelegt
@@ -271,7 +271,7 @@ async function bootstrapPractice(db: Db, env: Env, warnings: string[]): Promise<
       .returning({ id: schema.organizations.id });
     let ownerId = existingUser?.id;
     if (!ownerId) {
-      const [u] = await tx.insert(schema.users).values({ email: spec.owner.email, name: spec.owner.name, passwordHash: passwordHash! }).returning({ id: schema.users.id });
+      const [u] = await tx.insert(schema.users).values({ email: spec.owner.email, name: spec.owner.name, passwordHash: passwordHash!, emailVerifiedAt: new Date() }).returning({ id: schema.users.id });
       ownerId = u.id;
     }
     const [m] = await tx

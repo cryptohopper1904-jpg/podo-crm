@@ -5,7 +5,7 @@ import { audit } from "@/lib/audit";
 import { denyAccess, requireAuth } from "@/lib/auth/session";
 import { dateDe, dateTimeDe } from "@/lib/format";
 import { kmDe, minDe } from "@/lib/routing/geo";
-import { distanceSourceLabel } from "@/lib/routing/trip-log";
+import { distanceSourceLabel, isDistanceOpen, tripKm } from "@/lib/routing/trip-log";
 import { canReadTripLog, getTrip } from "@/server/trips";
 import { correctTripAction } from "../../actions";
 
@@ -32,8 +32,8 @@ export default async function TripDetailPage(props: PageProps<"/touren/fahrtenbu
           <dt className="text-muted">Zweck</dt><dd>{t.purpose}</dd>
           <dt className="text-muted">Strecke</dt>
           <dd>
-            <span className="font-semibold tabular-nums">{kmDe(t.distanceM)}</span> ({distanceSourceLabel(t.distanceSource)})
-            {t.corrected ? <span className="text-muted"> · ursprünglich {kmDe(t.originalDistanceM)}</span> : null}
+            <span className="font-semibold tabular-nums">{tripKm(t)}</span>{isDistanceOpen(t) ? " – bitte unten nachtragen" : ` (${distanceSourceLabel(t.distanceSource)})`}
+            {t.corrected ? <span className="text-muted"> · ursprünglich {t.originalOpen ? "nicht berechnet" : kmDe(t.originalDistanceM)}</span> : null}
           </dd>
           <dt className="text-muted">Fahrzeit</dt><dd>{t.durationSec ? minDe(t.durationSec) : "–"}</dd>
           <dt className="text-muted">Abfahrt</dt><dd>{dateTimeDe(t.startedAt)} · {who(t.driverId)}</dd>
@@ -47,7 +47,7 @@ export default async function TripDetailPage(props: PageProps<"/touren/fahrtenbu
       <Card className="mb-6">
         <CardTitle>Verlauf (unveränderbar)</CardTitle>
         <ol className="flex flex-col gap-2 text-sm">
-          <li>{dateTimeDe(t.startedAt)} · {who(t.driverId)} · Fahrt erfasst: {kmDe(t.originalDistanceM)}</li>
+          <li>{dateTimeDe(t.startedAt)} · {who(t.driverId)} · Fahrt erfasst: {t.originalOpen ? "Strecke nicht berechnet" : kmDe(t.originalDistanceM)}</li>
           {t.corrections.map((c) => (
             <li key={c.id}>
               {dateTimeDe(c.createdAt)} · {who(c.createdBy)} · <strong>{KIND[c.kind] ?? c.kind}</strong>

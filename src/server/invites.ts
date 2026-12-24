@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, exists, ne, sql } from "drizzle-orm";
+import { and, eq, exists, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
 import { memberships, organizations, sessions, users } from "@/db/schema";
 import { hashPassword } from "@/lib/auth/password";
@@ -19,7 +19,8 @@ import { removeUnusedInviteAccount } from "./invite-accounts";
  *  - Für die Einladung neu angelegtes Konto (invite_auto): Die Person meldet sich mit dem Startpasswort an und legt
  *    zuerst ein eigenes Passwort fest (users.must_change_password, setOwnPassword) – erst damit wird die Mitgliedschaft
  *    aktiv. Solange die Praxis das Passwort kennt, gibt es weder Praxiszugriff noch lässt sich eine Einladung annehmen.
- *  - Bestehendes Konto: Die Person bestätigt oder lehnt nach ihrer nächsten Anmeldung ab (/login/einladungen).
+ *  - Bestehendes Konto: Die Person bestätigt oder lehnt nach ihrer nächsten Anmeldung ab (/login/einladungen). Annehmen
+ *    geht nur mit bestätigter E-Mail-Adresse (email-verification.ts).
  * Für die einladende Praxis sehen beide Fälle gleich aus: gleiche Antwort, gleiche Laufzeit (das Startpasswort wird
  * immer geprüft und gehasht), in der Teamliste nur E-Mail-Adresse und „Einladung ausstehend“ – kein Name, kein
  * 2FA-Status, keine letzte Anmeldung des fremden Kontos.
@@ -91,6 +92,14 @@ export async function inviteMember(org: string, input: { name: string; email: st
 const hasOwnPassword = (exec: Db | Tx, userId: string) => exists(exec.select({ one: sql`1` }).from(users).where(and(eq(users.id, userId), eq(users.mustChangePassword, false))));
 
 /**
+ * Zusätzlich beim ausdrücklichen Annehmen: Die Adresse gehört nachweislich der Person (email_verified_at) – sonst ließen
+ * sich mit einem auf eine fremde Adresse angelegten Konto deren Einladungen übernehmen. Ausnahme: die Einladung, für die
+ * die Praxis das Konto selbst angelegt hat (invite_auto) – sie hat das Startpasswort persönlich übergeben.
+ */
+const addressProven = (exec: Db | Tx, userId: string) =>
+  or(eq(memberships.inviteAuto, true), exists(exec.select({ one: sql`1` }).from(users).where(and(eq(users.id, userId), isNotNull(users.emailVerifiedAt)))));
+
+/**
  * Anmeldung bzw. Festlegen des eigenen Passworts: Einladungen an ein dafür neu angelegtes Konto werden aktiv – nie,
  * solange noch das Startpasswort der Praxis gilt.
  * Liefert die Praxen, in denen die Person damit Mitglied wurde.
@@ -107,7 +116,7 @@ export async function acceptAutoInvites(userId: string, exec: Db | Tx = db): Pro
 /** Offene Einladungen einer Person, die sie ausdrücklich bestätigen muss (bestehendes Konto) */
 export async function pendingInvites(userId: string) {
   return db
-    .select({ id: memberships.id, organizationId: memberships.organizationId, practice: organizations.name, role: memberships.role, createdAt: memberships.createdAt })
+    .select({ id: memberships.id, organizationId: memberships.organizationId, practice: organizations.name, role: memberships.role, auto: memberships.inviteAuto, createdAt: memberships.createdAt })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.organizationId))
     .where(and(eq(memberships.userId, userId), eq(memberships.invitePending, true)))
@@ -134,7 +143,7 @@ export async function setOwnPassword(userId: string, passwordHash: string, curre
 
 /**
  * Einladung annehmen oder ablehnen – nur die eigene, nur solange sie aussteht. Liefert die Praxis oder null. Annehmen
- * geht nur mit eigenem Passwort (sonst null). `accountDeleted`: Mit der Ablehnung ist auch das nur für die Einladung
+ * geht nur mit eigenem Passwort und bestätigter E-Mail-Adresse (sonst null). `accountDeleted`: Mit der Ablehnung ist auch das nur für die Einladung
  * angelegte, nie genutzte Konto gelöscht (samt Sitzungen).
  */
 export async function respondToInvite(userId: string, membershipId: string, accept: boolean): Promise<{ organizationId: string; role: string; accountDeleted: boolean } | null> {
@@ -143,7 +152,7 @@ export async function respondToInvite(userId: string, membershipId: string, acce
     const [row] = await db
       .update(memberships)
       .set({ active: true, invitePending: false, inviteAuto: false })
-      .where(and(where, hasOwnPassword(db, userId)))
+      .where(and(where, hasOwnPassword(db, userId), addressProven(db, userId)))
       .returning({ organizationId: memberships.organizationId, role: memberships.role });
     return row ? { ...row, accountDeleted: false } : null;
   }

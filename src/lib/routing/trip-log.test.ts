@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyCorrections, isPrivatePayer, monthTotals, navigationLinks, osmLegLink, travelKm, travelLineDescription, tripLogRows, tripSettings, tripTargetLabel, type CorrectionRow, type TripRow } from "./trip-log";
+import { applyCorrections, isPrivatePayer, monthTotals, navigationLinks, osmLegLink, travelKm, travelLineDescription, tripKm, tripLogRows, tripSettings, tripTargetLabel, type CorrectionRow, type TripRow } from "./trip-log";
 import { renderTripLogPdf } from "./trip-pdf";
 
 const trip = (o: Partial<TripRow> = {}): TripRow => ({
@@ -85,8 +85,23 @@ describe("Fahrtenbuch: Nachträge (append-only)", () => {
     const a = applyCorrections(trip(), []);
     const b = applyCorrections(trip({ id: "t2", distanceSource: "estimate" }), [corr({ tripId: "t2", kind: "void", voided: true })]);
     const c = applyCorrections(trip({ id: "t3", distanceSource: "estimate", distanceM: 5000 }), []);
-    expect(monthTotals([a, b, c])).toEqual({ count: 2, distanceM: 17_430, durationSec: 2200, estimated: 1 });
+    expect(monthTotals([a, b, c])).toEqual({ count: 2, distanceM: 17_430, durationSec: 2200, estimated: 1, open: 0 });
     expect(tripLogRows([b])[1][9]).toBe("storniert");
+  });
+});
+
+describe("Fahrt ohne berechnete Strecke (km offen)", () => {
+  const open = trip({ id: "t9", distanceSource: "open", distanceM: 0, durationSec: null });
+  it("zählt als offen, nicht als 0 km; Export lässt die km leer", () => {
+    const e = applyCorrections(open, []);
+    expect(monthTotals([e])).toMatchObject({ count: 1, distanceM: 0, open: 1 });
+    expect(tripLogRows([e])[1].slice(4, 6)).toEqual(["", "km offen"]);
+    expect(tripKm(e)).toBe("km offen");
+  });
+  it("Nachtrag der km schließt die Fahrt ab", () => {
+    const e = applyCorrections(open, [corr({ tripId: "t9", kind: "arrival", distanceM: 4200 })]);
+    expect(monthTotals([e])).toMatchObject({ distanceM: 4200, open: 0 });
+    expect(tripKm(e)).toBe("4,2 km");
   });
 });
 

@@ -3,13 +3,15 @@
  * Adresse ohne Namen (Geokodierung) – nie Namen, Patientennummern oder Termindaten.
  *
  * ROUTING_PROVIDER = osrm | ors | off
- *  - osrm: OSRM_URL (eigener Server). Ohne OSRM_URL nur in der Entwicklung der öffentliche Demo-Server
- *          router.project-osrm.org (Nutzungsbedingungen: kein Produktivbetrieb).
+ *  - osrm: OSRM_URL (eigener Server). Ohne OSRM_URL nur in der Entwicklung und nur mit ROUTING_PROVIDER=osrm der
+ *          öffentliche Demo-Server router.project-osrm.org (Nutzungsbedingungen: kein Produktivbetrieb).
  *  - ors:  openrouteservice (HeiGIT, Heidelberg), ORS_API_KEY; optional ORS_URL (eigene Instanz).
  *  - off / nicht konfiguriert: Schätzung Luftlinie × 1,3 („geschätzt“).
+ * Geokodierung: nur mit ADDRESS_PROVIDER=photon und eigener PHOTON_URL (Standard: aus, siehe lib/address/photon.ts).
  * Alle Ziele laufen über den SSRF-Schutz (net-guard: nur https, nur öffentliche Hosts), mit Zeitlimit.
  */
 import { guardedFetch } from "@/integrations/net-guard";
+import { ownPhotonUrl } from "@/lib/address/photon";
 import { type LatLon, type Leg } from "./geo";
 
 export const USER_AGENT = "PodoHero/1.0 (+https://podo.algoverdict.com)";
@@ -17,7 +19,6 @@ export const ROUTING_TIMEOUT_MS = 5000;
 export const GEOCODE_TIMEOUT_MS = 3000;
 export const OSRM_DEMO_URL = "https://router.project-osrm.org";
 export const ORS_DEFAULT_URL = "https://api.openrouteservice.org";
-export const PHOTON_DEFAULT_URL = "https://photon.komoot.io";
 
 type Env = Record<string, string | undefined>;
 export type RoutingConfig =
@@ -26,7 +27,8 @@ export type RoutingConfig =
 
 export function routingConfig(env: Env = process.env): RoutingConfig {
   const prod = env.NODE_ENV === "production";
-  const wanted = (env.ROUTING_PROVIDER ?? "").trim().toLowerCase() || (env.ORS_API_KEY ? "ors" : "osrm");
+  const wanted = (env.ROUTING_PROVIDER ?? "").trim().toLowerCase() || (env.ORS_API_KEY ? "ors" : env.OSRM_URL ? "osrm" : "unset");
+  if (wanted === "unset") return { provider: "off", reason: "Es ist kein Routing-Dienst eingerichtet." };
   if (wanted === "off") return { provider: "off", reason: "Routing ist abgeschaltet (ROUTING_PROVIDER=off)." };
   if (wanted === "ors") {
     if (!env.ORS_API_KEY) return { provider: "off", reason: "openrouteservice gewählt, aber ORS_API_KEY fehlt." };
@@ -40,9 +42,8 @@ export function routingConfig(env: Env = process.env): RoutingConfig {
   return { provider: "off", reason: `Unbekannter ROUTING_PROVIDER „${wanted}“ (erlaubt: osrm, ors, off).` };
 }
 
-export function photonUrl(env: Env = process.env): string {
-  return (env.PHOTON_URL || PHOTON_DEFAULT_URL).replace(/\/+$/, "");
-}
+/** Eigene Photon-Instanz oder null (Geokodierung aus) */
+export const photonUrl = (env: Env = process.env): string | null => ownPhotonUrl(env);
 
 export type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 const defaultFetch: FetchImpl = guardedFetch();
@@ -89,11 +90,12 @@ export async function fetchRouteLegs(cfg: RoutingConfig, points: LatLon[], fetch
   return segs.map((s) => ({ distanceM: Math.round(s.distance), durationSec: Math.round(s.duration), estimated: false, provider: "ors" }));
 }
 
-/** Adresse → Koordinaten über Photon (OSM). Nur die Adresse wird gesendet. null = nicht gefunden. */
-export async function photonGeocode(address: string, opts: { baseUrl?: string; fetchImpl?: FetchImpl } = {}): Promise<LatLon | null> {
+/** Adresse → Koordinaten über Photon (OSM). Nur die Adresse wird gesendet. null = nicht gefunden oder Dienst aus (kein Abruf). */
+export async function photonGeocode(address: string, opts: { baseUrl?: string | null; fetchImpl?: FetchImpl } = {}): Promise<LatLon | null> {
   const q = address.trim().slice(0, 200);
   if (q.length < 3) return null;
-  const base = opts.baseUrl ?? photonUrl();
+  const base = opts.baseUrl === undefined ? photonUrl() : opts.baseUrl;
+  if (!base) return null;
   const res = await (opts.fetchImpl ?? defaultFetch)(`${base}/api/?q=${encodeURIComponent(q)}&limit=1&lang=de`, {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
     signal: AbortSignal.timeout(GEOCODE_TIMEOUT_MS),
