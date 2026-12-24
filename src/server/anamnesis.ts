@@ -199,11 +199,10 @@ export async function submitOnlineAnamnesis(token: string, data: AnamnesisData, 
     // archivierte Akte: nichts speichern, Link NICHT verbrauchen (Rollback)
     if (!p || p.archivedAt || isDeceased(p.extra)) throw new LinkRejected();
     const [a] = await tx.insert(anamneses).values({ organizationId: org, patientId: link.patientId, data: { ...data, source: "online" }, authorId: null }).returning({ id: anamneses.id });
-    // Jede Online-Einwilligung mit dem tatsächlichen Wert speichern (nicht angehakt = Widerruf/keine Einwilligung)
-    const consentRows = [
-      { type: "privacy_notice" as const, granted: true },
-      ...ONLINE_CONSENTS.map((type) => ({ type, granted: granted.includes(type) })),
-    ].map((c) => ({ ...c, organizationId: org, patientId: link.patientId, via: "online-anamnese", version: ONLINE_CONSENT_VERSION, recordedBy: null }));
+    // Nur Angekreuztes speichern: Ein leeres Kästchen ist kein Widerruf (Text im Bogen: „Bereits erteilte Einwilligungen
+    // bleiben bestehen“). Widerrufen wird über die Praxis (Akte → Einwilligungen).
+    const consentTypes = ["privacy_notice" as const, ...ONLINE_CONSENTS.filter((type) => granted.includes(type))];
+    const consentRows = consentTypes.map((type) => ({ type, granted: true, organizationId: org, patientId: link.patientId, via: "online-anamnese", version: ONLINE_CONSENT_VERSION, recordedBy: null }));
     await tx.insert(consents).values(consentRows);
     // Sicherheitsrelevante Risiken (Diabetes, Blutverdünner …) sofort sichtbar machen – nur ergänzend,
     // Online-Angaben entfernen nie bestehende Merkmale (Bestätigung durch die Praxis-Version)
@@ -228,7 +227,7 @@ export async function submitOnlineAnamnesis(token: string, data: AnamnesisData, 
       entity: "patient",
       entityId: link.patientId,
       ip: meta.ip ?? null,
-      meta: { anamnesisId: a.id, linkId: link.id, consentVersion: ONLINE_CONSENT_VERSION, consents: Object.fromEntries(consentRows.map((c) => [c.type, c.granted])) },
+      meta: { anamnesisId: a.id, linkId: link.id, consentVersion: ONLINE_CONSENT_VERSION, consents: Object.fromEntries(consentTypes.map((type) => [type, true])) },
     });
     return true;
   }));

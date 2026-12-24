@@ -65,10 +65,8 @@ const url = process.env.TEST_DATABASE_URL;
     expect(an).toHaveLength(1);
     expect(an[0].data).toMatchObject({ source: "online", diabetes: true });
     const cons = await asOrg<{ type: string; via: string; granted: boolean }>("select type, via, granted from consents where patient_id = $1 order by type", [patientId]);
-    // jede Online-Einwilligung mit tatsächlichem Wert (nicht angehakt = false)
-    expect(Object.fromEntries(cons.map((c) => [c.type, c.granted]))).toEqual({
-      privacy_notice: true, sms_reminders: true, email_reminders: false, photo_documentation: false, whatsapp: false,
-    });
+    // nur Angekreuztes wird gespeichert – ein leeres Kästchen ist kein Widerruf
+    expect(cons.map((c) => [c.type, c.granted])).toEqual([["privacy_notice", true], ["sms_reminders", true]]);
     expect(cons.every((c) => c.via === "online-anamnese")).toBe(true);
     const aud = await asOrg<{ action: string; ip: string | null }>("select action, ip from audit_log where entity_id = $1 and action = 'anamnesis.online.submit'", [patientId]);
     expect(aud).toHaveLength(1);
@@ -77,6 +75,19 @@ const url = process.env.TEST_DATABASE_URL;
     expect(msg).toHaveLength(1);
     expect(msg[0].subject).toBe("Anamnesebogen eingegangen");
     expect(msg[0].body).not.toContain("Beispielmedikament");
+  });
+
+  it("nicht angekreuzt ist kein Widerruf: bereits erteilte Einwilligungen bleiben bestehen, gespeicherte Widerrufe auch", async () => {
+    const { grantedConsents } = await import("@/lib/reminders");
+    const p = (await asOrg<{ id: string }>("insert into patients (organization_id, number, last_name) values ($1, 50, 'Bestand') returning id", [orgId]))[0].id;
+    await asOrg("insert into consents (organization_id, patient_id, type, granted, via, recorded_at) values ($1,$2,'email_reminders',true,'praxis', now() - interval '1 day'), ($1,$2,'photo_documentation',true,'praxis', now() - interval '1 day'), ($1,$2,'whatsapp',false,'praxis', now() - interval '1 day')", [orgId, p]);
+    const { token, tokenHash } = generateLinkToken();
+    await pool.query("insert into patient_links (organization_id, patient_id, purpose, token_hash, expires_at) values ($1,$2,'anamnesis',$3, now() + interval '1 day')", [orgId, p, tokenHash]);
+    // doppelte und unbekannte Werte (manipulierter Aufruf) werden nicht gespeichert
+    expect(await submit(token, data, ["sms_reminders", "sms_reminders", "marketing" as never])).toEqual({ ok: true });
+    const rows = await asOrg<{ type: string; granted: boolean; recordedAt: Date; via: string }>('select type, granted, recorded_at as "recordedAt", via from consents where patient_id = $1', [p]);
+    expect([...grantedConsents(rows)].sort()).toEqual(["email_reminders", "photo_documentation", "privacy_notice", "sms_reminders"]);
+    expect(rows.filter((r) => r.via === "online-anamnese").map((r) => r.type).sort()).toEqual(["privacy_notice", "sms_reminders"]);
   });
 
   it("parallele Einlösung: genau eine gewinnt", async () => {
