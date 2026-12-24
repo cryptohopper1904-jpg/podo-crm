@@ -18,6 +18,7 @@ const APP_PATHS = [
 /**
  * robots.txt: Solange PUBLIC_SITE_INDEX nicht "true" ist (Rechtstexte noch nicht anwaltlich geprüft), wird die PodoHero-Website
  * nicht indexiert – die Praxis-Websites unter /p/ (Angebot an die Praxen, eigene Rechtstexte der Praxis) bleiben aber auffindbar.
+ * /login und /aktion/ sind bewusst NICHT gesperrt: Sie tragen noindex, und das liest eine Suchmaschine nur, wenn sie die Seite abrufen darf.
  * Danach die öffentliche Website; App, API und persönliche Links (Portal, Anamnese, Abmeldung) bleiben ausgeschlossen.
  */
 export default function robots(): MetadataRoute.Robots {
@@ -28,7 +29,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: "/",
       // App-Bereiche (nur nach Anmeldung) und persönliche Links; /buchen/ und /p/ (Angebote der Praxen) bleiben erlaubt.
       disallow: [
-        "/api/", "/portal", "/anamnese/", "/abmelden/", "/login", "/einrichtung", "/entsperren", "/kein-zugriff", "/offline", "/aktion/",
+        "/api/", "/portal", "/anamnese/", "/abmelden/", "/einrichtung", "/entsperren", "/kein-zugriff", "/offline",
         ...APP_PATHS,
       ],
     },
