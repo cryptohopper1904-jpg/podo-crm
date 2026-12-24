@@ -19,7 +19,7 @@ function toDe(iso?: string | null) {
 }
 
 /** privateOnly: Praxis nur für Privat-/Selbstzahler (src/lib/features.ts) → Kassendaten eingeklappt und optional */
-export function PatientForm({ patient, privateOnly = false }: { patient?: P; privateOnly?: boolean }) {
+export function PatientForm({ patient, privateOnly = false, risks = false }: { patient?: P; privateOnly?: boolean; /** Risiken anzeigen und ändern (medical.write) – der Empfang sieht den Teil nicht */ risks?: boolean }) {
   const [state, action, pending] = useActionState(savePatientAction, undefined);
   const r = patient?.riskFlags ?? {};
   // Pflichtfeld Nachname: Meldung am Feld (statt Browser-Blase in Systemsprache), Fokus dorthin
@@ -127,7 +127,9 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
         </div>
       </Card>
 
+      {risks ? (
       <Card>
+        <input type="hidden" name="risks" value="1" />
         <h2 className="mb-1 font-display text-lg font-semibold">Risiken</h2>
         <p className="mb-4 text-sm text-muted">Werden in der Akte und im Kalender immer oben angezeigt.</p>
         <div className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -142,6 +144,7 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
           <Field label="Allergien"><Input name="risk_allergies" defaultValue={r.allergies ?? ""} placeholder="z. B. Latex, Jod" /></Field>
         </div>
       </Card>
+      ) : null}
 
       {/* Optional: eingeklappt, solange leer (kürzeres Formular auf dem Handy) */}
       <Card className="p-0">
@@ -151,7 +154,7 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
             <ChevronDown size={20} aria-hidden className="shrink-0 text-muted transition-transform group-open:rotate-180" />
           </summary>
           <div className="px-5 pb-5">
-            <Field label="Hinweis (organisatorisch, keine Befunde)">
+            <Field label="Hinweis (organisatorisch)" hint="Keine Gesundheitsangaben – der Hinweis ist auch für den Empfang sichtbar.">
               <Textarea name="notes" defaultValue={patient?.notes ?? ""} />
             </Field>
           </div>

@@ -19,7 +19,7 @@ export default async function EditPatientPage(props: PageProps<"/kunden/[id]/bea
   return (
     <div className={contentNarrow}>
       <PageHeader title={fullName(data.patient)} subtitle={`Patient #${data.patient.number} bearbeiten`} back={{ href: `/kunden/${id}`, label: `Akte ${fullName(data.patient)}` }} />
-      <PatientForm patient={data.patient} privateOnly={isPrivateOnly(auth.organization)} />
+      <PatientForm patient={data.patient} risks={auth.can("medical.read") && auth.can("medical.write")} privateOnly={isPrivateOnly(auth.organization)} />
       {status ? <DeletePatientCard id={id} number={data.patient.number} status={status} /> : null}
     </div>
   );

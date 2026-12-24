@@ -15,6 +15,7 @@ import { DURATION_RANGE_ERROR, isValidDurationMin } from "@/lib/appointment-dura
 import { invoicedAppointmentIdsInTx } from "./appointment-invoiced";
 import { lockBooking } from "./portal-booking";
 import { describeBlockConflicts, type BlockOccurrence } from "@/lib/calendar-blocks";
+import { medicalView } from "./medical-view";
 import { blockClashesInTx } from "./calendar-blocks";
 import { DECEASED_BLOCKED_MSG, patientIsDeceased } from "./patient-deceased";
 import { PATIENT_NOT_IN_ORG_MSG, patientInOrg } from "./patient-route";
@@ -41,7 +42,7 @@ export async function listAppointments(auth: AuthContext, fromIso: string, days:
       .where(and(eq(appointments.organizationId, org), gte(appointments.startsAt, from), lt(appointments.startsAt, to)))
       .orderBy(asc(appointments.startsAt)),
   );
-  return rows.map(({ feedLabel, feedConflict, ...r }) => ({ ...r, feed: feedLabel !== null ? { label: feedLabel, conflict: feedConflict } : null }));
+  return rows.map(({ feedLabel, feedConflict, ...r }) => ({ ...r, patient: r.patient && medicalView(auth, r.patient), feed: feedLabel !== null ? { label: feedLabel, conflict: feedConflict } : null }));
 }
 
 /**

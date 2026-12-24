@@ -11,7 +11,7 @@ import { archivePatient } from "@/server/patient-archive";
 import { requireAuth } from "@/lib/auth/session";
 import { recordConsent } from "@/server/consents";
 import { deletePatient, erasePatientContact, PatientDeletionError } from "@/server/patient-deletion";
-import { findDuplicates, insertPatient, parseBirthDate, patientInput, toPatientValues } from "@/server/patients";
+import { findDuplicates, insertPatient, parseBirthDate, patientInput, patientUpdate, toPatientValues } from "@/server/patients";
 import { markPatientDeceased, undoPatientDeceased } from "@/server/patient-deceased";
 import { offerFreedSlotSafe } from "@/server/waitlist";
 import { UUID } from "@/server/patient-route";
@@ -30,6 +30,8 @@ export async function savePatientAction(_: PatientFormState, form: FormData): Pr
   const id = String(form.get("id") ?? "") || null;
   const org = auth.organization.id;
   const values = toPatientValues(parsed.data);
+  // Gesundheitsangaben nur mit medizinischem Schreibrecht und nur, wenn das Formular den Risiko-Teil hatte
+  const risks = auth.can("medical.write") && form.get("risks") === "1";
 
   if (!id && form.get("ignoreDuplicates") !== "1") {
     const dups = await findDuplicates(org, values);
@@ -45,14 +47,14 @@ export async function savePatientAction(_: PatientFormState, form: FormData): Pr
   if (id) {
     const updated = UUID.test(id)
       ? await withOrg(org, (tx) =>
-          tx.update(patients).set({ ...values, updatedAt: new Date() }).where(and(eq(patients.organizationId, org), eq(patients.id, id))).returning({ id: patients.id }),
+          tx.update(patients).set(patientUpdate(values, risks)).where(and(eq(patients.organizationId, org), eq(patients.id, id))).returning({ id: patients.id }),
         )
       : [];
     if (!updated.length) return { error: NOT_FOUND };
     await audit({ organizationId: org, userId: auth.user.id, action: "patient.update", entity: "patient", entityId: id });
   } else {
     // Patientennummern lückenlos und ohne Kollision vergeben (gleiche Sperre wie Import/Buchung) – siehe insertPatient
-    const row = await insertPatient(org, values);
+    const row = await insertPatient(org, risks ? values : { ...values, riskFlags: {} });
     if (!row.ok) return { error: row.error };
     savedId = row.id;
     await audit({ organizationId: org, userId: auth.user.id, action: "patient.create", entity: "patient", entityId: row.id });

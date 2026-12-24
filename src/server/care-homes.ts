@@ -6,6 +6,7 @@ import { billingContacts, patients, services, treatmentRecords } from "@/db/sche
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import { assertCan } from "./authz";
+import { medicalView } from "./medical-view";
 import { feature } from "@/lib/features";
 import { bookablePrescriptionsFor, type BookablePrescription } from "./prescriptions";
 
@@ -56,7 +57,7 @@ export async function getCareHome(auth: AuthContext, id: string) {
       .where(and(eq(patients.organizationId, org), isNull(patients.archivedAt), or(isNull(patients.careHomeId), ne(patients.careHomeId, id))))
       .orderBy(asc(patients.lastName), asc(patients.firstName))
       .limit(1000);
-    return { home, residents, candidates };
+    return { home, residents: residents.map((r) => medicalView(auth, r)), candidates };
   });
   if (res) await audit({ organizationId: org, userId: auth.user.id, action: "care_home.read", entity: "billing_contact", entityId: id, meta: { residents: res.residents.length } });
   return res;
@@ -144,7 +145,7 @@ export async function visitDay(auth: AuthContext, id: string) {
     return {
       home,
       services: svc,
-      residents: residents.map((r) => ({ ...r, lastTreatedAt: lastBy.get(r.id) ?? null, prescriptions: vosBy.get(r.id) ?? [] })),
+      residents: residents.map((r) => ({ ...medicalView(auth, r), lastTreatedAt: lastBy.get(r.id) ?? null, prescriptions: vosBy.get(r.id) ?? [] })),
     };
   });
   if (res) await audit({ organizationId: org, userId: auth.user.id, action: "care_home.visit_day", entity: "billing_contact", entityId: id, meta: { residents: res.residents.length } });

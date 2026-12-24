@@ -20,8 +20,25 @@ import { patientStatus } from "@/lib/patient-status";
 import { deceasedInfo, isDeceased } from "@/lib/patient-deceased";
 import { sequential } from "@/lib/seq";
 import { queryTokens } from "@/lib/patient-search";
+import type { RiskFlags } from "@/db/schema";
 import { berlinDateIso } from "@/lib/format";
+import { medicalView } from "./medical-view";
 import { isValidIsoDate } from "@/lib/iso-date";
+
+/** Schlüssel aus dem Risiko-Teil des Formulars; andere (z. B. `other` aus der Anamnese) bleiben beim Speichern stehen */
+const FORM_RISKS = "{diabetes,diabetesType,anticoagulation,pavk,neuropathy,mrsa,allergies}";
+
+/**
+ * Werte zum Ändern einer Patient:in. Gesundheitsangaben (`risks`) nur mitgeben, wenn die Person sie ändern darf und das
+ * Formular sie enthielt – sonst bleiben die gespeicherten unberührt (Empfang speichert nur Stammdaten).
+ */
+export function patientUpdate({ riskFlags, ...values }: ReturnType<typeof toPatientValues>, risks: boolean) {
+  return {
+    ...values,
+    ...(risks ? { riskFlags: sql<RiskFlags>`(${patients.riskFlags} - ${FORM_RISKS}::text[]) || ${JSON.stringify(riskFlags)}::jsonb` } : {}),
+    updatedAt: new Date(),
+  };
+}
 
 const emptyToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
 const optText = z.preprocess(emptyToNull, z.string().trim().max(500).nullable().optional());
@@ -179,7 +196,7 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
     await audit({ organizationId: org, userId: auth.user.id, action: "patients.list", meta: { q: q ? "[suche]" : null, n: rows.length } });
     return rows
       .map((r) => ({
-        ...r.p,
+        ...medicalView(auth, r.p),
         lastVisit: r.last ? new Date(r.last) : null,
         /** null = kein Rechnungs-Leserecht (nicht anzeigen) */
         openCents: withMoney ? Number(("openCents" in r ? r.openCents : 0) ?? 0) : null,
@@ -217,7 +234,7 @@ export async function getPatient(auth: AuthContext, id: string) {
     );
     const lastDone = appts.find((a) => a.status === "done");
     return {
-      patient: p,
+      patient: medicalView(auth, p),
       appointments: appts,
       records: recs,
       media: photos,
@@ -312,7 +329,7 @@ export async function patientCreatedByRequest(org: string, userId: string, reque
  */
 export async function insertPatient(
   org: string,
-  values: ReturnType<typeof toPatientValues>,
+  values: Omit<ReturnType<typeof toPatientValues>, "riskFlags"> & { riskFlags: RiskFlags },
   request?: { requestId: string; userId: string; meta?: Record<string, unknown> },
 ): Promise<{ ok: true; id: string; number: number; existing: boolean } | { ok: false; error: string }> {
   try {
