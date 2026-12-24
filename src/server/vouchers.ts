@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
@@ -52,6 +53,9 @@ export type VoucherInput = z.infer<typeof voucherInput>;
 
 export { defaultVoucherValidUntil };
 
+/** Alle Angaben des Formulars als Prüfsumme – so steht im Protokoll kein Freitext */
+const fingerprint = (input: VoucherInput) => createHash("sha256").update(JSON.stringify({ ...input, requestId: null })).digest("hex");
+
 /**
  * Mit derselben Formular-Kennung schon ausgestellt (Muster wie insertPatient)? Sperre bis zum Ende der Transaktion: Ein
  * paralleler Aufruf wartet und findet dann den Audit-Eintrag, der zusammen mit dem Gutschein geschrieben wird.
@@ -60,16 +64,16 @@ async function issuedByRequest(tx: Tx, org: string, userId: string, input: Vouch
   if (!input.requestId) return null;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"voucher:" + org + input.requestId}))`);
   const [row] = await tx
-    .select({ voucher: vouchers, saleNumber: invoices.number })
+    .select({ voucher: vouchers, fingerprint: sql<string | null>`${auditLog.meta} ->> 'fingerprint'`, saleNumber: invoices.number })
     .from(auditLog)
     .innerJoin(vouchers, and(eq(vouchers.organizationId, org), sql`${vouchers.id}::text = ${auditLog.entityId}`))
     .leftJoin(invoices, and(eq(invoices.organizationId, org), eq(invoices.id, vouchers.soldInvoiceId)))
     .where(and(eq(auditLog.organizationId, org), eq(auditLog.action, "voucher.create"), eq(auditLog.userId, userId), sql`${auditLog.meta} ->> 'requestId' = ${input.requestId}`, sql`${auditLog.at} > now() - interval '1 day'`))
     .limit(1);
   if (!row) return null;
-  // dieselbe Kennung mit anderen Angaben (z. B. „Zurück“ im Browser): nicht still den alten Gutschein zeigen
-  if (row.voucher.amountCents !== input.amountCents || row.voucher.origin !== input.origin || row.voucher.purpose !== input.purpose) {
-    throw new InvoiceError(`Mit diesem Formular wurde schon Gutschein ${row.voucher.code} ausgestellt. Für einen weiteren bitte „Neuer Gutschein“ öffnen.`);
+  // dieselbe Kennung, aber etwas geändert (z. B. „Karte“ statt „bar“): nicht still den alten Verkauf als Erfolg zeigen
+  if (row.fingerprint !== fingerprint(input)) {
+    throw new InvoiceError(`Mit diesem Formular wurde schon Gutschein ${row.voucher.code} ausgestellt, mit anderen Angaben. Bitte dort prüfen und bei Bedarf stornieren. Für einen weiteren Gutschein „Neuer Gutschein“ öffnen.`);
   }
   return { ...row.voucher, saleNumber: row.saleNumber };
 }
@@ -104,7 +108,7 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
       const prev = await issuedByRequest(tx, org, auth.user.id, input);
       if (prev) return prev;
       const [v] = await tx.insert(vouchers).values(base(await nextNumber(tx, org, "voucher", Number(issuedAt.slice(0, 4))))).returning();
-      await audit({ organizationId: org, userId: auth.user.id, action: "voucher.create", entity: "voucher", entityId: v.id, meta: { code: v.code, amountCents: v.amountCents, origin: v.origin, requestId: input.requestId } }, tx);
+      await audit({ organizationId: org, userId: auth.user.id, action: "voucher.create", entity: "voucher", entityId: v.id, meta: { code: v.code, amountCents: v.amountCents, origin: v.origin, requestId: input.requestId, fingerprint: input.requestId ? fingerprint(input) : undefined } }, tx);
       return { ...v, saleNumber: null as string | null };
     });
   }
@@ -161,7 +165,7 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
           action: "voucher.create",
           entity: "voucher",
           entityId: v.id,
-          meta: { code, amountCents: v.amountCents, origin: v.origin, purpose: v.purpose, invoiceId: draft.id, number, method: input.method, requestId: input.requestId },
+          meta: { code, amountCents: v.amountCents, origin: v.origin, purpose: v.purpose, invoiceId: draft.id, number, method: input.method, requestId: input.requestId, fingerprint: input.requestId ? fingerprint(input) : undefined },
         },
         tx,
       );

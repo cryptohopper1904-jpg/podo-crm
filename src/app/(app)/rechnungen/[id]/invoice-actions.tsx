@@ -80,7 +80,7 @@ export function PaymentPanel({
   invoiceId: string;
   openCents: number;
   /** Erstattung: mit Gutschein bezahlte Teile – gehen nur auf denselben Gutschein zurück */
-  voucherRefunds?: { code: string; cents: number }[];
+  voucherRefunds?: { code: string; cents: number; expired: boolean }[];
   /** Hinweis über dem Formular (z. B. übernommene Altrechnung) */
   note?: string;
   /** Praxis nutzt die eigene Praxiskasse: Feld „Bon-Nr. Praxiskasse“, kein TSE-Hinweis */
@@ -121,6 +121,7 @@ export function PaymentPanel({
         {voucherRefunds.length ? (
           <p className="rounded-xl bg-info-soft px-3 py-2 text-sm text-info-soft-text">
             Mit Gutschein bezahlt: {voucherRefunds.map((v) => `${money(v.cents)} (${v.code})`).join(", ")}. Dieser Teil geht auf den Gutschein zurück, nicht bar oder per Karte.
+            {voucherRefunds.some((v) => v.expired) ? ` Achtung: ${voucherRefunds.filter((v) => v.expired).map((v) => v.code).join(", ")} ist abgelaufen und lässt sich auch danach nicht mehr einlösen.` : ""}
           </p>
         ) : null}
         <FormError message={state?.error} />

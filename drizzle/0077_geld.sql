@@ -27,17 +27,31 @@ ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "accounting_state" text;
 --> statement-breakpoint
 ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "accounting_started_at" timestamp with time zone;
 --> statement-breakpoint
+-- NOT VALID: gilt sofort für jede neue und geänderte Zeile. Bestand wird danach bestätigt; passt er nicht (altes
+-- sold_invoice_id, das kein Code je geschrieben hat), bleibt es beim Hinweis – die Migration scheitert nicht daran.
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'vouchers_sold_invoice_id_invoices_id_fk') THEN
-    ALTER TABLE "vouchers" ADD CONSTRAINT "vouchers_sold_invoice_id_invoices_id_fk" FOREIGN KEY ("sold_invoice_id") REFERENCES "public"."invoices"("id") ON DELETE restrict ON UPDATE no action;
+    ALTER TABLE "vouchers" ADD CONSTRAINT "vouchers_sold_invoice_id_invoices_id_fk" FOREIGN KEY ("sold_invoice_id") REFERENCES "public"."invoices"("id") ON DELETE restrict ON UPDATE no action NOT VALID;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'vouchers_origin_check') THEN
     ALTER TABLE "vouchers" ADD CONSTRAINT "vouchers_origin_check" CHECK (
-      origin IN ('sold', 'gift', 'legacy') AND (origin = 'sold' OR sold_invoice_id IS NULL) AND (vat_rate IS NULL OR vat_rate IN (0, 7, 19)));
+      origin IN ('sold', 'gift', 'legacy') AND (origin = 'sold' OR sold_invoice_id IS NULL) AND (vat_rate IS NULL OR vat_rate IN (0, 7, 19))) NOT VALID;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'invoices_accounting_state_check') THEN
     ALTER TABLE "invoices" ADD CONSTRAINT "invoices_accounting_state_check" CHECK (accounting_state IS NULL OR accounting_state IN ('sending', 'unknown'));
   END IF;
+END $$;
+--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE vouchers VALIDATE CONSTRAINT vouchers_sold_invoice_id_invoices_id_fk;
+EXCEPTION WHEN foreign_key_violation THEN
+  RAISE NOTICE 'vouchers: Altbestand mit sold_invoice_id ohne Beleg – Prüfung gilt nur für neue und geänderte Zeilen.';
+END $$;
+--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE vouchers VALIDATE CONSTRAINT vouchers_origin_check;
+EXCEPTION WHEN check_violation THEN
+  RAISE NOTICE 'vouchers: Altbestand mit sold_invoice_id, aber ohne Herkunft „sold“ – Prüfung gilt nur für neue und geänderte Zeilen.';
 END $$;
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "vouchers_sold_invoice" ON "vouchers" USING btree ("organization_id","sold_invoice_id") WHERE "vouchers"."sold_invoice_id" is not null;

@@ -193,6 +193,22 @@ describe.skipIf(!TEST_DB)("Übergabe an die Buchhaltung (DB, Attrappe)", () => {
     expect((await a.reasons()).filter((r) => r[0] === "voucher")).toEqual([]);
   });
 
+  it("Ausgang unklar, danach Gutschein eingelöst, dann „vorhanden“: Es zählt der gesendete Betrag, nicht der Tag der Klärung", async () => {
+    const a = await setup();
+    const v = await sellSingle(a);
+    const i = await a.invoice([[2380, 19], [5000, 0]]);
+    lex.reply = () => new Response("", { status: 504 });
+    await push(a, i.id); // gesendet: 73,80
+    lex.reply = okReply;
+    await inv.addPayments(a.auth, i.id, [{ method: "voucher", amountCents: 2380, voucherCode: v.code }] as never);
+    await acc.resolveAccounting(a.auth, i.id, true);
+    expect((await a.reasons()).filter((r) => r[0] === "voucher")).toEqual([["voucher", i.id]]);
+    const c = await inv.cancelInvoice(a.auth, i.id, "Test");
+    await inv.addPayments(a.auth, c.id, [{ method: "voucher", amountCents: -2380, voucherCode: v.code }] as never);
+    await push(a, c.id);
+    expect(lex.calls.map((x) => x.body.totalGrossAmount)).toEqual([73.8, -73.8]);
+  });
+
   it("nie angerechnete Anzahlung aus einem früheren Monat wird mit ihrer USt gezeigt", async () => {
     const a = await setup();
     const id = await f.asOrg(a.org, async (c) => {

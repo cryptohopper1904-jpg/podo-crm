@@ -58,10 +58,16 @@ const linesOf = (tx: Tx, org: string, ids: string[]) =>
     : Promise.resolve([]);
 
 /**
+ * Stand, mit dem ein Beleg drüben steht: Beginn der Übertragung, nicht der Tag, an dem die Praxis einen unklaren Ausgang
+ * geklärt hat – dazwischen eingelöste Gutscheine waren im gesendeten Betrag noch enthalten. Null = nicht übertragen.
+ */
+const sentAt = (inv: Pick<Invoice, "externalSyncedAt" | "accountingStartedAt">) => (inv.externalSyncedAt ? (inv.accountingStartedAt ?? inv.externalSyncedAt) : null);
+
+/**
  * Mit verkauften Einzweckgutscheinen bezahlte Beträge je Steuersatz: Umsatz und USt stehen schon im Beleg des
  * Gutscheinverkaufs (§ 3 Abs. 14 UStG) und dürfen mit der Rechnung nicht noch einmal in die Buchhaltung.
  */
-async function singleVoucherGroups(tx: Tx, org: string, inv: Pick<Invoice, "id" | "externalSyncedAt">) {
+async function singleVoucherGroups(tx: Tx, org: string, inv: Pick<Invoice, "id" | "externalSyncedAt" | "accountingStartedAt">) {
   const sale = alias(invoices, "sale");
   const rows = await tx
     .select({ amountCents: payments.amountCents, vatParts: payments.vatParts, vatRate: vouchers.vatRate, paidAt: payments.paidAt, sale: { number: sale.number, syncedAt: sale.externalSyncedAt } })
@@ -70,7 +76,7 @@ async function singleVoucherGroups(tx: Tx, org: string, inv: Pick<Invoice, "id" 
     .innerJoin(sale, eq(sale.id, vouchers.soldInvoiceId))
     .where(and(eq(payments.organizationId, org), eq(payments.invoiceId, inv.id), eq(vouchers.purpose, "single")));
   // nach der Übertragung eingelöst: war im übertragenen Betrag noch enthalten
-  const at = inv.externalSyncedAt;
+  const at = sentAt(inv);
   const groupsOf = (list: typeof rows): Group[] => list.flatMap((r) => r.vatParts?.map((v) => ({ rate: v.rate, grossCents: v.grossCents })) ?? [{ rate: r.vatRate ?? 0, grossCents: r.amountCents }]);
   return {
     groups: groupsOf(rows.filter((r) => !at || r.paidAt <= at)),
@@ -348,7 +354,7 @@ export async function accountingChecks(auth: AuthContext): Promise<AccountingChe
         .innerJoin(invoices, eq(invoices.id, payments.invoiceId))
         .innerJoin(vouchers, eq(vouchers.id, payments.voucherId))
         // storniert: Das Storno nimmt den ganzen übertragenen Betrag zurück – dann ist nichts mehr zu mindern
-        .where(and(own, eq(payments.organizationId, org), sql`${payments.amountCents} > 0`, ne(invoices.status, "cancelled"), eq(vouchers.purpose, "single"), isNotNull(vouchers.soldInvoiceId), sql`${payments.paidAt} > ${invoices.externalSyncedAt}`))
+        .where(and(own, eq(payments.organizationId, org), sql`${payments.amountCents} > 0`, ne(invoices.status, "cancelled"), eq(vouchers.purpose, "single"), isNotNull(vouchers.soldInvoiceId), isNotNull(invoices.externalSyncedAt), sql`${payments.paidAt} > coalesce(${invoices.accountingStartedAt}, ${invoices.externalSyncedAt})`))
         .groupBy(invoices.id, invoices.number, invoices.issuedAt)
         .orderBy(asc(invoices.issuedAt));
       // Der eingelöste Betrag wurde von der Rechnung abgezogen, der Verkauf fehlt aber drüben. Rechnungen, die ganz mit

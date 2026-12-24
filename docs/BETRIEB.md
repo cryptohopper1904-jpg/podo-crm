@@ -161,7 +161,13 @@ Das Skript lässt sich gefahrlos mehrfach ausführen; ein zweites Update gleichz
   docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec db psql -U podo_owner -d podo -c "DROP TRIGGER organizations_billing_guard ON organizations;"
   ```
   Vor dem nächsten Update auf einen Stand mit 0074 den Trigger wieder anlegen (letzte Anweisung in `drizzle/0074_sicherheit_review.sql`) – `migrate` spielt eine schon verbuchte Migration nicht erneut ein. Die neuen Spalten stören den alten Code nicht. Offene Einladungen vorher zurückziehen: Der alte Code kennt „ausstehend“ nicht.
-- **Rollback auf einen Stand vor 0077 (Gutscheine, ohne die Datenbank zurückzuspielen):** Nur im Notfall und möglichst kurz. Der alte Code kennt den Gutscheinverkauf mit Beleg nicht. Zwei Folgen: Gutscheine, deren Verkauf storniert wurde, wären wieder **einlösbar**. Neue Gutscheine lassen sich **nicht mehr verkaufen**: Die alte Version legt sie nur an, ohne Beleg und ohne Kassenbuchung; nach dem nächsten Update zählen sie als Altbestand. Deshalb die Praxen informieren und bis zum nächsten Update keine Gutscheine verkaufen. Stornierte Gutscheine vorher auflisten und den Praxen nennen (als Eigentümer-Rolle; leere Liste = nichts zu tun):
+- **Rollback auf einen Stand vor 0077 (Gutscheine, ohne die Datenbank zurückzuspielen):** Nur im Notfall und möglichst kurz. Der alte Code kennt den Gutscheinverkauf mit Beleg nicht und rechnet damit falsch:
+  - Die Einlösung eines Einzweckgutscheins zählt **noch einmal als Umsatz**. Die Rechnung geht voll an lexoffice, die USt steht dort doppelt.
+  - Verkäufe von Mehrzweckgutscheinen zählen als Umsatz und lassen sich an lexoffice übertragen, obwohl noch keiner entstanden ist.
+  - Gutscheine, deren Verkauf storniert wurde, sind wieder **einlösbar**. Wird ein Verkauf erst im alten Stand storniert, bleibt der Gutschein auch nach dem nächsten Update einlösbar.
+  - Neue Gutscheine lassen sich **nicht mehr verkaufen**: Die alte Version legt sie nur an, ohne Beleg und ohne Kassenbuchung; später zählen sie als Altbestand.
+
+  Deshalb die Praxen informieren. Bis zum nächsten Update gilt: **keinen Gutschein verkaufen oder einlösen, keinen Gutscheinverkauf stornieren, nichts an lexoffice übertragen.** Stornierte Gutscheine vorher auflisten und den Praxen nennen (als Eigentümer-Rolle; leere Liste = nichts zu tun):
   ```bash
   docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec db psql -U podo_owner -d podo -c "SELECT o.name, v.code, v.amount_cents, v.cancelled_at FROM vouchers v JOIN organizations o ON o.id = v.organization_id WHERE v.cancelled_at IS NOT NULL ORDER BY 1, 2;"
   ```

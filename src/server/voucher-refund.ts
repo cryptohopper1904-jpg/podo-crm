@@ -4,10 +4,12 @@ import { withOrg, type Tx } from "@/db";
 import { invoices, payments, vouchers } from "@/db/schema";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
+import { berlinDateIso } from "@/lib/format";
 
 export type VoucherShare = {
   voucherId: string;
   code: string;
+  validUntil: string;
   cents: number;
   /** in PodoHero verkaufter Einzweckgutschein: Steuersatz seit dem Verkauf fest */
   singleRate: number | null;
@@ -20,7 +22,7 @@ export type VoucherShare = {
  */
 export async function openVoucherShares(tx: Tx, org: string, stornoId: string, originalId: string): Promise<VoucherShare[]> {
   const rows = await tx
-    .select({ voucherId: vouchers.id, code: vouchers.code, origin: vouchers.origin, purpose: vouchers.purpose, vatRate: vouchers.vatRate, cents: sql<number>`sum(${payments.amountCents})`.mapWith(Number) })
+    .select({ voucherId: vouchers.id, code: vouchers.code, validUntil: vouchers.validUntil, origin: vouchers.origin, purpose: vouchers.purpose, vatRate: vouchers.vatRate, cents: sql<number>`sum(${payments.amountCents})`.mapWith(Number) })
     .from(payments)
     .innerJoin(vouchers, eq(vouchers.id, payments.voucherId))
     .where(and(eq(payments.organizationId, org), inArray(payments.invoiceId, [originalId, stornoId])))
@@ -28,16 +30,16 @@ export async function openVoucherShares(tx: Tx, org: string, stornoId: string, o
     .orderBy(vouchers.code);
   return rows
     .filter((r) => r.cents > 0)
-    .map((r) => ({ voucherId: r.voucherId, code: r.code, cents: r.cents, singleRate: r.origin === "sold" && r.purpose === "single" ? (r.vatRate ?? 0) : null }));
+    .map((r) => ({ voucherId: r.voucherId, code: r.code, validUntil: r.validUntil, cents: r.cents, singleRate: r.origin === "sold" && r.purpose === "single" ? (r.vatRate ?? 0) : null }));
 }
 
 /** Für „Erstattung erfassen“: Gutscheine, auf die der Betrag zurückmuss (leer bei allen anderen Belegen) */
-export async function voucherRefundsFor(auth: AuthContext, invoiceId: string): Promise<{ code: string; cents: number }[]> {
+export async function voucherRefundsFor(auth: AuthContext, invoiceId: string): Promise<{ code: string; cents: number; expired: boolean }[]> {
   assertCan(auth, "invoices.read");
   const org = auth.organization.id;
   return withOrg(org, async (tx) => {
     const [inv] = await tx.select({ kind: invoices.kind, cancels: invoices.cancelsInvoiceId }).from(invoices).where(and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId)));
     if (inv?.kind !== "credit_note" || !inv.cancels) return [];
-    return (await openVoucherShares(tx, org, invoiceId, inv.cancels)).map(({ code, cents }) => ({ code, cents }));
+    return (await openVoucherShares(tx, org, invoiceId, inv.cancels)).map(({ code, cents, validUntil }) => ({ code, cents, expired: validUntil < berlinDateIso() }));
   });
 }

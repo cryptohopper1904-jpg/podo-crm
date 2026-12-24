@@ -145,7 +145,7 @@ describe.skipIf(!TEST_DB)("Gutscheine und Tagesabgleich", () => {
     await expect(refund([{ method: "voucher", amountCents: -100, voucherCode: other.code }])).rejects.toThrow(/keine Beträge zurück/);
     expect(await signed()).toBe(before);
     const { voucherRefundsFor } = await import("./voucher-refund");
-    expect(await voucherRefundsFor(a.auth, c.id)).toEqual([{ code: g.code, cents: 5000 }]);
+    expect(await voucherRefundsFor(a.auth, c.id)).toEqual([{ code: g.code, cents: 5000, expired: false }]);
     expect(await voucherRefundsFor(a.auth, r.id)).toEqual([]);
     await refund([{ method: "cash", amountCents: -2000 }]);
     await expect(refund([{ method: "cash", amountCents: -1 }])).rejects.toThrow(/nichts zu erstatten/);
@@ -183,7 +183,13 @@ describe.skipIf(!TEST_DB)("Gutscheine und Tagesabgleich", () => {
     expect(await q(a, "select 1 from payments")).toHaveLength(1);
     expect(await q(a, "select 1 from invoices")).toHaveLength(1);
     expect(await q(a, "select 1 from audit_log where action = 'voucher.create'")).toHaveLength(1);
-    await expect(sell(a, 6000, { requestId })).rejects.toThrow(/schon Gutschein .* ausgestellt/);
+    const buyer = await f.patient(a.org);
+    for (const [cents, change] of [[6000, {}], [5000, { method: "card" }], [5000, { patientId: buyer }], [5000, { validUntil: "2099-12-31" }], [5000, { purpose: "single", serviceText: "Pflege", vatRate: 19 }]] as const)
+      await expect(sell(a, cents, { requestId, ...change })).rejects.toThrow(/schon Gutschein .* ausgestellt, mit anderen Angaben/);
+    const single = { purpose: "single", serviceText: "Pflege", vatRate: 19, requestId: "formular-0003-abcdef" };
+    await sell(a, 1000, single);
+    await expect(sell(a, 1000, { ...single, vatRate: 0 })).rejects.toThrow(/mit anderen Angaben/);
+    expect(await q(a, "select 1 from payments")).toHaveLength(2);
     expect((await sell(a, 5000, { requestId: "formular-0002-abcdef" })).id).not.toBe(x.id);
   });
 
