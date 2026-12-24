@@ -102,7 +102,11 @@ describe("Altvermerk an einer stornierten Verordnung", () => {
     const text = legacyEndedText(paid, cancelled)!;
     expect(text).toMatch(/Die Verordnung ist storniert.*15,19 € bezahlt wurden.*zurückzahlen.*Quittung dazu gibt es in PodoHero nicht/);
     expect(text).not.toMatch(/Altvermerk|Quittung stornieren|Beleg/);
-    expect(legacyEndedText(paid, { untreatedEnd: "expired", cancelledTreated: false })).toMatch(/ohne Behandlung verfallen/);
+    expect(legacyEndedText(paid, { untreatedEnd: "expired", cancelledTreated: false, backdatable: false })).toMatch(/ohne Behandlung verfallen, eine Zuzahlung fällt nicht an\. Früher/);
+  });
+  it("automatisch verfallen: weist auf eine noch nachtragbare Behandlung hin", () => {
+    expect(legacyEndedText(paid, { untreatedEnd: "expired", cancelledTreated: false, backdatable: true })).toMatch(/fällt nicht an \(außer es wird noch eine Behandlung nachgetragen\)\. Früher/);
+    expect(legacyEndedText(paid, { ...cancelled, backdatable: true })).not.toMatch(/nachgetragen/);
   });
   it("ohne Betrag kein erfundener Betrag; laufende Verordnung oder kein Vermerk: kein Hinweis", () => {
     expect(legacyEndedText(legacyCopayment({ copaymentPaidAt: "2026-01-05", copaymentPaidCents: null, copaymentCents: 1000 }), cancelled)).not.toMatch(/\d/);
