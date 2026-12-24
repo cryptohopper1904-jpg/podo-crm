@@ -24,6 +24,8 @@ const EXCEPTIONS: Record<string, string> = {
 /** Begründete Policies ohne Bezug auf app.org_id (Tabelle.Policy) */
 const POLICY_EXCEPTIONS: Record<string, string> = {
   "audit_log.audit_insert": "nur INSERT: Zugriffsprotokoll wird auch ohne Praxis-Kontext geschrieben (Anmeldung, Plattform); Lesen bleibt je Praxis",
+  "audit_log.audit_retention_read": "nur SELECT für den Tabellen-Eigentümer und nur Einträge älter als 2 Jahre (podo_audit_ip_retention), nicht für die App-Rolle",
+  "audit_log.audit_retention_update": "nur für den Tabellen-Eigentümer, nur Einträge älter als 2 Jahre, nur ip = NULL (podo_audit_ip_retention; Trigger podo_audit_log_guard lässt sonst nichts zu)",
   "calendar_feeds.owner_read": "nur SELECT für den Tabellen-Eigentümer (SECURITY-DEFINER-Funktionen des Kalender-Abo-Crons), nicht für die App-Rolle",
   "billing_events.billing_write_only": "Stripe-Protokoll der Plattform ohne feste Praxis: nur mit app.billing_write = on (withBillingWrite), sonst weder lesen noch schreiben",
   "promo_redemptions.platform_read": "nur SELECT mit app.platform_read = on (withPlatformRead: Plattform-Konsole; podo_promo_redemption_count) – Schreiben bleibt je Praxis",

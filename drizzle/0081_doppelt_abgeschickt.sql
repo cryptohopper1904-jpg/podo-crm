@@ -119,3 +119,50 @@ BEGIN
 END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION podo_fk_same_org() FROM PUBLIC;
+--> statement-breakpoint
+-- 4) Zugriffsprotokoll: IP-Adressen nach 2 Jahren entfernen (docs/compliance/LOESCHKONZEPT.md). Der Eintrag selbst bleibt
+--    vollständig und unveränderbar. Eigene Trigger-Funktion statt einer Ausnahme in podo_forbid_change, das auch die
+--    medizinische Dokumentation schützt. Erlaubt ist genau: Spalte ip → NULL, Eintrag älter als 2 Jahre, alle anderen
+--    Spalten gleich, ausgeführt als Tabelleneigentümer (also über podo_audit_ip_retention).
+CREATE OR REPLACE FUNCTION podo_audit_log_guard() RETURNS trigger LANGUAGE plpgsql
+  SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.ip IS NOT NULL AND NEW.ip IS NULL AND OLD.at < now() - interval '2 years'
+       AND to_jsonb(NEW) - 'ip' = to_jsonb(OLD) - 'ip'
+       AND current_user = (SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = TG_RELID) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'Das Zugriffsprotokoll ist unveränderbar.' USING ERRCODE = 'P0001';
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION podo_audit_log_guard() FROM PUBLIC;
+--> statement-breakpoint
+CREATE OR REPLACE TRIGGER audit_log_no_update BEFORE UPDATE OR DELETE ON audit_log
+  FOR EACH ROW EXECUTE FUNCTION podo_audit_log_guard();
+--> statement-breakpoint
+-- RLS ist erzwungen, gilt also auch für den Eigentümer: Er sieht und ändert ohne Praxis-Kontext nur die alten Einträge.
+-- Die App-Rolle ist nie Eigentümerin (Muster owner_read, 0022).
+DROP POLICY IF EXISTS audit_retention_read ON audit_log;
+--> statement-breakpoint
+CREATE POLICY audit_retention_read ON audit_log FOR SELECT
+  USING (at < now() - interval '2 years' AND current_user = (SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = 'public.audit_log'::regclass));
+--> statement-breakpoint
+DROP POLICY IF EXISTS audit_retention_update ON audit_log;
+--> statement-breakpoint
+CREATE POLICY audit_retention_update ON audit_log FOR UPDATE
+  USING (at < now() - interval '2 years' AND current_user = (SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = 'public.audit_log'::regclass))
+  WITH CHECK (ip IS NULL);
+--> statement-breakpoint
+-- Täglich über /api/cron/aufbewahrung; ohne Parameter, liefert nur die Anzahl. EXECUTE für die App-Rolle: scripts/migrate.ts
+CREATE OR REPLACE FUNCTION podo_audit_ip_retention() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE n integer;
+BEGIN
+  UPDATE audit_log SET ip = NULL WHERE ip IS NOT NULL AND at < now() - interval '2 years';
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION podo_audit_ip_retention() FROM PUBLIC;
