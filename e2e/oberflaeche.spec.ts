@@ -138,6 +138,42 @@ test("Ungespeicherte Doku: Neuladen, Menü und Zurück fragen nach – ohne Änd
   }
 });
 
+/** offene Rückfragen beim Klick aufs Menü zählen (immer „Abbrechen“) */
+async function asksOnLeave(): Promise<boolean> {
+  let asked = false;
+  const onDialog = (d: import("@playwright/test").Dialog) => {
+    asked = true;
+    return d.dismiss();
+  };
+  page.on("dialog", onDialog);
+  const before = page.url();
+  await page.getByRole("link", { name: "Kalender", exact: true }).first().click();
+  await expect.poll(() => asked || page.url() !== before).toBe(true);
+  page.off("dialog", onDialog);
+  return asked;
+}
+
+test("Ungespeicherte Doku: vor dem Laden der Seite getippt und wieder gelöscht fragt nicht", async () => {
+  let release = () => {};
+  const loaded = new Promise<void>((r) => (release = r));
+  const slow = async (route: import("@playwright/test").Route) => {
+    await loaded;
+    await route.continue();
+  };
+  await page.route("**/_next/static/**/*.js*", slow);
+  await page.goto(`/kunden/${patient}/doku/neu`, { waitUntil: "commit" });
+  const findings = page.locator('textarea[name="findings"]');
+  await findings.fill("E2E früh getippt");
+  release();
+  await ready(findings);
+  await page.unroute("**/_next/static/**/*.js*", slow);
+  await closeDialog(page);
+  await expect(findings).toHaveValue("E2E früh getippt");
+  expect(await asksOnLeave()).toBe(true);
+  await findings.fill("");
+  expect(await asksOnLeave()).toBe(false);
+});
+
 test("Ungespeicherte Doku: Sprungmarke fragt nicht, danach fragen Menü und Abmelden weiter", async () => {
   const url = `/kunden/${patient}/doku/neu`;
   const dialogs: string[] = [];

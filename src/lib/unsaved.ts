@@ -46,8 +46,12 @@ export function useUnsavedGuard(form: RefObject<HTMLFormElement | null>, off: bo
     if (!el || off) return;
     const read = () => formSignature(new FormData(el));
     // schon vor dem Laden der Seitenprogramme getippt (langsames Netz): zählt als Änderung, nicht als Ausgangsstand
-    const typedEarly = [...el.elements].some((f) => (f instanceof HTMLTextAreaElement || (f instanceof HTMLInputElement && f.type === "text")) && f.value !== f.defaultValue);
-    const start = (initial.current ??= typedEarly ? "" : read());
+    const opened = () => {
+      const data = new FormData(el);
+      for (const f of el.elements) if ((f instanceof HTMLTextAreaElement || (f instanceof HTMLInputElement && f.type === "text")) && f.name && f.value !== f.defaultValue) data.set(f.name, f.defaultValue);
+      return formSignature(data);
+    };
+    const start = (initial.current ??= opened());
     const dirty = () => read() !== start;
     let leaving = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
