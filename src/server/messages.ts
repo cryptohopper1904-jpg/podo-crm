@@ -2,13 +2,14 @@ import "server-only";
 import { and, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { patients } from "@/db/schema";
+import { DECEASED_KEY } from "@/lib/patient-deceased";
 
 /** Ordnet eine Absenderadresse (E-Mail oder Telefonnummer) einer Person zu – nur bei eindeutigem Treffer. */
 export async function matchPatientByAddress(organizationId: string, address: string | null | undefined): Promise<string | null> {
   if (!address) return null;
   const a = address.trim();
   return withOrg(organizationId, async (tx) => {
-    const base = and(eq(patients.organizationId, organizationId), isNull(patients.archivedAt));
+    const base = and(eq(patients.organizationId, organizationId), isNull(patients.archivedAt), sql`(${patients.extra} -> ${DECEASED_KEY}) is null`);
     let rows: { id: string }[] = [];
     if (a.includes("@")) {
       rows = await tx.select({ id: patients.id }).from(patients).where(and(base, ilike(patients.email, a))).limit(2);

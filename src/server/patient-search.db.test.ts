@@ -123,9 +123,9 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   });
 
   it("Patientenliste: gleiche Suchbedingung (mehrteilig, wie bisher einteilig)", async () => {
-    const list = await pts.listPatients(auth(orgA), { q: "Erika Musterfrau" });
+    const { rows: list } = await pts.listPatients(auth(orgA), { q: "Erika Musterfrau" });
     expect(list.map((p) => p.id)).toEqual([ids.musterfrau]);
-    const single = await pts.listPatients(auth(orgA), { q: "Musterstadt" });
+    const { rows: single } = await pts.listPatients(auth(orgA), { q: "Musterstadt" });
     expect(single.map((p) => p.id)).toEqual([ids.musterfrau]);
   });
 });

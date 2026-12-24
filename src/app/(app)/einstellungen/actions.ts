@@ -41,6 +41,7 @@ import { DUNNING_STAGES } from "@/lib/dunning";
 import { isClosedWeek, validateWeek, weekSummary, weekToList } from "@/lib/opening-hours";
 import { DEFAULT_PROFESSION_STATE, DEFAULT_REGULATIONS, isKnownLegalForm, isKnownProfession, registerApplicable, requiresRegister } from "@/lib/imprint";
 import { SUPPORT_PAYEE_MESSAGE } from "@/integrations/support-guard";
+import { setOnlineBookingEnabled } from "@/server/portal-booking";
 import { AI_PROVIDER_MAX, aiCountry, aiReplySettings } from "@/lib/ai-replies";
 import { avvReacceptance, LEGAL_VERSIONS, storedLegalAcceptance } from "@/lib/legal";
 import { optEmail, optZip } from "@/lib/form-fields";
@@ -507,6 +508,15 @@ export async function saveSecurityPolicyAction(_: SettingsState, form: FormData)
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "security.2fa_policy", meta: { require2faAllRoles } });
   revalidatePath("/einstellungen/sicherheit");
   return { ok: require2faAllRoles ? "Zwei-Faktor-Anmeldung ist jetzt für das ganze Team Pflicht." : "Zwei-Faktor-Anmeldung ist nur für Inhaber:innen Pflicht." };
+}
+
+/** Online-Buchung (Buchungsseite, Buchen im Patientenportal) ein- oder ausschalten */
+export async function saveOnlineBookingAction(_: SettingsState, form: FormData): Promise<SettingsState> {
+  const auth = await requireAuth("settings.manage");
+  const enabled = form.get("enabled") === "on";
+  await setOnlineBookingEnabled(auth, enabled);
+  revalidatePath("/", "layout");
+  return { ok: enabled ? "Online-Buchung eingeschaltet." : "Online-Buchung ausgeschaltet." };
 }
 
 /** Praxis-Modus „nur Privat-/Selbstzahler“ (src/lib/features.ts) – nur settings.manage, protokolliert. */

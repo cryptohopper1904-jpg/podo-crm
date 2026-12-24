@@ -13,7 +13,7 @@ export const metadata = { title: "Neuer Termin" };
 export default async function NewAppointmentPage(props: PageProps<"/kalender/neu">) {
   const auth = await requireAuth("appointments.write");
   const sp = await props.searchParams;
-  const { patients: pts, services: svc, team, defaultTherapistId, canCreatePatients, gkv } = await newAppointmentData(auth);
+  const { patient, services: svc, team, defaultTherapistId, canCreatePatients, gkv } = await newAppointmentData(auth, typeof sp.patient === "string" ? sp.patient : null);
   // Vorbelegte Leistungen: eine (?leistung=…) oder mehrere (Folgetermin nach der Doku) – nur aktive, eigene Leistungen
   const wanted = (Array.isArray(sp.leistung) ? sp.leistung : typeof sp.leistung === "string" ? [sp.leistung] : []).slice(0, 12);
   const serviceIds = svc.filter((s) => wanted.includes(s.id)).map((s) => s.id);
@@ -35,11 +35,10 @@ export default async function NewAppointmentPage(props: PageProps<"/kalender/neu
         blocksTab={canCreateBlocks(auth)}
         canCreatePatients={canCreatePatients}
         gkv={gkv}
-        patients={pts}
+        patient={patient}
         services={svc}
         team={team}
         defaults={{
-          patientId: typeof sp.patient === "string" ? sp.patient : "",
           date: typeof sp.datum === "string" && isValidIsoDate(sp.datum) ? sp.datum : berlinDateIso(),
           // Vorbelegung aus dem Kalender (Klick auf freien Slot): Uhrzeit und Behandler:in-Spalte
           time: parseHhmm(sp.zeit) ?? "09:00",

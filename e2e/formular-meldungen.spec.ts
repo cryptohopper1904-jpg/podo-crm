@@ -7,6 +7,7 @@
  */
 import { Pool } from "pg";
 import { expect, test, type BrowserContext } from "@playwright/test";
+import { holidayOn } from "../src/lib/holidays";
 import { hashPortalToken, newPortalToken } from "../src/lib/portal";
 import { DEMO_EMAIL, loginDemoWithFreshTotp } from "./support";
 
@@ -57,7 +58,7 @@ test("Fehler nach dem Absenden wird angesprungen und fokussiert", async ({ brows
 
 /**
  * Wartelisten-Angebot direkt anlegen (wie src/server/waitlist.ts offerFreedSlot, ohne Versand) – für eine eigene,
- * am Ende wieder entfernte Testperson: abgesagter Termin in ferner Zukunft (Zufalls-Offset, nachts) + Einmal-Link.
+ * am Ende wieder entfernte Testperson: abgesagter Termin in ferner Zukunft (Zufalls-Offset) + Einmal-Link.
  * `block()` legt danach einen überlappenden Termin an (vergeben). `cleanup()` entfernt alles, was der Test bzw. die
  * Annahme angelegt hat (Termine, Link, Posteingang, Testperson) und schließt die Verbindung.
  */
@@ -79,8 +80,11 @@ async function createOffer(label: string) {
     }
   };
   const org = (await pool.query("select o.id from organizations o join memberships m on m.organization_id = o.id join users u on u.id = m.user_id where u.email = $1 order by o.created_at limit 1", [DEMO_EMAIL])).rows[0].id as string;
-  // 2040–2048, 03:00 UTC: weit weg von Demo- und anderen Testterminen
-  const startsAt = new Date(Date.UTC(2040, 0, 1, 3, 0) + Math.floor(Math.random() * 3000) * 86_400_000);
+  // 2040–2048: weit weg von Demo- und anderen Testterminen; Di–Do vormittags und kein Feiertag, denn Angebote gelten nur,
+  // solange die Praxis zu dieser Zeit da ist (src/server/slot-availability.ts)
+  let startsAt: Date;
+  do startsAt = new Date(Date.UTC(2040, 0, 1, 9, 0) + Math.floor(Math.random() * 3000) * 86_400_000);
+  while (![2, 3, 4].includes(startsAt.getUTCDay()) || holidayOn(startsAt.toISOString().slice(0, 10), "BB"));
   const ids = { patient: "", offerAppt: "" };
   try {
     const token = newPortalToken();

@@ -317,6 +317,23 @@ test("öffentliche Online-Buchung", async ({ browser }) => {
   await page.goto("/einstellungen/praxis");
   await expect(page.getByText(retention)).toBeVisible();
   await expect(page.getByText("Online-Buchung gesperrt: Impressumsangaben fehlen")).toHaveCount(0);
+
+  // Anfrage per Namenssuche zuordnen (nur Tastatur), Termin öffnen und bestätigen – danach nicht mehr „Unbestätigt“
+  await page.goto("/posteingang");
+  const card2 = page.getByText(new RegExp(`Online-${run}`)).first().locator("xpath=ancestor::*[.//input[@name='patientId']][1]");
+  const search = card2.getByRole("combobox", { name: "Patient:in" });
+  await search.fill(lastName);
+  await expect(card2.getByRole("option").first()).toContainText(lastName);
+  await search.press("Enter");
+  await expect(card2.getByRole("button", { name: /^ändern/ })).toBeFocused();
+  await card2.getByRole("button", { name: "Zuordnen", exact: true }).click();
+  await page.getByRole("link", { name: "Termin öffnen und bestätigen" }).first().click();
+  await expect(page).toHaveURL(/\/kalender\/termin\//);
+  await expect(page.getByText(/unbestätigt/i).first()).toBeVisible();
+  await page.getByRole("button", { name: "Termin bestätigen" }).click();
+  await expect(page.getByText(/bestätigt\. PodoHero schickt keine Nachricht – bitte selbst Bescheid geben/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Termin bestätigen" })).toHaveCount(0);
+  await expect(page.getByText("Unbestätigt", { exact: false })).toHaveCount(0);
 });
 
 test("Patientenportal: Link erzeugen, Termin buchen und verschieben", async ({ browser }) => {
@@ -477,7 +494,8 @@ test("Abo kündigen und Kündigung zurücknehmen (Testmodus), Hinweis unter Date
 test("Schnittstellen: externer KI-Anbieter nur mit Datenschutz-Bestätigung der Inhaber:in; ungültige Bestätigung → Hinweis auf „Heute“", async () => {
   const llmForm = () => page.locator('form:has(input[name="provider"][value="llm"]):has(select[name="status"])');
   const box = () => llmForm().getByRole("checkbox", { name: /zur Verschwiegenheit nach § 203 Abs\. 4 StGB verpflichtet/ });
-  await page.goto("/einstellungen/schnittstellen");
+  // Abschnitte sind eingeklappt; die Sprungmarke öffnet das KI-Sprachmodell
+  await page.goto("/einstellungen/schnittstellen#llm");
   // Häkchen ist nie vorbelegt
   await expect(box()).not.toBeChecked();
   await llmForm().locator('select[name="status"]').selectOption("connected");
@@ -503,7 +521,7 @@ test("Schnittstellen: externer KI-Anbieter nur mit Datenschutz-Bestätigung der 
   await page.goto("/heute");
   await expect(page.getByText("KI-Funktionen pausiert: Bitte unter Einstellungen → Schnittstellen die Datenschutz-Bestätigung erneuern.")).toBeVisible();
   // zurück auf „aus“ (ohne Häkchen erlaubt, Bestätigung wird entfernt) – danach kein Hinweis mehr
-  await page.goto("/einstellungen/schnittstellen");
+  await page.goto("/einstellungen/schnittstellen#llm");
   await llmForm().locator('select[name="status"]').selectOption("disconnected");
   await llmForm().locator('input[name="config_baseUrl"]').fill("");
   await llmForm().locator('input[name="config_model"]').fill("");

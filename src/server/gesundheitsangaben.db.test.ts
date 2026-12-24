@@ -81,6 +81,22 @@ const SECRET = /Erfund|erfunden|"diabetes":true|"mrsa":true|"anticoagulation":tr
     expect((await appts.getAppointment(auth("owner"), id))!.appointment.notes).toBe(TINANA_NOTE);
   });
 
+  it("Terminzeile ohne Person und letzter Befund: Empfang bekommt keine medizinischen Teile", async () => {
+    const at = new Date(`${berlinDateIso()}T14:00:00Z`);
+    await dbm.withOrg(org, async (tx) => {
+      await tx.insert(schema.appointments).values({ organizationId: org, startsAt: at, endsAt: new Date(at.getTime() + 1800_000), source: "import", externalId: "tinana:ohne", notes: TINANA_NOTE });
+      await tx.insert(schema.treatmentRecords).values({ organizationId: org, patientId: patient, authorId: await f.user(org, "therapist"), treatedAt: at, findings: "Befund erfunden", hash: "h" });
+    });
+    const { listAppointments } = await import("./appointments");
+    const { appointmentNotes } = await import("@/lib/appointment-confirm");
+    const line = async (role: Role) => appointmentNotes((await listAppointments(auth(role), berlinDateIso(), 1)).find((r) => !r.patient)!.a, false);
+    expect(await line("reception")).toBe("Bitte klingeln\nÜbernommen aus Tinana");
+    expect(await line("therapist")).toBe(TINANA_NOTE);
+    const { lastFinding } = await import("./last-finding");
+    expect(await dbm.withOrg(org, (tx) => lastFinding(auth("reception"), tx, patient))).toBeNull();
+    expect((await dbm.withOrg(org, (tx) => lastFinding(auth("therapist"), tx, patient)))?.findings).toBe("Befund erfunden");
+  });
+
   it("Bearbeiten-Formular bekommt nur seine Felder (keine Befreiungen, keine Importdaten)", async () => {
     const { patientFormValues } = await import("@/app/(app)/kunden/patient-form-values");
     const p = patientFormValues(await stored());

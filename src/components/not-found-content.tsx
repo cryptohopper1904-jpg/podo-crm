@@ -6,7 +6,7 @@ import { HistoryBack } from "./history-back";
  * Inhalt der 404-Seiten (src/app/not-found.tsx und die Segment-Seiten unter /buchen, /p und /anamnese): je nach Bereich
  * Patient:innen (Sie-Form, kein Weg in die Praxis-App), öffentliche Website oder Praxis-App (du, Tagesübersicht).
  */
-export function NotFoundContent({ ctx }: { ctx: ReturnType<typeof errorContext> }) {
+export function NotFoundContent({ ctx, nested }: { ctx: ReturnType<typeof errorContext>; /** im Layout der Website (hat schon <main>) */ nested?: boolean }) {
   if (ctx === "patient") {
     return (
       <ErrorScreen
@@ -22,6 +22,7 @@ export function NotFoundContent({ ctx }: { ctx: ReturnType<typeof errorContext> 
   if (ctx === "public") {
     return (
       <ErrorScreen
+        nested={nested}
         code="Fehler 404"
         title="Seite nicht gefunden"
         actions={

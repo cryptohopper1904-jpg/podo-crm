@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClipboardList, FileText } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, CardTitle, Checkbox, Empty, Field, LinkButton, Select, Table, pageTitleBox, pageTitleCls, BackLink } from "@/components/ui";
+import { Badge, Card, CardTitle, Checkbox, Empty, LinkButton, Table, pageTitleBox, pageTitleCls, BackLink } from "@/components/ui";
+import { PatientSelect } from "@/components/patient-select";
 import { RiskBadges } from "@/components/risk-badges";
 import { requireAuth } from "@/lib/auth/session";
 import { dateDe, fullName } from "@/lib/format";
@@ -18,7 +19,7 @@ export default async function CareHomePage(props: PageProps<"/pflegeheime/[id]">
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const data = await getCareHome(auth, id);
   if (!data) notFound();
-  const { home, residents, candidates } = data;
+  const { home, residents } = data;
   const canWrite = auth.can("patients.write");
   const medical = auth.can("medical.read");
   return (
@@ -73,12 +74,8 @@ export default async function CareHomePage(props: PageProps<"/pflegeheime/[id]">
               <CardTitle>Bewohner:in zuordnen</CardTitle>
               <ActionForm action={assignResidentAction} submit="Zuordnen">
                 <input type="hidden" name="careHomeId" value={id} />
-                <Field label="Patient">
-                  <Select name="patientId" defaultValue="" required>
-                    <option value="" disabled>Bitte wählen …</option>
-                    {candidates.map((c) => <option key={c.id} value={c.id}>{c.lastName}{c.firstName ? `, ${c.firstName}` : ""} (#{c.number}{c.birthDate ? `, ${dateDe(c.birthDate)}` : ""})</option>)}
-                  </Select>
-                </Field>
+                {/* nach dem Zuordnen wieder leer (neuer key je Bewohnerzahl) */}
+                <PatientSelect key={residents.length} name="patientId" blockDeceased />
                 <Checkbox name="billToHome" label="Rechnungen an das Pflegeheim (Sammelrechnung)" />
               </ActionForm>
             </Card>

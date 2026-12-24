@@ -29,7 +29,7 @@ export async function assignResidentAction(_: State, form: FormData): Promise<St
   if (!careHomeId.success) return { error: "Ungültige Anfrage." };
   if (!patientId.success) return { error: "Bitte einen Patienten auswählen." };
   const ok = await assignResident(auth, { careHomeId: careHomeId.data, patientId: patientId.data, billToHome: form.get("billToHome") === "on" });
-  if (!ok) return { error: "Zuordnung nicht möglich." };
+  if (!ok) return { error: "Zuordnung nicht möglich – die Person ist archiviert, verstorben oder nicht vorhanden." };
   revalidatePath(`/pflegeheime/${careHomeId.data}`);
   revalidatePath("/pflegeheime");
   return { ok: "Bewohner:in zugeordnet." };

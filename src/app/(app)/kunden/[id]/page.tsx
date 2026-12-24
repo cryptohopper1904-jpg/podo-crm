@@ -5,22 +5,27 @@ import { CalendarDays, CalendarPlus, ChevronDown, ClipboardCheck, ClipboardList,
 import { Badge, Card, CardTitle, Empty, LinkButton, Stat, pageTitleBox, pageTitleCls, BackLink, cx } from "@/components/ui";
 import { RiskBadges } from "@/components/risk-badges";
 import { PortalLinkButton } from "@/components/portal-link-button";
+import { appointmentNotes } from "@/lib/appointment-confirm";
 import { requireAuth } from "@/lib/auth/session";
 import { downloadAllowed } from "@/lib/auth/access";
 import { isUpcomingAppointment } from "@/lib/appointment-slip";
 import { canManageTasks } from "@/server/tasks";
 import { feature } from "@/lib/features";
 import { ageYears, dateDe, dateTimeDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
+import { appointmentCount } from "@/lib/today-focus";
 import { STATUS_LABEL } from "@/lib/patient-status";
 import { CONSENT_LABELS, CONSENT_TEXTS } from "@/lib/consents";
 import { currentConsents, getPatient } from "@/server/patients";
-import { recordConsentAction } from "../actions";
+import { lastFinding } from "@/server/last-finding";
+import { withOrg } from "@/db";
+import { LastFindingCard } from "@/components/last-finding";
+import { CHANNEL_LABEL } from "@/lib/reminders";
+import { ConsentButton } from "./consent-button";
 import { WaitlistCard } from "./waitlist-card";
 import { DeceasedCard } from "./deceased-card";
 import { deceasedStatus } from "@/server/patient-deceased";
 import { DECEASED_LABEL } from "@/lib/patient-deceased";
 import { backHref } from "@/lib/back-link";
-import { ActionForm } from "@/components/action-form";
 
 export const metadata = { title: "Patientenakte" };
 
@@ -69,6 +74,8 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
   const { patient: p } = data;
   // GKV Paket B: Hinweis „Folgeverordnung anfordern“ (Verordnung beendet/letzte Einheit + Termine oder Dauerpatient:in)
   const followUp = await patientFollowUpHint(auth, id);
+  // Befund und Risiken zuerst – nur mit Leserecht für Behandlungsdaten (sonst null und kein Abschnitt)
+  const last = await withOrg(auth.organization.id, (tx) => lastFinding(auth, tx, id));
   const age = ageYears(p.birthDate);
   const consents = currentConsents(data.consents);
   const address = [p.street, [p.zip, p.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
@@ -82,7 +89,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
   const upcoming = auth.can("appointments.read") ? data.appointments.filter((a) => isUpcomingAppointment(a)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()) : [];
 
   const timeline: Item[] = [
-    ...data.appointments.map((a) => ({ at: a.startsAt, kind: "Termin", title: `${a.title ?? "Termin"} · ${APPT_STATUS[a.status]}`, detail: a.notes ?? undefined, href: `/kalender/termin/${a.id}` })),
+    ...data.appointments.map((a) => ({ at: a.startsAt, kind: "Termin", title: `${a.title ?? "Termin"} · ${APPT_STATUS[a.status]}`, detail: appointmentNotes(a, true) ?? undefined, href: `/kalender/termin/${a.id}` })),
     ...data.records.map((r) => ({ at: r.treatedAt, kind: "Doku", title: r.servicesText ?? "Behandlung dokumentiert", detail: r.findings ?? undefined, href: `/kunden/${p.id}/doku/${r.id}` })),
     ...(auth.can("invoices.read") ? data.invoices : []).map((i) => ({ at: i.createdAt, kind: "Rechnung", title: `${i.number ?? "Entwurf"} · ${money(i.totalCents)} · ${INVOICE_STATUS[i.status]}`, href: `/rechnungen/${i.id}` })),
     ...data.consents.map((c) => ({ at: c.recordedAt, kind: "Einwilligung", title: `${CONSENT_LABELS[c.type] ?? c.type}: ${c.granted ? "erteilt" : "widerrufen"}` })),
@@ -173,8 +180,10 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
         </p>
       ) : null}
 
+      {auth.can("medical.read") ? <LastFindingCard patientId={p.id} last={last} risks={p.riskFlags} className="mb-6" /> : null}
+
       <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <Stat label="Behandlungen" value={data.records.length} sub={`${data.appointments.length} Termine gesamt`} tone="primary" />
+        <Stat label="Behandlungen" value={data.records.length} sub={`${appointmentCount(data.appointments.length)} gesamt`} tone="primary" />
         {/* Beträge nur mit Rechnungs-Leserecht (getPatient liefert sonst null) */}
         {data.revenueCents !== null ? <Stat label="Umsatz (bezahlt)" value={money(data.revenueCents)} tone="info" /> : null}
         {data.openCents !== null ? <Stat label="Offener Betrag" value={money(data.openCents)} tone={data.openCents > 0 ? "accent" : "neutral"} /> : null}
@@ -293,7 +302,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
                 </div>
                 <div className="contents">
                   <dt className="text-muted">Bevorzugt</dt>
-                  <dd>{p.preferredChannel === "none" ? "–" : p.preferredChannel}</dd>
+                  <dd>{CHANNEL_LABEL[p.preferredChannel] ?? p.preferredChannel}</dd>
                 </div>
               </dl>
               {p.notes ? <p className="rounded-xl bg-warn-soft p-3 text-sm text-warn-soft-text">{p.notes}</p> : null}
@@ -313,11 +322,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
                     </span>
                     {c ? <Badge tone={c.granted ? "primary" : "neutral"}>{c.granted ? `ja · ${dateDe(c.recordedAt)}` : "nein"}</Badge> : <Badge>offen</Badge>}
                     {auth.can("patients.write") ? (
-                      <ActionForm action={recordConsentAction} submit={c?.granted ? "widerrufen" : "erteilt"} variant="ghost" className="text-sm">
-                        <input type="hidden" name="patientId" value={p.id} />
-                        <input type="hidden" name="type" value={type} />
-                        <input type="hidden" name="granted" value={c?.granted ? "0" : "1"} />
-                      </ActionForm>
+                      <ConsentButton patientId={p.id} type={type} label={label} person={fullName(p)} granted={!!c?.granted} />
                     ) : null}
                   </li>
                 );

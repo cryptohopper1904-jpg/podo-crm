@@ -30,6 +30,12 @@ export const PORTAL_EXTERNAL_PREFIX = "portal:";
 
 export type OnlineBookingSettings = { enabled: boolean; serviceCodes: string[]; leadHours: number; maxPerDay: number | null };
 
+/**
+ * Neue Praxen starten mit ausgeschalteter Online-Buchung (bewusst einschalten: Einstellungen → Praxis). Ohne gespeicherten
+ * Wert gilt sie weiter als eingeschaltet – so behalten Praxen von früher ihren Stand.
+ */
+export const NEW_PRACTICE_ONLINE_BOOKING = { onlineBooking: { enabled: false } } as const;
+
 export function parseOnlineBookingSettings(settings: Record<string, unknown> | null | undefined): OnlineBookingSettings {
   const raw = ((settings ?? {}).onlineBooking ?? {}) as Record<string, unknown>;
   const lead = Number(raw.leadHours);

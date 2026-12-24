@@ -1,14 +1,14 @@
 "use client";
 
-import { keepValues } from "@/lib/forms";
+import { keepValues, withConnection } from "@/lib/forms";
 import { useActionState, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Button, Card, Checkbox, Field, FieldSlot, FormActions, FormError, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { PatientSelect } from "@/components/patient-select";
 import type { PickerPatient } from "@/lib/calendar-patient-search";
 import { createAppointmentAction, createAppointmentInDialogAction, type DialogApptState } from "../actions";
 import { FreeSlotFinder, type PickedSlot } from "../free-slot-finder";
 import { SlotWarning, slotQueryFromForm, type SlotQuery } from "../slot-warning";
-import { PatientPicker } from "./patient-picker";
 import { PrescriptionPlanner, type PlannerQuery } from "../prescription-planner";
 
 type S = { id: string; code: string; name: string; durationMin: number };
@@ -20,7 +20,7 @@ type T = { id: string; name: string };
  * Notiz) unter „Weitere Optionen“ – die Felder bleiben im Formular, auch eingeklappt.
  */
 export function AppointmentForm({
-  patients,
+  patient = null,
   services,
   team,
   defaults,
@@ -33,10 +33,11 @@ export function AppointmentForm({
   apply,
   gkv = false,
 }: {
-  patients: PickerPatient[];
+  /** vorausgewählte Person (aus der Akte) */
+  patient?: PickerPatient | null;
   services: S[];
   team: T[];
-  defaults: { patientId: string; date: string; time: string; therapistId: string; durationMin: number; serviceIds: string[]; todayIso: string };
+  defaults: { date: string; time: string; therapistId: string; durationMin: number; serviceIds: string[]; todayIso: string };
   cancelHref: string;
   /** Reiter „Sperrzeit“ vorhanden (Hinweis für Einträge ohne Patient:in) */
   blocksTab: boolean;
@@ -52,7 +53,7 @@ export function AppointmentForm({
   gkv?: boolean;
 }) {
   const dialog = variant === "dialog";
-  const [state, action, pending] = useActionState((dialog ? createAppointmentInDialogAction : createAppointmentAction) as (s: DialogApptState, f: FormData) => Promise<DialogApptState>, undefined);
+  const [state, action, pending] = useActionState(withConnection((dialog ? createAppointmentInDialogAction : createAppointmentAction) as (s: DialogApptState, f: FormData) => Promise<DialogApptState>), undefined);
   const [picked, setPicked] = useState<string[]>(defaults.serviceIds);
   const formRef = useRef<HTMLFormElement>(null);
   const duration = useMemo(() => services.filter((s) => picked.includes(s.id)).reduce((a, s) => a + s.durationMin, 0) || defaults.durationMin, [picked, services, defaults.durationMin]);
@@ -63,8 +64,8 @@ export function AppointmentForm({
   const error = pending ? null : state?.error;
   // Meldungen am Feld (vom Server, src/app/(app)/kalender/actions.ts) – zusätzlich zur Sammelmeldung oben
   const fe = (pending ? undefined : state?.fieldErrors) ?? {};
-  const [plan, setPlan] = useState<PlannerQuery>({ patientId: defaults.patientId, date: defaults.date, repeatWeeks: 0, repeatCount: 1 });
-  const pickPatient = useCallback((id: string) => setPlan((p) => (p.patientId === id ? p : { ...p, patientId: id })), []);
+  const [plan, setPlan] = useState<PlannerQuery>({ patientId: patient?.id ?? "", date: defaults.date, repeatWeeks: 0, repeatCount: 1 });
+  const pickPatient = useCallback((sel: PickerPatient | null) => setPlan((p) => ({ ...p, patientId: sel?.id ?? "" })), []);
   const readPlan = (f: HTMLFormElement, patientId?: string) => {
     const fd = new FormData(f);
     const num = (k: string, d: number) => (Number.isFinite(Number(fd.get(k))) && String(fd.get(k) ?? "") !== "" ? Number(fd.get(k)) : d);
@@ -120,9 +121,8 @@ export function AppointmentForm({
         {state?.conflict ? <Checkbox name="allowConflict" value="1" label="Trotzdem eintragen (Doppelbelegung, Abwesenheit bzw. Sperrzeit)" /> : null}
         <Card>
           <div className="grid grid-cols-1 gap-4">
-            <PatientPicker
-              patients={patients}
-              defaultId={defaults.patientId}
+            <PatientSelect
+              initial={patient}
               name="patientId"
               canCreate={canCreatePatients}
               onChange={pickPatient}

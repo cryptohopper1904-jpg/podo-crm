@@ -70,6 +70,8 @@ export type SlotStatus = {
   blocks: string[];
   hours: TimeRange[];
   holiday: string | null;
+  /** Beginn liegt vor jetzt – nur Hinweis, Nachtragen bleibt möglich */
+  past: boolean;
 };
 
 /**
@@ -114,6 +116,7 @@ export async function slotStatus(
     blocks: [...new Set(blockHits.map((b) => describeBlock(b)))],
     hours: hoursRanges,
     holiday: av.holiday ?? null,
+    past: start.getTime() < Date.now(),
   };
 }
 

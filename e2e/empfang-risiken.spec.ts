@@ -9,12 +9,17 @@ test.beforeAll(async () => {
   p = await createOwnPractice();
   patient = await p.asOrg(async (c) => {
     await c.query("update memberships set role = 'reception' where organization_id = $1", [p.org]);
-    return (
+    const id = (
       await c.query("insert into patients (organization_id, number, first_name, last_name, risk_flags) values ($1, 1, 'Erika', 'Beispiel', $2) returning id", [
         p.org,
         JSON.stringify({ diabetes: true, allergies: "Latex-Probe" }),
       ])
     ).rows[0].id as string;
+    await c.query("insert into treatment_records (organization_id, patient_id, author_id, treated_at, findings, hash) values ($1, $2, $3, now(), 'Befund-Probe', 'h')", [p.org, id, p.user]);
+    // heute: mit und ohne Person, aus Tinana übernommen
+    for (const pid of [id, null])
+      await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, source, title, notes) values ($1, $2, now(), now() + interval '10 minutes', 'import', 'Probe', E'Bitte klingeln\\nDokumentation (Tinana): Doku-Probe')", [p.org, pid]);
+    return id;
   });
 });
 test.afterAll(() => p.end());
@@ -28,15 +33,17 @@ test("Empfang bearbeitet eine Person: Risiken unsichtbar und unverändert, falsc
   await page.getByLabel("Passwort", { exact: true }).fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Anmelden" }).click();
   await page.waitForURL(/\/heute/);
+  await expect(page.getByText("Bitte klingeln").first()).toBeVisible();
+  expect(await page.content()).not.toMatch(/Latex-Probe|Doku-Probe|Befund-Probe/);
   await page.goto(`/kunden/${patient}`);
   await expect(page.getByRole("heading", { name: /Beispiel/ }).first()).toBeVisible();
   // auch nicht in den mitgeschickten Seitendaten
-  expect(await page.content()).not.toMatch(/Latex-Probe/);
+  expect(await page.content()).not.toMatch(/Latex-Probe|Doku-Probe|Befund-Probe/);
 
   await page.goto(`/kunden/${patient}/bearbeiten`);
   await expect(page.getByRole("heading", { name: "Person", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Risiken", exact: true })).toHaveCount(0);
-  expect(await page.content()).not.toMatch(/Latex-Probe/);
+  expect(await page.content()).not.toMatch(/Latex-Probe|Doku-Probe|Befund-Probe/);
 
   await page.locator('input[name="firstName"]').fill("Erna");
   await page.locator('input[name="birthDate"]').fill("31.02.1950");

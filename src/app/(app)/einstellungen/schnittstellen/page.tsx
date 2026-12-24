@@ -2,6 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { and, eq, inArray } from "drizzle-orm";
 import { ActionForm } from "@/components/action-form";
+import { HashDetails } from "@/components/hash-details";
 import { Badge, Card, CardTitle, Checkbox, Field, Input, Select, Table } from "@/components/ui";
 import { db, withOrg } from "@/db";
 import { integrationConnections, memberships, users } from "@/db/schema";
@@ -87,9 +88,18 @@ export default async function IntegrationsSettings() {
         // Nur Namen der hinterlegten Felder anzeigen – Werte nie (Ausnahme: Webhook-Token in der Webhook-Adresse)
         const storedKeys = Object.keys(secretValues);
         const cfg = (row?.config ?? {}) as Record<string, unknown>;
+        // KI pausiert (Bestätigung gilt nicht mehr): Abschnitt offen zeigen, „Heute“ verweist hierher
+        const approvalOpen = status === "connected" && isAiProvider(info.provider) && !!aiApprovalProblem(cfg, !!secretValues.apiKey);
         return (
-          <Card key={info.provider}>
-            <CardTitle action={<Badge tone={tone[status]}>{STATUS_LABEL[status]}</Badge>}>{info.label}</CardTitle>
+          <HashDetails
+            key={info.provider}
+            id={info.provider}
+            title={info.label}
+            status={<Badge tone={tone[status]}>{STATUS_LABEL[status]}</Badge>}
+            hint={approvalOpen ? "Bestätigung erneuern" : row?.lastError && status !== "error" ? "letzter Abruf mit Fehler" : null}
+            defaultOpen={approvalOpen || status === "error" || (status !== "disconnected" && !!row?.lastError)}
+          >
+            <div>
             <p className="mb-2 text-sm">{info.description}</p>
             <p className="mb-4 text-sm text-muted"><strong>Datenschutz:</strong> {info.privacy}{info.docs ? <> · <a className="underline" href={info.docs} target="_blank" rel="noreferrer">Doku</a></> : null}</p>
             {row?.lastError ? <p className="mb-3 text-sm text-danger">Letzter Fehler: {row.lastError}</p> : null}
@@ -181,7 +191,8 @@ export default async function IntegrationsSettings() {
                 <input type="hidden" name="provider" value={info.provider} />
               </ActionForm>
             </div>
-          </Card>
+            </div>
+          </HashDetails>
         );
       })}
 
@@ -217,8 +228,8 @@ export default async function IntegrationsSettings() {
         </p>
       </Card>
 
-      <Card>
-        <CardTitle>Eingehende Ereignisse (Webhooks)</CardTitle>
+      <HashDetails id="ereignisse" title="Eingehende Ereignisse (Webhooks)" status={hooks.counts.dead ? <Badge tone="accent">aufgegeben: {hooks.counts.dead}</Badge> : null} defaultOpen={hooks.problems.length > 0}>
+        <div>
         <p className="mb-3 text-sm text-muted">
           Zahlungen und Nachrichten werden erst gespeichert und dann verarbeitet. Schlägt die Verarbeitung fehl, wird sie automatisch wiederholt
           (bis zu 6 Versuche über etwa 2,5 Stunden); danach erscheint ein Hinweis im Posteingang. Inhalte werden nach erfolgreicher Verarbeitung gelöscht,
@@ -247,10 +258,10 @@ export default async function IntegrationsSettings() {
             </tbody>
           </Table>
         ) : null}
-      </Card>
+        </div>
+      </HashDetails>
 
-      <Card>
-        <CardTitle>Letzte Synchronisationen</CardTitle>
+      <HashDetails id="synchronisationen" title="Letzte Synchronisationen" status={log.some((l) => !l.ok) ? <Badge tone="accent">mit Fehlern</Badge> : null}>
         {log.length === 0 ? (
           <p className="text-sm text-muted">Noch keine Einträge.</p>
         ) : (
@@ -269,7 +280,7 @@ export default async function IntegrationsSettings() {
             </tbody>
           </Table>
         )}
-      </Card>
+      </HashDetails>
     </div>
   );
 }

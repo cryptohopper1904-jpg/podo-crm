@@ -11,8 +11,9 @@ import { requestMeta } from "@/lib/auth/session";
 import { isMobileNumber } from "@/integrations/doctolib/csv";
 import { isPlausiblePhone, ONLINE_REQUEST_SUBJECT, onlineRequestKey, PHONE_MSG, singleLine } from "@/lib/online-request";
 import { clientKey, createRateLimiter } from "@/lib/rate-limit";
-import { checkPublicSlot, publicBookingAvailable, clashes, lockBooking, overDayLimit } from "@/server/portal-booking";
+import { checkPublicSlot, publicBookingAvailable, lockBooking, overDayLimit } from "@/server/portal-booking";
 import { isoDateField, timeField } from "@/lib/form-fields";
+import { slotProblem } from "@/server/slot-availability";
 
 /** `fieldErrors`: Meldung je Feldname (Anzeige am Feld mit aria-invalid) – zusätzlich zur Sammelmeldung `error` */
 export type BookingState = { error?: string; ok?: string; fieldErrors?: Record<string, string> } | undefined;
@@ -74,7 +75,7 @@ export async function bookAction(_: BookingState, form: FormData): Promise<Booki
   const result = await withOrg(org.id, async (tx) => {
     // Buchungen je Praxis serialisieren → keine Doppelbelegung bei gleichzeitigen Anfragen (gleiche Sperre wie überall)
     await lockBooking(tx, org.id);
-    if (await clashes(tx, org.id, start, end)) return { error: "Dieser Termin wurde gerade vergeben. Bitte einen anderen wählen." };
+    if (await slotProblem(tx, org.id, { therapistId: null, start, end })) return { error: "Dieser Termin wurde gerade vergeben. Bitte einen anderen wählen." };
     if (await overDayLimit(tx, org.id, check.cfg, start)) return { error: "An diesem Tag sind keine Online-Termine mehr frei. Bitte einen anderen Tag wählen." };
     // Sicherheit: Eine öffentliche Anfrage wird NIE automatisch an eine bestehende Akte gehängt
     // (sonst könnte jemand mit Name + Telefonnummer fremde Akten verändern). Die Praxis ordnet im Posteingang zu.

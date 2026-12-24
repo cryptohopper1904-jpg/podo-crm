@@ -16,6 +16,7 @@ import {
   SUGGEST_LIMIT,
   suggestedQuery,
 } from "@/lib/patient-search";
+import { UUID } from "./patient-route";
 import { patientSearchCondition } from "./patients";
 
 /**
@@ -34,6 +35,8 @@ import { patientSearchCondition } from "./patients";
  *   3. Eigene Drosselung (FUZZY_PER_MIN je Person) und höchstens ein Lauf gleichzeitig je Instanz – sonst Antwort
  *      ohne „Meintest du“.
  *   Namen liegen unverschlüsselt in `patients` (wie für die Liste/ILIKE); der Trigramm-Index enthält nichts Neues.
+ * - Dieselbe Suche speist die Patient:innen-Auswahl in Formularen (src/components/patient-select.tsx); eine schon
+ *   feststehende Person (aus der Akte) lädt patientForSelect gezielt per Kennung.
  * - Antwort nur mit Anzeige-Feldern (Nr., Name, Geburtsdatum, Ort, verstorben) – keine Kontakt- oder Gesundheitsdaten.
  */
 
@@ -141,15 +144,17 @@ export async function suggestPatients(auth: AuthContext, q: string): Promise<Pat
   const base = and(eq(patients.organizationId, org), isNull(patients.archivedAt));
   const first = queryTokens(q)[0] ?? q;
   const prefix = `${first.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  // eine einzelne Ziffer steckt in fast jeder Nummer – sie meint genau diese Patientennummer
+  const match = /^\d$/.test(q) ? sql`${patients.number}::text = ${q}` : patientSearchCondition(q);
 
   const result = await withOrg(org, async (tx) => {
     const rows = (await tx
       .select(fields)
       .from(patients)
-      .where(and(base, patientSearchCondition(q)))
-      // Nachname beginnt mit dem Suchwort → zuerst, dann Vorname, dann übrige Treffer
+      .where(and(base, match))
+      // genau diese Patientennummer zuerst, dann: Nachname beginnt mit dem Suchwort → zuerst, dann Vorname, dann übrige Treffer
       .orderBy(
-        sql`case when ${ilike(patients.lastName, prefix)} then 0 when ${ilike(patients.firstName, prefix)} then 1 else 2 end`,
+        sql`case when ${patients.number}::text = ${first} then -1 when ${ilike(patients.lastName, prefix)} then 0 when ${ilike(patients.firstName, prefix)} then 1 else 2 end`,
         asc(patients.lastName),
         asc(patients.firstName),
         asc(patients.number),
@@ -185,6 +190,19 @@ export async function suggestPatients(auth: AuthContext, q: string): Promise<Pat
     await audit({ organizationId: org, userId: auth.user.id, action: "patients.suggest", meta: { q: "[suche]", n: result.hits.length, fuzzy: result.didYouMean?.patients.length ?? 0 } });
   }
   return result;
+}
+
+/**
+ * Eine feststehende Person für die Auswahl (z. B. „Neuer Termin“ aus der Akte, `?patient=<Kennung>`): eigene Praxis,
+ * nicht archiviert, nur mit patients.read – sonst null (Auswahl bleibt leer).
+ */
+export async function patientForSelect(auth: AuthContext, id: string | null | undefined): Promise<PatientSuggestion | null> {
+  if (!id || !UUID.test(id) || !auth.can("patients.read")) return null;
+  const org = auth.organization.id;
+  const [row] = (await withOrg(org, (tx) =>
+    tx.select(fields).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, id), isNull(patients.archivedAt))),
+  )) as Row[];
+  return row ? toSuggestion(row) : null;
 }
 
 /** Nur für Tests: Zustand der Sperre/Erkennung zurücksetzen */

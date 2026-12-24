@@ -35,12 +35,14 @@ export function normalizeName(s: string): string {
     .trim();
 }
 
+/** Lang genug für die Suche? Eine einzelne Ziffer zählt als Patientennummer. */
+export const isSearchable = (q: string) => (q.length >= SUGGEST_MIN_CHARS || /^\d$/.test(q)) && q.length <= SUGGEST_MAX_CHARS;
+
 /** Suchtext prüfen und kürzen; null = zu kurz/ungültig */
 export function cleanQuery(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const q = raw.replace(/\s+/g, " ").trim();
-  if (q.length < SUGGEST_MIN_CHARS || q.length > SUGGEST_MAX_CHARS) return null;
-  return q;
+  return isSearchable(q) ? q : null;
 }
 
 /** Suchwörter (Komma/Leerzeichen getrennt, „Muster, Erika“ = „Erika Muster“), höchstens 4 */

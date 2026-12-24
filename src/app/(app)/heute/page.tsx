@@ -40,6 +40,7 @@ import { AvvBanner } from "../einstellungen/avv-banner";
 import { todaySections } from "@/lib/view-level";
 import { currentViewLevel } from "@/server/view-level";
 import { lowStockProducts } from "@/server/products";
+import { newMessagesHint, todayFocus } from "@/lib/today-focus";
 import { lowStockSummary } from "@/lib/stock";
 import { CHANNEL_LABEL } from "@/lib/reminders";
 
@@ -75,8 +76,8 @@ export default async function TodayPage(props: PageProps<"/heute">) {
       ? await tx.select({ sum: sql<number>`coalesce(sum(${payments.amountCents}),0)` }).from(payments).where(and(eq(payments.organizationId, org), sql`${payments.paidAt} >= ${dayStart}`))
       : [{ sum: 0 }];
     const [newMsgs] = auth.can("messages.read")
-      ? await tx.select({ n: count() }).from(messages).where(and(eq(messages.organizationId, org), eq(messages.status, "new")))
-      : [{ n: 0 }];
+      ? await tx.select({ n: count(), ai: count(messages.aiSuggestion) }).from(messages).where(and(eq(messages.organizationId, org), eq(messages.status, "new")))
+      : [{ n: 0, ai: 0 }];
     const countersign = auth.can("medical.write")
       ? await tx.select({ n: count() }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.countersignRequired, true), sql`not exists (select 1 from record_addenda ra where ra.record_id = ${treatmentRecords.id} and ra.kind = 'countersign')`))
       : [{ n: 0 }];
@@ -96,6 +97,8 @@ export default async function TodayPage(props: PageProps<"/heute">) {
           return p ? { id: p.id, name: [p.firstName, p.lastName].filter(Boolean).join(" ") } : null;
         })
       : null;
+  // aktueller bzw. nächster Termin groß, alle anderen kompakt darunter
+  const focus = todayFocus(appts, new Date(), auth.user.id);
   const active = appts.filter((r) => r.a.status !== "cancelled");
   // „Quittung“ in der Zeile erledigter, noch nicht abgerechneter Termine – dieselbe Regel wie im Kalender
   const doneIds = auth.can("invoices.write") ? appts.filter((r) => r.a.status === "done" && r.patient).map((r) => r.a.id) : [];
@@ -162,6 +165,22 @@ export default async function TodayPage(props: PageProps<"/heute">) {
   );
   const integManage = auth.can("integrations.manage") ? <Link href="/einstellungen/schnittstellen" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Verwalten</Link> : null;
 
+  const apptRow = (r: (typeof appts)[number], size: "focus" | "compact") => (
+    <AppointmentRow
+      key={r.a.id}
+      row={r}
+      size={size}
+      canDoc={auth.can("medical.write")}
+      canEdit={auth.can("appointments.write")}
+      overlap={overlaps.has(r.a.id)}
+      from="/heute"
+      color={r.a.therapistId ? colors.get(r.a.therapistId) : undefined}
+      billable={r.a.source !== "import" && doneIds.includes(r.a.id) && !billed.has(r.a.id)}
+      therapistBadge
+      mark={marks.get(r.a.id)}
+    />
+  );
+
   // Handy (< md): Begrüßung, „Praxis einrichten“ (solange offen) und dringende Hinweise, dann die heutigen Termine,
   // Kennzahlen (2×2), Vertrags-Hinweis (AVV) und Nebenkarten – ab md die gewohnte Reihenfolge (order-Klassen wirken nur
   // unter md; der Termin-Block nutzt dort `contents`).
@@ -214,7 +233,7 @@ export default async function TodayPage(props: PageProps<"/heute">) {
             tone={stats.open.n > 0 ? "accent" : "neutral"}
             href={auth.can("invoices.read") ? "/rechnungen" : undefined}
           />
-          <Stat label="Neue Nachrichten" value={stats.newMsgs.n} sub="mit KI-Antwortvorschlag" tone={stats.newMsgs.n > 0 ? "warn" : "neutral"} href={auth.can("messages.read") ? "/posteingang" : undefined} />
+          <Stat label="Neue Nachrichten" value={stats.newMsgs.n} sub={newMessagesHint(stats.newMsgs.n, stats.newMsgs.ai)} tone={stats.newMsgs.n > 0 ? "warn" : "neutral"} href={auth.can("messages.read") ? "/posteingang" : undefined} />
         </section>
       ) : null}
 
@@ -247,20 +266,16 @@ export default async function TodayPage(props: PageProps<"/heute">) {
           {appts.length === 0 ? (
             <Empty variant="inline" title="Heute keine Termine" action={auth.can("appointments.write") ? <LinkButton variant="secondary" href="/kalender/neu">+ Termin</LinkButton> : undefined} />
           ) : (
-            appts.map((r) => (
-              <AppointmentRow
-                key={r.a.id}
-                row={r}
-                canDoc={auth.can("medical.write")}
-                canEdit={auth.can("appointments.write")}
-                overlap={overlaps.has(r.a.id)}
-                from="/heute"
-                color={r.a.therapistId ? colors.get(r.a.therapistId) : undefined}
-                billable={r.a.source !== "import" && doneIds.includes(r.a.id) && !billed.has(r.a.id)}
-                therapistBadge
-                mark={marks.get(r.a.id)}
-              />
-            ))
+            <>
+              {focus ? (
+                <section data-heute-fokus={focus.kind} aria-labelledby="heute-fokus" className="mb-3 rounded-xl border-2 border-primary px-3 pt-3 sm:px-4">
+                  <h3 id="heute-fokus" className="text-sm font-semibold text-primary">{focus.kind === "now" ? "Jetzt" : "Als Nächstes"}</h3>
+                  {apptRow(focus.row, "focus")}
+                </section>
+              ) : null}
+              {focus && appts.length > 1 ? <h3 className="pt-1 pb-1 text-sm font-semibold text-muted">Weitere Termine heute</h3> : null}
+              {appts.filter((r) => r !== focus?.row).map((r) => apptRow(r, "compact"))}
+            </>
           )}
           {/* Legende N/R, sobald ein Termin ein Symbol trägt (kompakt, auch auf Touch) */}
           {appts.some((r) => markKinds(marks.get(r.a.id)).length) ? <p className="mt-3 border-t border-border pt-3 text-xs text-muted"><MarkLegend /></p> : null}

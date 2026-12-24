@@ -10,6 +10,8 @@ import { listWaitlist } from "@/server/waitlist";
 import { addWaitlistAction, resolveWaitlistAction } from "./waitlist-actions";
 import { ActionForm } from "@/components/action-form";
 
+/** ganze Beschriftung als Trefffläche, 44 px hoch */
+const checkCls = "flex min-h-11 cursor-pointer items-center gap-2 pr-2";
 const WD = ["Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 
 /**
@@ -60,19 +62,19 @@ export async function WaitlistCard({ auth, patientId }: { auth: AuthContext; pat
             <fieldset className="flex flex-wrap gap-x-3 gap-y-1">
               <legend className="mb-1 font-semibold">Leistung (leer = egal)</legend>
               {svc.map((s) => (
-                <label key={s.id} className="flex items-center gap-1"><input type="checkbox" name="serviceId" value={s.id} /> {s.name}</label>
+                <label key={s.id} className={checkCls}><input type="checkbox" className="size-5" name="serviceId" value={s.id} /> {s.name}</label>
               ))}
             </fieldset>
             <fieldset className="flex flex-wrap gap-x-3 gap-y-1">
               <legend className="mb-1 font-semibold">Wochentage (leer = egal)</legend>
               {WD.map((d, i) => (
-                <label key={d} className="flex items-center gap-1"><input type="checkbox" name="weekday" value={i + 1} /> {d}</label>
+                <label key={d} className={checkCls}><input type="checkbox" className="size-5" name="weekday" value={i + 1} /> {d}</label>
               ))}
             </fieldset>
             <fieldset className="flex flex-wrap gap-x-3 gap-y-1">
               <legend className="mb-1 font-semibold">Tageszeit (leer = egal)</legend>
               {DAYPARTS.map((d) => (
-                <label key={d} className="flex items-center gap-1"><input type="checkbox" name="daypart" value={d} /> {DAYPART_LABEL[d]}</label>
+                <label key={d} className={checkCls}><input type="checkbox" className="size-5" name="daypart" value={d} /> {DAYPART_LABEL[d]}</label>
               ))}
             </fieldset>
             <Input name="note" maxLength={500} placeholder="Notiz (optional, keine Diagnosen)" aria-label="Notiz" />

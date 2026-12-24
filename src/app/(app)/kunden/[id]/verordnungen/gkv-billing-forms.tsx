@@ -1,14 +1,12 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { FormError } from "@/components/ui";
+import { Button, FormError } from "@/components/ui";
 import { EURO_INPUT_MAX_LENGTH } from "@/lib/euro-input";
 import { PRESCRIPTION_KINDS, PRESCRIPTION_KIND_SOURCE, PRESCRIPTION_SPECIALS, type KindSuggestion } from "@/lib/rules/gkv-billing";
 import { billingDetailsAction, correctionAction, deductionAction, resolveCorrectionAction, type GkvActionState } from "./gkv-actions";
 
-const inputCls = "h-11 rounded-lg border border-border bg-surface px-2 text-sm";
-const btnCls = "inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-semibold text-primary hover:bg-surface-2 disabled:opacity-60";
-const cancelCls = "inline-flex h-11 items-center rounded-xl px-3 text-sm font-semibold text-text hover:bg-surface-2";
+const inputCls = "h-11 rounded-lg border border-border-input bg-surface px-2 text-sm";
 
 function Result({ state }: { state: GkvActionState }) {
   return (
@@ -55,8 +53,8 @@ export function BillingDetailsForm({
           </p>
         ) : null}
         {Object.entries(PRESCRIPTION_KINDS).map(([code, k]) => (
-          <label key={code} className="flex items-start gap-2">
-            <input type="radio" name="prescriptionKind" value={code} defaultChecked={kind === code} required className="mt-1 size-4 accent-[var(--primary)]" />
+          <label key={code} className="flex min-h-11 cursor-pointer items-start gap-2 py-2">
+            <input type="radio" name="prescriptionKind" value={code} defaultChecked={kind === code} required className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]" />
             <span>{k.label}</span>
           </label>
         ))}
@@ -90,9 +88,9 @@ export function BillingDetailsForm({
       </div>
       <Result state={state} />
       <div>
-        <button type="submit" disabled={pending} className="inline-flex h-11 items-center rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary disabled:opacity-60">
+        <Button type="submit" disabled={pending} className="h-auto! min-h-11 max-w-full whitespace-normal! py-2">
           {pending ? "Wird gespeichert …" : kind ? "Abrechnungsangaben speichern" : "Kennzeichen bestätigen und speichern"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -117,7 +115,7 @@ export function DeductionForm({ prescriptionId, patientId, today }: { prescripti
           Schreiben vom
           <input type="date" name="letterDate" max={today} className={inputCls} />
         </label>
-        <button type="submit" disabled={pending} className={btnCls}>{pending ? "Wird gespeichert …" : "Absetzung erfassen"}</button>
+        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Wird gespeichert …" : "Absetzung erfassen"}</Button>
       </div>
       <p className="text-xs text-muted">Grund ohne Gesundheitsangaben formulieren (z. B. „Unterschrift fehlt“, „Frist überschritten“).</p>
       <Result state={state} />
@@ -131,7 +129,7 @@ export function CorrectionForm({ prescriptionId, patientId, deductions }: { pres
   const unlinked = deductions.filter((d) => !d.linked);
   const [state, action, pending] = useActionState<GkvActionState, FormData>(correctionAction, undefined);
   const [open, setOpen] = useState(false);
-  if (!open) return <button type="button" className={btnCls} onClick={() => setOpen(true)}>Korrektur nötig …</button>;
+  if (!open) return <Button type="button" variant="secondary" onClick={() => setOpen(true)}>Korrektur nötig …</Button>;
   return (
     <form action={action} className="flex flex-col gap-1">
       <input type="hidden" name="prescriptionId" value={prescriptionId} />
@@ -144,8 +142,8 @@ export function CorrectionForm({ prescriptionId, patientId, deductions }: { pres
             {deductions.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
           </select>
         ) : null}
-        <button type="submit" disabled={pending} className={btnCls}>{pending ? "Wird gespeichert …" : "Korrektur nötig setzen"}</button>
-        <button type="button" className={cancelCls} onClick={() => setOpen(false)}>Abbrechen</button>
+        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Wird gespeichert …" : "Korrektur nötig setzen"}</Button>
+        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Abbrechen</Button>
       </div>
       {unlinked.length ? (
         <p className="text-xs font-medium text-warn-soft-text">
@@ -162,15 +160,15 @@ export function CorrectionForm({ prescriptionId, patientId, deductions }: { pres
 export function ResolveCorrectionForm({ prescriptionId, patientId }: { prescriptionId: string; patientId: string }) {
   const [state, action, pending] = useActionState<GkvActionState, FormData>(resolveCorrectionAction, undefined);
   const [open, setOpen] = useState(false);
-  if (!open) return <button type="button" className={btnCls} onClick={() => setOpen(true)}>Ohne Neuabrechnung abschließen …</button>;
+  if (!open) return <Button type="button" variant="secondary" onClick={() => setOpen(true)}>Ohne Neuabrechnung abschließen …</Button>;
   return (
     <form action={action} className="flex flex-col gap-1">
       <input type="hidden" name="prescriptionId" value={prescriptionId} />
       <input type="hidden" name="patientId" value={patientId} />
       <div className="flex flex-wrap items-center gap-2">
         <input name="note" required minLength={5} maxLength={500} placeholder="Begründung (z. B. Absetzung akzeptiert)" aria-label="Begründung" className={`${inputCls} min-w-0 flex-1 basis-64`} />
-        <button type="submit" disabled={pending} className={btnCls}>{pending ? "Wird gespeichert …" : "Abschließen"}</button>
-        <button type="button" className={cancelCls} onClick={() => setOpen(false)}>Abbrechen</button>
+        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Wird gespeichert …" : "Abschließen"}</Button>
+        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Abbrechen</Button>
       </div>
       <Result state={state} />
     </form>
