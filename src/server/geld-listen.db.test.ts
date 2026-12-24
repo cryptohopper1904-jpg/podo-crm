@@ -20,7 +20,7 @@ describe.skipIf(!TEST_DB)("Listen und Summen (DB)", () => {
   });
   const setup = async () => {
     const org = await f.org();
-    const auth = { organization: { id: org, name: "T", slug: "t", smallBusiness: false }, user: { id: await f.user(org), name: "Test" }, can: () => true } as never;
+    const auth = { organization: { id: org, name: "T", slug: "t", smallBusiness: false }, user: { id: await f.user(org), name: "Test" }, role: "owner", can: () => true } as never;
     return { org, auth, patient: await f.patient(org) };
   };
   const invoice = (a: Awaited<ReturnType<typeof setup>>, cents: number, payments: object[] = []) =>

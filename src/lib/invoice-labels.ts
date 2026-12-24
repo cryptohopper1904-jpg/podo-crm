@@ -84,7 +84,9 @@ export const DEPOSIT_METHODS = ["cash", "card", "transfer"] as const;
 export type DepositMethod = (typeof DEPOSIT_METHODS)[number];
 export const NOTE_DEPOSIT = "Anzahlung – dieser Betrag wird auf Ihre Sammelrechnung angerechnet. Bitte bewahren Sie die Quittung auf.";
 /** Mehrzweckgutschein (§ 3 Abs. 15 UStG): Verkauf ohne Umsatzsteuer – sie entsteht erst mit der Leistung */
-export const NOTE_VOUCHER_MULTI = "Mehrzweckgutschein (§ 3 Abs. 15 UStG): Beim Verkauf fällt keine Umsatzsteuer an. Sie wird erst bei der Einlösung auf der Rechnung über die Leistung ausgewiesen.";
+export const NOTE_VOUCHER_MULTI = "Mehrzweckgutschein (§ 3 Abs. 15 UStG): Beim Verkauf fällt keine Umsatzsteuer an. Sie wird gegebenenfalls erst bei der Einlösung auf der Rechnung über die Leistung ausgewiesen.";
+/** … bei Kleinunternehmern (§ 19 UStG): auch bei der Einlösung wird keine Umsatzsteuer ausgewiesen */
+export const NOTE_VOUCHER_MULTI_SMALL = "Mehrzweckgutschein (§ 3 Abs. 15 UStG): Der Verkauf ist noch keine Leistung. Abgerechnet wird bei der Einlösung; Umsatzsteuer wird nicht ausgewiesen.";
 /** Einzweckgutschein (§ 3 Abs. 14 UStG): Umsatzsteuer schon beim Verkauf */
 export const NOTE_VOUCHER_SINGLE = "Einzweckgutschein (§ 3 Abs. 14 UStG): Die Leistung wird umsatzsteuerlich mit diesem Verkauf abgerechnet, bei der Einlösung nicht noch einmal.";
 export const VOUCHER_ORIGIN_LABEL: Record<string, string> = { sold: "verkauft", gift: "verschenkt", legacy: "Altbestand" };

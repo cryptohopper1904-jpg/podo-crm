@@ -31,7 +31,7 @@ export default async function NewVoucherPage(props: PageProps<"/gutscheine/neu">
           </>
         )}
       </Card>
-      <VoucherForm today={berlinDateIso()} smallBusiness={auth.organization.smallBusiness} externalRegister={externalRegister} buyer={buyer} />
+      <VoucherForm today={berlinDateIso()} smallBusiness={auth.organization.smallBusiness} externalRegister={externalRegister} buyer={buyer} canGift={auth.role === "owner" && !auth.support} />
     </div>
   );
 }

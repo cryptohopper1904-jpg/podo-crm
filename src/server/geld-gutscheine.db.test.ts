@@ -38,7 +38,7 @@ describe.skipIf(!TEST_DB)("Gutscheine und Tagesabgleich", () => {
   const setup = async (settings: object = {}) => {
     const org = await f.org({ settings });
     const user = await f.user(org);
-    const auth = { organization: { id: org, name: "T", slug: "t", smallBusiness: false }, user: { id: user, name: "Test" }, can: () => true } as never;
+    const auth = { organization: { id: org, name: "T", slug: "t", smallBusiness: false }, user: { id: user, name: "Test" }, role: "owner", can: () => true } as never;
     return { org, auth, patient: await f.patient(org) };
   };
   type Ctx = Awaited<ReturnType<typeof setup>>;
@@ -128,6 +128,73 @@ describe.skipIf(!TEST_DB)("Gutscheine und Tagesabgleich", () => {
     expect(t.businessCases.filter((b) => b.gvTyp !== "DifferenzSollIst").every((b) => b.grossCents === 0 && b.vatCents === 0)).toBe(true);
     expect((await fin.financeOverview(a.auth, year)).voucherSalesYear).toBe(0);
     expect((await vou.listVouchers(a.auth)).totals.outstandingCents).toBe(0);
+  });
+
+  it("mit Gutschein Bezahltes geht nur auf denselben Gutschein zurück – nie bar, auch nicht in Teilen", async () => {
+    const a = await setup();
+    const g = await vou.createVoucher(a.auth, { origin: "gift", amountCents: 5000, validUntil: until, purpose: "multi" } as never);
+    const other = await sell(a, 5000);
+    const r = await invoice(a, [[7000, 0]], [{ method: "voucher", amountCents: 5000, voucherCode: g.code }, { method: "cash", amountCents: 2000 }]);
+    const c = await inv.cancelInvoice(a.auth, r.id, "Test");
+    const refund = (list: object[]) => inv.addPayments(a.auth, c.id, list as never);
+    const signed = async () => (await q(a, "select 1 from fiscal_transactions")).length;
+    const before = await signed();
+    for (const method of ["cash", "card", "transfer"]) await expect(refund([{ method, amountCents: -7000 }])).rejects.toThrow(/nur auf diesen Gutschein zurück.*höchstens 20,00/);
+    await expect(refund([{ method: "cash", amountCents: -2001 }])).rejects.toThrow(/höchstens 20,00/);
+    await expect(refund([{ method: "voucher", amountCents: -5001, voucherCode: g.code }])).rejects.toThrow(/höchstens 50,00/);
+    await expect(refund([{ method: "voucher", amountCents: -100, voucherCode: other.code }])).rejects.toThrow(/keine Beträge zurück/);
+    expect(await signed()).toBe(before);
+    const { voucherRefundsFor } = await import("./voucher-refund");
+    expect(await voucherRefundsFor(a.auth, c.id)).toEqual([{ code: g.code, cents: 5000 }]);
+    expect(await voucherRefundsFor(a.auth, r.id)).toEqual([]);
+    await refund([{ method: "cash", amountCents: -2000 }]);
+    await expect(refund([{ method: "cash", amountCents: -1 }])).rejects.toThrow(/nichts zu erstatten/);
+    await refund([{ method: "voucher", amountCents: -5000, voucherCode: g.code }]);
+    expect((await vou.getVoucher(a.auth, g.id))?.balanceCents).toBe(5000);
+    expect(await doc(a, c.id)).toMatchObject({ status: "paid" });
+  });
+
+  it("Einzweck: Bar-Erstattung zuerst blockiert den Gutschein-Anteil nicht, USt hebt sich auf", async () => {
+    const a = await setup();
+    const v = await sell(a, 2380, { purpose: "single", serviceText: "Pflege", vatRate: 19 });
+    const r = await invoice(a, [[4000, 0], [2380, 19]], [{ method: "cash", amountCents: 4000 }, { method: "voucher", amountCents: 2380, voucherCode: v.code }]);
+    const c = await inv.cancelInvoice(a.auth, r.id, "Test");
+    await inv.addPayments(a.auth, c.id, [{ method: "cash", amountCents: -1500 }] as never);
+    await inv.addPayments(a.auth, c.id, [{ method: "cash", amountCents: -2500 }] as never);
+    await inv.addPayments(a.auth, c.id, [{ method: "voucher", amountCents: -2380, voucherCode: v.code }] as never);
+    expect((await calc(a)).byVat.filter((x) => x.grossCents || x.vatCents)).toEqual([{ rate: 19, grossCents: 2380, netCents: 2000, vatCents: 380 }]);
+  });
+
+  it("verschenkt und Altbestand stellt nur die Inhaber:in aus", async () => {
+    const a = await setup();
+    const staff = { ...(a.auth as object), role: "reception" } as never;
+    for (const origin of ["gift", "legacy"]) {
+      await expect(vou.createVoucher(staff, { origin, amountCents: 2000, issuedAt: "2025-05-01", validUntil: until, purpose: "multi" } as never)).rejects.toThrow(/nur die Inhaberin/);
+    }
+    await expect(vou.createVoucher({ ...(a.auth as object), support: {} } as never, { origin: "gift", amountCents: 2000, validUntil: until, purpose: "multi" } as never)).rejects.toThrow(/nur die Inhaberin/);
+    expect(await vou.createVoucher(staff, { origin: "sold", amountCents: 2000, validUntil: until, purpose: "multi", method: "cash" } as never)).toMatchObject({ origin: "sold" });
+  });
+
+  it("dasselbe Formular doppelt abgeschickt verkauft nur einmal", async () => {
+    const a = await setup();
+    const requestId = "formular-0001-abcdef";
+    const [x, y] = await Promise.all([sell(a, 5000, { requestId }), sell(a, 5000, { requestId })]);
+    expect(y).toMatchObject({ id: x.id, code: x.code, saleNumber: x.saleNumber });
+    expect(await q(a, "select 1 from payments")).toHaveLength(1);
+    expect(await q(a, "select 1 from invoices")).toHaveLength(1);
+    expect(await q(a, "select 1 from audit_log where action = 'voucher.create'")).toHaveLength(1);
+    await expect(sell(a, 6000, { requestId })).rejects.toThrow(/schon Gutschein .* ausgestellt/);
+    expect((await sell(a, 5000, { requestId: "formular-0002-abcdef" })).id).not.toBe(x.id);
+  });
+
+  it("Mehrzweck-Beleg: bei Kleinunternehmern kein Hinweis auf spätere Umsatzsteuer", async () => {
+    const a = await setup();
+    const note = async (id: string) => (await q<{ notes: string }>(a, "select notes from invoices where id = $1", [id]))[0].notes;
+    expect(await note((await sell(a, 5000)).soldInvoiceId!)).toMatch(/gegebenenfalls erst bei der Einlösung/);
+    await q(a, "update organizations set small_business = true where id = $1", [a.org]);
+    const small = await note((await sell(a, 5000)).soldInvoiceId!);
+    expect(small).toMatch(/Umsatzsteuer wird nicht ausgewiesen/);
+    expect(small).not.toMatch(/gegebenenfalls/);
   });
 
   it("verkaufte Gutscheine sind in der Datenbank unveränderlich", async () => {

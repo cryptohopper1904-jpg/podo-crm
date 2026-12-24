@@ -24,6 +24,7 @@ export async function createVoucherAction(_: VoucherFormState, form: FormData): 
     patientId: get("patientId"),
     method: get("method"),
     registerReceiptNo: get("registerReceiptNo"),
+    requestId: String(form.get("requestId") ?? ""),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   let id: string;

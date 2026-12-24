@@ -4,7 +4,7 @@ import { Notice } from "@/components/ui";
 import { withOrg } from "@/db";
 import { organizations } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth/session";
-import { missingAddress, missingTaxId, PRACTICE_DATA_HREF } from "@/lib/invoice-required";
+import { ASK_OWNER, missingAddress, missingTaxId, PRACTICE_DATA_HREF } from "@/lib/invoice-required";
 
 /** Hinweis über den Beleg-Formularen, bevor jemand umsonst tippt: Ohne diese Angaben lässt sich kein Beleg ausstellen. */
 export async function PracticeDataNotice({ auth }: { auth: AuthContext }) {
@@ -28,7 +28,7 @@ export async function PracticeDataNotice({ auth }: { auth: AuthContext }) {
       {auth.can("settings.manage") ? (
         <Link href={PRACTICE_DATA_HREF} className="font-semibold underline">Praxisdaten ergänzen</Link>
       ) : (
-        "Bitte die Praxisleitung, sie unter Einstellungen → Praxis einzutragen."
+        ASK_OWNER
       )}
     </Notice>
   );

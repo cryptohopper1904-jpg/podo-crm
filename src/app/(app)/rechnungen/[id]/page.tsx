@@ -60,6 +60,7 @@ import { getInvoice } from "@/server/invoices";
 import { invoiceDunningList } from "@/server/dunning";
 import { DUNNING_STAGE_LABEL, dunningTotalCents, isDunnable, type DunningStage } from "@/lib/dunning";
 import { DunningLetterActions } from "../mahnungen/dunning-actions";
+import { voucherRefundsFor } from "@/server/voucher-refund";
 import { accountingStateOf } from "@/server/accounting";
 import { CancelPanel, CreateMissingReceiptButton, EmailInvoiceButton, EmailPaymentReceiptButton, LexofficeButton, LexofficeResolve, PaymentPanel, ReceiptLinks, SumupPanel } from "./invoice-actions";
 import { backHref } from "@/lib/back-link";
@@ -122,6 +123,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
   const totals = computeTotals(lines);
   const open = inv.totalCents - inv.paidCents;
   const canPay = auth.can("invoices.write") && (inv.status === "issued" || inv.status === "partially_paid") && open !== 0;
+  const voucherRefunds = canPay && open < 0 ? await voucherRefundsFor(auth, inv.id) : [];
   const accounting = accountingStateOf(inv);
   const canCancel = auth.can("invoices.write") && inv.kind !== "credit_note" && inv.status !== "cancelled" && inv.status !== "draft";
   // Beleg (Druckansicht) im Stand der Ausstellung: spätere Zahlungen ändern ihn nicht (GoBD, § 14 UStG) – sie stehen
@@ -251,7 +253,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
               accounting === "unknown" ? <LexofficeResolve invoiceId={inv.id} number={inv.number ?? ""} /> : <LexofficeButton invoiceId={inv.id} />
             )
           ) : null}
-          {canPay ? <PaymentPanel invoiceId={inv.id} openCents={open} note={imported ? IMPORTED_PAYMENT_NOTE : undefined} externalRegister={externalRegister} /> : null}
+          {canPay ? <PaymentPanel invoiceId={inv.id} openCents={open} note={imported ? IMPORTED_PAYMENT_NOTE : undefined} externalRegister={externalRegister} voucherRefunds={voucherRefunds} /> : null}
           {canCancel && inv.number ? <CancelPanel invoiceId={inv.id} number={inv.number} note={imported ? IMPORTED_CANCEL_NOTE : undefined} productLines={lines.filter((l) => !!l.productId).map((l) => ({ id: l.id, description: l.description, quantity: String(l.quantity).replace(/\.00$/, "").replace(".", ","), inTreatment: l.inTreatment }))} /> : null}
           {p && auth.can("patients.write") ? <PortalLinkButton patientId={p.id} /> : null}
           {p ? (

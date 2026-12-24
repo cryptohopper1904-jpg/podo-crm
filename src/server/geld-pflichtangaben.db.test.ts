@@ -33,6 +33,11 @@ describe.skipIf(!TEST_DB)("Pflichtangaben vor dem Ausstellen (DB)", () => {
     expect(e).toBeInstanceOf(inv.PracticeDataError);
     expect(e.message).toMatch(/Steuernummer oder USt-IdNr\./);
     expect(e.link).toEqual({ href: "/einstellungen/praxis", label: "Praxisdaten ergänzen" });
+    // ohne Einstellungsrecht: kein Link in eine gesperrte Seite, sondern an wen man sich wendet
+    const staff = { ...(auth as object), can: (p: string) => p !== "settings.manage" } as never;
+    const s = await inv.createInvoice(staff, { kind: "invoice", patientId: patient, therapeuticConfirmed: true, lines: [{ description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 25001, vatRate: 0 }], payments: [] } as never).catch((x) => x);
+    expect(s.message).toMatch(/Steuernummer oder USt-IdNr\.\).*Bitte Inhaber:in informieren/);
+    expect(s.link).toBeUndefined();
 
     await set("street = '', zip = null");
     await expect(invoice(1000)).rejects.toThrow(/Straße, PLZ/);

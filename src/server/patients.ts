@@ -292,8 +292,8 @@ export function parseBirthDate(raw: FormDataEntryValue | null) {
   return s;
 }
 
-/** Kennung einer Anlage-Anfrage (Formular-Token gegen Doppel-Absenden): 16–64 Zeichen aus Buchstaben, Ziffern, „-“ */
-export const CREATE_REQUEST_ID = /^[A-Za-z0-9-]{16,64}$/;
+/** Kennung einer Anlage-Anfrage (Formular-Token gegen Doppel-Absenden) */
+export { REQUEST_ID as CREATE_REQUEST_ID } from "@/lib/request-id";
 /** Bereits mit dieser Anfrage-Kennung (von derselben Person) angelegte Patient:in (Audit „patient.create“ der letzten Minuten), sonst null */
 async function createdByRequest(tx: Tx, org: string, userId: string, requestId: string) {
   const [row] = await tx

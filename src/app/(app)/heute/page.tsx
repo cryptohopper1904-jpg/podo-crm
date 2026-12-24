@@ -31,6 +31,7 @@ import { MarkLegend } from "@/components/appointment-marks";
 import { failingCalendarFeeds } from "@/server/calendar-feeds";
 import { voiceQuotaFor } from "@/server/voice";
 import { VoiceQuotaBanner } from "@/components/voice-quota-banner";
+import { PracticeDataNotice } from "@/components/practice-data-notice";
 import { BookingImprintNotice } from "@/components/booking-imprint-notice";
 import { bookingBlockedByImprint } from "@/server/portal-booking";
 import { pendingAvvPrevious } from "@/server/avv-notice";
@@ -187,6 +188,8 @@ export default async function TodayPage(props: PageProps<"/heute">) {
         </Notice>
       ) : null}
       {avvPrevious !== undefined ? <div className="mb-6 max-md:order-3"><AvvBanner previous={avvPrevious} /></div> : null}
+      {/* Inhaber:innen: Pflichtangaben für Belege fehlen – hier sehen, bevor jemand am Empfang nicht abrechnen kann */}
+      {auth.role === "owner" && !auth.support ? <PracticeDataNotice auth={auth} /> : null}
       {imprintMissing ? <div className="mb-6"><BookingImprintNotice missing={imprintMissing} /></div> : null}
 
       {lowStock.shown.length ? (

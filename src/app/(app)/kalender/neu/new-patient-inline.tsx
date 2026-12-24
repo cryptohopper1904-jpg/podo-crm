@@ -4,13 +4,9 @@ import { UserPlus } from "lucide-react";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { Button, Field, FormError, Input } from "@/components/ui";
 import type { PickerPatient } from "@/lib/calendar-patient-search";
+import { newRequestId } from "@/lib/request-id";
 import { quickCreatePatientAction, type QuickPatientDuplicate } from "../actions";
 
-/** Zufälliges Formular-Token (auch ohne sicheren Kontext, anders als crypto.randomUUID) */
-function newRequestId() {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-}
 const fullName = (d: Pick<QuickPatientDuplicate, "firstName" | "lastName">) => [d.firstName, d.lastName].filter(Boolean).join(" ");
 
 /**

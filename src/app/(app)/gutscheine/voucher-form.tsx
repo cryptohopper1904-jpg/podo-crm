@@ -2,11 +2,12 @@
 
 import { keepValues } from "@/lib/forms";
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { Button, Card, Field, FormError, Input, Select, Textarea } from "@/components/ui";
 import { DEPOSIT_METHODS, PAYMENT_METHOD_LABEL, type DepositMethod } from "@/lib/invoice-labels";
 import { defaultVoucherValidUntil } from "@/lib/invoice-math";
 import { PRAXISKASSE_BON_PATTERN } from "@/lib/kasse/labels";
+import { newRequestId } from "@/lib/request-id";
 import { createVoucherAction } from "./actions";
 
 type Origin = "sold" | "gift" | "legacy";
@@ -17,14 +18,22 @@ export function VoucherForm({
   smallBusiness,
   externalRegister,
   buyer,
+  canGift,
 }: {
   today: string;
   smallBusiness: boolean;
   /** Praxis nutzt die eigene Praxiskasse: Bar/Karte nur vermerken */
   externalRegister: boolean;
   buyer: { id: string; name: string } | null;
+  /** Inhaber:in: darf auch ohne Zahlung ausstellen (verschenkt, Altbestand) */
+  canGift: boolean;
 }) {
-  const [state, action, pending] = useActionState(createVoucherAction, undefined);
+  // Kennung dieses Formulars: Doppelklick oder erneutes Absenden stellt nur einen Gutschein aus
+  const requestId = useRef<string | null>(null);
+  const [state, action, pending] = useActionState((prev: Awaited<ReturnType<typeof createVoucherAction>>, fd: FormData) => {
+    fd.set("requestId", (requestId.current ??= newRequestId()));
+    return createVoucherAction(prev, fd);
+  }, undefined);
   const [origin, setOrigin] = useState<Origin>("sold");
   const [purpose, setPurpose] = useState<"multi" | "single">("multi");
   const [method, setMethod] = useState<DepositMethod>("cash");
@@ -50,7 +59,7 @@ export function VoucherForm({
             className="sm:col-span-2"
             hint={
               sold
-                ? "Die Zahlung wird gebucht, du bekommst einen Beleg für die Käufer:in."
+                ? `Die Zahlung wird gebucht, du bekommst einen Beleg für die Käufer:in.${canGift ? "" : " Verschenkte und ältere Gutscheine stellt die Inhaber:in aus."}`
                 : origin === "gift"
                   ? "Kein Geldeingang, kein Beleg. Umsatz und Umsatzsteuer entstehen erst bei der Einlösung."
                   : "Früher außerhalb von PodoHero verkauft: Hier wird nur der Gutschein nachgetragen, keine Zahlung gebucht."
@@ -69,8 +78,12 @@ export function VoucherForm({
               }}
             >
               <option value="sold">Verkauft – Zahlung jetzt buchen</option>
-              <option value="gift">Verschenkt – ohne Zahlung</option>
-              <option value="legacy">Altbestand – früher ausgestellt</option>
+              {canGift ? (
+                <>
+                  <option value="gift">Verschenkt – ohne Zahlung</option>
+                  <option value="legacy">Altbestand – früher ausgestellt</option>
+                </>
+              ) : null}
             </Select>
           </Field>
           <Field label="Betrag (€) *">

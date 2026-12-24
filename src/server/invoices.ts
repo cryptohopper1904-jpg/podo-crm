@@ -28,6 +28,7 @@ import { isRegisterMethod, PRAXISKASSE_REF_PREFIX, PRAXISKASSE_BON_RE, usesExter
 import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, type SignedPayment } from "./fiscal";
 import { openVatParts, takePayment, takePaymentAtRate, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE } from "./partial-vat";
 import { depositAllowed } from "@/lib/deposit-rules";
+import { openVoucherShares } from "./voucher-refund";
 import { missingPracticeData, PRACTICE_DATA_HREF, practiceDataMessage } from "@/lib/invoice-required";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
 import { serviceDays, serviceRange } from "@/lib/invoice-view";
@@ -64,13 +65,22 @@ export class InvoiceError extends Error {}
 
 /** Pflichtangaben der Praxis fehlen (§ 14 Abs. 4 UStG) – `link` führt direkt zu den Einstellungen */
 export class PracticeDataError extends InvoiceError {
-  readonly link = { href: PRACTICE_DATA_HREF, label: "Praxisdaten ergänzen" };
+  /** Link zu den Praxisdaten – nur für Rollen, die sie auch ändern dürfen */
+  constructor(
+    message: string,
+    readonly link?: { href: string; label: string },
+  ) {
+    super(message);
+  }
 }
 
 /** vor dem Ausstellen: Ein Beleg ohne Pflichtangaben ließe sich danach nicht mehr korrigieren, nur stornieren */
-export function assertPracticeData(o: OrgRow, doc: { kind: string; totalCents: number; multiVoucher?: boolean }) {
+export function assertPracticeData(auth: AuthContext, o: OrgRow, doc: { kind: string; totalCents: number; multiVoucher?: boolean }) {
   const missing = missingPracticeData(o, doc);
-  if (missing.length) throw new PracticeDataError(practiceDataMessage(missing));
+  if (missing.length) {
+    const canFix = auth.can("settings.manage");
+    throw new PracticeDataError(practiceDataMessage(missing, canFix), canFix ? { href: PRACTICE_DATA_HREF, label: "Praxisdaten ergänzen" } : undefined);
+  }
 }
 
 /** Fehler der Bestandsbuchung (Grenzen) als Rechnungsfehler melden */
@@ -307,10 +317,24 @@ export async function applyPayments(
   // fest zugeordnet – dieselben Werte stehen in TSE, Z-Bon und DSFinV-K
   const open = await openVatParts(tx, org, inv.id);
   const [head] = await tx
-    .select({ kind: invoices.kind, cancelsKind: sql<string | null>`(select c.kind::text from invoices c where c.organization_id = ${org} and c.id = "invoices"."cancels_invoice_id")` })
+    .select({ kind: invoices.kind, cancels: invoices.cancelsInvoiceId, cancelsKind: sql<string | null>`(select c.kind::text from invoices c where c.organization_id = ${org} and c.id = "invoices"."cancels_invoice_id")` })
     .from(invoices)
     .where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id)));
   const voucherSale = head?.kind === "voucher_sale" || head?.cancelsKind === "voucher_sale";
+  // Erstattung: Mit Gutschein Bezahltes geht nur auf denselben Gutschein zurück, nie bar, per Karte oder Überweisung.
+  // Vorab für die ganze Eingabe prüfen – nach der ersten TSE-Signatur gibt es kein Zurück mehr.
+  const shares = head?.kind === "credit_note" && head.cancels ? await openVoucherShares(tx, org, inv.id, head.cancels) : [];
+  const locked = shares.reduce((s, v) => s + v.cents, 0);
+  if (locked) {
+    const byMoney = list.filter((p) => p.method !== "voucher").reduce((s, p) => s - p.amountCents, 0);
+    const free = Math.max(0, inv.paidCents - inv.totalCents - locked);
+    if (byMoney > free) {
+      throw new InvoiceError(
+        `${shares.map((v) => `${money(v.cents)} wurden mit Gutschein ${v.code} bezahlt`).join(", ")} und können nur auf diesen Gutschein zurück (Methode „Gutschein“). ${free ? `Bar, per Karte oder Überweisung sind höchstens ${money(free)} möglich.` : "Bar, per Karte oder Überweisung ist hier nichts zu erstatten."}`,
+      );
+    }
+  }
+  let reserved = false;
   // Gutscheine zuerst: ein Einzweckgutschein braucht den vollen Rest seines Steuersatzes
   const ordered = [...list].sort((a, b) => Number(b.method === "voucher") - Number(a.method === "voucher"));
   for (const p of ordered) {
@@ -342,6 +366,13 @@ export async function applyPayments(
         .where(and(eq(payments.organizationId, org), eq(payments.voucherId, v.id)));
       const balance = voucherBalance(v.amountCents, used, v.openingRedeemedCents) - (voucherUse.get(v.id) ?? 0);
       if (p.amountCents > balance) throw new InvoiceError(`Restguthaben von ${v.code} reicht nicht (${(balance / 100).toFixed(2).replace(".", ",")} €).`);
+      if (p.amountCents < 0) {
+        const share = shares.find((x) => x.voucherId === v.id);
+        if (!share || -p.amountCents > share.cents) {
+          throw new InvoiceError(`Auf Gutschein ${v.code} können ${share?.cents ? `höchstens ${money(share.cents)}` : "keine Beträge"} zurück – nur so viel, wie der stornierte Beleg damit bezahlt wurde.`);
+        }
+        share.cents += p.amountCents;
+      }
       if (balance - p.amountCents > v.amountCents) throw new InvoiceError("Erstattung übersteigt den Gutscheinwert.");
       voucherUse.set(v.id, (voucherUse.get(v.id) ?? 0) + p.amountCents);
       voucherId = v.id;
@@ -362,11 +393,16 @@ export async function applyPayments(
       if (externalRef) throw new InvoiceError("Bitte entweder eine Referenz oder die Bon-Nr. der Praxiskasse angeben.");
       externalRef = `${PRAXISKASSE_REF_PREFIX}${receiptNo}`;
     }
+    // Steht für einen Einzweckgutschein noch eine Erstattung aus, bleibt deren Anteil am Steuersatz für sie reserviert
+    if (p.method !== "voucher" && !reserved) {
+      for (const x of shares) if (x.cents > 0 && x.singleRate !== null) takePaymentAtRate(open, -x.cents, x.singleRate);
+      reserved = true;
+    }
     const fixedParts = singleRate === null ? null : takePaymentAtRate(open, p.amountCents, singleRate);
     if (singleRate !== null && !fixedParts) {
       const left = Math.abs(open.rest.find((g) => g.rate === singleRate)?.grossCents ?? 0);
       throw new InvoiceError(
-        `Der Einzweckgutschein ${p.voucherCode} gilt nur für Leistungen mit ${singleRate} % USt – davon sind auf diesem Beleg noch ${money(left)} offen. Bitte den Betrag anpassen und den Rest anders bezahlen.`,
+        `Der Einzweckgutschein ${p.voucherCode} gilt nur für Leistungen mit ${singleRate} % USt – davon sind auf diesem Beleg noch ${money(left)} offen.${inv.paidCents > 0 ? " Frühere Zahlungen haben schon einen Teil davon beglichen." : ""} Bitte höchstens diesen Betrag mit dem Gutschein bezahlen und den Rest anders.`,
       );
     }
     const vatParts = fixedParts ?? takePayment(open, p.amountCents);
@@ -997,7 +1033,7 @@ export async function createInvoice(auth: AuthContext, raw: InvoiceInput) {
     }
 
     const totals = computeTotals(lines);
-    assertPracticeData(o, { kind: input.kind, totalCents: totals.totalCents });
+    assertPracticeData(auth, o, { kind: input.kind, totalCents: totals.totalCents });
     if (totals.totalCents <= 0) throw new InvoiceError("Der Rechnungsbetrag muss größer 0 sein.");
     if (input.kind === "receipt") {
       const sum = input.payments.reduce((s, p) => s + p.amountCents, 0);
@@ -1343,7 +1379,7 @@ export async function createDeposit(auth: AuthContext, input: DepositInput) {
     // Tag der verknüpften Behandlung festschreiben („Anzahlung … für die Behandlung am …“)
     const depositDays = await linkedServiceDays(tx, org, input.appointmentId ? [input.appointmentId] : [], input.treatmentRecordId ? [input.treatmentRecordId] : []);
     const totals = computeTotals([line]);
-    assertPracticeData(o, { kind: "deposit", totalCents: totals.totalCents });
+    assertPracticeData(auth, o, { kind: "deposit", totalCents: totals.totalCents });
     const [draft] = await tx
       .insert(invoices)
       .values({ organizationId: org, patientId: input.patientId, kind: "deposit", status: "draft", serviceDate: depositDays[0] ?? null, serviceDateFixed: true, notes: input.notes ?? null, createdBy: auth.user.id })

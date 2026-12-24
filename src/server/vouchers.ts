@@ -1,16 +1,17 @@
 import "server-only";
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
 import { z } from "zod";
-import { withOrg } from "@/db";
-import { invoiceLines, invoices, organizations, patients, payments, vouchers } from "@/db/schema";
+import { withOrg, type Tx } from "@/db";
+import { auditLog, invoiceLines, invoices, organizations, patients, payments, vouchers } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
 import { berlinDateIso } from "@/lib/format";
-import { DEPOSIT_METHODS, NOTE_VAT_EXEMPT, NOTE_VOUCHER_MULTI, NOTE_VOUCHER_SINGLE } from "@/lib/invoice-labels";
+import { DEPOSIT_METHODS, NOTE_VAT_EXEMPT, NOTE_VOUCHER_MULTI, NOTE_VOUCHER_MULTI_SMALL, NOTE_VOUCHER_SINGLE } from "@/lib/invoice-labels";
 import { computeTotals, defaultVoucherValidUntil, effectiveVatRate, isVatRate, voucherBalance } from "@/lib/invoice-math";
 import { SMALL_INVOICE_CENTS } from "@/lib/invoice-required";
 import { nextNumber } from "@/lib/numbering";
+import { REQUEST_ID } from "@/lib/request-id";
 import { withArchiveCleanup } from "./document-archive";
 import { applyPayments, archiveIssued, assertPracticeData, InvoiceError, issuedSnapshot, loadOrg, reportInvoiceArchivePending } from "./invoices";
 
@@ -35,6 +36,8 @@ export const voucherInput = z
     method: z.enum(DEPOSIT_METHODS, { message: "Bitte die Zahlart wählen." }).optional(),
     /** Bon-Nr. der eigenen Praxiskasse (Prüfung in applyPayments) */
     registerReceiptNo: optText(40),
+    /** Kennung des geöffneten Formulars: Doppelklick und erneutes Absenden verkaufen nur einmal */
+    requestId: z.string().regex(REQUEST_ID, "Formular abgelaufen – bitte neu öffnen.").optional(),
   })
   .superRefine((v, ctx) => {
     const fail = (message: string, path: string) => ctx.addIssue({ code: "custom", message, path: [path] });
@@ -49,17 +52,43 @@ export type VoucherInput = z.infer<typeof voucherInput>;
 export { defaultVoucherValidUntil };
 
 /**
+ * Mit derselben Formular-Kennung schon ausgestellt (Muster wie insertPatient)? Sperre bis zum Ende der Transaktion: Ein
+ * paralleler Aufruf wartet und findet dann den Audit-Eintrag, der zusammen mit dem Gutschein geschrieben wird.
+ */
+async function issuedByRequest(tx: Tx, org: string, userId: string, input: VoucherInput) {
+  if (!input.requestId) return null;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"voucher:" + org + input.requestId}))`);
+  const [row] = await tx
+    .select({ voucher: vouchers, saleNumber: invoices.number })
+    .from(auditLog)
+    .innerJoin(vouchers, and(eq(vouchers.organizationId, org), sql`${vouchers.id}::text = ${auditLog.entityId}`))
+    .leftJoin(invoices, and(eq(invoices.organizationId, org), eq(invoices.id, vouchers.soldInvoiceId)))
+    .where(and(eq(auditLog.organizationId, org), eq(auditLog.action, "voucher.create"), eq(auditLog.userId, userId), sql`${auditLog.meta} ->> 'requestId' = ${input.requestId}`, sql`${auditLog.at} > now() - interval '1 day'`))
+    .limit(1);
+  if (!row) return null;
+  // dieselbe Kennung mit anderen Angaben (z. B. „Zurück“ im Browser): nicht still den alten Gutschein zeigen
+  if (row.voucher.amountCents !== input.amountCents || row.voucher.origin !== input.origin || row.voucher.purpose !== input.purpose) {
+    throw new InvoiceError(`Mit diesem Formular wurde schon Gutschein ${row.voucher.code} ausgestellt. Für einen weiteren bitte „Neuer Gutschein“ öffnen.`);
+  }
+  return { ...row.voucher, saleNumber: row.saleNumber };
+}
+
+/**
  * Gutschein ausstellen. Ein Verkauf ist ein eigener Beleg (kind = voucher_sale, Nummernkreis „GV“) und läuft über
  * denselben Weg wie jede Zahlung (applyPayments: TSE, Kassenbuch, Z-Bon, DSFinV-K, Beleg-Archiv):
  *  - Mehrzweck: ohne USt (nicht steuerbar), Umsatz und USt erst bei der Einlösung
  *  - Einzweck: mit dem Steuersatz der Leistung; die Einlösung zählt danach weder als Umsatz noch bei der USt
- * Verschenkte Gutscheine und Altbestand haben keinen Geldeingang und keinen Beleg (vouchers.origin).
+ * Verschenkte Gutscheine und Altbestand haben keinen Geldeingang und keinen Beleg (vouchers.origin) – nur Inhaber:innen
+ * dürfen sie ausstellen, denn hier entsteht Guthaben ohne Zahlung.
  */
 export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
   assertCan(auth, "invoices.write");
   const org = auth.organization.id;
   const today = berlinDateIso();
   const input = voucherInput.parse(raw);
+  if (input.origin !== "sold" && (auth.role !== "owner" || auth.support)) {
+    throw new InvoiceError("Verschenkte und ältere Gutscheine kann nur die Inhaberin bzw. der Inhaber der Praxis ausstellen.");
+  }
   const issuedAt = input.origin === "legacy" ? input.issuedAt! : today;
   if (issuedAt > today) throw new InvoiceError("Das Ausstellungsdatum darf nicht in der Zukunft liegen.");
   if (input.validUntil < issuedAt) throw new InvoiceError("„Gültig bis“ liegt vor dem Ausstellungsdatum.");
@@ -70,16 +99,19 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
 
   const base = (code: string) => ({ organizationId: org, code, issuedAt, validUntil: input.validUntil, amountCents: input.amountCents, purpose: input.purpose, note: input.note ?? (single ? (input.serviceText ?? null) : null), origin: input.origin });
   if (input.origin !== "sold") {
-    const row = await withOrg(org, async (tx) => {
+    return withOrg(org, async (tx) => {
+      const prev = await issuedByRequest(tx, org, auth.user.id, input);
+      if (prev) return prev;
       const [v] = await tx.insert(vouchers).values(base(await nextNumber(tx, org, "voucher", Number(issuedAt.slice(0, 4))))).returning();
-      return v;
+      await audit({ organizationId: org, userId: auth.user.id, action: "voucher.create", entity: "voucher", entityId: v.id, meta: { code: v.code, amountCents: v.amountCents, origin: v.origin, requestId: input.requestId } }, tx);
+      return { ...v, saleNumber: null as string | null };
     });
-    await audit({ organizationId: org, userId: auth.user.id, action: "voucher.create", entity: "voucher", entityId: row.id, meta: { code: row.code, amountCents: row.amountCents, origin: row.origin } });
-    return { ...row, saleNumber: null as string | null };
   }
 
   const result = await withArchiveCleanup(org, (pending) =>
     withOrg(org, async (tx) => {
+      const prev = await issuedByRequest(tx, org, auth.user.id, input);
+      if (prev) return { voucher: prev, sale: null };
       const o = await loadOrg(tx, org);
       if (input.patientId) {
         const [p] = await tx.select({ archivedAt: patients.archivedAt }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, input.patientId)));
@@ -88,9 +120,9 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
       }
       const vatRate = single ? effectiveVatRate(input.vatRate!, { smallBusiness: o.smallBusiness }) : 0;
       const totals = computeTotals([{ totalCents: input.amountCents, vatRate }]);
-      assertPracticeData(o, { kind: "voucher_sale", totalCents: totals.totalCents, multiVoucher: !single });
+      assertPracticeData(auth, o, { kind: "voucher_sale", totalCents: totals.totalCents, multiVoucher: !single });
       const code = await nextNumber(tx, org, "voucher", Number(today.slice(0, 4)));
-      const taxNote = !single ? NOTE_VOUCHER_MULTI : [NOTE_VOUCHER_SINGLE, vatRate === 0 && !o.smallBusiness ? NOTE_VAT_EXEMPT : null].filter(Boolean).join("\n");
+      const taxNote = !single ? (o.smallBusiness ? NOTE_VOUCHER_MULTI_SMALL : NOTE_VOUCHER_MULTI) : [NOTE_VOUCHER_SINGLE, vatRate === 0 && !o.smallBusiness ? NOTE_VAT_EXEMPT : null].filter(Boolean).join("\n");
       const [draft] = await tx
         .insert(invoices)
         .values({ organizationId: org, patientId: input.patientId ?? null, kind: "voucher_sale", status: "draft", serviceDateFixed: true, notes: taxNote, createdBy: auth.user.id })
@@ -121,20 +153,22 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
         today,
       );
       const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
-      return { voucher: v, sale: { id: draft.id, number, archived } };
+      await audit(
+        {
+          organizationId: org,
+          userId: auth.user.id,
+          action: "voucher.create",
+          entity: "voucher",
+          entityId: v.id,
+          meta: { code, amountCents: v.amountCents, origin: v.origin, purpose: v.purpose, invoiceId: draft.id, number, method: input.method, requestId: input.requestId },
+        },
+        tx,
+      );
+      return { voucher: { ...v, saleNumber: number as string | null }, sale: { id: draft.id, number, archived } };
     }),
   );
-  await reportInvoiceArchivePending(org, result.sale);
-  const row = result.voucher;
-  await audit({
-    organizationId: org,
-    userId: auth.user.id,
-    action: "voucher.create",
-    entity: "voucher",
-    entityId: row.id,
-    meta: { code: row.code, amountCents: row.amountCents, origin: row.origin, purpose: row.purpose, invoiceId: result.sale.id, number: result.sale.number, method: input.method },
-  });
-  return { ...row, saleNumber: result.sale.number as string | null };
+  if (result.sale) await reportInvoiceArchivePending(org, result.sale);
+  return result.voucher;
 }
 
 const VOUCHERS_MAX = 500;

@@ -29,5 +29,7 @@ export function missingPracticeData(o: PracticeIdentity, doc: { kind: string; to
   return out;
 }
 
-export const practiceDataMessage = (missing: string[]) =>
-  `Der Beleg wurde nicht erstellt: Es fehlen Pflichtangaben deiner Praxis (${missing.join(", ")}). Trag sie unter Einstellungen → Praxis ein – danach geht es hier weiter.`;
+export const ASK_OWNER = "Bitte Inhaber:in informieren.";
+
+export const practiceDataMessage = (missing: string[], canFix = true) =>
+  `Der Beleg wurde nicht erstellt: Es fehlen Pflichtangaben deiner Praxis (${missing.join(", ")}). ${canFix ? "Trag sie unter Einstellungen → Praxis ein – danach geht es hier weiter." : ASK_OWNER}`;
