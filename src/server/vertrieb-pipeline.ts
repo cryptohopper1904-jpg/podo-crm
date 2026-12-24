@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, max, or, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, withPlatformRead } from "@/db";
 import { memberships, organizations, promoCodes, promoRedemptions, salesCampaigns, salesLeadEvents, salesLeads, salesSends, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { SEQUENCE_STEPS, isLeadStatus, type LeadStatus, type Template } from "@/lib/vertrieb/constants";
@@ -89,11 +89,11 @@ export async function loadPipeline(): Promise<PipelineItem[]> {
 export async function matchOrgs(leads: (PipelineLead & { suppressed: boolean })[]) {
   const emails = [...new Set(leads.flatMap((l) => (l.email ? [l.email.trim().toLowerCase()] : [])))];
   const domains = [...new Set(leads.flatMap((l) => [emailDomain(l.email), websiteDomain(l.website)]).filter((d): d is string => !!d && !isFreemail(d)))];
-  const codeRed = await db
+  const codeRed = await withPlatformRead((tx) => tx
     .select({ leadId: promoCodes.leadId, organizationId: promoRedemptions.organizationId })
     .from(promoRedemptions)
     .innerJoin(promoCodes, eq(promoCodes.id, promoRedemptions.codeId))
-    .where(isNotNull(promoCodes.leadId));
+    .where(isNotNull(promoCodes.leadId)));
   const owners =
     emails.length || domains.length || codeRed.length
       ? await db
@@ -201,7 +201,7 @@ export async function salesDashboard(items: PipelineItem[], now = new Date()): P
       failed: sql<number>`count(*) filter (where not ${salesSends.ok})::int`,
     })
     .from(salesSends);
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(promoRedemptions);
+  const [r] = await withPlatformRead((tx) => tx.select({ n: sql<number>`count(*)::int` }).from(promoRedemptions));
   return {
     leads: items.length,
     newThisWeek: fresh.length,

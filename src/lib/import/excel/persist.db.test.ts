@@ -34,6 +34,25 @@ const url = process.env.TEST_DATABASE_URL;
     expect(counts.inv).toBe(parsed.invoices.length);
     expect(counts.v).toBe(parsed.vouchers.length);
     expect(counts.fc).toBe(parsed.fixedCosts.length);
+    // Migration 0077: übernommene Gutscheine sind Altbestand ohne Verkaufsbeleg, ihre Zahlungen ohne Steueraufteilung
+    const [voucher] = parsed.vouchers;
+    const geld = await db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.org_id', ${org.id}, true)`);
+      return {
+        vouchers: await tx.select().from(s.vouchers).where(eq(s.vouchers.organizationId, org.id)),
+        payments: await tx.select().from(s.payments).where(eq(s.payments.organizationId, org.id)),
+      };
+    });
+    expect(geld.vouchers[0]).toMatchObject({
+      code: voucher.code,
+      origin: "legacy",
+      soldInvoiceId: null,
+      vatRate: null,
+      cancelledAt: null,
+      openingRedeemedCents: voucher.amountCents - voucher.remainingCents!,
+    });
+    expect(geld.payments.filter((p) => p.voucherId === geld.vouchers[0].id).length).toBe(1);
+    expect(geld.payments.every((p) => p.vatParts === null)).toBe(true);
     await pool.end();
   });
 

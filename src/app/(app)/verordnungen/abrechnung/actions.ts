@@ -17,7 +17,9 @@ export async function createBatchAction(_: BatchState, form: FormData): Promise<
   const ids = z.array(z.string().uuid()).safeParse(form.getAll("prescriptionId"));
   if (!ids.success || ids.data.length === 0) return { error: "Bitte mindestens eine Verordnung auswählen." };
   const partner = z.enum(PARTNERS).catch("manual").parse(form.get("partner"));
-  const note = z.string().trim().max(500).optional().parse(form.get("note") || undefined);
+  const noteInput = z.string().trim().max(500, "Notiz höchstens 500 Zeichen.").optional().safeParse(form.get("note") || undefined);
+  if (!noteInput.success) return { error: noteInput.error.issues[0]?.message };
+  const note = noteInput.data;
   const ack = readPrivateAck(form);
   if ("error" in ack) return { error: ack.error };
   const res = await createBillingBatch(auth, ids.data, { partner, note, privateAck: ack.keys });

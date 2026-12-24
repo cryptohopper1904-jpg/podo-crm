@@ -10,7 +10,7 @@ export default async function NewPatientPage() {
   return (
     <div className={contentNarrow}>
       <PageHeader title="Neuer Patient" />
-      <PatientForm privateOnly={isPrivateOnly(auth.organization)} />
+      <PatientForm risks={auth.can("medical.write")} privateOnly={isPrivateOnly(auth.organization)} />
     </div>
   );
 }

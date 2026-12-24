@@ -88,3 +88,20 @@ describe("unzip (sicheres Entpacken)", () => {
     expect(files[1].status).toBe("rejected");
   });
 });
+
+describe("ZIP: nichts bleibt ungeprüft", () => {
+  it("Grenzen gelten auch für übersprungene Punktdateien und __MACOSX", () => {
+    const big = new Uint8Array(4000);
+    for (const path of ["_rels/.rels", "__MACOSX/._x.csv"]) expect(() => unzip(buildZip([{ path, data: big }, { path: "a.csv", data: "x" }]), { limits: { maxEntryBytes: 1000 } })).toThrow(/zu groß/);
+    // kleine bleiben wie bisher außen vor, für Excel werden sie geliefert
+    const z = buildZip([{ path: "_rels/.rels", data: "r" }, { path: "a.csv", data: "x" }]);
+    expect(unzip(z).map((e) => e.path)).toEqual(["a.csv"]);
+    expect(unzip(z, { hidden: true }).map((e) => e.path)).toEqual(["_rels/.rels", "a.csv"]);
+  });
+
+  it("mehr Einträge im Verzeichnis als angegeben: abgelehnt", () => {
+    const z = buildZip([{ path: "a.csv", data: "x" }, { path: "b.csv", data: "y" }]);
+    z[z.length - 14] = z[z.length - 12] = 1;
+    expect(() => unzip(z)).toThrow(/nicht angegebene Einträge/);
+  });
+});

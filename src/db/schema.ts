@@ -295,6 +295,9 @@ export const users = pgTable("users", {
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  /** Fehlversuche der Passwortabfrage in den Einstellungen und Ende des Zeitfensters (src/lib/auth/password-check.ts) */
+  passwordCheckFailures: integer("password_check_failures").notNull().default(0),
+  passwordCheckUntil: timestamp("password_check_until", { withTimezone: true }),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   /** Entsperr-PIN für den Übergabe-Modus (Hash wie Passwörter), null = Entsperren nur mit Passwort */
   unlockPinHash: text("unlock_pin_hash"),

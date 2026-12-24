@@ -81,10 +81,9 @@ export default async function TripSettingsPage() {
                 <span className="font-semibold">{l.name}</span>
                 {l.isDefault ? <Badge tone="primary">Standard</Badge> : null}
                 {l.lat === null ? <Badge tone={geocoding ? "warn" : "neutral"}>{geocoding ? "Adresse nicht gefunden" : "ohne Streckenberechnung"}</Badge> : <Badge tone="neutral">Koordinaten gespeichert</Badge>}
-                <form action={removeStartLocationAction} className="ml-auto">
+                <ActionForm action={removeStartLocationAction} submit="Entfernen" variant="secondary" className="ml-auto">
                   <input type="hidden" name="id" value={l.id} />
-                  <button className="h-10 rounded-xl border border-border px-3 text-sm font-semibold hover:bg-surface-2">Entfernen</button>
-                </form>
+                </ActionForm>
               </div>
               <ActionForm action={saveStartLocationAction} submit="Ändern">
                 <LocationFields l={l} />

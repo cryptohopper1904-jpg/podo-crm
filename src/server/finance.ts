@@ -7,6 +7,7 @@ import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
 import { berlinDateIso, berlinToUtc } from "@/lib/format";
 import { breakEvenTreatments, monthlyShare } from "@/lib/invoice-math";
+import { isoDateField } from "@/lib/form-fields";
 
 export const DEFAULT_MATERIAL_COST_CENTS = 350;
 
@@ -14,7 +15,7 @@ export const fixedCostInput = z.object({
   category: z.string().trim().min(1, "Bezeichnung fehlt").max(120),
   amountCents: z.number().int().min(1, "Betrag fehlt").max(100_000_000),
   interval: z.enum(["monthly", "quarterly", "yearly"]),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Startdatum ungültig"),
+  startDate: isoDateField("Startdatum ungültig"),
   note: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(300).nullable().optional()),
   active: z.boolean().default(true),
 });

@@ -12,12 +12,13 @@ import { DEPOSIT_METHODS, NOTE_VAT_EXEMPT, NOTE_VOUCHER_MULTI, NOTE_VOUCHER_MULT
 import { computeTotals, defaultVoucherValidUntil, effectiveVatRate, isVatRate, voucherBalance } from "@/lib/invoice-math";
 import { SMALL_INVOICE_CENTS } from "@/lib/invoice-required";
 import { nextNumber } from "@/lib/numbering";
+import { isoDateField } from "@/lib/form-fields";
 import { REQUEST_ID } from "@/lib/request-id";
 import { withArchiveCleanup } from "./document-archive";
 import { withHashJoins } from "./hash-joins";
 import { applyPayments, archiveIssued, assertPracticeData, InvoiceError, issuedSnapshot, loadOrg, reportInvoiceArchivePending } from "./invoices";
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
+const isoDate = isoDateField();
 const optText = (max: number) => z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(max).nullable().optional());
 
 export const voucherInput = z

@@ -37,10 +37,11 @@ export async function assignResidentAction(_: State, form: FormData): Promise<St
 
 export async function removeResidentAction(form: FormData) {
   const auth = await requireAuth("patients.write");
-  const careHomeId = z.string().uuid().parse(form.get("careHomeId"));
-  const patientId = z.string().uuid().parse(form.get("patientId"));
-  await removeResident(auth, { careHomeId, patientId });
-  revalidatePath(`/pflegeheime/${careHomeId}`);
+  const careHomeId = z.uuid().safeParse(form.get("careHomeId"));
+  const patientId = z.uuid().safeParse(form.get("patientId"));
+  if (!careHomeId.success || !patientId.success) return;
+  await removeResident(auth, { careHomeId: careHomeId.data, patientId: patientId.data });
+  revalidatePath(`/pflegeheime/${careHomeId.data}`);
   revalidatePath("/pflegeheime");
 }
 

@@ -41,6 +41,7 @@ import { letterOrg, proofPdfInTx } from "./gkv-documents";
 import { loadLogos } from "./practice-logos";
 import { proofRows } from "./signatures";
 import { reportsFor, therapyReportPdfInTx } from "./therapy-reports";
+import { isoDateField } from "@/lib/form-fields";
 
 /**
  * GKV Paket E – neutrale Übergabe an ein beliebiges Abrechnungszentrum (docs/GKV-ABRECHNUNGSZENTRUM.md):
@@ -851,7 +852,7 @@ export const manualPayoutInput = z.object({
   amountCents: z.coerce.number().int("Betrag ungültig.").min(1, "Betrag muss größer als 0 sein.").max(AUSZAHLUNG_MAX_CENT * 10, "Betrag über 1 Mio. € – bitte prüfen."),
   /** einbehaltene Gebühr des Abrechnungszentrums (optional) */
   feeCents: z.coerce.number().int("Gebühr ungültig.").min(0, "Gebühr darf nicht negativ sein.").max(AUSZAHLUNG_MAX_CENT * 10, "Gebühr über 1 Mio. € – bitte prüfen.").optional(),
-  paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum der Auszahlung ungültig."),
+  paidAt: isoDateField("Datum der Auszahlung ungültig."),
   reference: z.preprocess((v) => (typeof v === "string" ? cleanText(v, 80) || null : v ?? null), z.string().max(60, "Referenz: höchstens 60 Zeichen.").nullable()),
   /** inhaltlich gleiche Auszahlung trotzdem erfassen (Häkchen) */
   confirmDuplicate: z.boolean().optional(),

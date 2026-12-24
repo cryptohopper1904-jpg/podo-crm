@@ -176,7 +176,7 @@ export function AppointmentForm({
             <Field label="Wiederholen alle" hint="0 = einmaliger Termin" error={fe.repeatWeeks}><Input suffix="Wochen" type="number" stepper name="repeatWeeks" min={0} max={26} defaultValue={0} /></Field>
             <Field label="Anzahl Termine" error={fe.repeatCount}><Input type="number" stepper name="repeatCount" min={1} max={12} defaultValue={1} /></Field>
             <FieldSlot spacer="hidden"><Checkbox name="homeVisit" label="Hausbesuch" /></FieldSlot>
-            <Field label="Notiz" className="sm:col-span-2" error={fe.notes}><Textarea name="notes" rows={2} maxLength={2000} /></Field>
+            <Field label="Notiz" className="sm:col-span-2" hint="Keine Gesundheitsangaben." error={fe.notes}><Textarea name="notes" rows={2} maxLength={2000} /></Field>
           </div>
         </details>
         <FormActions error={error} sticky={!dialog} className={dialog ? "sticky bottom-0 z-20 -mx-4 border-t border-border bg-surface px-4 py-3 sm:-mx-5 sm:px-5" : undefined}>

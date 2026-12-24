@@ -4,6 +4,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { appRoleProblem } from "../src/lib/app-role";
 import { appliedMigrations, missing, readJournal, skippedError, willBeSkipped } from "../src/db/migration-check";
+import { scrubDbError } from "../src/db/scrub-errors";
 
 /**
  * Migration 0048 legt den eindeutigen Index je SumUp-Transaktion nur an, wenn es keine doppelten Referenzen gibt.
@@ -81,7 +82,7 @@ async function main() {
     await pool.query(`grant select, insert, update, delete on all tables in schema public to ${appRole}`);
     await pool.query(`grant usage, select on all sequences in schema public to ${appRole}`);
     // SECURITY-DEFINER-Funktionen, die die App selbst aufruft (EXECUTE ist PUBLIC entzogen, Migration *_kontext_haertung)
-    await pool.query(`grant execute on function podo_delete_patient(uuid), podo_calendar_feeds_active(), podo_calendar_feeds_health(interval) to ${appRole}`);
+    await pool.query(`grant execute on function podo_delete_patient(uuid), podo_calendar_feeds_active(), podo_calendar_feeds_health(interval), podo_promo_redemption_count(uuid) to ${appRole}`);
     // Einlösungen von Aktionscodes sind ein Nachweis: die App-Rolle darf sie nur anlegen und lesen.
     // Gelöscht werden sie nur mit der Praxis (FK-Kaskade bzw. Löschlauf als Eigentümer, src/server/purge-organization.ts).
     await pool.query(`revoke update, delete on promo_redemptions from ${appRole}`);
@@ -125,6 +126,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e);
+  console.error(scrubDbError(e));
   process.exit(1);
 });

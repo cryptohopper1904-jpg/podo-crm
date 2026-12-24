@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import type { VoiceTool, VoiceToolCall, VoiceToolResult } from "../types";
+import { isoDateField } from "@/lib/form-fields";
 
 export const VOICE_TOOLS: readonly VoiceTool[] = ["freie_termine", "termin_buchen", "termin_absagen", "rueckruf", "praxis_info"];
 export const isVoiceTool = (v: string): v is VoiceTool => (VOICE_TOOLS as readonly string[]).includes(v);
@@ -104,7 +105,7 @@ export function shouldStoreTranscript(settings: VoiceSettings, transcript: strin
 
 // ───────────────────────── Werkzeuge ─────────────────────────
 
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDay = isoDateField();
 const phone = z.string().trim().regex(/^[+\d][\d\s()/-]{5,29}$/);
 const name = z.string().trim().min(1).max(80);
 const code = z.string().trim().min(1).max(20);

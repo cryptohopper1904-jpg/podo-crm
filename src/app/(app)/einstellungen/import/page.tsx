@@ -73,7 +73,7 @@ export default async function ImportSettings() {
         </p>
         <DoctolibImportForm action={doctolibImportAction} />
       </Card>
-      {auth.can("patients.read") ? (
+      {auth.can("patients.export") ? (
         <Card>
           <CardTitle>Export für Doctolib</CardTitle>
           <p className="mb-4 text-sm text-muted">Alle aktiven Patient:innen im Doctolib-Importformat (CSV). Der Export wird protokolliert.</p>

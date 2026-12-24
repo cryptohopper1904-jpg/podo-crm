@@ -34,7 +34,7 @@ export function isConnectionError(e: unknown): boolean {
 /**
  * Server Action, bei der ein Verbindungsabbruch als Meldung im Formular erscheint, statt die Seite samt Eingaben durch die
  * Fehlerseite zu ersetzen. War das Gerät beim Absenden offline, wurde sicher nichts gespeichert; sonst ist der Ausgang
- * offen (vom bisherigen Stand bleiben Zusatzfelder wie Rückfragen stehen; `unclear`: eigener Text, wenn ein zweiter Versuch gefahrlos ist). Alles andere wird durchgereicht.
+ * offen (vom bisherigen Stand bleiben Zusatzfelder wie Rückfragen stehen, Meldungen an einzelnen Feldern nicht; `unclear`: eigener Text, wenn ein zweiter Versuch gefahrlos ist). Alles andere wird durchgereicht.
  */
 export function withConnection<S extends { error?: string } | undefined>(action: (s: S, f: FormData) => Promise<S>, unclear = SAVE_UNCLEAR) {
   return async (s: S, f: FormData): Promise<S> => {
@@ -43,7 +43,7 @@ export function withConnection<S extends { error?: string } | undefined>(action:
       return await action(s, f);
     } catch (e) {
       if (!isConnectionError(e)) throw e;
-      return { ...s, ok: undefined, error: offline ? NOTHING_SAVED : unclear } as S;
+      return { ...s, ok: undefined, fieldErrors: undefined, field: undefined, error: offline ? NOTHING_SAVED : unclear } as S;
     }
   };
 }

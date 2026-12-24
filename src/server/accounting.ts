@@ -15,6 +15,7 @@ import { accountingRemark } from "@/lib/invoice-labels";
 import { computeTotals, remainingVatGroups, vatPortion } from "@/lib/invoice-math";
 import { readInvoiceSnapshot } from "@/lib/invoice-snapshot";
 import { accountingServiceDate, monthSpanTaxHint } from "@/lib/invoice-view";
+import { publicMessage } from "@/lib/public-error";
 import { InvoiceError } from "./invoices";
 import { stornoReceiptNumbers } from "./partial-vat";
 import { withHashJoins } from "./hash-joins";
@@ -222,7 +223,7 @@ export async function pushInvoiceToAccounting(auth: AuthContext, invoiceId: stri
     try {
       adapter = getAdapter("lexoffice", conn ? { provider: "lexoffice", status: conn.status, config: conn.config, secretEnc: conn.secretEnc, organizationId: org } : { status: "mock" });
     } catch (e) {
-      throw new InvoiceError(`Übertragung nicht möglich: ${e instanceof Error ? e.message : "lexoffice ist nicht eingerichtet."}`);
+      throw new InvoiceError(`Übertragung nicht möglich: ${publicMessage(e, "lexoffice ist nicht eingerichtet.")}`);
     }
     if (!adapter.isMock) {
       await tx
@@ -276,7 +277,7 @@ export async function pushInvoiceToAccounting(auth: AuthContext, invoiceId: stri
     if (prep.storno) message += ` Der Beleg ist storniert – bitte jetzt auch das Storno ${prep.storno} übertragen, sonst bleibt der Umsatz in lexoffice stehen.`;
   } catch (e) {
     ok = false;
-    const detail = e instanceof Error ? e.message : "unbekannter Fehler";
+    const detail = publicMessage(e, "unbekannter Fehler");
     unclear = !adapter.isMock && !certainlyNotBooked(e);
     message = unclear ? `Es ist unklar, ob lexoffice den Beleg angelegt hat (${detail.slice(0, 200)}). ${UNKNOWN_HINT}` : `Übertragung fehlgeschlagen: ${detail}`;
   }

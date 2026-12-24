@@ -8,9 +8,11 @@ import { z } from "zod";
 import { db, withOrg, type Tx } from "@/db";
 import { memberships, organizations, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/password";
+import { hashPassword, passwordProblem } from "@/lib/auth/password";
 import { requireAuth, revokeUserSessions } from "@/lib/auth/session";
 import { generateTotpSecret, matchTotpStep } from "@/lib/auth/totp";
+import { passwordCheckProblem } from "@/lib/auth/password-check";
+import { ROLES } from "@/lib/auth/permissions";
 import { parseMoney } from "@/lib/format";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { seatCounts, seatProblem } from "@/lib/plans";
@@ -42,6 +44,7 @@ import { SUPPORT_PAYEE_MESSAGE } from "@/integrations/support-guard";
 import { setOnlineBookingEnabled } from "@/server/portal-booking";
 import { AI_PROVIDER_MAX, aiCountry, aiReplySettings } from "@/lib/ai-replies";
 import { avvReacceptance, LEGAL_VERSIONS, storedLegalAcceptance } from "@/lib/legal";
+import { optEmail, optZip } from "@/lib/form-fields";
 
 export type SettingsState = { error?: string; ok?: string; secret?: string } | undefined;
 const opt = z.string().trim().max(300).optional().transform((v) => v || null);
@@ -51,7 +54,7 @@ export async function savePracticeAction(_: SettingsState, form: FormData): Prom
   const d = z
     .object({
       name: z.string().trim().min(2),
-      legalName: opt, street: opt, zip: opt, city: opt, phone: opt, email: opt,
+      legalName: opt, street: opt, zip: optZip, city: opt, phone: opt, email: optEmail,
       state: z.string().length(2),
       smallBusiness: z.string().optional(),
       materialCost: z.string().optional(),
@@ -289,8 +292,9 @@ async function currentSeatBilling(tx: Tx, org: string) {
 export async function updateMemberAction(form: FormData) {
   const auth = await requireAuth("users.manage");
   const org = auth.organization.id;
-  const id = z.string().uuid().parse(form.get("id"));
-  const role = z.enum(["owner", "therapist", "reception", "trainee", "accountant"]).optional().parse(form.get("role") || undefined);
+  const parsed = z.object({ id: z.uuid(), role: z.enum(ROLES).optional() }).safeParse({ id: form.get("id"), role: form.get("role") || undefined });
+  if (!parsed.success) return;
+  const { id, role } = parsed.data;
   const active = form.get("active");
   const [m] = await db.select().from(memberships).where(and(eq(memberships.organizationId, org), eq(memberships.id, id)));
   if (!m || m.userId === auth.user.id) return; // eigene Rolle nicht ändern (Aussperren verhindern)
@@ -453,8 +457,8 @@ export async function confirmTotpAction(_: SettingsState, form: FormData): Promi
 
 export async function changePasswordAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth();
-  const [u] = await db.select().from(users).where(eq(users.id, auth.user.id));
-  if (!(await verifyPassword(u.passwordHash, String(form.get("current") ?? "")))) return { error: "Aktuelles Passwort stimmt nicht." };
+  const denied = await passwordCheckProblem({ userId: auth.user.id, organizationId: auth.organization.id, via: "password_change" }, String(form.get("current") ?? ""), "Aktuelles Passwort stimmt nicht.");
+  if (denied) return { error: denied };
   const next = String(form.get("next") ?? "");
   const p = passwordProblem(next);
   if (p) return { error: p };
@@ -474,8 +478,8 @@ const weakPin = (pin: string) =>
 /** Entsperr-PIN für den Übergabe-Modus setzen oder entfernen (nur eigenes Konto, mit Passwort bestätigt). */
 export async function setUnlockPinAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth();
-  const [u] = await db.select().from(users).where(eq(users.id, auth.user.id));
-  if (!(await verifyPassword(u.passwordHash, String(form.get("current") ?? "")))) return { error: "Passwort stimmt nicht." };
+  const denied = await passwordCheckProblem({ userId: auth.user.id, organizationId: auth.organization.id, via: "unlock_pin" }, String(form.get("current") ?? ""), "Passwort stimmt nicht.");
+  if (denied) return { error: denied };
   if (form.get("remove") === "1") {
     await db.update(users).set({ unlockPinHash: null }).where(eq(users.id, auth.user.id));
     await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "unlock_pin.removed" });
@@ -685,8 +689,9 @@ export async function uploadLogoAction(_: SettingsState, form: FormData): Promis
 
 export async function removeLogoAction(form: FormData) {
   const auth = await requireAuth("settings.manage");
-  const kind = z.enum(LOGO_KINDS).parse(form.get("kind"));
-  await removeLogo(auth, kind);
+  const kind = z.enum(LOGO_KINDS).safeParse(form.get("kind"));
+  if (!kind.success) return;
+  await removeLogo(auth, kind.data);
   revalidatePath("/einstellungen/praxis");
 }
 

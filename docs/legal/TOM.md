@@ -4,7 +4,7 @@
 >
 > Fassung: Entwurf, Stand 24.12.2026
 >
-> Änderungen gegenüber der Fassung vom 13.11.2026: für die Website neu gefasst. Inhaltlich ergänzt oder berichtigt: Verarbeitung durch KI-Dienste, Initialen im Kalender-Feed, Protokollierung bei Support-Zugriffen, Ausnahmen für vorgesehene Löschwege und die Liste „Noch offen“.
+> Änderungen gegenüber der Fassung vom 13.11.2026: für die Website neu gefasst. Inhaltlich ergänzt oder berichtigt: Verarbeitung durch KI-Dienste, Initialen im Kalender-Feed, Protokollierung bei Support-Zugriffen, Ausnahmen für vorgesehene Löschwege, Angaben zu den Rechten des Empfangs und die Liste „Noch offen“.
 
 Anlage zum [Vertrag zur Auftragsverarbeitung (AVV)](/avv). Auftragsverarbeiter und Betreiber von PodoHero ist Pitt Petruschke; Anschrift und Kontakt stehen im [Impressum](/impressum). Was noch aussteht, steht hier ausdrücklich dabei und auf der Seite [Sicherheit](/sicherheit#offen).
 
@@ -14,7 +14,7 @@ Anlage zum [Vertrag zur Auftragsverarbeitung (AVV)](/avv). Auftragsverarbeiter u
 |---|---|
 | Zugangskontrolle | Passwörter mit mindestens 12 Zeichen, gespeichert als Argon2id-Prüfwert. Sperre für 15 Minuten nach 8 Fehlversuchen je Konto und Anschluss bzw. nach 50 je Konto über alle Anschlüsse. Das Startpasswort einer Einladung muss vor dem ersten Zugriff ersetzt werden. Einladungen einer Praxis nimmt ein bestehendes Konto nur mit bestätigter E-Mail-Adresse an (Einmal-Link, 30 Minuten gültig). Zwei-Faktor-Anmeldung mit Authenticator-App (TOTP) |
 | Sitzungen | Zufälliger Sitzungsschlüssel (256 Bit), in der Datenbank nur als Prüfwert gespeichert; geschütztes Cookie, nur über HTTPS; Laufzeit 12 Stunden |
-| Zugriffskontrolle | Rollen mit festen Rechten: Inhaber:in, Podolog:in, Empfang, Azubi, Steuerberatung. Der Empfang sieht keine medizinischen Inhalte |
+| Zugriffskontrolle | Rollen mit festen Rechten: Inhaber:in, Podolog:in, Empfang, Azubi, Steuerberatung. Der Empfang sieht in der Akte keine Diagnosen, Befunde, Behandlungsdokumentation, Fotos, Anamnesen, Risiken und Allergien; sichtbar bleiben Stammdaten und Termine mit Notizen, Nachrichten, Rechnungen mit Leistungen sowie Fristen und Restmengen von Verordnungen. Freitexte in Notizen und Nachrichten können Gesundheitsangaben enthalten |
 | Mandantentrennung | Jede Abfrage ist in der Anwendung auf die eigene Praxis beschränkt. Zusätzlich trennt die Datenbank die Praxen selbst (Row-Level-Security); die Anwendung hat dort keine Sonderrechte. Automatische Tests prüfen die Trennung |
 | Verschlüsselung gespeicherter Daten | Fotos, Audio und Dokumente werden vor dem Speichern mit AES-256-GCM verschlüsselt, ebenso Zugangsdaten zu Schnittstellen und Geheimnisse der Zwei-Faktor-Anmeldung |
 | Verschlüsselung der Übertragung | HTTPS mit automatisch erneuerten Zertifikaten; Browser werden angewiesen, nur verschlüsselt zu verbinden (HSTS) |

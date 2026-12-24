@@ -21,6 +21,7 @@ export default async function CareHomePage(props: PageProps<"/pflegeheime/[id]">
   if (!data) notFound();
   const { home, residents } = data;
   const canWrite = auth.can("patients.write");
+  const medical = auth.can("medical.read");
   return (
     <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-end gap-4">
@@ -43,13 +44,13 @@ export default async function CareHomePage(props: PageProps<"/pflegeheime/[id]">
               <Empty title="Noch niemand zugeordnet" />
             ) : (
               <Table>
-                <thead><tr><th scope="col">Name</th><th scope="col">Geburtsdatum</th><th scope="col">Risiken</th><th scope="col">Rechnung an</th>{canWrite ? <th scope="col"><span className="sr-only">Aktionen</span></th> : null}</tr></thead>
+                <thead><tr><th scope="col">Name</th><th scope="col">Geburtsdatum</th>{medical ? <th scope="col">Risiken</th> : null}<th scope="col">Rechnung an</th>{canWrite ? <th scope="col"><span className="sr-only">Aktionen</span></th> : null}</tr></thead>
                 <tbody>
                   {residents.map((p) => (
                     <tr key={p.id}>
                       <td><Link href={`/kunden/${p.id}`} className="font-semibold hover:text-primary">{fullName(p)}</Link><div className="text-xs text-muted">#{p.number}</div></td>
                       <td>{dateDe(p.birthDate)}</td>
-                      <td><RiskBadges flags={p.riskFlags} compact /></td>
+                      {medical ? <td><RiskBadges flags={p.riskFlags} compact /></td> : null}
                       <td>{p.billingContactId === id ? <Badge tone="info">Pflegeheim</Badge> : <span className="text-sm text-muted">{p.billingContactId ? "anderer Empfänger" : "Patient"}</span>}</td>
                       {canWrite ? (
                         <td className="text-right">

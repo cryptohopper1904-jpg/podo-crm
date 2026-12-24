@@ -136,6 +136,14 @@ Achtung: Alles, was seit dieser Sicherung eingegeben wurde, geht dabei verloren.
 
 Das Skript lässt sich gefahrlos mehrfach ausführen; ein zweites Update gleichzeitig verhindert eine Sperre (`deploy/.update.lock` im Installationsverzeichnis, nicht im allgemein beschreibbaren `/tmp`).
 
+### Hinweise zum Update mit Migration 0080 (Härtung Dezember)
+- **Rückweg auf einen Stand vor 0080 (ohne die Datenbank zurückzuspielen):** Anmeldung, Praxisbetrieb und das Einlösen von Aktionscodes laufen weiter. Der alte Code setzt aber die Freigaben für das Stripe-Protokoll und die Code-Auswertung nicht: Stripe-Webhooks scheitern (Stripe stellt sie mehrere Tage lang erneut zu) und die Einlösungen in der Plattform-Konsole wirken leer. Weil der alte Code dann keine Einlösungen zählt, erscheinen auch ausgeschöpfte Aktionscodes in der Code-Prüfung und in den Kampagnen wieder als nutzbar; das Einlösen selbst lehnt die Datenbank weiterhin ab (Trigger). Bleibt der alte Stand länger in Betrieb, als Eigentümer-Rolle abschalten:
+  ```bash
+  docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec db psql -U podo_owner -d podo -c "ALTER TABLE billing_events NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY; ALTER TABLE promo_redemptions NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY;"
+  ```
+  Vor dem nächsten Update auf einen Stand mit 0080 beide Tabellen wieder einschalten (`ENABLE` und `FORCE ROW LEVEL SECURITY`) – `migrate` spielt eine schon verbuchte Migration nicht erneut ein.
+- **Eigene Abfragen als App-Rolle** auf `billing_events` und `promo_redemptions` liefern ohne Freigabe keine Zeilen; Auswertungen von Hand als `podo_owner` ausführen.
+
 ### Hinweis zum Update: E-Mails der Praxen über den Plattform-Server sind gesperrt
 - Ohne `PATIENT_MAIL_VIA_PLATFORM=1` verschickt der Plattform-Server (`SMTP_URL`) keine E-Mails der Praxen an Patient:innen: keine Rechnungen, Belege, Mahnungen, Erinnerungen, Wartelisten-Angebote, Antworten und Testmails. Praxen mit eigenem E-Mail-Konto sind nicht betroffen, Konto-Mails (Passwort, Einladung, Kündigung) auch nicht.
 - Praxen ohne eigenes Konto sehen die Meldung „eigenes E-Mail-Konto verbinden“ beim Senden, im Protokoll, auf „Heute“ und unter *Einstellungen → Erinnerungen*. Vor dem Update betroffene Praxen informieren.
@@ -166,8 +174,9 @@ Das Skript lässt sich gefahrlos mehrfach ausführen; ein zweites Update gleichz
   - Verkäufe von Mehrzweckgutscheinen zählen als Umsatz und lassen sich an lexoffice übertragen, obwohl noch keiner entstanden ist.
   - Gutscheine, deren Verkauf storniert wurde, sind wieder **einlösbar**. Wird ein Verkauf erst im alten Stand storniert, bleibt der Gutschein auch nach dem nächsten Update einlösbar.
   - Neue Gutscheine lassen sich **nicht mehr verkaufen**: Die alte Version legt sie nur an, ohne Beleg und ohne Kassenbuchung; später zählen sie als Altbestand.
+  - Wird eine mit Gutschein bezahlte Rechnung storniert, lässt sich der Gutscheinbetrag **bar auszahlen**, statt auf den Gutschein zurückzugehen. Auch ein verschenkter Gutschein wird so zu Bargeld.
 
-  Deshalb die Praxen informieren. Bis zum nächsten Update gilt: **keinen Gutschein verkaufen oder einlösen, keinen Gutscheinverkauf stornieren, nichts an lexoffice übertragen.** Stornierte Gutscheine vorher auflisten und den Praxen nennen (als Eigentümer-Rolle; leere Liste = nichts zu tun):
+  Deshalb die Praxen informieren. Bis zum nächsten Update gilt: **keinen Gutschein verkaufen oder einlösen, keinen Gutscheinverkauf stornieren, keine mit Gutschein bezahlte Rechnung stornieren oder erstatten, nichts an lexoffice übertragen.** Stornierte Gutscheine vorher auflisten und den Praxen nennen (als Eigentümer-Rolle; leere Liste = nichts zu tun):
   ```bash
   docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec db psql -U podo_owner -d podo -c "SELECT o.name, v.code, v.amount_cents, v.cancelled_at FROM vouchers v JOIN organizations o ON o.id = v.organization_id WHERE v.cancelled_at IS NOT NULL ORDER BY 1, 2;"
   ```
@@ -327,6 +336,31 @@ Nur `BACKUP_PASSPHRASE` vorhanden, `.env` sonst verloren: neue `.env` erzeugen l
 - **Passwort vergessen**: `/login/passwort-vergessen` antwortet immer gleich (Drosselung je IP und je E-Mail), der Link (`PUBLIC_URL/login/passwort-neu?token=…`) ist 30 Minuten gültig und einmalig; in der DB steht nur der sha256 (`password_resets`). Nach dem Zurücksetzen enden alle Sitzungen, 2FA bleibt Pflicht. Versand über den Plattform-SMTP (`SMTP_URL`, `SMTP_FROM`) – ohne ihn in Produktion nur eine Warnung im Log (`password_reset.no_mail_transport`), keine Mail.
 - **Support-Modus**: keine Exporte und keine Foto-/Datei-Downloads (Doctolib-CSV, Auskunft je Person, Praxis-Export, GKV-Abrechnung, DSFinV-K, Medien); erlaubt sind nur einzelne Belege (Rechnungs-PDF, Z-Bon). Jede Seitenansicht und jeder Download wird als `support.view` protokolliert – ohne Ausnahme nach Anfrage-Headern.
 - **Praxis-Export** (`/api/export/praxis`) wird gestreamt (Tabellen seitenweise, Medien einzeln, ZIP64 ab 4 GB). Audit-Log: `org.export`, `org.export.completed`/`org.export.failed`.
+- **Passwortabfrage in den Einstellungen** (Passwort ändern, Entsperr-PIN): höchstens 5 Fehlversuche je Person in 15 Minuten, gezählt in `users.password_check_failures`/`password_check_until`; Audit `password.check_failed` und `password.check_locked`.
+- **Fehlermeldungen der Datenbank** schreibt die App ohne Feldinhalte ins Log (`src/db/scrub-errors.ts`).
+
+- **Prüfpunkt IPv6 (am Server nicht geprüft):** Hat der Server eine öffentliche IPv6-Adresse, das Docker-Netz aber kein IPv6, reicht Docker IPv6-Besucher unter Umständen mit der Adresse seines Gateways (z. B. `172.18.0.1`) an Caddy weiter. Dann teilen sich alle IPv6-Besucher einen Zähler: Anmeldung, Online-Buchung und Online-Anamnese sperren zu früh, und im Audit-Log steht die falsche Adresse. Prüfen: von einem Gerät mit IPv6 anmelden und die Adresse im Audit-Log ansehen (`dig AAAA DOMAIN` zeigt, ob IPv6 überhaupt veröffentlicht ist). Steht dort eine private Adresse, entweder den AAAA-Eintrag entfernen oder IPv6 im Docker-Netz einrichten – beides zuerst auf einem Testserver.
+
+### Offen: RLS für `memberships` und `patient_links`
+`billing_events` und `promo_redemptions` sind seit Migration 0080 durch RLS geschützt. `memberships` und `patient_links` trennt weiterhin nur der Code. Grund: Beide werden gelesen, **bevor** feststeht, welche Praxis gilt (Anmeldung, Praxiswechsel, Einladungen, Kalender-Link, Online-Anamnese, Kundenportal, Plattform-Konsole). Fällt ein Update automatisch auf die vorige Version zurück, bliebe RLS in der Datenbank an, und der alte Code sähe keine Mitgliedschaft mehr: Niemand käme hinein, obwohl `/api/health` grün ist. Eine Regel „ohne Kontext alles erlaubt“ schützt nicht und kommt nicht infrage.
+
+Weg in zwei getrennten Updates:
+1. **Nur Code:** Jeder Zugriff setzt seinen Kontext: `app.org_id` innerhalb einer Praxis, neu `app.user_id` für die eigenen Mitgliedschaften, `app.platform_read` in der Plattform-Konsole. Suche per Token (`patient_links`, Kalender-Link) über eine `SECURITY DEFINER`-Funktion mit festem `search_path`, die nur den passenden Datensatz liefert. Ohne Praxis-Kontext greifen auf `memberships` zu: `src/app/(auth)/actions.ts`, `src/lib/auth/session.ts`, `src/server/org-switcher.ts`, `support.ts`, `invites.ts`, `invite-accounts.ts`, `platform.ts`, `platform-stats.ts`, `vertrieb-pipeline.ts`, `src/app/api/calendar/[token]`, `src/lib/bootstrap.ts`, `scripts/seed-demo.ts`.
+2. **Erst wenn 1 stabil läuft:** Migration schaltet RLS mit `FORCE` ein (`organization_id = app.org_id` oder `user_id = app.user_id`, Schreiben nur mit `app.org_id`). Der automatische Rückweg landet dann auf Code, der den Kontext schon setzt.
+
+### Offen: Container-Härtung (Vorschlag, noch nicht erprobt)
+Aus `deploy/docker-compose.yml` und den Images abgeleitet, **nicht getestet**. Erst auf einem Testserver einschalten, dienstweise, danach `/api/health/deep`, Foto-Upload, Bildanzeige, Backup, `restore-test.sh` und Zertifikat prüfen.
+
+| Dienst | Vorschlag | Zu beachten |
+|---|---|---|
+| alle | `security_opt: ["no-new-privileges:true"]` | kein Dienst braucht setuid-Programme |
+| `app` | `cap_drop: [ALL]`, später `read_only: true` | läuft schon als `podo`; beschreibbar bleiben müssen `/data/storage`, `/tmp` und `/app/.next/cache` (tmpfs mit Rechten für `podo`) |
+| `db` | `cap_drop: [ALL]`, `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]` | das Startskript läuft als root und wechselt dann zu `postgres` |
+| `caddy` | `cap_drop: [ALL]`, `cap_add: [NET_BIND_SERVICE]` | ohne `NET_BIND_SERVICE` startet das Programm nicht (Ports 80/443) |
+| `migrate` | `cap_drop: [ALL]` | nur Node und Netz; schlägt der Lauf fehl, startet die neue App nicht |
+| `backup`, `cron` | vorerst nur `no-new-privileges` | beide installieren beim Start Pakete (`apk add`) als root, `backup` liest Dateien des App-Benutzers. Für `cap_drop` erst eigene Images mit fertig installiertem `gnupg`/`curl` bauen |
+
+Dazu: Netze trennen (`db` nur für `app`, `migrate`, `backup`; `caddy` nur zur `app`) und beim Dienst `db` `command: ["postgres", "-c", "log_error_verbosity=terse"]`. Die App schwärzt ihre eigenen Fehlermeldungen, das Log des Datenbank-Containers kann bei abgelehnten Eingaben aber noch Feldinhalte enthalten.
 
 ---
 

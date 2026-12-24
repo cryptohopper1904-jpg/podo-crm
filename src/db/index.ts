@@ -3,6 +3,8 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 import * as schema from "./schema";
+// Fehler jeder Abfrage ohne übergebene Werte (Namen, Geburtsdaten …) – gilt für alles, was `db` benutzt
+import "./scrub-errors";
 
 const globalForDb = globalThis as unknown as { pool?: Pool };
 
@@ -62,6 +64,17 @@ export async function withBillingWrite<T>(exec: Db | Tx, fn: (tx: Tx) => Promise
   // nach einem Fehler ist die Transaktion ohnehin abgebrochen – dann nichts zurückzusetzen
   await exec.execute(sql`select set_config('app.billing_write', 'off', true)`);
   return result;
+}
+
+/**
+ * Praxisübergreifendes Lesen für die Plattform-Konsole (Auswertung der Aktionscodes): setzt `app.platform_read = on` nur
+ * für diese Transaktion. Aufrufer prüfen vorher requirePlatformAdmin(). Schreiben ist damit nicht möglich.
+ */
+export async function withPlatformRead<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.platform_read', 'on', true)`);
+    return fn(tx);
+  });
 }
 
 /** Laufende Transaktion (hat `rollback`) oder die Pool-Verbindung `db`? */

@@ -36,6 +36,7 @@ import { addLeadNote, bulkSetStatus, createCampaign, markReplied, saveCampaignTe
 import { createPromoCode, setPromoCodeActive } from "@/server/promo-codes";
 import { endOfDayBerlin, PROMO_GRANT_PLANS } from "@/lib/promo-codes";
 import { BULK_STATUSES } from "@/lib/vertrieb/pipeline";
+import { publicMessage } from "@/lib/public-error";
 
 /**
  * Vertrieb (Plattform-Konsole). JEDE Action prüft selbst requirePlatformAdmin() (Plattform-Admin + aktive 2FA,
@@ -44,7 +45,7 @@ import { BULK_STATUSES } from "@/lib/vertrieb/pipeline";
 
 type State = { error?: string; ok?: string } | undefined;
 const BASE = "/plattform/vertrieb";
-const msg = (e: unknown) => (e instanceof Error ? e.message : "Unbekannter Fehler.").slice(0, 400);
+const msg = (e: unknown) => publicMessage(e, "Speichern hat nicht geklappt – bitte erneut versuchen.").slice(0, 400);
 
 const opt = (max: number) =>
   z

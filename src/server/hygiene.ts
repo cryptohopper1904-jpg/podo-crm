@@ -25,8 +25,9 @@ import {
   type BatchCheck,
   type HygieneChecklist,
 } from "@/lib/hygiene-rules";
+import { isoDateField } from "@/lib/form-fields";
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
+const isoDate = isoDateField();
 const optText = (max: number) =>
   z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(max).nullable().optional());
 const optDate = z.preprocess((v) => (v === "" || v === undefined ? null : v), isoDate.nullable());

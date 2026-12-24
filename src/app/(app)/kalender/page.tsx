@@ -47,6 +47,7 @@ import { CalendarHeader } from "./calendar-header";
 import { DATE_SLOT, ViewportDefault } from "./calendar-header-parts";
 import { NewAppointmentHost } from "./new-appointment-dialog";
 import { RasterSelect } from "./raster-select";
+import { isValidIsoDate } from "@/lib/iso-date";
 
 export const metadata = { title: "Kalender" };
 
@@ -109,7 +110,7 @@ async function Finder({ auth }: { auth: Awaited<ReturnType<typeof requireAuth>> 
 export default async function CalendarPage(props: PageProps<"/kalender">) {
   const auth = await requireAuth("appointments.read");
   const sp = await props.searchParams;
-  const day = typeof sp.datum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.datum) ? sp.datum : berlinDateIso();
+  const day = typeof sp.datum === "string" && isValidIsoDate(sp.datum) ? sp.datum : berlinDateIso();
 
   // Ansicht: URL (?modus=einfach|voll) vor gemerkter Einstellung (users.prefs), Standard „Einfach“
   const session = await getSession();

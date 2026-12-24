@@ -15,6 +15,7 @@ import * as s from "../src/db/schema";
 import { DEMO_PRACTICE_FIELDS, seedDemoPracticeData } from "../src/lib/demo-data";
 import { DEMO_IMPRINT } from "../src/lib/imprint";
 import { DEMO_EMAIL, resolveDemoPassword } from "../src/lib/demo-seed";
+import { scrubDbError } from "../src/db/scrub-errors";
 
 async function main() {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -49,6 +50,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e);
+  console.error(scrubDbError(e));
   process.exit(1);
 });

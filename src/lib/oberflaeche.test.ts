@@ -103,6 +103,11 @@ describe("Verbindungsabbruch beim Speichern", () => {
     const run = withConnection<{ error?: string; ok?: string; conflict?: boolean } | undefined>(async () => { throw new TypeError("Failed to fetch"); });
     expect(await run({ ok: "Gespeichert.", conflict: true }, new FormData())).toEqual({ error: SAVE_UNCLEAR, conflict: true });
   });
+  it("Meldungen an einzelnen Feldern aus dem letzten Versuch verschwinden, Rückfragen bleiben", async () => {
+    const run = withConnection<{ error?: string; field?: string; fieldErrors?: Record<string, string>; duplicates?: string[] } | undefined>(async () => { throw new TypeError("Failed to fetch"); });
+    const res = await run({ error: "Uhrzeit fehlt", field: "hba1c", fieldErrors: { time: "Uhrzeit fehlt" }, duplicates: ["d"] }, new FormData());
+    expect(res).toEqual({ error: SAVE_UNCLEAR, duplicates: ["d"] });
+  });
   it("Weiterleitungen, Anwendungs- und Programmfehler gehen unverändert durch", async () => {
     for (const e of [Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/x;303;" }), Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" }), new TypeError("x is not a function"), new Error("Keine Berechtigung")]) {
       await expect(fail(e)(undefined, new FormData())).rejects.toBe(e);

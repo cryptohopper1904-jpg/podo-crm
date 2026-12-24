@@ -11,6 +11,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../src/db/schema";
 import { BootstrapError, runBootstrap } from "../src/lib/bootstrap";
+import { scrubDbError } from "../src/db/scrub-errors";
 
 async function main() {
   const env = process.env;
@@ -30,7 +31,8 @@ async function main() {
   }
 }
 
-main().catch((e) => {
+main().catch((err) => {
+  const e = scrubDbError(err);
   // Passwörter erscheinen nie in Meldungen (BootstrapError nennt nur Variablennamen)
   const msg = e instanceof BootstrapError ? e.message : e instanceof Error ? e.message : String(e);
   console.error(`Bootstrap fehlgeschlagen: ${msg}`);

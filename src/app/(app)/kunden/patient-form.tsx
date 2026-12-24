@@ -4,13 +4,11 @@ import { keepValues, withConnection } from "@/lib/forms";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { useActionState, useState, type FormEvent } from "react";
-import type { patients } from "@/db/schema";
+import type { PatientFormValues } from "./patient-form-values";
 import { Button, Card, Checkbox, Field, FieldSlot, FormActions, FormError, Input, Select, Textarea } from "@/components/ui";
 import { AddressAutocomplete, ZipInput } from "@/components/address-autocomplete";
 import { savePatientAction } from "./actions";
 import { INSURED_STATUS } from "@/lib/rules/gkv-ids";
-
-type P = typeof patients.$inferSelect;
 
 function toDe(iso?: string | null) {
   if (!iso) return "";
@@ -19,7 +17,7 @@ function toDe(iso?: string | null) {
 }
 
 /** privateOnly: Praxis nur für Privat-/Selbstzahler (src/lib/features.ts) → Kassendaten eingeklappt und optional */
-export function PatientForm({ patient, privateOnly = false }: { patient?: P; privateOnly?: boolean }) {
+export function PatientForm({ patient, privateOnly = false, risks = false }: { patient?: PatientFormValues; privateOnly?: boolean; /** Risiken anzeigen und ändern (medical.write) – der Empfang sieht den Teil nicht */ risks?: boolean }) {
   const [state, action, pending] = useActionState(withConnection(savePatientAction), undefined);
   const r = patient?.riskFlags ?? {};
   // Pflichtfeld Nachname: Meldung am Feld (statt Browser-Blase in Systemsprache), Fokus dorthin
@@ -40,8 +38,8 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
   const kassenFields = (
     <>
       <Field label={privateOnly ? "Krankenkasse (optional)" : "Krankenkasse"}><Input name="insurerName" defaultValue={patient?.insurerName ?? ""} /></Field>
-      <Field label={privateOnly ? "Versichertennummer (optional)" : "Versichertennummer"} hint="KVNR: 1 Buchstabe + 9 Ziffern"><Input name="insuranceNumber" defaultValue={patient?.insuranceNumber ?? ""} maxLength={20} autoCapitalize="characters" /></Field>
-      <Field label="IK der Krankenkasse" hint="9 Ziffern (Kostenträgerkennung)"><Input name="insurerIk" defaultValue={patient?.insurerIk ?? ""} inputMode="numeric" maxLength={11} /></Field>
+      <Field label={privateOnly ? "Versichertennummer (optional)" : "Versichertennummer"} hint="KVNR: 1 Buchstabe + 9 Ziffern" error={state?.fieldErrors?.insuranceNumber}><Input name="insuranceNumber" defaultValue={patient?.insuranceNumber ?? ""} maxLength={20} autoCapitalize="characters" /></Field>
+      <Field label="IK der Krankenkasse" hint="9 Ziffern (Kostenträgerkennung)" error={state?.fieldErrors?.insurerIk}><Input name="insurerIk" defaultValue={patient?.insurerIk ?? ""} inputMode="numeric" maxLength={11} /></Field>
       <Field label="Versichertenstatus">
         <Select name="insuredStatus" defaultValue={patient?.insuredStatus ?? ""}>
           <option value="">–</option>
@@ -84,13 +82,13 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
           <Field label="Nachname *" id="patient-lastName" error={lastNameError}>
             <Input name="lastName" aria-required="true" defaultValue={patient?.lastName ?? ""} autoComplete="off" onChange={(e) => lastNameError && e.target.value.trim() && setLastNameError(null)} />
           </Field>
-          <Field label="Geburtsdatum" hint="TT.MM.JJJJ"><Input name="birthDate" defaultValue={toDe(patient?.birthDate)} placeholder="01.02.1950" inputMode="numeric" /></Field>
+          <Field label="Geburtsdatum" hint="TT.MM.JJJJ" error={state?.fieldErrors?.birthDate}><Input name="birthDate" defaultValue={toDe(patient?.birthDate)} placeholder="01.02.1950" inputMode="numeric" /></Field>
           <Field label="Straße" className="sm:col-span-2"><AddressAutocomplete name="street" defaultValue={patient?.street ?? ""} placeholder="z. B. Friedrich-Herder-Str. 12" /></Field>
           <Field label="PLZ"><ZipInput name="zip" defaultValue={patient?.zip ?? ""} /></Field>
           <Field label="Ort"><Input name="city" defaultValue={patient?.city ?? ""} /></Field>
           <Field label="Mobil"><Input name="phoneMobile" type="tel" defaultValue={patient?.phoneMobile ?? ""} /></Field>
           <Field label="Festnetz"><Input name="phoneLandline" type="tel" defaultValue={patient?.phoneLandline ?? ""} /></Field>
-          <Field label="E-Mail"><Input name="email" type="email" defaultValue={patient?.email ?? ""} /></Field>
+          <Field label="E-Mail" error={state?.fieldErrors?.email}><Input name="email" type="email" defaultValue={patient?.email ?? ""} /></Field>
           <Field label="Bevorzugter Kanal">
             <Select name="preferredChannel" defaultValue={patient?.preferredChannel ?? "none"}>
               <option value="none">keine Angabe</option>
@@ -127,7 +125,9 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
         </div>
       </Card>
 
+      {risks ? (
       <Card>
+        <input type="hidden" name="risks" value="1" />
         <h2 className="mb-1 font-display text-lg font-semibold">Risiken</h2>
         <p className="mb-4 text-sm text-muted">Werden in der Akte und im Kalender immer oben angezeigt.</p>
         <div className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -142,6 +142,7 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
           <Field label="Allergien"><Input name="risk_allergies" defaultValue={r.allergies ?? ""} placeholder="z. B. Latex, Jod" /></Field>
         </div>
       </Card>
+      ) : null}
 
       {/* Optional: eingeklappt, solange leer (kürzeres Formular auf dem Handy) */}
       <Card className="p-0">
@@ -151,7 +152,7 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
             <ChevronDown size={20} aria-hidden className="shrink-0 text-muted transition-transform group-open:rotate-180" />
           </summary>
           <div className="px-5 pb-5">
-            <Field label="Hinweis (organisatorisch, keine Befunde)">
+            <Field label="Hinweis (organisatorisch)" hint="Keine Gesundheitsangaben – der Hinweis ist auch für den Empfang sichtbar.">
               <Textarea name="notes" defaultValue={patient?.notes ?? ""} />
             </Field>
           </div>

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
 import { createSupportGrant, revokeSupportGrant, validateGrantInput } from "@/server/support";
+import { publicMessage } from "@/lib/public-error";
 
 export type SupportState = { error?: string; ok?: string } | undefined;
 
@@ -31,7 +32,7 @@ export async function grantSupportAction(_: SupportState, form: FormData): Promi
   try {
     await createSupportGrant(auth, d.data);
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Freigabe nicht möglich." };
+    return { error: publicMessage(e, "Freigabe nicht möglich.") };
   }
   revalidatePath("/einstellungen/support");
   return { ok: `Support-Zugriff für ${d.data.hours} Stunden freigegeben (nur für die ausgewählte Person). Du kannst ihn jederzeit widerrufen.` };

@@ -58,6 +58,7 @@ import { addPrescriptionChange, prescriptionChangesFor } from "./prescription-ch
 import { changedPrescriptionFields, correctedFromBatch, correctionsFor, deductionsFor, prescriptionJson, resolveCorrectionsRebilled } from "./gkv-billing";
 import { KIND_MISSING, PRESCRIPTION_SPECIALS, rebillCopaymentHint, suggestPrescriptionKind, type PrescriptionSpecial } from "@/lib/rules/gkv-billing";
 import { priceFor } from "@/lib/rules/podologie-verguetung";
+import { isoDateField } from "@/lib/form-fields";
 
 export type PrescriptionRow = typeof prescriptions.$inferSelect;
 
@@ -68,7 +69,7 @@ const checkbox = z.preprocess((v) => v === "on" || v === "1" || v === true, z.bo
 export const prescriptionInput = z.object({
   id: z.preprocess(emptyToUndef, z.string().uuid().optional()),
   patientId: z.string().uuid(),
-  issuedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ausstellungsdatum fehlt."),
+  issuedAt: isoDateField("Ausstellungsdatum fehlt oder ist ungültig."),
   doctorName: optText(),
   doctorLanr: z.preprocess(emptyToUndef, z.string().trim().regex(/^\d{9}$/, "LANR hat 9 Ziffern.").optional()),
   doctorBsnr: z.preprocess(emptyToUndef, z.string().trim().regex(/^\d{9}$/, "BSNR hat 9 Ziffern.").optional()),
@@ -95,7 +96,7 @@ export const prescriptionInput = z.object({
   urgent: checkbox,
   copaymentExempt: checkbox,
   /** erste Behandlung vor PodoHero (anderes Programm); leer = keine Angabe (löscht nie eine gespeicherte) */
-  startedOn: z.preprocess(emptyToUndef, z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum der ersten Behandlung ist ungültig.").optional()),
+  startedOn: z.preprocess(emptyToUndef, isoDateField("Datum der ersten Behandlung ist ungültig.").optional()),
   startedOnAsked: checkbox,
   /** Vorbelegung beim Öffnen des Formulars: unverändert → gespeicherte Angabe bleibt (z. B. inzwischen anders eingetragen) */
   startedOnWas: z.preprocess(emptyToUndef, z.string().max(10).optional()),
@@ -267,6 +268,7 @@ export function redact(vo: PrescriptionRow): PrescriptionRow {
     doctorLanr: null,
     doctorBsnr: null,
     interruptionNote: null,
+    reopenNote: null,
     scanMediaId: null,
     priceSnapshot: null,
     // Kennzeichen „04“/Genehmigung lassen auf den Heilmittelbedarf schließen (GKV Paket C)

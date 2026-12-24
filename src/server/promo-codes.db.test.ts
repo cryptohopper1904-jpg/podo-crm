@@ -22,6 +22,8 @@ const soon = new Date(Date.now() + 30 * day);
 
 (TEST_DB ? describe : describe.skip)("Aktionscodes (DB)", () => {
   const f = fixtures(TEST_DB!);
+  /** Abfrage mit Praxis-Kontext (promo_redemptions hat RLS, Migration 0080) */
+  const inOrg = (org: string, sql: string, values: unknown[]) => f.asOrg(org, (c) => c.query(sql, values));
   let p: typeof import("./promo-codes");
   let db: typeof import("@/db");
   let admin: string;
@@ -106,7 +108,7 @@ const soon = new Date(Date.now() + 30 * day);
     const row = await orgRow(o);
     expect(row).toMatchObject({ plan: "trial", subscription_status: "trialing" });
     expect(new Date(row.trial_ends_at).getTime()).toBe(now.getTime() + 90 * day);
-    expect((await f.pool.query("select via, redeemed_by from promo_redemptions where organization_id = $1", [o])).rows).toEqual([{ via: "signup", redeemed_by: admin }]);
+    expect((await inOrg(o, "select via, redeemed_by from promo_redemptions where organization_id = $1", [o])).rows).toEqual([{ via: "signup", redeemed_by: admin }]);
     expect(auditCalls().find((a) => a.action === "promo.redeemed" && a.organizationId === o)?.meta).toMatchObject({ code: C("HERBST"), via: "signup", trialDays: 90 });
     // je Praxis nur einmal – auch mit einem anderen Code
     await code("ZWEITER");
@@ -171,7 +173,7 @@ const soon = new Date(Date.now() + 30 * day);
     const fresh = { id: `evt_${sfx}_4`, type: "customer.subscription.created", created: now + 4, data: { object: { id: "sub_neu", customer: cus, status: "active", items: { data: [{ price: { id: "price_p" }, quantity: 1 }] } } } } as unknown as StripeEvent;
     expect(await billing.processBillingEvent(fresh, { prices })).toBe("processed");
     expect(await orgRow(canceled)).toMatchObject({ plan: "praxis", subscription_status: "active" });
-    expect((await f.pool.query("select count(*)::int as n from promo_redemptions where organization_id = any($1)", [[paid, stripeTrial, internal]])).rows[0].n).toBe(0);
+    expect((await owner.query("select count(*)::int as n from promo_redemptions where organization_id = any($1)", [[paid, stripeTrial, internal]])).rows[0].n).toBe(0);
   });
 
   it("abgelaufen, deaktiviert oder aufgebraucht → immer dieselbe allgemeine Meldung", async () => {
@@ -188,7 +190,7 @@ const soon = new Date(Date.now() + 30 * day);
     await expect(p.redeemPromoCodeForOrganization(o, admin, C("AUS"))).rejects.toThrow(PROMO_INVALID);
     expect(auditCalls().some((a) => a.action === "promo.code_deactivated")).toBe(true);
     await expect(p.redeemPromoCodeForOrganization(o, admin, "")).rejects.toThrow(PROMO_INVALID);
-    expect(await f.pool.query("select 1 from promo_redemptions where organization_id = $1", [o])).toMatchObject({ rowCount: 0 });
+    expect(await inOrg(o, "select 1 from promo_redemptions where organization_id = $1", [o])).toMatchObject({ rowCount: 0 });
   });
 
   it("Obergrenze gilt auch bei parallelen Einlösungen (Zeilensperre + Trigger)", async () => {
@@ -220,17 +222,17 @@ const soon = new Date(Date.now() + 30 * day);
     const id = await code("DIREKT");
     const o = await org();
     await f.pool.query("update promo_codes set active = false where id = $1", [id]);
-    await expect(f.pool.query("insert into promo_redemptions (code_id, organization_id, via, trial_ends_after) values ($1, $2, 'abo', now())", [id, o])).rejects.toThrow(/promo_code_unavailable/);
+    await expect(inOrg(o, "insert into promo_redemptions (code_id, organization_id, via, trial_ends_after) values ($1, $2, 'abo', now())", [id, o])).rejects.toThrow(/promo_code_unavailable/);
     await expect(f.pool.query("update promo_codes set trial_days = 365 where id = $1", [id])).rejects.toThrow(/unveränderbar/);
     await expect(f.pool.query("update promo_codes set code = 'ANDERS' where id = $1", [id])).rejects.toThrow(/unveränderbar/);
     await expect(f.pool.query("insert into promo_codes (code, label, trial_days) values ('ab', 'x', 90)")).rejects.toThrow(/promo_codes_code_check/);
     await f.pool.query("update promo_codes set active = true where id = $1", [id]);
-    await f.pool.query("insert into promo_redemptions (code_id, organization_id, via, trial_ends_after) values ($1, $2, 'abo', now())", [id, o]);
+    await inOrg(o, "insert into promo_redemptions (code_id, organization_id, via, trial_ends_after) values ($1, $2, 'abo', now())", [id, o]);
     // App-Rolle: weder ändern noch löschen (scripts/migrate.ts); als Eigentümer greift der Trigger
-    await expect(f.pool.query("update promo_redemptions set via = 'signup' where organization_id = $1", [o])).rejects.toThrow(/permission denied/);
-    await expect(f.pool.query("delete from promo_redemptions where organization_id = $1", [o])).rejects.toThrow(/permission denied/);
+    await expect(inOrg(o, "update promo_redemptions set via = 'signup' where organization_id = $1", [o])).rejects.toThrow(/permission denied/);
+    await expect(inOrg(o, "delete from promo_redemptions where organization_id = $1", [o])).rejects.toThrow(/permission denied/);
     await expect(owner.query("update promo_redemptions set via = 'signup' where organization_id = $1", [o])).rejects.toThrow(/unveränderbar/);
-    await expect(f.pool.query("insert into promo_redemptions (code_id, organization_id, via, trial_ends_after) values ($1, $2, 'abo', now())", [id, o])).rejects.toThrow(/promo_redemptions_org/);
+    await expect(inOrg(o, "insert into promo_redemptions (code_id, organization_id, via, trial_ends_after) values ($1, $2, 'abo', now())", [id, o])).rejects.toThrow(/promo_redemptions_org/);
   });
 
   it("Einlösungen zeigen Praxis und Umwandlung in ein bezahltes Abo", async () => {
@@ -255,7 +257,7 @@ const soon = new Date(Date.now() + 30 * day);
     const billing = await import("./billing");
     const o = await make();
     await p.redeemPromoCodeForOrganization(o, ownerUser, C("FREI"));
-    expect((await f.pool.query("select previous_plan from promo_redemptions where organization_id = $1", [o])).rows[0].previous_plan).toBe("free");
+    expect((await inOrg(o, "select previous_plan from promo_redemptions where organization_id = $1", [o])).rows[0].previous_plan).toBe("free");
     expect((await billing.returnPromoTrialToFree(o)).status).toBe("not_due");
     await f.pool.query("update organizations set trial_ends_at = now() - interval '1 minute' where id = $1", [o]);
     const sid = `t-${sfx}-${Math.random().toString(36).slice(2)}`;

@@ -128,6 +128,8 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
     );
   };
 
+  const crucialInfo = auth.can("medical.read") && typeof p.extra?.crucialInfo === "string" ? p.extra.crucialInfo : null;
+
   return (
     <div className="max-w-7xl">
       <header className="mb-6 flex flex-wrap items-start gap-4">
@@ -146,6 +148,8 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
             {p.homeVisit ? <Badge tone="info">Hausbesuch</Badge> : null}
             <RiskBadges flags={p.riskFlags} />
           </div>
+          {/* „Wichtige Information“ aus dem Doctolib-Import – ohne medical.read schon in getPatient entfernt (medicalView) */}
+          {crucialInfo ? <p className="mt-2 max-w-prose whitespace-pre-wrap break-words text-sm"><span className="font-semibold">Wichtiger Hinweis:</span> {crucialInfo}</p> : null}
         </div>
         {/* Handy/Tablet: zwei Hauptaktionen + „Weitere Aktionen“ (Kachelraster); ab lg alle Knöpfe in einer Reihe */}
         <div className="flex w-full min-w-0 flex-col gap-2 lg:w-auto lg:max-w-full lg:flex-row lg:flex-wrap">

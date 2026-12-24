@@ -8,6 +8,7 @@ import { kmDe, minDe } from "@/lib/routing/geo";
 import { osmLegLink } from "@/lib/routing/trip-log";
 import { dayTour, type TourStart } from "@/server/trips";
 import { NavLinks } from "./nav-links";
+import { isValidIsoDate } from "@/lib/iso-date";
 
 export const metadata = { title: "Touren" };
 
@@ -17,7 +18,7 @@ export default async function ToursPage(props: PageProps<"/touren">) {
   const auth = await requireAuth("appointments.read");
   const sp = await props.searchParams;
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(one("datum")) ? one("datum") : berlinDateIso();
+  const date = isValidIsoDate(one("datum")) ? one("datum") : berlinDateIso();
   const startParam = one("start");
   const start: TourStart | null = startParam === "letzter" ? { kind: "last" } : /^[0-9a-f-]{36}$/.test(startParam) ? { kind: "location", id: startParam } : null;
   const returnTo = one("rueck") === "keine" ? "none" : /^[0-9a-f-]{36}$/.test(one("rueck")) ? one("rueck") : null;

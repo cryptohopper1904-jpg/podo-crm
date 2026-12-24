@@ -44,10 +44,11 @@ export async function createLinkAction(_: LinkState, form: FormData): Promise<Li
 
 export async function revokeLinkAction(form: FormData) {
   const auth = await requireAuth("patients.write");
-  const patientId = z.string().uuid().parse(form.get("patientId"));
-  const linkId = z.string().uuid().parse(form.get("linkId"));
-  await revokeAnamnesisLink(auth, patientId, linkId);
-  revalidatePath(`/kunden/${patientId}/anamnese`);
+  const patientId = z.uuid().safeParse(form.get("patientId"));
+  const linkId = z.uuid().safeParse(form.get("linkId"));
+  if (!patientId.success || !linkId.success) return;
+  await revokeAnamnesisLink(auth, patientId.data, linkId.data);
+  revalidatePath(`/kunden/${patientId.data}/anamnese`);
 }
 
 /**

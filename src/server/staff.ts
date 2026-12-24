@@ -12,8 +12,9 @@ import { holidayOn, type StateCode } from "@/lib/holidays";
 import { practiceHours } from "@/lib/opening-hours";
 import { blocksFor } from "@/lib/calendar-blocks";
 import { loadBlockOccurrences } from "./calendar-blocks";
+import { isoDateField } from "@/lib/form-fields";
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
+const isoDate = isoDateField();
 
 /** Team-Planung sehen: alle Rollen außer Steuerberatung. */
 export const canViewTeam = (auth: AuthContext) => auth.role !== "accountant";

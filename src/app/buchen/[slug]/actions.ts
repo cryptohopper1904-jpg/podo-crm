@@ -12,7 +12,7 @@ import { isMobileNumber } from "@/integrations/doctolib/csv";
 import { isPlausiblePhone, ONLINE_REQUEST_SUBJECT, onlineRequestKey, PHONE_MSG, singleLine } from "@/lib/online-request";
 import { clientKey, createRateLimiter } from "@/lib/rate-limit";
 import { checkPublicSlot, publicBookingAvailable, lockBooking, overDayLimit } from "@/server/portal-booking";
-import { isValidIsoDate } from "@/lib/iso-date";
+import { isoDateField, timeField } from "@/lib/form-fields";
 import { slotProblem } from "@/server/slot-availability";
 
 /** `fieldErrors`: Meldung je Feldname (Anzeige am Feld mit aria-invalid) – zusätzlich zur Sammelmeldung `error` */
@@ -34,8 +34,8 @@ const TOO_MANY = "Zu viele Anfragen. Bitte später erneut versuchen oder anrufen
 const schema = z.object({
   slug: z.string().min(1),
   serviceId: z.string().uuid("Bitte eine Leistung wählen."),
-  date: z.string().refine((v) => isValidIsoDate(v), "Bitte einen Tag wählen."),
-  time: z.string().regex(/^\d{2}:\d{2}$/, "Bitte eine Uhrzeit wählen."),
+  date: isoDateField("Bitte einen Tag wählen."),
+  time: timeField("Bitte eine Uhrzeit wählen."),
   // eine Zeile (der Name steht in einer eigenen Zeile der Posteingangs-Nachricht und in messages.meta)
   firstName: z.string().transform(singleLine).pipe(z.string().min(1, "Bitte Ihren Vornamen angeben.").max(80)),
   lastName: z.string().transform(singleLine).pipe(z.string().min(1, "Bitte Ihren Nachnamen angeben.").max(80)),

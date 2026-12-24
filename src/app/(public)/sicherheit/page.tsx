@@ -38,7 +38,7 @@ const MEASURES = [
   },
   {
     title: "Rollen & Rechte",
-    text: "Inhaber:in, Podolog:in, Empfang (ohne medizinische Inhalte), Azubi (mit Gegenzeichnung) und Steuerberatung (nur Finanzen). Der Betreiber greift in der Anwendung nur mit Ihrer zeitlich begrenzten Support-Freigabe auf Praxisdaten zu; jeder Zugriff steht im Protokoll. Als Betreiber des Servers hat er technisch Administratorzugang und ist vertraglich zur Verschwiegenheit nach § 203 StGB verpflichtet (AVV § 4).",
+    text: "Inhaber:in, Podolog:in, Empfang (sieht in der Akte keine Diagnosen, Befunde, Behandlungsdokumentation, Fotos, Anamnesen, Risiken und Allergien; sichtbar bleiben Stammdaten und Termine mit Notizen, Nachrichten, Rechnungen mit Leistungen sowie Fristen und Restmengen von Verordnungen), Azubi (mit Gegenzeichnung) und Steuerberatung (nur Finanzen). Der Betreiber greift in der Anwendung nur mit Ihrer zeitlich begrenzten Support-Freigabe auf Praxisdaten zu; jeder Zugriff steht im Protokoll. Als Betreiber des Servers hat er technisch Administratorzugang und ist vertraglich zur Verschwiegenheit nach § 203 StGB verpflichtet (AVV § 4).",
   },
   {
     title: "Kein KI-Training durch PodoHero",

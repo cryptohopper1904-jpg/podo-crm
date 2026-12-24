@@ -9,6 +9,7 @@ import { addSubscriptionTax, extendTrial, requirePlatformAdmin, setPracticePlan,
 import { enterSupport, exitSupport } from "@/server/support";
 import { ManualNoticeError, recordManualNotice } from "@/server/readonly-expiry";
 import { MANUAL_NOTICE_VIAS, type ManualNoticeVia } from "@/lib/readonly-expiry";
+import { isoDateField } from "@/lib/form-fields";
 
 export async function setPlanAction(form: FormData) {
   const row = await requirePlatformAdmin();
@@ -61,7 +62,7 @@ export async function recordManualNoticeAction(_: ManualNoticeState, form: FormD
   const d = z
     .object({
       organizationId: z.string().uuid(),
-      receivedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      receivedOn: isoDateField(),
       via: z.string().refine((v): v is ManualNoticeVia => Object.hasOwn(MANUAL_NOTICE_VIAS, v)),
       note: z.string().max(300),
       confirm: z.literal("on"),

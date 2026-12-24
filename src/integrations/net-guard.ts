@@ -29,6 +29,7 @@ const V4_BLOCKED: [string, number][] = [
   ["172.16.0.0", 12],
   ["192.0.0.0", 24],
   ["192.0.2.0", 24],
+  ["192.88.99.0", 24], // 6to4-Relay (abgekündigt)
   ["192.168.0.0", 16],
   ["198.18.0.0", 15],
   ["198.51.100.0", 24],
@@ -75,8 +76,10 @@ export function isPrivateIp(ip: string): boolean {
     const embeddedV4 = () => `${g[6] >>> 8}.${g[6] & 0xff}.${g[7] >>> 8}.${g[7] & 0xff}`;
     if (g.slice(0, 7).every((x) => x === 0) && (g[7] === 0 || g[7] === 1)) return true; // :: und ::1
     if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return isPrivateIp(embeddedV4()); // ::ffff:a.b.c.d
+    if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return true; // ::ffff:0:a.b.c.d (IPv4-übersetzt, SIIT)
     if (g.slice(0, 6).every((x) => x === 0)) return true; // veraltete IPv4-kompatible Adressen ::a.b.c.d
     if (g[0] === 0x64 && g[1] === 0xff9b) return true; // NAT64 64:ff9b::/96 (und /48 lokal)
+    if (g[0] === 0x2001 && g[1] === 0) return true; // Teredo 2001::/32 (eingebettete IPv4)
     if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // Dokumentation
     if (g[0] === 0x2002) return isPrivateIp(embeddedV4From6to4(g)); // 6to4 → eingebettete IPv4
     if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA

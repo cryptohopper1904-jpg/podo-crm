@@ -16,17 +16,17 @@ const url = process.env.TEST_DATABASE_URL;
  * werden müssen, bevor ein Praxis-Kontext feststeht. Jede Ergänzung braucht eine Begründung und ein Sicherheits-Review.
  */
 const EXCEPTIONS: Record<string, string> = {
-  memberships: "Anmeldung und Praxis-Wechsel lesen die Mitgliedschaften einer Person über alle Praxen (vor dem Praxis-Kontext)",
+  memberships: "Anmeldung und Praxis-Wechsel lesen die Mitgliedschaften einer Person über alle Praxen (vor dem Praxis-Kontext); Plan in zwei Schritten: docs/BETRIEB.md, Abschnitt 6",
   sessions: "Sitzung wird über das Token gefunden, bevor die Praxis feststeht; organization_id ist nur die gewählte Praxis",
-  billing_events: "Stripe-Webhook-Protokoll der Plattform (Zuordnung zur Praxis erst bei der Verarbeitung, nur Minimaldaten)",
-  promo_redemptions: "Einlösungen von Aktionscodes: Plattform-Auswertung über alle Praxen; App-Rolle darf nur anlegen/lesen",
-  patient_links: "Öffentliche Links (Anamnese/Portal) werden über den Token-Hash ohne Praxis-Kontext gefunden – RLS offen (eigener Punkt)",
+  patient_links: "Öffentliche Links (Anamnese/Portal) werden über den Token-Hash ohne Praxis-Kontext gefunden – RLS offen (docs/BETRIEB.md, Abschnitt 6)",
 };
 
 /** Begründete Policies ohne Bezug auf app.org_id (Tabelle.Policy) */
 const POLICY_EXCEPTIONS: Record<string, string> = {
   "audit_log.audit_insert": "nur INSERT: Zugriffsprotokoll wird auch ohne Praxis-Kontext geschrieben (Anmeldung, Plattform); Lesen bleibt je Praxis",
   "calendar_feeds.owner_read": "nur SELECT für den Tabellen-Eigentümer (SECURITY-DEFINER-Funktionen des Kalender-Abo-Crons), nicht für die App-Rolle",
+  "billing_events.billing_write_only": "Stripe-Protokoll der Plattform ohne feste Praxis: nur mit app.billing_write = on (withBillingWrite), sonst weder lesen noch schreiben",
+  "promo_redemptions.platform_read": "nur SELECT mit app.platform_read = on (withPlatformRead: Plattform-Konsole; podo_promo_redemption_count) – Schreiben bleibt je Praxis",
 };
 
 /**

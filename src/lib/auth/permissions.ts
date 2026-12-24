@@ -25,6 +25,8 @@ export const hasOwnCalendar = (role: string): boolean => (CALENDAR_ROLES as read
 export const PERMISSIONS = [
   "patients.read",
   "patients.write",
+  /** Ganze Patientenkartei als Datei herunterladen (Doctolib-Export) – nur Inhaber:in; Lesen einzelner Akten: patients.read */
+  "patients.export",
   "medical.read",
   "medical.write",
   "appointments.read",
