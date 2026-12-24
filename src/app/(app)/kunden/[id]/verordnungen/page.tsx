@@ -16,7 +16,7 @@ import { DISTRIBUTION_OPEN, overpaidText } from "@/server/copayments";
 import { COPAYMENT_METHODS, listPatientPrescriptions, prescriptionCorrectable } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
-import { HISTORY_LABEL } from "@/lib/rules/prescription-history";
+import { HISTORY_LABEL, changedValueText } from "@/lib/rules/prescription-history";
 import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
@@ -223,7 +223,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                           <Badge tone="warn">{collected} · offen {money(vo.copaymentDue.openCents)}</Badge>
                         ) : <Badge tone="warn">offen</Badge>
                       ) : null}
-                      {vo.copaymentDue.distributionOpen && !vo.copaymentDue.manual ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.status === "cancelled" ? "Vorzeitig beendet: Der Betrag ist nur geschätzt. Bitte selbst prüfen, welche Leistungen erbracht wurden und ob etwas zu erstatten ist." : DISTRIBUTION_OPEN}</span> : null}
+                      {vo.copaymentDue.distributionOpen && !vo.copaymentDue.manual ? <span className="w-full text-xs font-medium text-warn-soft-text">{DISTRIBUTION_OPEN}</span> : null}
                       {overpaidText(vo.copaymentDue) ? <span className="w-full text-xs font-medium text-warn-soft-text">{overpaidText(vo.copaymentDue)}</span> : null}
                       {vo.exemptionHint ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.exemptionHint}</span> : null}
                       {vo.treatmentStart?.on ? <span className="w-full text-xs text-muted">Erste Behandlung im bisherigen Programm: {dateDe(vo.treatmentStart.on)}</span> : null}
@@ -330,10 +330,16 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                 {vo.history.length ? (
                   <ul className="mt-3 flex flex-col gap-1 text-sm" aria-label="Vermerke">
                     {vo.history.map((h) => (
-                      <li key={h.at}>
-                        <span className="text-muted">{HISTORY_LABEL[h.kind]} am {dateDe(h.at)} ({h.by}):</span> {h.note}
-                        {h.fields?.length ? ` – ${h.fields.join(", ")}` : ""}
+                      <li key={h.id}>
+                        <span className="text-muted">{HISTORY_LABEL[h.kind]} am {dateDe(h.at)} ({h.by}){h.note ? ":" : ""}</span> {h.note}
                         {h.doctorChangedOn ? ` · ärztlich geändert am ${dateDe(h.doctorChangedOn)}` : h.typo ? " · Tippfehler in PodoHero, auf der Verordnung steht es richtig" : ""}
+                        {h.values.map((v) => (
+                          <span key={v.key} className="block pl-3">
+                            {v.label}: {v.key === "scanMediaId" ? (
+                              <>{v.old ? <a href={`/api/media/${v.old}`} target="_blank" rel="noreferrer" className="font-semibold text-primary">bisheriges Foto</a> : "bisher kein Foto"} → neues Foto</>
+                            ) : <><span className="text-muted">bisher</span> {changedValueText(v.old)} <span className="text-muted">→ jetzt</span> {changedValueText(v.new)}</>}
+                          </span>
+                        ))}
                       </li>
                     ))}
                   </ul>

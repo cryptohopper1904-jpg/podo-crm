@@ -1,36 +1,35 @@
 /**
- * Vermerke zum Ablauf einer Verordnung (reine Funktionen): Storno, Rückgängig, Korrektur der Abrechnungsangaben. Sie stehen
- * unter import_data.history an der Verordnung und nur dort mit Begründung; das Protokoll enthält Feldnamen, keine Diagnosen.
+ * Änderungsvermerke einer Verordnung für die Anzeige (reine Funktionen): Berichtigung, Storno und Rücknahme. Gespeichert in
+ * prescription_changes (append-only, Migration 0079) mit altem und neuem Wert; das Protokoll enthält nur Feldnamen.
  */
+export const CHANGE_KINDS = ["correction", "billing_details", "cancel", "restore"] as const;
+export type ChangeKind = (typeof CHANGE_KINDS)[number];
+
+export type ChangedValue = { key: string; label: string; old: unknown; new: unknown };
+
 export type HistoryEntry = {
+  id: string;
   /** Zeitpunkt (ISO) */
   at: string;
   /** Name der Person */
   by: string;
-  kind: "cancel" | "restore" | "correction";
-  note: string;
-  /** geänderte Angaben (Bezeichnungen, keine Werte) */
-  fields?: string[];
+  kind: ChangeKind;
+  note: string | null;
+  values: ChangedValue[];
   /** „ärztlich geändert am …“ ("JJJJ-MM-TT") */
-  doctorChangedOn?: string;
+  doctorChangedOn: string | null;
   /** auf der Verordnung stand es richtig, nur in PodoHero falsch eingegeben */
-  typo?: boolean;
+  typo: boolean;
 };
 
-const KINDS: readonly string[] = ["cancel", "restore", "correction"];
-const asObject = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+export const HISTORY_LABEL: Record<ChangeKind, string> = { cancel: "Storniert", restore: "Storno zurückgenommen", correction: "Angaben berichtigt", billing_details: "Abrechnungsangaben geändert" };
 
-export function prescriptionHistory(importData: unknown): HistoryEntry[] {
-  const list = asObject(importData).history;
-  return Array.isArray(list) ? list.filter((e): e is HistoryEntry => typeof e?.at === "string" && typeof e?.note === "string" && KINDS.includes(e?.kind)) : [];
+/** gespeicherter Wert als Text: leer „–“, ja/nein, Datum TT.MM.JJJJ, Positionen „78020 groß × 6“ */
+export function changedValueText(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "–";
+  if (typeof v === "boolean") return v ? "ja" : "nein";
+  if (Array.isArray(v)) return v.map((p: { position?: string; label?: string; units?: number }) => `${p.position ? `${p.position} ` : ""}${p.label ?? ""} × ${p.units ?? "?"}`).join(", ") || "–";
+  const text = String(v);
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  return date ? `${date[3]}.${date[2]}.${date[1]}` : text;
 }
-
-export const withHistory = (importData: unknown, entry: HistoryEntry): Record<string, unknown> => ({ ...asObject(importData), history: [...prescriptionHistory(importData), entry] });
-
-/** Vermerke übernehmen, wenn die übrigen Herkunftsdaten ersetzt werden (z. B. Foto neu ausgelesen) */
-export function keepHistory(importData: unknown, old: unknown): unknown {
-  const history = prescriptionHistory(old);
-  return history.length ? { ...asObject(importData), history } : importData;
-}
-
-export const HISTORY_LABEL: Record<HistoryEntry["kind"], string> = { cancel: "Storniert", restore: "Storno zurückgenommen", correction: "Angaben korrigiert" };

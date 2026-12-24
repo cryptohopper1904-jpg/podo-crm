@@ -5,6 +5,7 @@
  * nur in PodoHero falsch eingegeben wurde.
  */
 import type { PrescriptionPosition } from "./prescription";
+import type { ChangedValue } from "./prescription-history";
 
 export type CorrectableValues = {
   issuedAt: string;
@@ -31,6 +32,7 @@ export type CorrectableValues = {
   accident: boolean;
   bvg: boolean;
   doctorSigned?: boolean | null;
+  scanMediaId?: string | null;
 };
 
 const LABEL: Record<keyof CorrectableValues, string> = {
@@ -58,6 +60,7 @@ const LABEL: Record<keyof CorrectableValues, string> = {
   accident: "Unfallfolgen",
   bvg: "BVG",
   doctorSigned: "Stempel und Unterschrift",
+  scanMediaId: "Foto der Verordnung",
 };
 
 /** Ziff. 5 Buchst. a, c, e, f, g1, j, k, n: Änderung nur durch die Ärztin/den Arzt */
@@ -72,7 +75,7 @@ const samePositions = (a: PrescriptionPosition[], b: PrescriptionPosition[]) => 
 const onlyNumbersAdded = (a: PrescriptionPosition[], b: PrescriptionPosition[]) =>
   a.length === b.length && a.every((p, i) => p.units === b[i].units && p.label.trim() === b[i].label.trim() && (!p.position?.trim() || p.position === b[i].position));
 
-export type CorrectionDiff = { labels: string[]; keys: (keyof CorrectableValues)[]; /** nur ärztlich änderbar */ doctor: string[]; price: boolean };
+export type CorrectionDiff = { /** alter und neuer Wert je geänderter Angabe (prescription_changes, nie ins Protokoll) */ values: ChangedValue[]; labels: string[]; keys: (keyof CorrectableValues)[]; /** nur ärztlich änderbar */ doctor: string[]; price: boolean };
 
 export function correctionDiff(old: CorrectableValues, next: CorrectableValues): CorrectionDiff {
   const keys = (Object.keys(LABEL) as (keyof CorrectableValues)[]).filter((k) => (k === "positions" ? !samePositions(old.positions, next.positions) : text(old[k]) !== text(next[k])));
@@ -83,7 +86,8 @@ export function correctionDiff(old: CorrectableValues, next: CorrectableValues):
       (k === "urgent" && !next.urgent) ||
       (k === "positions" && !onlyNumbersAdded(old.positions, next.positions)),
   );
-  return { keys, labels: keys.map((k) => LABEL[k]), doctor: doctor.map((k) => LABEL[k]), price: keys.some((k) => PRICE.includes(k)) };
+  const values = keys.map((k) => ({ key: k, label: LABEL[k], old: k === "positions" ? old.positions : text(old[k]), new: k === "positions" ? next.positions : text(next[k]) }));
+  return { values, keys, labels: keys.map((k) => LABEL[k]), doctor: doctor.map((k) => LABEL[k]), price: keys.some((k) => PRICE.includes(k)) };
 }
 
 export type CorrectionReason = { note?: string | null; basis?: "doctor" | "typo" | null; doctorChangedOn?: string | null };

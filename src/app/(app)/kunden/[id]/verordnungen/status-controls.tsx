@@ -44,7 +44,7 @@ export function StatusControls({ id, patientId, status, unitsUsed, units, openCo
           <p className="font-semibold">Verordnung wirklich stornieren?</p>
           {unitsUsed > 0 ? (
             <>
-              <p>{unitsUsed === 1 ? "Es ist schon 1 Behandlung" : `Es sind schon ${unitsUsed} Behandlungen`} dokumentiert. Nach dem Storno {unitsUsed === 1 ? "wird sie" : "werden sie"} nicht mit der Krankenkasse abgerechnet. Soll das Erbrachte abgerechnet werden, wähle „Behandlung abgebrochen …“.</p>
+              <p>{unitsUsed === 1 ? "Es ist schon 1 Behandlung" : `Es sind schon ${unitsUsed} Behandlungen`} dokumentiert. Nach dem Storno {unitsUsed === 1 ? "wird sie" : "werden sie"} nicht mit der Krankenkasse abgerechnet, und eine schon bezahlte Zuzahlung ist vollständig zu erstatten. Soll das Erbrachte abgerechnet werden, wähle „Behandlung abgebrochen …“.</p>
               <Input name="interruptionNote" placeholder="Begründung (z. B. doppelt erfasst)" required minLength={5} maxLength={500} aria-label="Begründung des Stornos" />
               <Checkbox name="confirmDelivered" required label="Die erbrachten Behandlungen werden nicht über diese Verordnung abgerechnet." />
             </>

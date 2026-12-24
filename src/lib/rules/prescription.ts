@@ -195,9 +195,14 @@ export const NOTE_MIN = 5;
 export function canTransition(
   from: PrescriptionStatus,
   to: PrescriptionStatus,
-  ctx: { unitsUsed?: number; units?: number; interruptionNote?: string | null; rulesVersion?: string | null; openCorrection?: boolean } = {},
+  ctx: { unitsUsed?: number; units?: number; interruptionNote?: string | null; rulesVersion?: string | null; openCorrection?: boolean; /** schon einmal abgerechnet (billed_at bzw. Korrekturvermerk) */ billedBefore?: boolean } = {},
 ): { ok: true } | { ok: false; reason: string } {
   if (!TRANSITIONS[from]?.includes(to)) return { ok: false, reason: `Statuswechsel ${STATUS_LABEL[from]} → ${STATUS_LABEL[to]} ist nicht erlaubt.` };
+  // schon abgerechnet: weder zurücknehmen noch stornieren oder wieder aufnehmen – sonst ließe sich die Behandlung ein zweites
+  // Mal privat abrechnen (Trigger podo_prescription_rebill_guard, Migration 0079, prüft dasselbe)
+  if (ctx.billedBefore && !["billed", "correction_needed", "billing_ready"].includes(to)) {
+    return { ok: false, reason: "Die Verordnung war schon abgerechnet. Änderungen gehen nur über „Korrektur nötig“ und einen neuen Abrechnungslauf." };
+  }
   if (to === "correction_needed" && !ctx.openCorrection) return { ok: false, reason: "„Korrektur nötig“ gibt es nur mit offenem Korrekturvermerk (an der abgerechneten Verordnung)." };
   // „in Behandlung“ ohne erfasste Einheit gibt es nur bei Übernahmen/Altbestand (Beginn im Fremdsystem). Bei mit
   // PodoHero erfassten Verordnungen setzt erst die dokumentierte Einheit den Status (statusAfterUnit) – sonst ließe sich

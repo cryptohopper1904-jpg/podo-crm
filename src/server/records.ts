@@ -29,6 +29,7 @@ import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinDateIso, berlinToUtc, dateDe, timeDe } from "@/lib/format";
 import { appointmentLinkable, backdatedInfo, earliestTreatmentDay, resolveTreatedAt } from "@/lib/treatment-date";
 import { startedElsewhereOn } from "@/lib/rules/treatment-start";
+import { runningAgainAmounts } from "./copayments";
 import { invoicedAppointmentIdsInTx } from "./appointment-invoiced";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, type PendingSignatureFiles, type PreparedSignature } from "./signatures";
 
@@ -260,7 +261,7 @@ export async function unitsUsed(tx: Tx, org: string, prescriptionId: string): Pr
 /** Status nach einer neu gebuchten Einheit fortschreiben (open → active → completed); true = abgelaufene Verordnung läuft weiter */
 export async function countPrescriptionUnit(tx: Tx, org: string, prescriptionId: string): Promise<boolean> {
   const [vo] = await tx
-    .select({ status: prescriptions.status, units: prescriptions.units })
+    .select()
     .from(prescriptions)
     .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId)));
   const used = await unitsUsed(tx, org, prescriptionId);
@@ -268,8 +269,15 @@ export async function countPrescriptionUnit(tx: Tx, org: string, prescriptionId:
   // rechtzeitig, der Ablauf beruhte auf der fehlenden Erfassung → Verordnung läuft weiter
   const resumed = vo.status === "expired";
   const next = statusAfterUnit(resumed ? "active" : (vo.status as PrescriptionStatus), used, vo.units);
-  if (next !== vo.status) {
-    await tx.update(prescriptions).set({ status: next, ...(resumed ? { expiredReason: null } : {}) }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId)));
+  if (next !== vo.status || vo.priceSnapshot) {
+    // Preisstand aus „Erbrachtes abrechnen“ gilt nicht mehr, sobald eine Behandlung dazukommt
+    let amounts = {};
+    if (vo.priceSnapshot) {
+      const [p] = await tx.select({ birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, vo.patientId)));
+      const treated = await tx.select({ at: treatmentRecords.treatedAt }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([prescriptionId]))).orderBy(asc(treatmentRecords.treatedAt));
+      amounts = runningAgainAmounts(vo, p, treated.map((t) => berlinDateIso(t.at)), next);
+    }
+    await tx.update(prescriptions).set({ status: next, ...(resumed ? { expiredReason: null } : {}), ...amounts }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId)));
   }
   return resumed;
 }

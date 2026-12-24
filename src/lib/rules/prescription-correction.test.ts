@@ -20,6 +20,8 @@ describe("Korrektur der Abrechnungsangaben (Anlage 3 Ziff. 5)", () => {
     expect(d.doctor).toEqual([]);
     expect(d.price).toBe(true);
     expect(d.labels).toHaveLength(5);
+    expect(d.values.find((v) => v.key === "frequencyPerWeek")).toEqual({ key: "frequencyPerWeek", label: "Frequenz", old: "1x alle 4-6 Wochen", new: "6-wöchentlich" });
+    expect(correctionDiff({ ...vo, scanMediaId: "a" }, { ...vo, scanMediaId: "b" })).toMatchObject({ keys: ["scanMediaId"], doctor: [], price: false });
     // leer, null und „nein“ sind keine Änderung
     expect(correctionDiff(vo, { ...vo, doctorSigned: false, doctorBsnr: "", icd10Second: null }).keys).toEqual([]);
   });

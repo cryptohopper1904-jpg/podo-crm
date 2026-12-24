@@ -7,12 +7,14 @@ import { z } from "zod";
 import { withOrg } from "@/db";
 import { braceEpisodes, media, recordAddenda, treatmentRecords, type FootPoint } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { readPrivateAck } from "@/lib/private-ack";
 import { requireAuth } from "@/lib/auth/session";
 import { gkvGuard } from "@/lib/features";
 import { parseFootPoints } from "@/lib/foot3d-schema";
 import { chainHash } from "@/lib/records";
 import { BRACE_RULES_VERSION, braceEndProblem, checkBracePhotos, type BraceAction } from "@/lib/rules/brace";
 import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain, recordAuditMeta, type SavedTreatment } from "@/server/records";
+import type { ConfirmDocument } from "@/components/private-documents-confirm";
 import { linkRecordToPrescription } from "@/server/record-prescription";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, prepareSignature, signatureFields, type PendingSignatureFiles } from "@/server/signatures";
 import { berlinDateIso } from "@/lib/format";
@@ -195,15 +197,17 @@ export async function addAddendumAction(form: FormData) {
   revalidatePath(`/kunden/${patientId}/doku/${recordId}`);
 }
 
-export type LinkState = { error?: string; deviationText?: string | null } | undefined;
+export type LinkState = { error?: string; deviationText?: string | null; confirm?: ConfirmDocument[] } | undefined;
 
 /** Behandlung ohne Verordnung nachträglich zuordnen (src/server/record-prescription.ts) */
 export async function linkPrescriptionAction(_: LinkState, form: FormData): Promise<LinkState> {
   const auth = await requireAuth("medical.write");
   const text = (k: string) => String(form.get(k) ?? "");
-  const input = { recordId: text("recordId"), patientId: text("patientId"), prescriptionId: text("prescriptionId"), note: text("note"), frequencyDeviationNote: text("frequencyDeviationNote") || null };
+  const ack = readPrivateAck(form);
+  if ("error" in ack) return { error: ack.error };
+  const input = { recordId: text("recordId"), patientId: text("patientId"), prescriptionId: text("prescriptionId"), note: text("note"), frequencyDeviationNote: text("frequencyDeviationNote") || null, privateAck: ack.keys };
   const res = await linkRecordToPrescription(auth, input);
-  if ("error" in res) return { error: res.error, deviationText: res.deviationText };
+  if ("error" in res) return { error: res.error, deviationText: res.deviationText, confirm: res.confirm };
   revalidatePath(`/kunden/${input.patientId}/verordnungen`);
   revalidatePath(`/kunden/${input.patientId}/doku/${input.recordId}`);
   return undefined;

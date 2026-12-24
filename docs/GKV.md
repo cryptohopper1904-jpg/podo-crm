@@ -316,13 +316,15 @@ Erinnerung an die Folgeverordnung.
 
 | Fall | Verhalten | Quelle | Code |
 |---|---|---|---|
-| Angaben berichtigen | bis „abrechnungsreif“ mit Begründung. Nur ärztlich änderbar: Ausstellungsdatum, KVNR, Kassen-IK, LANR, Diagnosegruppe, Diagnose, Heilmittel, Einheiten, Hausbesuch auf „ja“, Dringlichkeit weg, Stempel/Unterschrift → „ärztlich geändert am …“ oder „auf der Verordnung steht es richtig, nur hier war es falsch“. Einheiten nie unter die erbrachten. Ändern sich Positionen, Einheiten oder Kasse, entfällt der Preisstand; die Zuzahlung wird neu gerechnet (Hinweis auf Überzahlung/Rest). Protokoll: nur Feldnamen; Begründung als Vermerk an der Verordnung (`import_data.history`) | Anlage 3 Ziff. 4, 5 Buchst. a–n | `prescription-correction.ts`, `prescription-history.ts`, `savePrescription` |
+| Angaben berichtigen | bis „abrechnungsreif“ mit Begründung. Nur ärztlich änderbar: Ausstellungsdatum, KVNR, Kassen-IK, LANR, Diagnosegruppe, Diagnose, Heilmittel, Einheiten, Hausbesuch auf „ja“, Dringlichkeit weg, Stempel/Unterschrift → „ärztlich geändert am …“ oder „auf der Verordnung steht es richtig, nur hier war es falsch“. Einheiten nie unter die erbrachten. Ändern sich Positionen, Einheiten oder Kasse, entfällt der Preisstand; die Zuzahlung wird neu gerechnet (Hinweis auf Überzahlung/Rest). Alter und neuer Wert, Grund, Person und Zeit stehen unveränderbar in `prescription_changes` (Migration 0079, auch im Status „Korrektur nötig“ und bei getauschtem Foto); im Protokoll nur Feldnamen | Anlage 3 Ziff. 4, 5 Buchst. a–n | `prescription-correction.ts`, `prescription-changes.ts`, `savePrescription` |
 | Kassen-IK ärztlich geändert | Hinweis: handschriftliche Änderung der Kasse ist nicht zulässig, ggf. neue Verordnung | Anlage 3 Ziff. 5 Buchst. a | `savePrescription` |
-| Zuzahlung nach Ablauf, Abbruch, Storno | nur erbrachte Behandlungen + Pauschale | Vertrag § 8 | `copaymentDue` |
+| Zuzahlung nach Ablauf und Abbruch | nur erbrachte Behandlungen + Pauschale; nach Storno 0 € und alles Quittierte zurück (Punkt 63) | Vertrag § 8 | `copaymentDue` |
 | Vorzeitiges Ende | sind die Leistungen je Tag nicht eindeutig, vor „abrechnungsreif“ je Behandlungstag bestätigen; nichts wird automatisch angesetzt | Vertrag § 8, offener Punkt 2 | `position-days.ts` |
 | Fristablauf | „Erbrachtes abrechnen“: `expired` → `billing_ready` mit Vermerk; Zurücknehmen führt wieder zu `expired` | Vertrag § 7 Abs. 7 | `canTransition`, `EXPIRED_BILLING_NOTE` |
+| Wiederaufnahme | Preisstand aus einem früheren „abrechnungsreif“ entfällt, die Zuzahlung wird neu geschätzt (auch beim Nachtragen einer Behandlung) | Produktentscheidung | `runningAgainAmounts` |
+| Schon abgerechnet | nur „Korrektur nötig“ → „abrechnungsreif“ → neuer Lauf (oder zurück bzw. ohne Neuabrechnung). Kein Storno, keine Wiederaufnahme, keine normale Berichtigung – sonst wäre eine zweite, private Abrechnung möglich | Produktentscheidung | `canTransition`, Trigger `podo_prescription_rebill_guard` (0079) |
 | Storno | immer Rückfrage; mit Behandlungen Bestätigung und Begründung. Rückweg mit Begründung, ohne neue Frist (`reopened_at` bleibt) | Produktentscheidung | `changePrescriptionStatus` |
-| Doku ohne Verordnung | nachträglich zuordnen (`record_prescription_links`, Migration 0079): einmalig, append-only, mit Begründung; der Eintrag und seine Hash-Kette bleiben unverändert; gleiche Prüfungen wie beim Buchen; mit gültigem privatem Beleg abgelehnt. Behandlungen einer Verordnung immer über `record-prescription-sql.ts` lesen | Produktentscheidung | `record-prescription.ts` |
+| Doku ohne Verordnung | nachträglich zuordnen (`record_prescription_links`, Migration 0079): einmalig, append-only, mit Begründung; der Eintrag und seine Hash-Kette bleiben unverändert; gleiche Prüfungen wie beim Buchen; bei privatem Beleg (auch 19 % oder ohne Leistungstag) bewusste Bestätigung als Zusatzleistung. Behandlungen einer Verordnung immer über `record-prescription-sql.ts` lesen | Produktentscheidung | `record-prescription.ts` |
 
 ## Offene Punkte (fachlich prüfen)
 
@@ -722,3 +724,6 @@ Erfassungszeit steht getrennt in `created_at` (auch Reihenfolge der Hash-Kette).
     PodoHero keine ärztliche Änderung, nur die Begründung. Die Verantwortung liegt bei der Praxis.
 62. **Nachträglich zugeordnete Behandlung**: Reicht Kassen die Zuordnung mit Begründung neben dem unveränderten Eintrag,
     wenn die Verordnung beim Speichern der Doku nicht gewählt war?
+63. **Zuzahlung nach Storno mit erbrachten Behandlungen**: Vorläufige Regel: Eine stornierte Verordnung wird nicht mit der
+    Kasse abgerechnet, also ist keine Zuzahlung fällig und alles Quittierte wird vollständig erstattet. Mit Verband oder
+    Abrechnungszentrum klären, ob das in jedem Fall richtig ist.

@@ -100,7 +100,8 @@ const FINISHED: readonly string[] = ["completed", "expired", "cancelled", "corre
  * „abrechnungsreif“ (position-days.ts) steht die Zuzahlung nicht fest.
  */
 export function distributionOpen(vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot"> & CopaymentStart & { status?: string; units?: number }, dates: string[]): boolean {
-  if (!dates.length || vo.units === undefined || dates.length >= vo.units || vo.status === "billed") return false;
+  // storniert: keine Kassenabrechnung, also ohnehin keine Zuzahlung
+  if (!dates.length || vo.units === undefined || dates.length >= vo.units || vo.status === "billed" || vo.status === "cancelled") return false;
   if (vo.status !== "billing_ready" && !FINISHED.includes(vo.status ?? "")) return false;
   const stored = vo.priceSnapshot as PriceSnapshot | null;
   // Korrektur: bis zur Neuabrechnung gilt der Preisstand der Erstabrechnung
@@ -152,6 +153,15 @@ export function expectedCopayment(
   return { snapshot, breakdown: copaymentBreakdown(snapshot), estimated: true, flatNominalCents: flatNominal([...dates, ...future, ...(startedOn ? [startedOn] : [])]), firstDayAssumed: dates.length === 0 && !startedOn, startUnclear, snapshotStale: stale };
 }
 
+/**
+ * Verordnung läuft wieder (Wiederaufnahme, Storno zurückgenommen, Behandlung nachgetragen): Der Preisstand aus einem früheren
+ * „abrechnungsreif“ enthält nur das damals Erbrachte und gilt nicht mehr; die Zuzahlung wird neu geschätzt.
+ */
+export function runningAgainAmounts(vo: Parameters<typeof expectedCopayment>[0], patient: Parameters<typeof expectedCopayment>[1], dates: string[], status: string) {
+  const { snapshot } = expectedCopayment({ ...vo, priceSnapshot: null, status }, patient, dates);
+  return { priceSnapshot: null, remedyCostCents: null, copaymentCents: snapshot.copaymentCents };
+}
+
 /** Altvermerk (vor Paket B) als bereits erhaltener Betrag – reine Funktion in @/lib/rules/copayment */
 export { legacyCopayment };
 
@@ -183,6 +193,8 @@ export type CopaymentDue = {
   startAtReceipt: boolean;
   /** Verordnung ohne Behandlung storniert bzw. verfallen: keine Zuzahlung fällig, quittierte Beträge sind zu erstatten */
   untreatedEnd: "cancelled" | "expired" | null;
+  /** nach Behandlungen storniert: nicht mit der Kasse abgerechnet, also keine Zuzahlung – alles Quittierte ist zu erstatten */
+  cancelledTreated: boolean;
   /** verfallen, aber eine frühere Behandlung lässt sich noch nachtragen (nicht bei von Hand verfallenen) */
   backdatable: boolean;
   /**
@@ -206,10 +218,11 @@ export function copaymentDue(
   /** beim Quittieren protokollierter Beginn (receiptStarts) – zählt nur, wenn die Verordnung ihn nicht mehr aufnehmen kann */
   receiptStart: string | null = null,
 ): CopaymentDue {
-  // ohne Behandlung storniert/verfallen: keine Leistung, also keine Zuzahlung – alles Quittierte ist zurückzuzahlen
+  // ohne Behandlung storniert/verfallen: keine Leistung, also keine Zuzahlung – alles Quittierte ist zurückzuzahlen; ebenso
+  // nach Behandlungen storniert (keine Kassenabrechnung; vorläufige Regel, docs/GKV.md Punkt 63)
   const ended = untreatedEnd(vo, dates);
-  if (ended) {
-    return { manual: false, expectedCents: 0, openCents: 0, overpaidCents: collectedCents(receipts), estimated: false, flatChangeNote: null, beforeTreatment: false, startUnclear: false, startAtReceipt: false, untreatedEnd: ended, backdatable: ended === "expired" && autoExpired(vo.expiredReason), restIfLater: null, snapshotStale: false, distributionOpen: false };
+  if (ended || vo.status === "cancelled") {
+    return { manual: false, expectedCents: 0, openCents: 0, overpaidCents: collectedCents(receipts), estimated: false, flatChangeNote: null, beforeTreatment: false, startUnclear: false, startAtReceipt: false, untreatedEnd: ended, cancelledTreated: !ended, backdatable: ended === "expired" && autoExpired(vo.expiredReason), restIfLater: null, snapshotStale: false, distributionOpen: false };
   }
   const undecided = distributionOpen(vo, dates);
   const startingOn = (on: string) => expectedCopayment({ ...vo, importData: withTreatmentStart(vo.importData, { on }) }, patient, dates, today);
@@ -218,7 +231,7 @@ export function copaymentDue(
   const startAtReceipt = unknown.startUnclear && !!vo.status && !treatmentStartEditable({ status: vo.status });
   const known = startAtReceipt ? receiptStart : null;
   const exp = known ? startingOn(known) : unknown;
-  const start = { startAtReceipt, beforeTreatment: exp.estimated && dates.length === 0, startUnclear: exp.startUnclear, untreatedEnd: null, backdatable: false, restIfLater: null, snapshotStale: exp.snapshotStale, distributionOpen: undecided };
+  const start = { startAtReceipt, beforeTreatment: exp.estimated && dates.length === 0, startUnclear: exp.startUnclear, untreatedEnd: null, cancelledTreated: false, backdatable: false, restIfLater: null, snapshotStale: exp.snapshotStale, distributionOpen: undecided };
   // ohne Preis: frei einzugebender Betrag – außer der Altvermerk gilt als vollständig erhalten (Paket-B-Nachzug)
   // ohne Preis (manuell) lässt sich nicht sagen, ob die Pauschale anfällt → Hinweis trotzdem zeigen
   const flatChangeNote = exp.firstDayAssumed && (!exp.snapshot.complete || exp.snapshot.flatFeeCents > 0) ? copaymentFlatChangeNote(today, vo.startBy ?? null) : null;
@@ -227,8 +240,7 @@ export function copaymentDue(
   const diff = exp.breakdown.totalCents - receipted - (legacy?.cents ?? 0);
   // Beginn unbekannt: mit dem Betrag für einen Beginn im alten Jahr (10 €) gilt nichts als offen – nur ein Hinweis (restIfLater)
   const settled = startAtReceipt && !known && receipted > 0 && diff > 0 && receipted + (legacy?.cents ?? 0) >= startingOn(vo.issuedAt!).breakdown.totalCents;
-  // storniert: keine Quittung mehr möglich (createCopaymentReceipt), also auch nichts offen
-  const open = legacy?.full || settled || undecided || vo.status === "cancelled" ? 0 : Math.max(0, diff);
+  const open = legacy?.full || settled || undecided ? 0 : Math.max(0, diff);
   const overpaid = receipted > 0 && !undecided && !legacy?.full && !exp.firstDayAssumed && !exp.startUnclear ? Math.max(0, -diff) : 0;
   const later = unknown.breakdown.totalCents - receipted - (legacy?.cents ?? 0);
   const restIfLater = startAtReceipt && receipted > 0 && open === 0 && !legacy?.full && later > 0 ? { cents: later, startedOn: known } : null;
@@ -236,8 +248,9 @@ export function copaymentDue(
 }
 
 /** Hinweis bei zu viel erhaltener Zuzahlung (Weg: refundCopaymentReceipt, danach neu quittieren) – null, wenn nichts überzahlt ist */
-export function overpaidText(due: Pick<CopaymentDue, "overpaidCents" | "expectedCents"> & { untreatedEnd?: CopaymentDue["untreatedEnd"]; backdatable?: boolean }): string | null {
+export function overpaidText(due: Pick<CopaymentDue, "overpaidCents" | "expectedCents"> & { untreatedEnd?: CopaymentDue["untreatedEnd"]; cancelledTreated?: boolean; backdatable?: boolean }): string | null {
   if (due.overpaidCents <= 0) return null;
+  if (due.cancelledTreated) return `Verordnung storniert: ${euro(due.overpaidCents)} Zuzahlung sind vollständig zu erstatten – Quittung stornieren und den Betrag zurückzahlen, nicht neu quittieren.`;
   if (due.untreatedEnd) {
     return `Verordnung ohne Behandlung ${due.untreatedEnd === "expired" ? "verfallen" : "storniert"}: ${euro(due.overpaidCents)} Zuzahlung sind zu erstatten – Quittung stornieren und den Betrag zurückzahlen${due.backdatable ? " (außer es wird noch eine Behandlung nachgetragen)" : ""}.`;
   }

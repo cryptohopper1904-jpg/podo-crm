@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copaymentBreakdown, copaymentCollectedLabel, copaymentExpectedNote, copaymentFormVisible, copaymentReceiptLines, legacyCopayment, legacyCopaymentNote } from "./copayment";
+import { copaymentBreakdown, copaymentCollectedLabel, copaymentExpectedNote, copaymentFormVisible, copaymentReceiptLines, copaymentStateLabel, legacyCopayment, legacyCopaymentNote } from "./copayment";
 import { priceSnapshot } from "./prescription";
 import { priceFor } from "./podologie-verguetung";
 
@@ -84,5 +84,13 @@ describe("Paket-B-Nachzug: Altvermerk und quittierte Beträge getrennt", () => {
     expect(copaymentFormVisible({ manual: true, openCents: 0 })).toBe(false);
     expect(copaymentFormVisible({ manual: false, openCents: 0 })).toBe(false);
     expect(copaymentFormVisible({ manual: false, openCents: 300 })).toBe(true);
+  });
+});
+
+describe("Stand der Zuzahlung in der Abrechnungsliste", () => {
+  it("Leistungen je Tag noch nicht bestätigt: kein Häkchen, solange der Betrag nicht feststeht", () => {
+    const due = { manual: false, expectedCents: 1575, openCents: 0, overpaidCents: 0, distributionOpen: true };
+    expect(copaymentStateLabel(due, 0)).toBe("noch nicht bestätigt");
+    expect(copaymentStateLabel({ ...due, distributionOpen: false }, 1575).replace(/\u00a0/g, " ")).toBe("15,75 € ✓");
   });
 });

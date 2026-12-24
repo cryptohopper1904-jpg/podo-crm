@@ -10,7 +10,7 @@ import { berlinDateIso, dateDe } from "@/lib/format";
 import { bookability, prescriptionLabel } from "@/lib/rules/prescription-bookable";
 import { assertCan } from "./authz";
 import { lockInvoiceRecords } from "./invoices";
-import { PRIVATE_DOCUMENTS_NEUTRAL_LINK, privateDocumentsFor } from "./private-insurance-overlap";
+import { PRIVATE_DOCUMENTS_NEUTRAL_LINK, privateDocumentsFor, privateDocumentsQuestion, type PrivateDocument } from "./private-insurance-overlap";
 import { backdatablePrescriptions } from "./prescriptions";
 import { recordPrescriptionId } from "./record-prescription-sql";
 import { checkTreatmentRefs, countPrescriptionUnit, lockPatientChain, prescriptionGate } from "./records";
@@ -21,6 +21,8 @@ export const linkInput = z.object({
   prescriptionId: z.string().uuid({ message: "Bitte eine Verordnung wählen." }),
   note: z.string().trim().min(5, "Bitte begründen, warum die Verordnung erst jetzt zugeordnet wird (mind. 5 Zeichen).").max(500),
   frequencyDeviationNote: z.string().trim().max(500).nullish(),
+  /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */
+  privateAck: z.array(z.string()).optional(),
 });
 
 /** zurückrollen und Meldung ausgeben */
@@ -28,6 +30,7 @@ class LinkError extends Error {
   constructor(
     message: string,
     readonly deviationText: string | null = null,
+    readonly confirm: PrivateDocument[] | null = null,
   ) {
     super(message);
   }
@@ -36,10 +39,10 @@ class LinkError extends Error {
 /**
  * Eine ohne Verordnung gespeicherte Behandlung nachträglich auf eine Verordnung buchen. Der Eintrag selbst (und seine
  * Hash-Kette) bleibt unverändert; die Zuordnung steht mit Begründung daneben und ist endgültig. Es gelten dieselben
- * Prüfungen wie beim Buchen in der Doku, mit dem Stand am Behandlungstag. Mit gültigem privatem Beleg zur Behandlung geht
- * es nicht – sonst würde sie zweimal bezahlt.
+ * Prüfungen wie beim Buchen in der Doku, mit dem Stand am Behandlungstag. Gibt es schon
+ * einen privaten Beleg, ist wie bei „abrechnungsreif“ bewusst zu bestätigen, dass es eine zusätzliche Leistung war.
  */
-export async function linkRecordToPrescription(auth: AuthContext, raw: z.input<typeof linkInput>): Promise<{ ok: true } | { error: string; deviationText?: string | null }> {
+export async function linkRecordToPrescription(auth: AuthContext, raw: z.input<typeof linkInput>): Promise<{ ok: true } | { error: string; deviationText?: string | null; confirm?: PrivateDocument[] }> {
   assertCan(auth, "medical.write");
   const blocked = gkvGuard(auth.organization, "verordnungen");
   if (blocked) return blocked;
@@ -48,6 +51,7 @@ export async function linkRecordToPrescription(auth: AuthContext, raw: z.input<t
   const d = parsed.data;
   const org = auth.organization.id;
   let deviation = false;
+  let confirmed: PrivateDocument[] = [];
   try {
     await withOrg(org, async (tx) => {
       await lockPatientChain(tx, d.patientId);
@@ -78,16 +82,17 @@ export async function linkRecordToPrescription(auth: AuthContext, raw: z.input<t
       const docs = await privateDocumentsFor(tx, org, [d.prescriptionId], d.recordId);
       if (docs.length) {
         if (!auth.can("invoices.read")) throw new LinkError(PRIVATE_DOCUMENTS_NEUTRAL_LINK);
-        const list = docs.map((x) => `${x.label} ${x.number ?? ""}`.trim()).join(", ");
-        throw new LinkError(`Zu dieser Behandlung gibt es schon einen privaten Beleg (${list}). Bitte zuerst den Beleg stornieren und das Geld zurückzahlen – sonst wird die Behandlung doppelt bezahlt.`);
+        const ask = docs.filter((x) => !d.privateAck?.includes(x.key));
+        if (ask.length) throw new LinkError(privateDocumentsQuestion(ask), null, ask);
+        confirmed = docs;
       }
       await countPrescriptionUnit(tx, org, d.prescriptionId);
     });
   } catch (e) {
-    if (e instanceof LinkError) return { error: e.message, deviationText: e.deviationText };
+    if (e instanceof LinkError) return { error: e.message, deviationText: e.deviationText, ...(e.confirm ? { confirm: e.confirm } : {}) };
     throw e;
   }
-  await audit({ organizationId: org, userId: auth.user.id, action: "record.prescription_link", entity: "treatment_record", entityId: d.recordId, meta: { patientId: d.patientId, prescriptionId: d.prescriptionId, ...(deviation ? { frequencyDeviation: true } : {}) } });
+  await audit({ organizationId: org, userId: auth.user.id, action: "record.prescription_link", entity: "treatment_record", entityId: d.recordId, meta: { patientId: d.patientId, prescriptionId: d.prescriptionId, ...(deviation ? { frequencyDeviation: true } : {}), ...(confirmed.length ? { confirmedPrivateDocuments: confirmed.map((x) => x.number ?? x.id) } : {}) } });
   return { ok: true };
 }
 

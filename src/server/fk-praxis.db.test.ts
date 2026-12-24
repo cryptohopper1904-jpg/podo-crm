@@ -251,6 +251,16 @@ const CASES: Case[] = [
       [w.org, col === "record_id" ? ref : w.openRecord, col === "patient_id" ? ref : w.patient, col === "prescription_id" ? ref : w.prescription, w.user],
     ],
   })),
+  // Änderungsvermerk der Verordnung (0079)
+  ...(["prescription_id", "patient_id"] as const).map((col) => ({
+    table: "prescription_changes",
+    col,
+    target: { prescription_id: "prescriptions", patient_id: "patients" }[col],
+    insert: (w: World, ref: string): [string, unknown[]] => [
+      "insert into prescription_changes (organization_id, prescription_id, patient_id, kind, note, created_by) values ($1,$2,$3,'cancel','doppelt erfasst',$4)",
+      [w.org, col === "prescription_id" ? ref : w.prescription, col === "patient_id" ? ref : w.patient, w.user],
+    ],
+  })),
   // Unterschrift je Behandlung (GKV Paket B)
   ...(["record_id", "patient_id", "prescription_id"] as const).map((col) => ({
     table: "treatment_signatures",

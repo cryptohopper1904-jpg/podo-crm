@@ -99,9 +99,9 @@ type Position = { position?: string; label: string; units: number };
       expect(await w.receipt(id)).toMatchObject({ amountCents: 2038 });
     });
 
-    it("vorab 41,14 € quittiert: nach Ablauf 20,76 € überzahlt; ebenso nach Abbruch („abgeschlossen“) und Storno", async () => {
+    it("vorab 41,14 € quittiert: nach Ablauf 20,76 € überzahlt; ebenso nach Abbruch („abgeschlossen“)", async () => {
       const w = await world();
-      for (const status of ["expired", "completed", "cancelled"]) {
+      for (const status of ["expired", "completed"]) {
         const id = await w.vo({ days: [-40, -5], issuedAt: addDaysIso(today, -50) });
         expect(await w.receipt(id)).toMatchObject({ amountCents: 4114 });
         await w.q("update prescriptions set status = $2, expired_reason = 'manual' where id = $1", [id, status]);
@@ -109,11 +109,14 @@ type Position = { position?: string; label: string; units: number };
       }
     });
 
-    it("Storno nach zwei Behandlungen meldet die Überzahlung mit Alter und Befreiung der Person", async () => {
+    it("Storno nach zwei Behandlungen: keine Kassenabrechnung, also 0 € fällig und 41,14 € ganz zu erstatten", async () => {
       const w = await world();
       const id = await w.vo({ days: [-40, -5], issuedAt: addDaysIso(today, -50) });
       await w.receipt(id);
-      expect(await w.to(id, "cancelled", { interruptionNote: "Doppelt erfasst", confirmDelivered: true })).toMatchObject({ ok: true, warning: expect.stringMatching(/Überzahlt: 20,76/) });
+      expect(await w.to(id, "cancelled", { interruptionNote: "Doppelt erfasst", confirmDelivered: true })).toMatchObject({ ok: true, warning: expect.stringMatching(/storniert: 41,14 € Zuzahlung sind vollständig zu erstatten.*nicht neu quittieren/) });
+      const due = (await w.listed(id)).copaymentDue;
+      expect(due).toMatchObject({ expectedCents: 0, openCents: 0, overpaidCents: 4114, distributionOpen: false });
+      expect(cop.overpaidText(due)).toMatch(/41,14 € .*vollständig zu erstatten/);
     });
   });
 
@@ -138,6 +141,15 @@ type Position = { position?: string; label: string; units: number };
       // zurücknehmen und erneut: die Bestätigung ist vorbelegt
       await w.to(id, "completed");
       expect(await w.to(id, "billing_ready")).toMatchObject({ distribution: { suggested: distribution } });
+    });
+
+    it("Storno mit unklarer Verteilung: ebenfalls 0 € fällig, alles Quittierte zu erstatten", async () => {
+      const w = await world();
+      const id = await w.vo({ ...UI, days: [-10], issuedAt: addDaysIso(today, -20) });
+      const paid = await w.receipt(id);
+      if ("error" in paid) throw new Error(paid.error);
+      expect(await w.to(id, "cancelled", { interruptionNote: "Doppelt erfasst", confirmDelivered: true })).toMatchObject({ warning: expect.stringMatching(/vollständig zu erstatten/) });
+      expect((await w.listed(id)).copaymentDue).toMatchObject({ expectedCents: 0, openCents: 0, overpaidCents: paid.amountCents, distributionOpen: false });
     });
 
     it("3 × 78010 + 3 × 78020, Abbruch nach drei Terminen: 3 statt 6 Leistungen; bis dahin steht die Zuzahlung nicht fest", async () => {
@@ -255,7 +267,7 @@ type Position = { position?: string; label: string; units: number };
       expect(await fix({ correctionNote: "IK falsch abgetippt", correctionBasis: "doctor", doctorChangedOn: addDaysIso(today, 1) })).toMatchObject({ error: expect.stringMatching(/zwischen Ausstellung und heute/) });
       expect(await fix({ correctionNote: "IK falsch abgetippt", correctionBasis: "typo" })).toMatchObject({ id });
       expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
-      expect((await w.listed(id)).history).toEqual([expect.objectContaining({ kind: "correction", by: "Anna Test", note: "IK falsch abgetippt", fields: ["IK der Krankenkasse"], typo: true })]);
+      expect((await w.listed(id)).history).toEqual([expect.objectContaining({ kind: "correction", note: "IK falsch abgetippt", values: [{ key: "insurerIk", label: "IK der Krankenkasse", old: "109911115", new: "109911114" }], typo: true })]);
       // Protokoll: Feldnamen, weder Werte noch Begründung
       const log = await w.lastAudit(id, "prescription.update");
       expect(log).toMatchObject({ correction: true, changedFields: ["insurerIk"], typo: true });
@@ -292,6 +304,124 @@ type Position = { position?: string; label: string; units: number };
       expect((await w.row(id)).status).toBe("completed");
       const open = await w.vo({ issuedAt: addDaysIso(today, -5) });
       expect(await presc.savePrescription(w.auth, w.input({ id: open, issuedAt: addDaysIso(today, -5), icd10: "E11.75" }))).toMatchObject({ id: open });
+    });
+  });
+
+  describe("Berichtigung: alter und neuer Wert bleiben erhalten", () => {
+    const base = { units: 2, days: [-40, -5], issuedAt: "2026-10-26", status: "completed" };
+    const changes = (w: Awaited<ReturnType<typeof world>>, id: string) =>
+      w.q<{ id: string; kind: string; note: string | null; values: { key: string; old: unknown; new: unknown }[]; created_by: string; created_at: Date }>("select * from prescription_changes where prescription_id = $1 order by created_at, id", [id]);
+
+    it("Diagnose berichtigt: alt, neu, Person, Zeit und Grund in eigener Tabelle, unveränderbar, nicht im Protokoll", async () => {
+      const w = await world();
+      const id = await w.vo(base);
+      expect(await presc.savePrescription(w.auth, w.input({ id, units: 2, issuedAt: base.issuedAt, icd10: "E11.75", correctionNote: "Code falsch abgetippt", correctionBasis: "typo" }))).toMatchObject({ id });
+      const [c, ...more] = await changes(w, id);
+      expect(more).toEqual([]);
+      expect(c).toMatchObject({ kind: "correction", note: "Code falsch abgetippt", typo: true, created_by: w.user, values: [{ key: "icd10", old: "E11.74", new: "E11.75" }] });
+      expect(c.created_at).toBeInstanceOf(Date);
+      expect(JSON.stringify(await w.q("select meta from audit_log"))).not.toMatch(/E11\.7|abgetippt/);
+      expect((await w.listed(id)).history).toEqual([expect.objectContaining({ kind: "correction", by: "Test", note: "Code falsch abgetippt", values: [expect.objectContaining({ label: "ICD-10", old: "E11.74", new: "E11.75" })] })]);
+      // Praxis-Rolle: weder ändern noch löschen; andere Praxis sieht nichts
+      for (const sql of ["update prescription_changes set note = 'anders'", "delete from prescription_changes", "truncate prescription_changes"]) await expect(w.q(sql), sql).rejects.toThrow();
+      const other = await world();
+      expect(await other.q("select 1 from prescription_changes")).toEqual([]);
+      const insert = "insert into prescription_changes (organization_id, prescription_id, patient_id, kind, note, created_by) values ($1,$2,$3,'cancel','direkt eingetragen',$4)";
+      await expect(other.q(insert, [other.org, id, other.patient, other.user])).rejects.toThrow();
+      const patient2 = await fx.patient(w.org, { lastName: "Andere", firstName: "Person" });
+      await expect(w.q(insert, [w.org, id, patient2, w.user])).rejects.toThrow(/passt nicht/);
+    });
+
+    it("nach „Korrektur nötig“: alt und neu mit der Begründung des Korrekturvermerks, auch bei der Verordnungsart", async () => {
+      const w = await world();
+      const gkv = await import("./gkv-billing");
+      const id = await w.vo(base);
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      await presc.createBillingBatch(w.auth, [id], { partner: "manual" });
+      expect(await gkv.markCorrectionNeeded(w.auth, { prescriptionId: id, patientId: w.patient, reason: "Diagnose von der Kasse beanstandet" })).toHaveProperty("id");
+      expect(await presc.savePrescription(w.auth, w.input({ id, units: 2, issuedAt: base.issuedAt, icd10: "E11.75" }))).toMatchObject({ id });
+      expect(await gkv.saveBillingDetails(w.auth, gkv.billingDetailsInput.parse({ id, patientId: w.patient, prescriptionKind: "04" }))).toEqual({ ok: true });
+      expect((await changes(w, id)).map((c) => [c.kind, c.note, c.values.map((v) => [v.key, v.old, v.new])])).toEqual([
+        ["correction", "Diagnose von der Kasse beanstandet", [["icd10", "E11.74", "E11.75"]]],
+        ["billing_details", "Diagnose von der Kasse beanstandet", [["prescriptionKind", "03", "04"]]],
+      ]);
+      // vorgesehener Weg: erneut abrechnungsreif, neuer Lauf
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      expect(await presc.createBillingBatch(w.auth, [id], { partner: "manual" })).toMatchObject({ count: 1 });
+      expect((await w.row(id)).status).toBe("billed");
+    });
+
+    it("Foto der Verordnung getauscht: zählt als Änderung, altes Foto bleibt nachvollziehbar", async () => {
+      const w = await world();
+      const id = await w.vo(base);
+      const photo = async (n: string) => (await w.q<{ id: string }>("insert into media (organization_id, patient_id, kind, purpose, storage_key, mime, size_bytes, sha256, uploaded_by) values ($1,$2,'photo','prescription',$3,'image/jpeg',3,'x',$4) returning id", [w.org, w.patient, `${w.org}/${n}`, w.user]))[0].id;
+      const [a, b] = [await photo("a"), await photo("b")];
+      const save = (o: Record<string, unknown>) => presc.savePrescription(w.auth, w.input({ id, units: 2, issuedAt: base.issuedAt, ...o }));
+      expect(await save({ scanMediaId: a })).toMatchObject({ error: expect.stringMatching(/begründen/) });
+      expect(await save({ scanMediaId: a, correctionNote: "Foto fehlte" })).toMatchObject({ id });
+      expect(await save({ scanMediaId: b, correctionNote: "Besser lesbar" })).toMatchObject({ id });
+      expect((await changes(w, id)).map((c) => c.values)).toEqual([[expect.objectContaining({ key: "scanMediaId", old: null, new: a })], [expect.objectContaining({ key: "scanMediaId", old: a, new: b })]]);
+      expect(await save({ scanMediaId: b, correctionNote: "Noch einmal" })).toMatchObject({ error: expect.stringMatching(/nichts geändert/) });
+    });
+
+    it("Storno und Rücknahme stehen mit Grund in der Tabelle; ohne Behandlung bleibt die Person löschbar", async () => {
+      const w = await world();
+      const id = await w.vo({ issuedAt: addDaysIso(today, -5) });
+      expect(await w.to(id, "cancelled")).toEqual({ ok: true });
+      expect(await w.to(id, "open", { interruptionNote: "Falsche Person gewählt" })).toEqual({ ok: true });
+      expect((await changes(w, id)).map((c) => [c.kind, c.note, c.created_by])).toEqual([["cancel", null, w.user], ["restore", "Falsche Person gewählt", w.user]]);
+      expect(JSON.stringify((await w.row(id)).import_data ?? null)).not.toMatch(/Falsche Person/);
+      expect(await w.q("select podo_delete_patient($1) as ok", [w.patient])).toEqual([{ ok: true }]);
+      expect(await w.q("select 1 from prescription_changes")).toEqual([]);
+    });
+  });
+
+  describe("Schon abgerechnet: nur über „Korrektur nötig“", () => {
+    it("billed → Korrektur nötig → abrechnungsreif → weder zurücknehmen, stornieren noch berichtigen (auch an der App vorbei)", async () => {
+      const w = await world();
+      const gkv = await import("./gkv-billing");
+      const id = await w.vo({ units: 2, days: [-40, -5], issuedAt: "2026-10-26", status: "completed" });
+      await w.to(id, "billing_ready");
+      await presc.createBillingBatch(w.auth, [id], { partner: "manual" });
+      await gkv.markCorrectionNeeded(w.auth, { prescriptionId: id, patientId: w.patient, reason: "Absetzung geprüft" });
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      for (const to of ["completed", "expired", "active", "open", "cancelled"]) {
+        expect(await w.to(id, to, { interruptionNote: "Versuch über Umweg", confirmDelivered: true }), to).toHaveProperty("error");
+        await expect(w.q("update prescriptions set status = $2 where id = $1", [id, to]), to).rejects.toThrow(/schon abgerechnet/);
+      }
+      await expect(w.q("update prescriptions set billed_at = null where id = $1", [id])).rejects.toThrow(/schon abgerechnet/);
+      await expect(w.q("update prescriptions set icd10 = 'E11.75' where id = $1", [id])).rejects.toThrow(/schon abgerechnet/);
+      expect((await w.row(id)).status).toBe("billing_ready");
+      // Rückweg und Abschluss ohne Neuabrechnung bleiben möglich
+      expect(await w.to(id, "correction_needed")).toEqual({ ok: true });
+      expect(await gkv.resolveCorrectionWithoutRebill(w.auth, { prescriptionId: id, patientId: w.patient, note: "Absetzung akzeptiert" })).toEqual({ ok: true });
+      expect((await w.row(id)).status).toBe("billed");
+    });
+  });
+
+  describe("Wiederaufnahme: alter Preisstand gilt nicht mehr", () => {
+    const days = { days: [-60, -30], issuedAt: addDaysIso("2026-12-15", -70), status: "expired", expiredReason: "interrupted" };
+
+    it("„Erbrachtes abrechnen“, zurück, wieder aufnehmen: 41,14 € statt 20,38 €, bis zur Quittung", async () => {
+      const w = await world();
+      const id = await w.vo(days);
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      expect((await w.row(id)).copayment_cents).toBe(2038);
+      expect(await w.to(id, "completed")).toEqual({ ok: true });
+      expect(await w.to(id, "active", { interruptionNote: "Behandlung geht weiter" })).toEqual({ ok: true });
+      expect(await w.row(id)).toMatchObject({ status: "active", price_snapshot: null, remedy_cost_cents: null, copayment_cents: 4114 });
+      expect((await w.listed(id)).copaymentDue).toMatchObject({ expectedCents: 4114, openCents: 4114, estimated: true });
+      expect(await w.receipt(id)).toMatchObject({ amountCents: 4114 });
+    });
+
+    it("ebenso, wenn eine nachgetragene Behandlung die Verordnung weiterlaufen lässt", async () => {
+      const w = await world();
+      const id = await w.vo(days);
+      await w.to(id, "billing_ready");
+      await w.to(id, "completed");
+      await dbm.withOrg(w.org, (tx) => rec.insertTreatmentRecord(tx, { org: w.org, userId: w.user, role: "owner" as never }, { patientId: w.patient, prescriptionId: id, treatedOn: addDaysIso(today, -1), findings: "Hyperkeratose", servicesText: "Komplexbehandlung" } as never));
+      expect(await w.row(id)).toMatchObject({ status: "active", price_snapshot: null, remedy_cost_cents: null, copayment_cents: 4114 });
+      expect(await w.receipt(id)).toMatchObject({ amountCents: 4114 });
     });
   });
 
@@ -347,7 +477,25 @@ type Position = { position?: string; label: string; units: number };
       await expect(invoice(w, recordId)).rejects.toThrow(/Krankenkasse bezahlt/);
     });
 
-    it("privat abgerechnet: keine Zuordnung, erst nach Storno des Belegs", async () => {
+    it("private Zusatzleistung: Zuordnung nach bewusster Bestätigung; 19 % und Belege ohne Leistungstag werden gemeldet", async () => {
+      const inv = await import("./invoices");
+      for (const o of [{ vatRate: 0, date: true }, { vatRate: 19, date: true }, { vatRate: 0, date: false }]) {
+        const w = await world();
+        const id = await w.vo({ issuedAt: addDaysIso(today, -20) });
+        const day = addDaysIso(today, -5);
+        const { id: recordId } = await doc(w, { treatedOn: day });
+        const made = (await inv.createInvoice(w.auth, { kind: "invoice", patientId: w.patient, billingContactId: null, issuedAt: today, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], ...(o.date ? { serviceDate: day } : {}),
+          lines: [{ serviceId: null, treatmentRecordId: null, appointmentId: null, description: "Fußpflege", quantity: 1, factor: 1, unitPriceCents: 3500, vatRate: o.vatRate }] } as never)) as { id: string };
+        const link = (privateAck?: string[]) => links.linkRecordToPrescription(w.auth, { recordId, patientId: w.patient, prescriptionId: id, note: "Verordnung vergessen", privateAck });
+        const ask = await link();
+        expect(ask, JSON.stringify(o)).toMatchObject({ error: expect.stringMatching(/privaten Beleg/), confirm: [{ id: made.id }] });
+        expect(await w.q("select 1 from record_prescription_links")).toHaveLength(0);
+        expect(await link([`${id}:${made.id}`])).toEqual({ ok: true });
+        expect(await w.lastAudit(recordId, "record.prescription_link")).toHaveProperty("confirmedPrivateDocuments");
+      }
+    });
+
+    it("privat abgerechnet: Rückfrage; nach Storno des Belegs ohne Rückfrage", async () => {
       const w = await world();
       const id = await w.vo({ issuedAt: addDaysIso(today, -20) });
       const { id: recordId } = await doc(w, { treatedOn: addDaysIso(today, -5) });

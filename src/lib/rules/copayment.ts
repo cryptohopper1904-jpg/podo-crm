@@ -136,9 +136,10 @@ export function copaymentFormVisible(due: { manual: boolean; openCents: number |
 }
 
 /** Stand der Zuzahlung in der Abrechnungsliste: quittiert ✓, Rest offen oder überzahlt – nach Quittungen, Teilzahlungen und Stornos */
-export function copaymentStateLabel(due: { manual: boolean; expectedCents: number | null; openCents: number | null; overpaidCents: number }, receivedCents: number): string {
+export function copaymentStateLabel(due: { manual: boolean; expectedCents: number | null; openCents: number | null; overpaidCents: number; /** Leistungen je Tag noch nicht bestätigt */ distributionOpen?: boolean }, receivedCents: number): string {
   const eur = (c: number) => `${(c / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
   if (due.manual) return due.openCents === 0 ? "erhalten ✓" : "Betrag prüfen";
+  if (due.distributionOpen) return "noch nicht bestätigt";
   const expected = eur(due.expectedCents ?? 0);
   if (due.overpaidCents > 0) return `${expected} (${eur(due.overpaidCents)} zu viel erhalten)`;
   if ((due.expectedCents ?? 0) === 0) return expected;

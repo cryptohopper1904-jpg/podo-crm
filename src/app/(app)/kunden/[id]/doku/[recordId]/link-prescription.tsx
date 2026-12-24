@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { Button, Field, FormError, Input, Select, Textarea } from "@/components/ui";
+import { PrivateDocumentsConfirm } from "@/components/private-documents-confirm";
 import { keepValues } from "@/lib/forms";
 import { linkPrescriptionAction, type LinkState } from "../actions";
 
@@ -30,7 +31,7 @@ export function LinkPrescription({ recordId, patientId, options }: { recordId: s
               <Textarea name="frequencyDeviationNote" rows={2} required minLength={5} maxLength={500} />
             </Field>
           ) : null}
-          <FormError message={state?.error} />
+          {state?.confirm && state.error ? <PrivateDocumentsConfirm message={state.error} documents={state.confirm} /> : <FormError message={state?.error} />}
           <div><Button type="submit" variant="secondary" disabled={pending}>Verordnung zuordnen</Button></div>
         </form>
       ) : null}
