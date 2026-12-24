@@ -1,5 +1,6 @@
 "use client";
 
+import { useToggleFocus } from "@/lib/toggle-focus";
 import { keepValues } from "@/lib/forms";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import QRCode from "qrcode";
@@ -23,6 +24,9 @@ export function TotpSetup({
   confirmAction?: (s: State, f: FormData) => Promise<State>;
 }) {
   const [secret, setSecret] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
+  // Der Knopf „Jetzt einrichten“ verschwindet: Fokus auf den ersten Schritt, sonst merken Screenreader nichts davon
+  const { opener, heading: firstStep } = useToggleFocus<HTMLHeadingElement>(!!secret);
   const [pending, start] = useTransition();
   const [state, confirm, confirming] = useActionState(confirmAction, undefined);
   const [qr, setQr] = useState<string | null>(null);
@@ -35,15 +39,28 @@ export function TotpSetup({
   if (state?.ok) return <FormSuccess message={state.ok} />;
   if (!secret) {
     return (
-      <div className={fullWidth ? "flex flex-col" : "flex justify-center"}>
-        <Button type="button" disabled={pending} onClick={() => start(async () => setSecret((await startAction())?.secret ?? null))}>
-          Jetzt einrichten
+      <div className={fullWidth ? "flex flex-col gap-3" : "flex flex-col items-center gap-3"}>
+        <FormError message={startError} />
+        <Button
+          ref={opener}
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const r = await startAction();
+              setStartError(r?.error ?? null);
+              setSecret(r?.secret ?? null);
+            })
+          }
+        >
+          {pending ? "Wird vorbereitet …" : "Jetzt einrichten"}
         </Button>
       </div>
     );
   }
   return (
     <form onSubmit={keepValues(confirm)} className="flex flex-col gap-4">
+      <h3 ref={firstStep} tabIndex={-1} className="font-semibold">In drei Schritten einrichten</h3>
       <FormError message={state?.error} revealKey={state} />
       <ol className="list-decimal pl-5 text-sm">
         <li>In der Authenticator-App „Konto hinzufügen“ wählen und diesen QR-Code scannen:</li>
