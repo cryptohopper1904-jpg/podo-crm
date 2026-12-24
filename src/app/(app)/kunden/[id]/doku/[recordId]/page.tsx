@@ -207,8 +207,6 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
         )}
         {auth.can("medical.write") ? (
           <ActionForm
-            // nach dem Speichern neu aufbauen: leeres Feld statt noch einmal derselbe Text
-            key={data.add.length}
             action={addAddendumAction}
             submit="Nachtrag speichern"
             variant="secondary"
@@ -218,7 +216,8 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
             <input type="hidden" name="recordId" value={recordId} />
             <input type="hidden" name="patientId" value={id} />
             <label className="sr-only" htmlFor="addendum">Nachtrag</label>
-            <Textarea id="addendum" name="text" required minLength={3} placeholder="Ergänzung oder Korrektur (der ursprüngliche Eintrag bleibt sichtbar)" />
+            {/* key am Feld statt am Formular: nach dem Speichern leer, die Erfolgsmeldung bleibt stehen */}
+            <Textarea key={data.add.length} id="addendum" name="text" required minLength={3} placeholder="Ergänzung oder Korrektur (der ursprüngliche Eintrag bleibt sichtbar)" />
           </ActionForm>
         ) : null}
       </Card>

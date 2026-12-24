@@ -113,5 +113,18 @@ vi.setConfig({ testTimeout: 30_000 });
     }
     expect((await savePracticeAction(undefined, form({ name: "Testpraxis", state: "BE", zip: "12345", email: "praxis@example.org" })))?.ok).toBeTruthy();
     expect((await savePracticeAction(undefined, form({ name: "Testpraxis", state: "BE", zip: "", email: "" })))?.ok).toBeTruthy();
+    // ältere Einträge mit Länderkennung: beim Speichern bereinigt statt abgelehnt
+    for (const zip of ["D-10115", "DE 10115", "D10115"]) {
+      expect((await savePracticeAction(undefined, form({ name: "Testpraxis", state: "BE", zip })))?.ok).toBeTruthy();
+      expect((await rows("select zip from organizations where id = $1"))[0].zip).toBe("10115");
+    }
+  });
+
+  it("Termin verschieben: Uhrzeit 25:70 → Meldung, Termin bleibt", async () => {
+    const { rescheduleAppointmentAction } = await import("@/app/(app)/kalender/actions");
+    const { rows: [a] } = await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at) values ($1, $2, '2030-03-04 10:00+01', '2030-03-04 10:30+01') returning id", [org, patient]));
+    const user = (state.auth as { user: { id: string } }).user.id;
+    for (const time of ["25:70", "abc", ""]) expect(await rescheduleAppointmentAction(undefined, form({ id: a.id, date: "2030-03-05", time, durationMin: "30", therapistId: user }))).toEqual({ error: "Uhrzeit fehlt oder ist ungültig" });
+    expect((await rows("select starts_at from appointments where organization_id = $1"))[0].starts_at).toEqual(new Date("2030-03-04T09:00:00Z"));
   });
 });

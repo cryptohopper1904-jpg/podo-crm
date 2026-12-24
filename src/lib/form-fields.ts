@@ -12,8 +12,10 @@ export const isoDateField = (message = "Datum ungültig", opts: { minYear?: numb
 export const timeField = (message = "Uhrzeit ungültig") => z.string({ error: message }).regex(/^([01]\d|2[0-3]):[0-5]\d$/, message);
 
 const orNull = (v: unknown) => (typeof v === "string" ? v.trim() || null : (v ?? null));
+/** Länderkennung vor der Postleitzahl weglassen („D-10115“, „DE 10115“ → „10115“) – steht so in älteren Praxisdaten */
+const plainZip = (v: unknown) => (typeof v === "string" ? orNull(v.replace(/^\s*DE?[-\s]*(?=\d{5}\s*$)/i, "")) : orNull(v));
 /** freiwillige deutsche Postleitzahl; leer → null */
-export const optZip = z.preprocess(orNull, z.string().regex(/^\d{5}$/, "Die Postleitzahl hat 5 Ziffern.").nullable());
+export const optZip = z.preprocess(plainZip, z.string().regex(/^\d{5}$/, "Die Postleitzahl hat 5 Ziffern.").nullable());
 /** freiwillige E-Mail-Adresse; leer → null */
 export const optEmail = z.preprocess(orNull, z.email("Bitte eine gültige E-Mail-Adresse eingeben.").max(300).nullable());
 

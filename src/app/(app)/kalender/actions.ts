@@ -214,7 +214,7 @@ export type RescheduleState = { error?: string; conflict?: boolean; ok?: string 
 const rescheduleSchema = z.object({
   id: z.uuid("Termin nicht gefunden."),
   date: isoDateField("Datum fehlt"),
-  time: z.string({ error: "Uhrzeit fehlt" }).regex(/^\d{2}:\d{2}$/, "Uhrzeit fehlt"),
+  time: timeField("Uhrzeit fehlt oder ist ungültig"),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten").max(480, "Dauer höchstens 480 Minuten"),
   therapistId: z.uuid("Bitte Behandler:in wählen"),
   allowConflict: z.literal("1").optional(),

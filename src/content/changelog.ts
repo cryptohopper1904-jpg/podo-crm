@@ -29,7 +29,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-24",
     title: "Mehr Schutz für Gesundheitsangaben",
     items: [
-      { tag: "verbessert", text: "Der Empfang sieht und ändert Risiken, Allergien und wichtige medizinische Hinweise nicht mehr. Was die Behandlung eingetragen hat, bleibt beim Speichern durch den Empfang unverändert. Allgemeine Notizen sehen weiterhin alle – dort bitte keine Gesundheitsangaben eintragen.", href: "/kunden" },
+      { tag: "verbessert", text: "Der Empfang sieht und ändert Risiken, Allergien und wichtige medizinische Hinweise nicht mehr. Das gilt auch für Heilmittel und Dokumentation in Terminen, die aus Tinana übernommen wurden. Was die Behandlung eingetragen hat, bleibt beim Speichern durch den Empfang unverändert. Allgemeine Notizen sehen weiterhin alle – dort bitte keine Gesundheitsangaben eintragen.", href: "/kunden" },
+      { tag: "neu", text: "Die „Wichtige Information“ aus dem Doctolib-Import steht jetzt oben in der Akte. Sie sieht nur, wer medizinische Inhalte sehen darf.", href: "/kunden" },
       { tag: "verbessert", text: "Die Patientenliste für Doctolib exportiert nur noch die Inhaber:in." },
       { tag: "verbessert", text: "Passwort ändern und Entsperr-PIN: Nach fünf falschen Passwörtern ist die Eingabe für 15 Minuten gesperrt.", href: "/einstellungen/sicherheit" },
       { tag: "behoben", text: "Falsche Eingaben, zum Beispiel der 31.02., eine unvollständige Postleitzahl oder ein negativer Preis, führen zu einer verständlichen Meldung. Deine Eingaben bleiben stehen." },
