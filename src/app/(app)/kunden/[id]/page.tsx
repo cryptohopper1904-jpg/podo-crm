@@ -5,6 +5,7 @@ import { CalendarDays, CalendarPlus, ChevronDown, ClipboardCheck, ClipboardList,
 import { Badge, Card, CardTitle, Empty, LinkButton, Stat, pageTitleBox, pageTitleCls, BackLink, cx } from "@/components/ui";
 import { RiskBadges } from "@/components/risk-badges";
 import { PortalLinkButton } from "@/components/portal-link-button";
+import { appointmentNotes } from "@/lib/appointment-confirm";
 import { requireAuth } from "@/lib/auth/session";
 import { downloadAllowed } from "@/lib/auth/access";
 import { isUpcomingAppointment } from "@/lib/appointment-slip";
@@ -88,7 +89,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
   const upcoming = auth.can("appointments.read") ? data.appointments.filter((a) => isUpcomingAppointment(a)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()) : [];
 
   const timeline: Item[] = [
-    ...data.appointments.map((a) => ({ at: a.startsAt, kind: "Termin", title: `${a.title ?? "Termin"} · ${APPT_STATUS[a.status]}`, detail: a.notes ?? undefined, href: `/kalender/termin/${a.id}` })),
+    ...data.appointments.map((a) => ({ at: a.startsAt, kind: "Termin", title: `${a.title ?? "Termin"} · ${APPT_STATUS[a.status]}`, detail: appointmentNotes(a, true) ?? undefined, href: `/kalender/termin/${a.id}` })),
     ...data.records.map((r) => ({ at: r.treatedAt, kind: "Doku", title: r.servicesText ?? "Behandlung dokumentiert", detail: r.findings ?? undefined, href: `/kunden/${p.id}/doku/${r.id}` })),
     ...(auth.can("invoices.read") ? data.invoices : []).map((i) => ({ at: i.createdAt, kind: "Rechnung", title: `${i.number ?? "Entwurf"} · ${money(i.totalCents)} · ${INVOICE_STATUS[i.status]}`, href: `/rechnungen/${i.id}` })),
     ...data.consents.map((c) => ({ at: c.recordedAt, kind: "Einwilligung", title: `${CONSENT_LABELS[c.type] ?? c.type}: ${c.granted ? "erteilt" : "widerrufen"}` })),

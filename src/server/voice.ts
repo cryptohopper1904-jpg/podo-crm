@@ -32,6 +32,7 @@ import { assertCan } from "./authz";
 import { freeSlots } from "./appointments";
 import { loadConnection, logSync } from "./integrations";
 import { teamDayRanges } from "./portal-booking";
+import { slotProblem } from "./slot-availability";
 import { isPrivateOnly, PRIVATE_ONLY_VOICE_NOTE } from "@/lib/features";
 
 /**
@@ -128,7 +129,9 @@ export function proposeSlots(input: {
     const day = d.ranges
       .flatMap((r) => freeSlots(input.busy, d.dateIso, input.durationMin, { from: r.start, to: r.end }, input.stepMin ?? 30))
       .filter((s) => s.getTime() >= input.earliest.getTime())
-      .sort((a, b) => a.getTime() - b.getTime());
+      .sort((a, b) => a.getTime() - b.getTime())
+      // überlappende Fenster mehrerer Personen: jede Zeit nur einmal
+      .filter((s, i, all) => i === 0 || s.getTime() !== all[i - 1].getTime());
     out.push(...day.slice(0, perDay));
     if (out.length >= input.limit) break;
   }
@@ -151,7 +154,8 @@ export async function findVoiceSlots(
   input: { fromIso: string; toIso: string; durationMin: number; limit: number; earliest: Date; perDay?: number },
 ): Promise<Date[]> {
   // gleiche Team-Fenster wie Online-/Portal-Buchung (Arbeitszeiten, Abwesenheiten, Sperrzeiten, Feiertage) in wenigen Abfragen
-  const days = await teamDayRanges({ id: org, state: o.state, settings: o.settings }, dayList(input.fromIso, input.toIso));
+  // je Person: keine Zeiten, die nur zwei Personen nacheinander abdecken (wie slotProblem beim Buchen)
+  const days = await teamDayRanges({ id: org, state: o.state, settings: o.settings }, dayList(input.fromIso, input.toIso), { perPerson: true });
   if (!days.length) return [];
   const from = berlinToUtc(days[0].dateIso, "00:00");
   const to = new Date(berlinToUtc(days[days.length - 1].dateIso, "00:00").getTime() + 26 * 3600_000);
@@ -253,11 +257,8 @@ export function voiceToolDeps(org: string, o: OrgRow, ctx: VoiceCallContext): Vo
           .where(and(eq(appointments.organizationId, org), eq(appointments.source, "voice_agent"), eq(appointments.externalId, externalId)));
         if (dup) return { status: "duplicate" as const, appointmentId: dup.id, startsAt: dup.startsAt };
         if (!free.some((s) => s.getTime() === startsAt.getTime())) return { status: "taken" as const };
-        const clash = await tx
-          .select({ status: appointments.status })
-          .from(appointments)
-          .where(and(eq(appointments.organizationId, org), lt(appointments.startsAt, end), gte(appointments.endsAt, startsAt)));
-        if (clash.some((c) => c.status !== "cancelled")) return { status: "taken" as const };
+        // innerhalb der Sperre noch einmal prüfen (Termine, Abwesenheit, Sperrzeit …)
+        if (await slotProblem(tx, org, { therapistId: null, start: startsAt, end })) return { status: "taken" as const };
         const [svc] = await tx
           .select({ id: services.id })
           .from(services)

@@ -51,6 +51,9 @@ const closeDialog = async (on: Page) => {
   if (await on.locator("dialog[open]").count()) await on.keyboard.press("Escape");
 };
 
+/** Seite ist bedienbar (React hat das Feld übernommen) */
+const ready = (field: import("@playwright/test").Locator) => expect.poll(() => field.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps")))).toBe(true);
+
 test("Letzter Befund steht in Akte und Doku vorn – am Empfang nicht", async () => {
   for (const path of [`/kunden/${patient}`, `/kunden/${patient}/doku/neu`]) {
     await page.goto(path);
@@ -113,6 +116,7 @@ test("Ungespeicherte Doku: Neuladen, Menü und Zurück fragen nach – ohne Änd
 
     await page.goto(`/kunden/${patient}`);
     await page.goto(url);
+    await ready(findings);
     await findings.fill("E2E ungespeichert");
     await menu.click();
     await expect.poll(() => dialogs).toEqual(["confirm"]);
@@ -145,6 +149,7 @@ test("Ungespeicherte Doku: Sprungmarke fragt nicht, danach fragen Menü und Abme
   await page.goto(url);
   await closeDialog(page);
   const findings = page.locator('textarea[name="findings"]');
+  await ready(findings);
   await findings.fill("E2E Sprungmarke");
   page.on("dialog", onDialog);
   try {
@@ -158,12 +163,22 @@ test("Ungespeicherte Doku: Sprungmarke fragt nicht, danach fragen Menü und Abme
     await expect.poll(() => dialogs.length).toBe(1);
     await page.getByRole("button", { name: "Abmelden" }).first().click();
     await expect.poll(() => dialogs.length).toBe(2);
+    // Patientensuche: Ergebnisliste und direkte Auswahl fragen ebenfalls
+    const search = page.getByRole("combobox", { name: /suchen/i }).first();
+    await search.fill("Beispiel");
+    await search.press("Enter");
+    await expect.poll(() => dialogs.length).toBe(3);
+    await search.fill("Beispiel, U");
+    await page.getByRole("option", { name: /Udo/ }).first().click();
+    await expect.poll(() => dialogs.length).toBe(4);
+    await expect(page).toHaveURL(new RegExp(url));
+    await search.press("Escape");
     // Zurück: erst die Sprungmarke (keine Frage), dann die Seite selbst (Frage)
     await page.goBack();
     await page.waitForTimeout(300);
-    expect(dialogs).toHaveLength(2);
+    expect(dialogs).toHaveLength(4);
     await page.goBack().catch(() => undefined);
-    await expect.poll(() => dialogs.length).toBe(3);
+    await expect.poll(() => dialogs.length).toBe(5);
     await expect(page).toHaveURL(new RegExp(url));
     await expect(findings).toHaveValue("E2E Sprungmarke");
   } finally {
@@ -171,6 +186,59 @@ test("Ungespeicherte Doku: Sprungmarke fragt nicht, danach fragen Menü und Abme
     page.once("dialog", (d) => d.accept());
     await page.goto("/heute");
   }
+});
+
+test("Ungespeicherte Doku: Text, der schon vor dem Laden der Seite getippt wurde, zählt mit", async () => {
+  const early = await page.context().newPage();
+  try {
+    await early.addInitScript(() => {
+      new MutationObserver((_, o) => {
+        const el = document.querySelector<HTMLTextAreaElement>('textarea[name="findings"]');
+        if (!el) return;
+        o.disconnect();
+        el.value = "E2E früh getippt";
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await early.goto(`/kunden/${patient}/doku/neu`);
+    await ready(early.locator('textarea[name="findings"]'));
+    await early.waitForTimeout(500);
+    let asked = 0;
+    early.on("dialog", (d) => { asked++; void d.dismiss(); });
+    await early.getByRole("link", { name: "Kalender", exact: true }).first().click();
+    await expect.poll(() => asked).toBe(1);
+    await expect(early).toHaveURL(/doku\/neu$/);
+  } finally {
+    await early.close({ runBeforeUnload: false });
+  }
+});
+
+test("Heute, kompakt: unbestätigten Termin bestätigen, Hinweis verschwindet danach", async () => {
+  const note = "Unbestätigt – Patient im Posteingang zuordnen und Termin bestätigen.";
+  const add = (who: string | null, minute: number, status: string) =>
+    p.asOrg(async (c) => (await c.query("insert into appointments (organization_id, patient_id, therapist_id, starts_at, ends_at, status, source, title, notes) values ($1,$2,$3,date_trunc('day', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin' + make_interval(mins => $4),date_trunc('day', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin' + make_interval(mins => $4 + 1),$5,'online','Behandlung',$6) returning id", [p.org, who, p.user, minute, status, note])).rows[0].id as string);
+  const [open, narrow, unassigned, confirmed] = [await add(patient, 4, "planned"), await add(patient, 6, "planned"), await add(null, 8, "planned"), await add(null, 10, "confirmed")];
+  const row = (id: string) => page.locator(`[data-appt-row="kompakt"][data-row-id="${id}"]`);
+  const status = (id: string) => p.asOrg(async (c) => (await c.query("select status from appointments where id = $1", [id])).rows[0].status);
+  await page.goto("/heute");
+  await expect(row(unassigned)).toContainText("bitte Patient:in zuordnen");
+  await expect(row(unassigned).getByRole("link", { name: "Patient:in zuordnen" })).toBeVisible();
+  await expect(row(confirmed)).toBeVisible();
+  await expect(row(confirmed)).not.toContainText("Unbestätigt");
+  await row(open).getByRole("button", { name: "Termin bestätigen" }).click();
+  await expect(page.getByText(/bitte selbst Bescheid geben/).first()).toBeVisible();
+  await expect.poll(() => status(open)).toBe("confirmed");
+  await expect(row(open).getByRole("button", { name: "Termin bestätigen" })).toHaveCount(0);
+  // Handy: im „⋯“-Menü
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/heute");
+  await row(narrow).getByRole("button", { name: /^Weitere Aktionen/ }).click();
+  await row(narrow).locator("[data-more-menu]").getByRole("button", { name: "Termin bestätigen" }).click();
+  await expect.poll(() => status(narrow)).toBe("confirmed");
+});
+
+test("Einstellungen Praxis: Sprunglink zur Online-Buchung zeigt den Schalter", async () => {
+  await page.goto("/einstellungen/praxis#online-buchung");
+  await expect(page.getByRole("checkbox", { name: "Online-Buchung einschalten" })).toBeInViewport();
 });
 
 test("Verbindung weg beim Speichern: Eingaben bleiben, zweites Speichern legt nichts doppelt an", async () => {
@@ -183,6 +251,7 @@ test("Verbindung weg beim Speichern: Eingaben bleiben, zweites Speichern legt ni
   const findings = page.locator('textarea[name="findings"]');
   const save = page.getByRole("button", { name: "Prüfen und abschließen" });
   const alert = page.getByRole("alert");
+  await ready(findings);
   await findings.fill("E2E Funkloch");
   await page.locator('input[name="confirm"]').check();
   // offline: sicher nichts gespeichert

@@ -250,7 +250,7 @@ import { fixtures, insertLegacy, TEST_DB } from "./__tests__/db-fixtures";
     expect(await presc.savePrescription(w.auth, input)).toMatchObject({ id });
     const [after] = await w.q<{ icd10: string; rules_version: string; billed_at: Date; billing_batch_id: string }>("select icd10, rules_version, billed_at, billing_batch_id from prescriptions where id = $1", [id]);
     expect(after).toMatchObject({ icd10: "E11.40", rules_version: RULES_VERSION, billing_batch_id: batchId });
-    const upd = await w.q<{ meta: { correction?: boolean } }>("select meta from audit_log where organization_id = $1 and action = 'prescription.update' and entity_id = $2", [w.org, id]);
+    const upd = await w.q<{ meta: { correction?: boolean } }>("select meta from audit_log where organization_id = $1 and action = 'prescription.update' and entity_id = $2 order by id", [w.org, id]);
     expect(upd.at(-1)?.meta.correction).toBe(true);
 
     // erneut abrechnungsreif (neuer Snapshot) und im nächsten Lauf abrechnen → Vermerk „erneut abgerechnet“

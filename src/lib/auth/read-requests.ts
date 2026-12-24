@@ -9,6 +9,7 @@
  */
 export const READ_ONLY_POST_PATHS: Readonly<Record<string, string>> = {
   "/api/patienten/vorschlaege": "Live-Patientensuche: POST nur, damit der Suchtext nicht in URL/Logs steht",
+  "/api/suche": "Suchtext einer Liste verschlüsseln (nichts wird gespeichert): POST nur, damit er nicht in URL/Logs steht",
 };
 
 export function isMutatingRequest(method: string | null | undefined, path: string | null | undefined): boolean {

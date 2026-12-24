@@ -42,6 +42,23 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    id: "2026-12-24-e",
+    date: "2026-12-24",
+    title: "Termine und Suche: verlässlicher, auch in großen Praxen",
+    items: [
+      { tag: "neu", text: "Online- und Telefon-Termine: Über „Termin bestätigen“ sagst du verbindlich zu, danach verschwindet der Hinweis „Unbestätigt“. PodoHero schickt dabei keine Nachricht: Bitte gib selbst Bescheid, Telefon oder E-Mail aus der Akte stehen direkt dabei. Ist die falsche Person eingetragen, ordnest du den Termin einer anderen zu.", href: "/kalender" },
+      { tag: "neu", text: "Posteingang: Nachrichten ordnest du jetzt per Namenssuche zu, nicht mehr über die Patientennummer. Ältere offene Nachrichten erreichst du durch Blättern, die Gesamtzahl steht dabei.", href: "/posteingang" },
+      { tag: "neu", text: "Online-Buchung lässt sich in den Einstellungen ein- und ausschalten. Neue Praxen starten ausgeschaltet, bei bestehenden Praxen bleibt alles, wie es ist.", href: "/einstellungen/praxis#online-buchung" },
+      { tag: "verbessert", text: "Patient:in wählen: Beim neuen Termin, beim Zuordnen, im Pflegeheim und in der Rechnung durchsucht PodoHero jetzt alle Personen deiner Praxis, egal wie viele es sind.", href: "/kalender/neu" },
+      { tag: "verbessert", text: "Patientenliste: Filter wie „Überfällig“ erfassen alle Personen, mit Gesamtzahl und Seiten zum Blättern.", href: "/kunden" },
+      { tag: "verbessert", text: "Neuer Termin und Verschieben: PodoHero weist auf Zeiten in der Vergangenheit hin und lehnt Tage ab, die es nicht gibt. Hat jemand den Termin inzwischen verschoben, wirst du gewarnt." },
+      { tag: "verbessert", text: "Neue Person mit gleichem Vor- und Nachnamen: Der Hinweis auf einen möglichen doppelten Eintrag kommt jetzt auch, wenn ein Geburtsdatum fehlt." },
+      { tag: "behoben", text: "Warteliste und Patientenportal bieten nur noch Zeiten an, an denen die Behandler:in wirklich da und frei ist. Der Termin einer Kollegin verhindert kein Angebot mehr. Geht nach einer Absage kein Angebot raus, nennt die Meldung den Grund.", href: "/kalender/warteliste" },
+      { tag: "behoben", text: "Kalender-Abo: Überschneidungen mit Online-Terminen ohne Behandler:in werden angezeigt. Neue Termine am Ende des Zeitraums fehlen nicht mehr." },
+      { tag: "behoben", text: "Verstorbene und archivierte Personen lassen sich keinem kommenden Termin mehr zuordnen. Nachrichten von Angehörigen ordnest du Verstorbenen weiterhin zu." },
+    ],
+  },
+  {
     id: "2026-12-24-b",
     date: "2026-12-24",
     title: "Einwilligungen klarer, Hinweise auf allen Patientenseiten",

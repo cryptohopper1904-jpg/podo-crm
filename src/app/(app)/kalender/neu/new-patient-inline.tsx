@@ -24,13 +24,10 @@ const fullName = (d: Pick<QuickPatientDuplicate, "firstName" | "lastName">) => [
  */
 export function NewPatientInline({
   initial,
-  known,
   onCreated,
   onCancel,
 }: {
   initial: { firstName: string; lastName: string };
-  /** bekannte Patient:innen (für die Auswahl aus „Meintest du …?“) */
-  known: PickerPatient[];
   onCreated: (p: PickerPatient) => void;
   onCancel: () => void;
 }) {
@@ -108,7 +105,7 @@ export function NewPatientInline({
                 <li key={d.id}>
                   <button
                     type="button"
-                    onClick={() => onCreated(known.find((k) => k.id === d.id) ?? { id: d.id, number: d.number, firstName: d.firstName, lastName: d.lastName })}
+                    onClick={() => onCreated({ id: d.id, number: d.number, firstName: d.firstName, lastName: d.lastName })}
                     className="inline-flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3 text-left hover:border-primary"
                   >
                     <span className="font-semibold">{fullName(d)}</span>

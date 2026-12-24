@@ -7,6 +7,7 @@ import { MARK_LABELS, markKinds, type AppointmentMark } from "@/lib/appointment-
 import { AppointmentMarks, MarkLegend } from "@/components/appointment-marks";
 import { holidayOn, type StateCode } from "@/lib/holidays";
 import { SCHOOL_HOLIDAYS_META, schoolHolidayOn, schoolHolidaysCovered } from "@/lib/school-holidays";
+import { weekdayLong } from "@/lib/format";
 import { dotStyle, colorVar, type TherapistColor } from "@/lib/therapist-colors";
 import { dragLock } from "@/lib/calendar-dnd";
 import type { listAppointments } from "@/server/appointments";
@@ -439,7 +440,7 @@ function TimeGridView({ view, day, focusDay, today, now, rows, busyRows, board, 
                 {options.blocks ? <BlockOverlays board={board} target={c.key === "ohne" ? "none" : (c.therapistId ?? "all")} dateIso={c.dateIso} range={range} showPerson={view === "woche" && team.length > 1} pxPerMin={scale.pxPerMin} /> : null}
                 {/* Termine */}
                 {blocks.map((b) => (
-                  <Block key={b.row.a.id} b={b} rangeStart={range.startMin} pxPerMin={scale.pxPerMin} overlap={overlaps.has(b.row.a.id)} showTherapist={view === "woche" || c.key === "ohne"} color={colorOf(board, b.row.a.therapistId)} move={moveAttrs(b.row, canMove, billed)} mark={marks.get(b.row.a.id)} />
+                  <Block key={b.row.a.id} b={b} rangeStart={range.startMin} pxPerMin={scale.pxPerMin} overlap={overlaps.has(b.row.a.id)} showTherapist={view === "woche" || c.key === "ohne"} color={colorOf(board, b.row.a.therapistId)} move={moveAttrs(b.row, canMove, billed)} mark={marks.get(b.row.a.id)} day={view === "woche" ? weekdayLong(b.row.a.startsAt) : null} />
                 ))}
                 {nowMin !== null ? (
                   <div className="pointer-events-none absolute inset-x-0 z-[3] h-0.5 bg-accent" style={{ top: px(nowMin - range.startMin) }} aria-hidden>
@@ -472,6 +473,7 @@ function Block({
   color,
   move,
   mark,
+  day,
 }: {
   b: Interval & { row: Row; lane: number; lanes: number };
   rangeStart: number;
@@ -482,6 +484,8 @@ function Block({
   color: TherapistColor | null;
   move: ReturnType<typeof moveAttrs>;
   mark?: AppointmentMark;
+  /** Wochentag und Datum für Screenreader: In der Wochenansicht zeigt nur die Spalte den Tag */
+  day: string | null;
 }) {
   const { a, therapist } = b.row;
   const px = (min: number) => `${Math.round(min * pxPerMin)}px`;
@@ -557,6 +561,7 @@ function Block({
         ...tint,
       }}
     >
+      {day ? <span className="sr-only">{day}, </span> : null}
       {h < 30 ? (
         // einzeilig: rechts Platz (Außenabstand, damit der Text nicht in die Polsterung läuft) für die Symbole (je 16 px + 2 px Abstand, hier ohne Kürzel), außer sie entfallen (zu schmal)
         <span className={`truncate ${place === "corner" ? (kinds.length > 1 ? "mr-[40px]" : "mr-[22px]") : ""} @max-[16px]:mr-0`}>

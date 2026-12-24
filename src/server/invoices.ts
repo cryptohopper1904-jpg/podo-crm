@@ -1871,6 +1871,27 @@ export async function getInvoice(auth: AuthContext, id: string) {
   return data;
 }
 
+const invoicePatientCols = {
+  id: patients.id,
+  number: patients.number,
+  firstName: patients.firstName,
+  lastName: patients.lastName,
+  birthDate: patients.birthDate,
+  billingContactId: patients.billingContactId,
+  careHomeId: patients.careHomeId,
+};
+
+/** Hinterlegter Rechnungsempfänger und Pflegeheim einer Person der eigenen Praxis (für das Rechnungsformular). */
+export async function invoiceReceiver(auth: AuthContext, patientId: string): Promise<{ billingContactId: string | null; careHomeId: string | null } | null> {
+  assertCan(auth, "invoices.write");
+  if (!z.uuid().safeParse(patientId).success) return null;
+  const org = auth.organization.id;
+  const [p] = await withOrg(org, (tx) =>
+    tx.select({ billingContactId: patients.billingContactId, careHomeId: patients.careHomeId }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, patientId))),
+  );
+  return p ?? null;
+}
+
 /**
  * Stammdaten für das Rechnungsformular.
  * `year`: Jahr der Sammelrechnung – die offenen normalen Quittungen dieses Jahres (der vorausgewählten Person) werden
@@ -1880,20 +1901,6 @@ export async function invoiceFormData(auth: AuthContext, preselectPatientId?: st
   assertCan(auth, "invoices.write");
   const org = auth.organization.id;
   return withOrg(org, async (tx) => {
-    const cols = {
-      id: patients.id,
-      number: patients.number,
-      firstName: patients.firstName,
-      lastName: patients.lastName,
-      billingContactId: patients.billingContactId,
-      careHomeId: patients.careHomeId,
-    };
-    const recent = await (tx
-        .select(cols)
-        .from(patients)
-        .where(and(eq(patients.organizationId, org), isNull(patients.archivedAt)))
-        .orderBy(desc(patients.updatedAt))
-        .limit(200));
     // Positionsauswahl: „häufig gebucht“ zuerst (gemeinsam mit der Terminbuchung, src/server/service-catalog.ts)
     const svc = await servicesByUsage(org, tx);
     const prods = await productsForInvoice(tx, org);
@@ -1911,15 +1918,11 @@ export async function invoiceFormData(auth: AuthContext, preselectPatientId?: st
     const openReceipts = validPreselect ? await openReceiptsFor(tx, org, preselectPatientId!, receiptsYear) : [];
     // Leistung laut Quittung (eine Position je Quittung) – für die Übernahme in die Sammelrechnung – und Tag der Leistung
     const depLine = await depositServiceDays(tx, org, deposits.map((d) => d.id));
-    let list = recent;
-    if (validPreselect && !recent.some((p) => p.id === preselectPatientId)) {
-      const extra = await tx.select(cols).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, preselectPatientId)));
-      list = [...extra, ...recent];
-    }
-    list = [...list].sort((a, b) => a.lastName.localeCompare(b.lastName, "de") || (a.firstName ?? "").localeCompare(b.firstName ?? "", "de"));
+    // Personen werden im Formular gesucht (src/components/patient-select.tsx); hier nur die feststehende
+    const [patient] = validPreselect ? await tx.select(invoicePatientCols).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, preselectPatientId!))) : [];
     const docSettings = readDocumentSettings(o.settings as Record<string, unknown> | null);
     return {
-      patients: list,
+      patient: patient ?? null,
       services: svc.map((s) => ({
         id: s.id,
         code: s.code,

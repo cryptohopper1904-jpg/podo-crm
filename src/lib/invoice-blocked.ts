@@ -2,6 +2,8 @@
 export function issueBlockedReason(s: {
   /** „der Rechnung“, „der Quittung“ … */
   ofDoc: string;
+  /** Empfänger der gewählten Person wird noch geholt */
+  loadingReceiver: boolean;
   alreadyBilled: boolean;
   totalCents: number;
   productError: boolean;
@@ -9,6 +11,7 @@ export function issueBlockedReason(s: {
   openAfterDepositsCents: number;
   duplicateUnconfirmed: boolean;
 }): string | null {
+  if (s.loadingReceiver) return "Der Rechnungsempfänger wird noch geladen – einen Moment bitte.";
   if (s.alreadyBilled) return "Mindestens eine Behandlung ist schon abgerechnet – bitte oben entfernen.";
   if (s.totalCents <= 0) return "Es fehlt noch eine Leistung oder ein Produkt mit Betrag.";
   if (s.productError) return "Bei den Produkten passt etwas nicht – siehe Meldung bei den Positionen.";

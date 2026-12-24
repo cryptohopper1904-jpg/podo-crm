@@ -16,7 +16,7 @@ import { NO_HOURS_NOTE, openingSummary } from "@/lib/opening-hours";
 import { parseOnlineBookingSettings } from "@/lib/portal-booking";
 import { practiceWebsite, readDocumentSettings } from "@/lib/practice-documents";
 import { LOGO_KINDS, LOGO_LABEL, logoInfo } from "@/server/practice-logos";
-import { removeLogoAction, saveBankTaxAction, saveBillingModeAction, saveGkvMasterDataAction, savePracticeAction } from "../actions";
+import { removeLogoAction, saveBankTaxAction, saveBillingModeAction, saveGkvMasterDataAction, saveOnlineBookingAction, savePracticeAction } from "../actions";
 import { LEGS_PODOLOGIE, ikProblem } from "@/lib/rules/gkv-ids";
 import { DocumentsForm } from "./documents-form";
 import { DunningForm } from "./dunning-form";
@@ -46,6 +46,7 @@ export default async function PracticeSettings() {
   const logoCount = LOGO_KINDS.filter((k) => logos[k]).length;
   const imprintMissing = missingImprintFields(o, o.settings).length > 0;
   const aiReplies = aiReplySettings(o.settings);
+  const bookingOn = parseOnlineBookingSettings(o.settings).enabled;
   const publicUrl = (process.env.PUBLIC_URL ?? "").replace(/\/$/, "");
   return (
     <div className="flex flex-col gap-6">
@@ -139,7 +140,7 @@ export default async function PracticeSettings() {
           doc={doc}
           websiteUrl={practiceWebsite(o.settings)}
           ownBookingUrl={publicUrl ? `${publicUrl}/buchen/${o.slug}` : null}
-          ownBookingActive={parseOnlineBookingSettings(o.settings).enabled}
+          ownBookingActive={bookingOn}
         />
       </div>
     </HashDetails>
@@ -151,9 +152,13 @@ export default async function PracticeSettings() {
         <DunningForm settings={readDunningSettings(o.settings as Record<string, unknown>)} support={!!auth.support} />
       </div>
     </HashDetails>
-    <Card>
+    <Card id="online-buchung" className="scroll-mt-24">
       <h2 className="mb-2 font-display text-lg font-semibold">Online-Buchung</h2>
-      <p className="text-sm text-muted">Eigene Buchungsseite für Selbstzahler-Leistungen (Alternative/Ergänzung zu Doctolib). Link auf der Website, bei Google und in WhatsApp teilen:</p>
+      <p className="mb-3 text-sm text-muted">Eigene Buchungsseite für Selbstzahler-Leistungen (Alternative/Ergänzung zu Doctolib). Eingeschaltet können Patient:innen auf der Buchungsseite und im Patientenportal selbst Termine buchen und Portal-Termine verschieben.</p>
+      <ActionForm action={saveOnlineBookingAction}>
+        <Checkbox name="enabled" defaultChecked={bookingOn} label="Online-Buchung einschalten" />
+      </ActionForm>
+      <p className="mt-4 text-sm text-muted">{bookingOn ? "Link auf der Website, bei Google und in WhatsApp teilen:" : "Dieser Link funktioniert erst, wenn die Online-Buchung eingeschaltet ist:"}</p>
       <a href={`/buchen/${o.slug}`} target="_blank" rel="noreferrer" className="mt-2 inline-block break-all font-semibold text-primary">{(process.env.PUBLIC_URL ?? "")}/buchen/{o.slug}</a>
       <OnlineRequestRetentionNote active={avvAcceptedAtLeast(o.settings, RETENTION_MIN_AVV)} className="mt-3" />
     </Card>

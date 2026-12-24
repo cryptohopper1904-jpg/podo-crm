@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { RiskFlags } from "@/db/schema";
 import { StatusButtons } from "@/app/(app)/kalender/status-buttons";
 import { appointmentEditLock } from "@/lib/appointment-edit";
+import { appointmentNotes, needsConfirmation } from "@/lib/appointment-confirm";
 import { timeDe } from "@/lib/format";
 import { dotStyle, type TherapistColor } from "@/lib/therapist-colors";
 import { RiskBadges } from "./risk-badges";
@@ -92,7 +93,9 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
   const cancelled = a.status === "cancelled";
   const open = !cancelled && a.status !== "done";
   const showDoc = canDoc && !!patient && open;
-  const assign = canEdit && !!feed && !patient && !cancelled;
+  // ohne Person: Kalender-Abo, Online-Buchung und KI-Telefon (eigene Termine ohne Person sind gewollt, z. B. „Teambesprechung“)
+  const assign = canEdit && !patient && !cancelled && (!!feed || needsConfirmation(a));
+  const confirm = canEdit && !!patient && needsConfirmation(a);
   const showDrive = canEdit && !!patient && (a.homeVisit || patient.homeVisit) && open;
   const showStatus = canEdit && open;
   // Doctolib/Kalender-Abo/extern: Absage in der Quelle (Server lehnt sie hier ab)
@@ -126,12 +129,13 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
                 {hasMarks ? <AppointmentMarks mark={mark} therapist={therapistBadge ? row.therapist : null} color={color} /> : null}
               </p>
               <p className="text-[13px] leading-5 text-muted">
-                {[patient ? a.title : a.notes, a.homeVisit ? `Hausbesuch${patient?.city ? ` ${patient.city}` : ""}` : null, feed ? `aus Kalender-Abo ${feed.label}` : null].filter(Boolean).join(" · ")}
+                {[patient ? a.title : appointmentNotes(a, false), a.homeVisit ? `Hausbesuch${patient?.city ? ` ${patient.city}` : ""}` : null, feed ? `aus Kalender-Abo ${feed.label}` : null].filter(Boolean).join(" · ")}
               </p>
               {patient ? <RiskBadges flags={patient.riskFlags} compact /> : null}
               {feed?.conflict === "local_change" ? <Badge tone="warn">in PodoHero geändert – Kalender-Änderung nicht übernommen</Badge> : null}
             </div>
             {assign ? <Link href={`/kalender/zuordnen/${a.id}`} className={`${btnBase} ${outline}`}>Patient:in zuordnen</Link> : null}
+            {confirm ? <StatusButtons id={a.id} label={label} confirm className={`${slotSecondary} hidden! @md:inline-flex!`} /> : null}
             {showDoc && patient ? <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${slotSecondary} hidden! @md:inline-flex!`}>Dokumentieren</Link> : null}
             {/* erledigt/abgesagt: „Quittung“ und „Details“ immer nebeneinander auf einer Höhe */}
             <div className="flex gap-1.5 empty:hidden">
@@ -141,6 +145,7 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
           </div>
           {showStatus || showDoc || showDrive ? (
             <MoreMenu label={`Weitere Aktionen für ${label}`} className={`w-11 ${btnBase} ${outline} cursor-pointer`}>
+              {confirm ? <StatusButtons id={a.id} label={label} confirm className={`${moreMenuItemCls} @md:hidden`} /> : null}
               {showDoc && patient ? <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${moreMenuItemCls} @md:hidden`}>Dokumentieren</Link> : null}
               {showDoc && patient ? <Link href={`/kunden/${patient.id}/anamnese/bogen?termin=${a.id}`} className={moreMenuItemCls}>Anamnese</Link> : null}
               <Link href={apptHref} className={moreMenuItemCls}>{changeLabel}</Link>
@@ -171,7 +176,7 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
             </span>
             {hasMarks ? <AppointmentMarks mark={mark} therapist={therapistBadge ? row.therapist : null} color={color} /> : null}
           </p>
-          <p className="text-sm text-muted">{patient ? a.title : a.notes}{a.homeVisit ? ` · Hausbesuch${patient?.city ? ` ${patient.city}` : ""}` : ""}{row.therapist && !therapistBadge ? (
+          <p className="text-sm text-muted">{patient ? a.title : appointmentNotes(a, false)}{a.homeVisit ? ` · Hausbesuch${patient?.city ? ` ${patient.city}` : ""}` : ""}{row.therapist && !therapistBadge ? (
               <>
                 {" · "}
                 <span className="wrap-break-word @xl:whitespace-nowrap">
@@ -211,6 +216,7 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
               Quittung
             </Link>
           ) : null}
+          {confirm ? <StatusButtons id={a.id} label={label} confirm className={slotSecondary} /> : null}
           <Link href={apptHref} className={slotSecondary}>
             {/* Nur die Beschriftung: erledigte Termine heißen hier „Details“ statt „Ändern“ (Praxis-Wunsch). Die Detailseite
                 bleibt bearbeitbar – Sperren regelt allein appointmentEditLock (Doctolib, Kalender-Abo, abgerechnet). */}

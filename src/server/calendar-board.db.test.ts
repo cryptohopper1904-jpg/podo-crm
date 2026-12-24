@@ -49,6 +49,9 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect((await cb.slotStatus(auth, { therapistId: a, dateIso: "2031-05-05", time: "11:45", durationMin: 30 }))?.outsideHours).toBe(true);
     await f.asOrg(org, (c) => c.query("insert into absences (organization_id, user_id, starts_on, ends_on, kind) values ($1,$2,'2031-05-06','2031-05-06','sick')", [org, a]));
     expect((await cb.slotStatus(auth, { therapistId: a, dateIso: "2031-05-06", time: "09:00", durationMin: 30 }))?.absent).toBe(true);
+    // Vergangenheit: nur Hinweis
+    expect((await cb.slotStatus(auth, { therapistId: a, dateIso: "2031-05-06", time: "09:00", durationMin: 30 }))?.past).toBe(false);
+    expect((await cb.slotStatus(auth, { therapistId: a, dateIso: "2020-05-06", time: "09:00", durationMin: 30 }))?.past).toBe(true);
     // fremde Person / andere Praxis → null
     expect(await cb.slotStatus(auth, { therapistId: await f.user(), dateIso: "2031-05-05", time: "09:00", durationMin: 30 })).toBeNull();
     // ohne Leserecht → Fehler

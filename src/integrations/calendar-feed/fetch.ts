@@ -99,6 +99,8 @@ export async function fetchIcs(
       if (!res.ok) throw new CalendarFeedError(`Kalender antwortet mit HTTP ${res.status}.`);
       const body = await readLimited(res, maxBytes);
       if (!/^﻿?\s*BEGIN:VCALENDAR/i.test(body)) throw new CalendarFeedError("Die Adresse liefert keine iCal-Datei (BEGIN:VCALENDAR fehlt).");
+      // abgebrochene Übertragung: die fehlenden Termine sähen aus wie gelöscht und würden abgesagt
+      if (!/END:VCALENDAR\s*$/i.test(body)) throw new CalendarFeedError("Die Kalenderdatei ist unvollständig (Übertragung abgebrochen). Nächster Versuch folgt automatisch.");
       return { status: "ok", body, etag: res.headers.get("etag")?.slice(0, 300) ?? null, lastModified: res.headers.get("last-modified")?.slice(0, 100) ?? null };
     }
   } catch (e) {
