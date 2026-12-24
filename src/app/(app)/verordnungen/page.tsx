@@ -53,6 +53,31 @@ export default async function PrescriptionsOverviewPage(props: PageProps<"/veror
   const order = { red: 0, yellow: 1, blue: 2, green: 3, gray: 4 } as const;
   rows.sort((a, b) => order[a.evaluation.light] - order[b.evaluation.light] || a.evaluation.startBy.localeCompare(b.evaluation.startBy));
 
+  type Row = (typeof rows)[number];
+  const nameLink = (p: Row["p"], cls = "") => <Link href={medical ? `/kunden/${p.id}/verordnungen` : `/kunden/${p.id}`} className={`font-semibold hover:text-primary ${cls}`}>{fullName(p)}</Link>;
+  const stand = (vo: Row["vo"], ev: Row["evaluation"]) => (
+    <>
+      {prescriptionStep(vo.status) ? (
+        <PrescriptionSteps status={vo.status} detail={vo.status === "active" ? `${ev.unitsUsed} von ${vo.units}` : undefined} />
+      ) : (
+        <Badge tone="neutral">{STATUS_LABEL[vo.status as PrescriptionStatus] ?? vo.status}</Badge>
+      )}
+      {vo.status === "billing_ready" && auth.can("invoices.write") && medical ? (
+        <Link href="/verordnungen/abrechnung" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-primary">Zur Abrechnung</Link>
+      ) : null}
+    </>
+  );
+  const hinweis = (ev: Row["evaluation"], findings: Row["findings"]) => {
+    const text = medical ? ev.messages[0] : ev.startState === "missed" || ev.startState === "soon" ? "Beginn-Frist beachten" : undefined;
+    const missing = findings.some((f) => f.level !== "warning");
+    return text || missing ? (
+      <>
+        {text}
+        {missing ? <div className="font-medium text-danger">Pflichtangaben fehlen (Anlage 3)</div> : null}
+      </>
+    ) : null;
+  };
+
   return (
     <div className="max-w-7xl">
       <PageHeader
@@ -99,6 +124,27 @@ export default async function PrescriptionsOverviewPage(props: PageProps<"/veror
           Verordnungen gehören zu einer Patient:in – such sie aus, das Formular öffnet sich in ihrer Akte.
         </Empty>
       ) : (
+        <>
+          {/* Handy und Tablet: Karten – Ampel, Frist und Hinweis ohne seitliches Wischen; Tabelle ab 1280 px */}
+          <ul aria-label="Verordnungen" data-vo-liste className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:hidden">
+            {rows.map(({ vo, p, evaluation: ev, findings }) => (
+              <li key={vo.id} className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface p-4">
+                <TrafficLight light={ev.light} showLabel />
+                <div className="min-w-0 wrap-break-word">
+                  {nameLink(p, "inline-flex min-h-11 items-center text-lg")}
+                  <p className="text-sm text-muted">#{p.number}{p.insurerName ? ` · ${p.insurerName}` : ""}</p>
+                </div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                  <div><dt className="text-muted">Beginn bis</dt><dd className="font-semibold tabular-nums">{ev.startState === "started" ? "begonnen" : <>{dateDe(ev.startBy)}<span className="block font-normal">{startIn(ev.daysToStartDeadline)}</span></>}</dd></div>
+                  <div><dt className="text-muted">Einheiten</dt><dd className="font-semibold tabular-nums">{ev.unitsUsed} von {vo.units}<span className="block font-normal">{ev.unitsRemaining} offen</span></dd></div>
+                  <div className="col-span-2"><dt className="text-muted">Verordnung</dt><dd>{vo.diagnosisGroup || "GKV-VO"} vom {dateDe(vo.issuedAt)}</dd></div>
+                </dl>
+                {stand(vo, ev)}
+                {hinweis(ev, findings) ? <div className="border-t border-border pt-2 text-sm">{hinweis(ev, findings)}</div> : null}
+              </li>
+            ))}
+          </ul>
+          <div className="max-xl:hidden">
         <Table label="Verordnungen" minWidth={760}>
           <thead>
             <tr><th scope="col">Ampel</th><th scope="col">Patient:in</th><th scope="col">Verordnung</th><th scope="col">Beginn bis</th><th scope="col">Einheiten</th><th scope="col">Stand</th><th scope="col">Hinweis</th></tr>
@@ -107,30 +153,30 @@ export default async function PrescriptionsOverviewPage(props: PageProps<"/veror
             {rows.map(({ vo, p, evaluation: ev, findings }) => (
               <tr key={vo.id}>
                 <td><TrafficLight light={ev.light} showLabel /></td>
-                <td>{medical ? <Link href={`/kunden/${p.id}/verordnungen`} className="font-semibold hover:text-primary">{fullName(p)}</Link> : <Link href={`/kunden/${p.id}`} className="font-semibold hover:text-primary">{fullName(p)}</Link>}<div className="text-xs text-muted">#{p.number}{p.insurerName ? ` · ${p.insurerName}` : ""}</div></td>
+                <td>{nameLink(p)}<div className="text-xs text-muted">#{p.number}{p.insurerName ? ` · ${p.insurerName}` : ""}</div></td>
                 <td>{vo.diagnosisGroup || "GKV-VO"}<div className="text-xs text-muted">{dateDe(vo.issuedAt)}</div></td>
-                <td className="tabular-nums">{ev.startState === "started" ? <span className="text-muted">begonnen</span> : <>{dateDe(ev.startBy)}<div className="text-xs text-muted">{ev.daysToStartDeadline >= 0 ? `noch ${ev.daysToStartDeadline} Tage` : `${-ev.daysToStartDeadline} Tage drüber`}</div></>}</td>
+                <td className="tabular-nums">{ev.startState === "started" ? <span className="text-muted">begonnen</span> : <>{dateDe(ev.startBy)}<div className="text-xs text-muted">{startIn(ev.daysToStartDeadline)}</div></>}</td>
                 <td className="tabular-nums">{ev.unitsUsed}/{vo.units}<div className="text-xs text-muted">{ev.unitsRemaining} offen</div></td>
                 <td>
-                  {prescriptionStep(vo.status) ? (
-                    <PrescriptionSteps status={vo.status} detail={vo.status === "active" ? `${ev.unitsUsed} von ${vo.units}` : undefined} />
-                  ) : (
-                    <Badge tone="neutral">{STATUS_LABEL[vo.status as PrescriptionStatus] ?? vo.status}</Badge>
-                  )}
-                  {vo.status === "billing_ready" && auth.can("invoices.write") && medical ? (
-                    <Link href="/verordnungen/abrechnung" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-primary">Zur Abrechnung</Link>
-                  ) : null}
+                  {stand(vo, ev)}
                 </td>
                 <td className="max-w-72 text-sm text-muted">
-                  {medical ? (ev.messages[0] ?? "–") : ev.startState === "missed" || ev.startState === "soon" ? "Beginn-Frist beachten" : "–"}
-                  {findings.some((f) => f.level !== "warning") ? <div className="font-medium text-danger">Pflichtangaben fehlen (Anlage 3)</div> : null}
+                  {hinweis(ev, findings) ?? "–"}
                 </td>
               </tr>
             ))}
           </tbody>
         </Table>
+          </div>
+        </>
       )}
       <p className="mt-6 text-xs text-muted">Fristen und Pflichtangaben werden nach dem hinterlegten Regelwerk geprüft (Version {RULES_VERSION}).</p>
     </div>
   );
+}
+
+/** Zeit bis zum spätesten Behandlungsbeginn in Worten */
+function startIn(days: number) {
+  const n = Math.abs(days);
+  return days === 0 ? "heute" : days > 0 ? `noch ${n} ${n === 1 ? "Tag" : "Tage"}` : `${n} ${n === 1 ? "Tag" : "Tage"} drüber`;
 }
