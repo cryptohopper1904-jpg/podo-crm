@@ -360,7 +360,9 @@ Aus `deploy/docker-compose.yml` und den Images abgeleitet, **nicht getestet**. E
 | `migrate` | `cap_drop: [ALL]` | nur Node und Netz; schlägt der Lauf fehl, startet die neue App nicht |
 | `backup`, `cron` | vorerst nur `no-new-privileges` | beide installieren beim Start Pakete (`apk add`) als root, `backup` liest Dateien des App-Benutzers. Für `cap_drop` erst eigene Images mit fertig installiertem `gnupg`/`curl` bauen |
 
-Dazu: Netze trennen (`db` nur für `app`, `migrate`, `backup`; `caddy` nur zur `app`) und beim Dienst `db` `command: ["postgres", "-c", "log_error_verbosity=terse"]`. Die App schwärzt ihre eigenen Fehlermeldungen, das Log des Datenbank-Containers kann bei abgelehnten Eingaben aber noch Feldinhalte enthalten.
+Dazu: Netze trennen (`db` nur für `app`, `migrate`, `backup`; `caddy` nur zur `app`).
+
+**Schon gesetzt:** Der Dienst `db` läuft mit `log_error_verbosity=terse`. Bei abgelehnten Eingaben steht dadurch keine ganze Datenzeile mehr im Container-Log. Einzelne Werte in der Fehlermeldung selbst (z. B. „invalid input syntax … "abc"“) sind weiter möglich; die Logs bleiben deshalb höchstens 7 Tage liegen.
 
 ---
 
