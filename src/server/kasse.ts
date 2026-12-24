@@ -53,6 +53,7 @@ import { neutralizeCsvCell } from "@/lib/csv-safe";
 import { log } from "@/lib/log";
 import { chainHash } from "@/lib/records";
 import { isoDateField } from "@/lib/form-fields";
+import { alreadyBooked, earlierRequest, formRequest, requestAudit, requestIdField } from "./form-request";
 
 export class KasseError extends Error {}
 /** Soll-Bestand zu einem Buchungstag; `openingCents` null = erster Abschluss (Anfangsbestand kommt aus dem Formular) */
@@ -85,6 +86,8 @@ export const movementInput = z.object({
   amountCents: z.number().int().min(1, "Betrag fehlt").max(10_000_000, "Betrag zu hoch"),
   /** keine Patientendaten (Hinweis im Formular) – der Grund steht unveränderbar im Z-Bon/Export */
   reason: fiscalText(3, 300, "Bitte einen Grund angeben"),
+  /** Kennung des geöffneten Formulars: erneutes Absenden bucht nur einmal (form-request.ts) */
+  requestId: requestIdField,
 });
 export type MovementInput = z.infer<typeof movementInput>;
 
@@ -97,6 +100,7 @@ export const closingInput = z.object({
   note: optText(500),
   /** im Formular angezeigtes Soll samt Buchungstag; weicht es vom aktuellen ab, wird nicht abgeschlossen */
   shown: z.object({ day: isoDate, cents: z.number().int(), entries: z.number().int().min(0) }).optional(),
+  requestId: requestIdField,
 });
 export type ClosingInput = z.infer<typeof closingInput>;
 
@@ -478,13 +482,20 @@ export async function addCashMovement(auth: AuthContext, input: MovementInput) {
   const org = auth.organization.id;
   const parsed = movementInput.parse(input);
   const signed = MOVEMENT_SIGN[parsed.kind] * parsed.amountCents;
+  const request = formRequest(parsed.requestId, parsed);
   try {
     // Bewegung und Audit-Eintrag in EINER Transaktion – nie Fiskaldaten ohne Audit
     return await withOrg(org, async (tx) => {
+      const earlier = await earlierRequest(tx, org, "kasse.movement", request);
+      if (earlier) {
+        const [booked] = await tx.select().from(cashMovements).where(and(eq(cashMovements.organizationId, org), eq(cashMovements.id, earlier.entityId!)));
+        if (!earlier.same) throw new KasseError(alreadyBooked(`${money(Math.abs(booked.amountCents))} im Kassenbuch erfasst`, "Bitte das Kassenbuch prüfen. Für einen weiteren Eintrag die Seite neu laden."));
+        return booked;
+      }
       // eigene Praxiskasse: keine zweite Kasse – das Kassenbuch führt die Praxiskasse
       if (await externalRegisterActive(tx, org)) throw new KasseError(EXTERNAL_REGISTER_ACTIVE);
       const [row] = await tx.insert(cashMovements).values({ organizationId: org, kind: parsed.kind, amountCents: signed, reason: parsed.reason, createdBy: auth.user.id }).returning();
-      await audit({ organizationId: org, userId: auth.user.id, action: "kasse.movement", entity: "cash_movement", entityId: row.id, meta: { kind: parsed.kind, amountCents: signed } }, tx);
+      await audit({ organizationId: org, userId: auth.user.id, action: "kasse.movement", entity: "cash_movement", entityId: row.id, meta: { kind: parsed.kind, amountCents: signed, ...requestAudit(request) } }, tx);
       return row;
     });
   } catch (e) {
@@ -561,10 +572,20 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
     throw new KasseError(e instanceof Error ? e.message : "Zählprotokoll ungültig.");
   }
   const withTse = !fiscalIsTestMode();
+  // ohne das angezeigte Soll – es ändert den Abschluss nicht
+  const request = formRequest(parsedInput.requestId, { ...parsedInput, denominations, shown: null });
 
   let created: ClosingRow;
+  let repeated = false;
   try {
     created = await withOrg(org, async (tx) => {
+      const earlier = await earlierRequest(tx, org, "kasse.close", request);
+      if (earlier) {
+        const [closing] = await tx.select().from(cashClosings).where(and(eq(cashClosings.organizationId, org), eq(cashClosings.id, earlier.entityId!)));
+        if (!earlier.same) throw new KasseError(alreadyBooked(`der ${dateDeIso(closing.businessDate)} abgeschlossen (Z-Bon Nr. ${closing.number})`, "Ein Abschluss ist endgültig – bitte die Seite neu laden und den Z-Bon prüfen."));
+        repeated = true;
+        return closing;
+      }
       await lockClosing(tx, org);
       // eigene Praxiskasse: Tagesabschluss/Z-Bon macht die Praxiskasse (Einstellung unter dem Kassen-Lock geprüft)
       if (await externalRegisterActive(tx, org)) throw new KasseError(EXTERNAL_REGISTER_ACTIVE);
@@ -666,7 +687,7 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
           action: "kasse.close",
           entity: "cash_closing",
           entityId: row.id,
-          meta: { number: row.number, businessDate: row.businessDate, differenceCents: row.differenceCents, tse: row.tse.mode },
+          meta: { number: row.number, businessDate: row.businessDate, differenceCents: row.differenceCents, tse: row.tse.mode, ...requestAudit(request) },
         },
         tx,
       );
@@ -679,6 +700,13 @@ export async function closeDay(auth: AuthContext, input: ClosingInput): Promise<
     throw e;
   }
   if (created.tse.mode !== "fiskaly") return { ...created, registration: "none" };
+  // zweiter Versuch: keine zweite Meldung an den TSE-Dienst – eine ausstehende holt „Meldung wiederholen“ am Z-Bon nach
+  if (repeated) {
+    const [reg] = await withOrg(org, (tx) =>
+      tx.select({ id: cashClosingRegistrations.id }).from(cashClosingRegistrations).where(and(eq(cashClosingRegistrations.organizationId, org), eq(cashClosingRegistrations.cashClosingId, created.id))),
+    );
+    return { ...created, registration: reg ? "ok" : "pending" };
+  }
   const reg = await registerClosing(org, created).catch(() => null);
   return { ...created, registration: reg ? "ok" : "pending" };
 }

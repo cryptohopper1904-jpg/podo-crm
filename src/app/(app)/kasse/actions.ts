@@ -19,7 +19,7 @@ function errorMessage(e: unknown): string {
 export async function addMovementAction(_: KasseState, form: FormData): Promise<KasseState> {
   const auth = await requireAuth("cash.write");
   const amount = parseMoney(String(form.get("amount") ?? ""));
-  const parsed = movementInput.safeParse({ kind: form.get("kind"), amountCents: amount ?? 0, reason: form.get("reason") ?? "" });
+  const parsed = movementInput.safeParse({ kind: form.get("kind"), amountCents: amount ?? 0, reason: form.get("reason") ?? "", requestId: form.get("requestId") });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   try {
     await addCashMovement(auth, parsed.data);
@@ -53,6 +53,7 @@ export async function closeDayAction(_: KasseState, form: FormData): Promise<Kas
     differenceReason: form.get("differenceReason"),
     note: form.get("note"),
     shown: { day: shownDay, cents: Number(shownCents), entries: Number(shownEntries) },
+    requestId: form.get("requestId"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   let id: string;

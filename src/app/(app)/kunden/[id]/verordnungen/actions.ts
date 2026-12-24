@@ -106,6 +106,7 @@ const copaymentReceiptSchema = z.object({
   startedOn: z.string().max(10).optional(),
   registerReceiptNo: z.string().max(60).optional(),
   confirmOverpay: z.string().optional(),
+  requestId: z.string().max(100).optional(),
 });
 
 /** „Zuzahlung erhalten“ → Zuzahlungsquittung mit Kassenbuchung (PodoHero-Kasse mit TSE bzw. Vermerk der Praxiskasse) */
@@ -116,7 +117,7 @@ export async function copaymentReceiptAction(_: CopaymentPaidState, form: FormDa
   const d = parsed.data;
   const amount = parseEuroInputCents(d.amount);
   if (amount !== null && typeof amount === "object") return { error: amount.error };
-  const res = await createCopaymentReceipt(auth, { prescriptionId: d.prescriptionId, patientId: d.patientId, amountCents: amount, method: d.method as CopaymentReceiptInput["method"], registerReceiptNo: d.registerReceiptNo ?? null, startedOn: d.startedOn ?? null, confirmOverpay: d.confirmOverpay === "on" });
+  const res = await createCopaymentReceipt(auth, { prescriptionId: d.prescriptionId, patientId: d.patientId, amountCents: amount, method: d.method as CopaymentReceiptInput["method"], registerReceiptNo: d.registerReceiptNo ?? null, startedOn: d.startedOn ?? null, confirmOverpay: d.confirmOverpay === "on", requestId: d.requestId });
   if ("error" in res) return { error: res.error };
   revalidatePath(`/kunden/${d.patientId}/verordnungen`);
   revalidatePath("/kasse");
@@ -140,6 +141,7 @@ const refundSchema = z.object({
   method: z.string().max(20),
   registerReceiptNo: z.string().max(60).optional(),
   reason: z.string().max(300).optional(),
+  requestId: z.string().max(100).optional(),
 });
 
 /** Zuzahlungsquittung stornieren und erstatten (negative Zahlung über die Kasse) */
@@ -148,7 +150,7 @@ export async function copaymentRefundAction(_: CopaymentPaidState, form: FormDat
   const parsed = refundSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Ungültige Anfrage – bitte Seite neu laden." };
   const d = parsed.data;
-  const res = await refundCopaymentReceipt(auth, { invoiceId: d.invoiceId, patientId: d.patientId, method: d.method as CopaymentRefundInput["method"], registerReceiptNo: d.registerReceiptNo ?? null, reason: d.reason ?? "" });
+  const res = await refundCopaymentReceipt(auth, { invoiceId: d.invoiceId, patientId: d.patientId, method: d.method as CopaymentRefundInput["method"], registerReceiptNo: d.registerReceiptNo ?? null, reason: d.reason ?? "", requestId: d.requestId });
   if ("error" in res) return { error: res.error };
   revalidatePath(`/kunden/${d.patientId}/verordnungen`);
   revalidatePath("/kasse");

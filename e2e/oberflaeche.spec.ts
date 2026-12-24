@@ -138,6 +138,70 @@ test("Ungespeicherte Doku: Neuladen, Menü und Zurück fragen nach – ohne Änd
   }
 });
 
+/** offene Rückfragen beim Klick aufs Menü zählen (immer „Abbrechen“) */
+async function asksOnLeave(): Promise<boolean> {
+  let asked = false;
+  const onDialog = (d: import("@playwright/test").Dialog) => {
+    asked = true;
+    return d.dismiss();
+  };
+  page.on("dialog", onDialog);
+  const before = page.url();
+  await page.getByRole("link", { name: "Kalender", exact: true }).first().click();
+  await expect.poll(() => asked || page.url() !== before).toBe(true);
+  page.off("dialog", onDialog);
+  return asked;
+}
+
+test("Ungespeicherte Doku: „Liste aktualisieren“ allein zählt nicht als Änderung, Getipptes schon", async () => {
+  const own = await p.asOrg(async (c) => (await c.query("insert into patients (organization_id, number, first_name, last_name) values ($1,7,'Nora','Beispiel') returning id", [p.org])).rows[0].id as string);
+  const findings = page.locator('textarea[name="findings"]');
+  const open = async () => {
+    await page.goto(`/kunden/${own}/doku/neu`);
+    await closeDialog(page);
+    await ready(findings);
+  };
+  /** inzwischen kommt ein Termin dazu – die aktualisierte Seite bringt ihn ins Formular */
+  const refresh = async () => {
+    await p.asOrg((c) => c.query("insert into appointments (organization_id, patient_id, therapist_id, starts_at, ends_at, status, source, title) values ($1,$2,$3,now() - interval '1 minute',now() + interval '1 minute','planned','manual','Behandlung')", [p.org, own, p.user]));
+    await page.getByRole("button", { name: "Liste aktualisieren" }).click();
+    await expect(page.getByLabel("Termin", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Liste aktualisieren" })).toBeEnabled();
+  };
+  await open();
+  await refresh();
+  expect(await asksOnLeave()).toBe(false);
+  await p.asOrg((c) => c.query("delete from appointments where patient_id = $1", [own]));
+  await open();
+  await findings.fill("E2E getippt");
+  await refresh();
+  expect(await asksOnLeave()).toBe(true);
+  await expect(findings).toHaveValue("E2E getippt");
+  await p.asOrg((c) => c.query("delete from appointments where patient_id = $1", [own]));
+  page.once("dialog", (d) => d.accept());
+});
+
+test("Ungespeicherte Doku: vor dem Laden der Seite getippt und wieder gelöscht fragt nicht", async () => {
+  let release = () => {};
+  const loaded = new Promise<void>((r) => (release = r));
+  const slow = async (route: import("@playwright/test").Route) => {
+    await loaded;
+    await route.continue();
+  };
+  await page.route("**/_next/static/**/*.js*", slow);
+  await page.goto(`/kunden/${patient}/doku/neu`, { waitUntil: "commit" });
+  const findings = page.locator('textarea[name="findings"]');
+  await findings.fill("E2E früh getippt");
+  release();
+  await ready(findings);
+  await page.unroute("**/_next/static/**/*.js*", slow);
+  await closeDialog(page);
+  await expect(findings).toHaveValue("E2E früh getippt");
+  expect(await asksOnLeave()).toBe(true);
+  await findings.fill("");
+  expect(await asksOnLeave()).toBe(false);
+});
+
 test("Ungespeicherte Doku: Sprungmarke fragt nicht, danach fragen Menü und Abmelden weiter", async () => {
   const url = `/kunden/${patient}/doku/neu`;
   const dialogs: string[] = [];

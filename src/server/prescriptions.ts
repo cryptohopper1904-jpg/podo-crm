@@ -725,7 +725,7 @@ export async function changePrescriptionStatus(
     const target: PrescriptionStatus = vo.status === "billing_ready" && input.to === "completed" && vo.expiredReason ? "expired" : input.to;
     const used = (await usageFor(tx, org, [vo.id])).get(vo.id)?.length ?? 0;
     // Wiederaufnahme aus „Frist überschritten“: Begründung kommt im selben Feld, gehört aber nicht in den
-    // Abbruch-/Unterbrechungsvermerk (der geht in den Abrechnungsexport) → reopen_note (PR #111 C1)
+    // Abbruch-/Unterbrechungsvermerk (der geht in den Abrechnungsexport) → Vermerk „reopen“ in prescription_changes
     const reopen = vo.status === "expired" && (input.to === "open" || input.to === "active");
     // Storno und dessen Rücknahme: Begründung steht in prescription_changes, nicht im Protokoll
     const cancel = input.to === "cancelled";
@@ -824,9 +824,13 @@ export async function changePrescriptionStatus(
       Object.assign(extra, runningAgainAmounts(vo, pt, (await usageFor(tx, org, [vo.id])).get(vo.id) ?? [], target));
       if (vo.priceSnapshot) auditMeta = { ...auditMeta, previousSnapshot: vo.priceSnapshot };
     }
-    if (reopen) Object.assign(extra, { expiredReason: null, reopenedAt: today, reopenNote: note });
+    if (reopen) {
+      // reopen_note (Altbestand) bleibt unberührt, sonst ginge die frühere Begründung verloren
+      Object.assign(extra, { expiredReason: null, reopenedAt: today });
+      await addPrescriptionChange(tx, { org, userId: auth.user.id }, { prescriptionId: vo.id, patientId: vo.patientId, kind: "reopen", note });
+    }
     await tx.update(prescriptions).set({ status: target, ...extra }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, vo.id)));
-    return { ok: true as const, from: vo.status, to: target, warning, meta: reopen ? { reopen: true, note, expiredReason: vo.expiredReason } : auditMeta };
+    return { ok: true as const, from: vo.status, to: target, warning, meta: reopen ? { reopen: true, noted: true, expiredReason: vo.expiredReason } : auditMeta };
   });
   if ("error" in result) return { error: result.error ?? "Fehler", ...("confirm" in result && result.confirm ? { confirm: result.confirm } : {}), ...("distribution" in result && result.distribution ? { distribution: result.distribution } : {}), ...("unitsMax" in result && result.unitsMax ? { unitsMax: result.unitsMax } : {}), ...("cancelDelivered" in result && result.cancelDelivered ? { cancelDelivered: result.cancelDelivered } : {}) };
   await audit({ organizationId: org, userId: auth.user.id, action: "prescription.status", entity: "prescription", entityId: input.id, meta: { from: result.from, to: result.to, ...result.meta } });

@@ -1,8 +1,8 @@
 "use client";
 
-import { keepValues } from "@/lib/forms";
+import { useBooking } from "@/lib/booking";
 import Link from "next/link";
-import { useActionState, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { AlertTriangle, Car, Info, Plus, Trash2 } from "lucide-react";
 import { Button, Card, Checkbox, cx, Field, fieldCls, FieldSlot, fieldLabelCls, FormError, Input, Select, Textarea } from "@/components/ui";
 import { depositLineText } from "@/lib/deposit-lines";
@@ -113,7 +113,7 @@ export function InvoiceForm({
   /** Praxis nutzt die eigene Praxiskasse: Zahlungen nur vermerken, Feld „Bon-Nr. Praxiskasse“ */
   externalRegister?: boolean;
 }) {
-  const [state, action, pending] = useActionState(createInvoiceAction, undefined);
+  const [state, submit, pending] = useBooking(createInvoiceAction);
   const svcById = useMemo(() => new Map(services.map((s) => [s.id, s])), [services]);
   const prodById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   /** Kürzel-Schnelleingabe: zuerst Leistungen, dann Produkte mit Kürzel */
@@ -141,6 +141,8 @@ export function InvoiceForm({
     return m;
   });
   const [loadingReceipts, startLoadingReceipts] = useTransition();
+  /** Person, deren Quittungen nicht geladen werden konnten */
+  const [receiptsFailed, setReceiptsFailed] = useState<string | null>(null);
   /** aktueller Stand für das Nachladen (Antwort kommt asynchron, Auswahl kann sich inzwischen geändert haben) */
   const cur = useRef({ kind: (preset?.kind ?? "invoice") as CreatableKind, patientId: initialPatient?.id ?? "", depositSel: {} as Record<string, boolean>, receiptSel: {} as Record<string, boolean> });
   /** Termine/Behandlungen der Vorlage: offene Anzahlungen dazu sind bei einer Rechnung vorausgewählt (nie doppelt kassieren) */
@@ -338,7 +340,10 @@ export function InvoiceForm({
     // Quittungen der Person für die Sammelrechnung nachladen (einmal je Person)
     if (nextKind === "collective" && pid && !(pid in receiptsBy) && receiptsYear) {
       startLoadingReceipts(async () => {
-        const list = (await openReceiptsAction(pid, receiptsYear)) as OpenReceipt[];
+        // Verbindung weg: Hinweis statt Fehlerseite, die Eingaben bleiben
+        const list = (await openReceiptsAction(pid, receiptsYear).catch(() => null)) as OpenReceipt[] | null;
+        setReceiptsFailed(list ? null : pid);
+        if (!list) return;
         setReceiptsBy((m) => ({ ...m, [pid]: list }));
         const c = cur.current;
         if (c.kind !== "collective" || c.patientId !== pid || !list.length) return;
@@ -480,7 +485,7 @@ export function InvoiceForm({
   });
   const onDoc = kind === "no_show_fee" ? "auf dem Beleg" : `auf der ${docLabel}`;
   return (
-    <form onSubmit={keepValues(action)} className="flex flex-col gap-6">
+    <form onSubmit={submit} className="flex flex-col gap-6">
       <input type="hidden" name="lines" value={linesJson} />
       <input type="hidden" name="payments" value={paymentsToJson(payments)} />
       <input type="hidden" name="kind" value={kind} />
@@ -633,6 +638,12 @@ export function InvoiceForm({
 
       {kind === "collective" && patientId && loadingReceipts && !(patientId in receiptsBy) ? (
         <p className="text-sm text-muted" aria-live="polite">Quittungen & Anzahlungen {receiptsYear ?? ""} werden geladen …</p>
+      ) : null}
+      {kind === "collective" && patientId && receiptsFailed === patientId && !loadingReceipts ? (
+        <p role="alert" className="rounded-xl bg-warn-soft p-3 text-sm text-warn-soft-text">
+          Die Quittungen dieser Person konnten nicht geladen werden. Bitte erst neu laden, sonst fehlen sie auf der Sammelrechnung.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => applyDeposits(kind, patientId, depositSel)}>Quittungen neu laden</button>
+        </p>
       ) : null}
       {kind === "collective" && hasPartials ? (
         <Card>

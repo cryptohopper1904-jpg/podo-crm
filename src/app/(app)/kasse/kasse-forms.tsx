@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
+import { useBooking } from "@/lib/booking";
 import { keepValues } from "@/lib/forms";
 import { dateDe, parseMoney } from "@/lib/format";
 import { Button, Card, Checkbox, Field, FormError, FormSuccess, Input, Select, Textarea } from "@/components/ui";
@@ -14,9 +15,9 @@ const fmt = (c: number) => eur.format(c / 100);
 
 /** Einlage/Entnahme im Kassenbuch erfassen */
 export function MovementForm() {
-  const [state, action, pending] = useActionState(addMovementAction, undefined);
+  const [state, submit, pending] = useBooking(addMovementAction, { reset: true });
   return (
-    <form onSubmit={keepValues(action)} className="@container flex flex-col gap-4">
+    <form onSubmit={submit} className="@container flex flex-col gap-4">
       <FormError message={state?.error} revealKey={state} />
       <FormSuccess message={state?.ok} />
       {/* Breite nach Karte (steht auf dem iPad halb breit neben dem Kassenbestand), nicht nach Bildschirm */}
@@ -99,7 +100,7 @@ export function CloseDayForm({
   openingCents: number;
   needsOpening: boolean;
 }) {
-  const [state, action, pending] = useActionState(closeDayAction, undefined);
+  const [state, send, pending] = useBooking(closeDayAction);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [opening, setOpening] = useState("");
   const [step, setStep] = useState(0);
@@ -188,7 +189,7 @@ export function CloseDayForm({
       invalid.reportValidity();
       return;
     }
-    keepValues(action)(e);
+    send(e);
   };
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">

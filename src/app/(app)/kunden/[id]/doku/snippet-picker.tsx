@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { RefreshCw } from "lucide-react";
 import { Select } from "@/components/ui";
 import { SNIPPET_FIELD_LABEL, type DocSnippet, type SnippetField } from "@/lib/doc-snippets";
@@ -15,9 +15,12 @@ const linkCls = "inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold
  * „Liste aktualisieren“ lädt die Bausteine nach, ohne Eingaben zu verlieren (router.refresh).
  * Ohne Bearbeitungsrecht (Azubis, `canEdit` false) steht statt des Verwaltungslinks „Textbausteine legt die Praxisleitung an.“
  */
-export function SnippetPicker({ snippets, target, canEdit, onInsert }: { snippets: DocSnippet[]; target: SnippetField; canEdit: boolean; onInsert: (s: DocSnippet) => string | null }) {
+export function SnippetPicker({ snippets, target, canEdit, reload, onInsert }: { snippets: DocSnippet[]; target: SnippetField; canEdit: boolean; /** Nachgeladenes ist keine Eingabe (useUnsavedGuard) */ reload: { begin: () => void; end: () => void }; onInsert: (s: DocSnippet) => string | null }) {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
+  useEffect(() => {
+    if (!refreshing) reload.end();
+  }, [refreshing, reload]);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const matching = snippets.filter((s) => s.field === target);
   const others = snippets.filter((s) => s.field !== target);
@@ -29,7 +32,15 @@ export function SnippetPicker({ snippets, target, canEdit, onInsert }: { snippet
     </a>
   );
   const refresh = (
-    <button type="button" className={linkCls} disabled={refreshing} onClick={() => startRefresh(() => router.refresh())}>
+    <button
+      type="button"
+      className={linkCls}
+      disabled={refreshing}
+      onClick={() => {
+        reload.begin();
+        startRefresh(() => router.refresh());
+      }}
+    >
       <RefreshCw size={16} aria-hidden className={refreshing ? "animate-spin" : undefined} /> Liste aktualisieren
     </button>
   );

@@ -1,13 +1,12 @@
 "use client";
 
-import { keepValues } from "@/lib/forms";
+import { useBooking } from "@/lib/booking";
 import Link from "next/link";
-import { useActionState, useRef, useState } from "react";
+import { useState } from "react";
 import { Button, Card, Field, FormError, Input, Select, Textarea } from "@/components/ui";
 import { DEPOSIT_METHODS, PAYMENT_METHOD_LABEL, type DepositMethod } from "@/lib/invoice-labels";
 import { defaultVoucherValidUntil } from "@/lib/invoice-math";
 import { PRAXISKASSE_BON_PATTERN } from "@/lib/kasse/labels";
-import { newRequestId } from "@/lib/request-id";
 import { createVoucherAction } from "./actions";
 
 type Origin = "sold" | "gift" | "legacy";
@@ -28,12 +27,7 @@ export function VoucherForm({
   /** Inhaber:in: darf auch ohne Zahlung ausstellen (verschenkt, Altbestand) */
   canGift: boolean;
 }) {
-  // Kennung dieses Formulars: Doppelklick oder erneutes Absenden stellt nur einen Gutschein aus
-  const requestId = useRef<string | null>(null);
-  const [state, action, pending] = useActionState((prev: Awaited<ReturnType<typeof createVoucherAction>>, fd: FormData) => {
-    fd.set("requestId", (requestId.current ??= newRequestId()));
-    return createVoucherAction(prev, fd);
-  }, undefined);
+  const [state, submit, pending] = useBooking(createVoucherAction);
   const [origin, setOrigin] = useState<Origin>("sold");
   const [purpose, setPurpose] = useState<"multi" | "single">("multi");
   const [method, setMethod] = useState<DepositMethod>("cash");
@@ -43,13 +37,13 @@ export function VoucherForm({
   const single = purpose === "single";
   const register = method === "cash" || method === "card";
   return (
-    <form onSubmit={keepValues(action)} className="flex flex-col gap-6">
+    <form onSubmit={submit} className="flex flex-col gap-6">
       {state?.link ? (
         <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">
           {state.error} <Link href={state.link.href} className="underline">{state.link.label}</Link>
         </p>
       ) : (
-        <FormError message={state?.error} />
+        <FormError message={state?.error} revealKey={state} />
       )}
       <input type="hidden" name="patientId" value={sold ? (buyer?.id ?? "") : ""} />
       <Card>

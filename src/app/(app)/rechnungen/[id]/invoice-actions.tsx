@@ -1,6 +1,7 @@
 "use client";
 
 import { useToggleFocus } from "@/lib/toggle-focus";
+import { useBooking } from "@/lib/booking";
 import { keepValues } from "@/lib/forms";
 import { useActionState, useState } from "react";
 import { Ban, Copy, CreditCard, FlaskConical, Link2, Mail, Printer, Send, Smartphone } from "lucide-react";
@@ -93,13 +94,13 @@ export function PaymentPanel({
   const initialRows = () => [...voucherRefunds.map((v) => newPaymentRow(v.cents, "voucher", v.code)), ...(abs > byVoucher ? [newPaymentRow(abs - byVoucher)] : [])];
   const [rows, setRows] = useState<PaymentRow[]>(initialRows);
   const { opener, heading } = useToggleFocus(open);
-  const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof addPaymentAction>>, fd: FormData) => {
+  const [state, submit, pending] = useBooking(async (prev: Awaited<ReturnType<typeof addPaymentAction>>, fd: FormData) => {
     const r = await addPaymentAction(prev, fd);
     if (r?.success) {
       setOpen(false);
     }
     return r;
-  }, undefined);
+  });
 
   if (!open) {
     return (
@@ -113,7 +114,7 @@ export function PaymentPanel({
   }
   return (
     <Card className="no-print w-full">
-      <form onSubmit={keepValues(action)} className="flex flex-col gap-4">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         <h2 ref={heading} tabIndex={-1} className="font-display text-lg font-semibold">{refund ? "Erstattung erfassen" : "Zahlung erfassen"}</h2>
         <input type="hidden" name="invoiceId" value={invoiceId} />
         <input type="hidden" name="payments" value={paymentsToJson(rows, refund ? -1 : 1)} />
@@ -124,7 +125,7 @@ export function PaymentPanel({
             {voucherRefunds.some((v) => v.expired) ? ` Achtung: ${voucherRefunds.filter((v) => v.expired).map((v) => v.code).join(", ")} ist abgelaufen und lässt sich auch danach nicht mehr einlösen.` : ""}
           </p>
         ) : null}
-        <FormError message={state?.error} />
+        <FormError message={state?.error} revealKey={state} />
         <PaymentsEditor rows={rows} onChange={setRows} openCents={abs} refund={refund} externalRegister={externalRegister} />
         <div className="flex gap-3">
           <Button type="submit" disabled={pending}>{pending ? "Speichern …" : "Buchen"}</Button>
@@ -140,7 +141,7 @@ export type CancelProductLine = { id: string; description: string; quantity: str
 export function CancelPanel({ invoiceId, number, productLines = [], note }: { invoiceId: string; number: string; /** Produktpositionen des Belegs (Rückbuchung ins Lager) */ productLines?: CancelProductLine[]; /** Hinweis (z. B. übernommene Altrechnung) */ note?: string }) {
   const [open, setOpen] = useState(false);
   const { opener, heading } = useToggleFocus(open);
-  const [state, action, pending] = useActionState(cancelInvoiceAction, undefined);
+  const [state, submit, pending] = useBooking(cancelInvoiceAction);
   if (!open) {
     return (
       <Button ref={opener} type="button" variant="danger" onClick={() => setOpen(true)}>
@@ -153,7 +154,7 @@ export function CancelPanel({ invoiceId, number, productLines = [], note }: { in
       <form
         onSubmit={(e) => {
           if (!window.confirm(`${number} wirklich stornieren? Es wird eine Stornorechnung erzeugt.`)) return e.preventDefault();
-          keepValues(action)(e);
+          submit(e);
         }}
         className="flex flex-col gap-4"
       >
@@ -164,7 +165,7 @@ export function CancelPanel({ invoiceId, number, productLines = [], note }: { in
         </p>
         {note ? <p className="text-sm font-medium">{note}</p> : null}
         <input type="hidden" name="invoiceId" value={invoiceId} />
-        <FormError message={state?.error} />
+        <FormError message={state?.error} revealKey={state} />
         <Field label="Grund (optional, keine Diagnosen)">
           <Input name="reason" maxLength={300} placeholder="z. B. falscher Rechnungsempfänger" />
         </Field>
