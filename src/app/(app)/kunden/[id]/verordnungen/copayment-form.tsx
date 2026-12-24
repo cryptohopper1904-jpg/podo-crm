@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { FormError } from "@/components/ui";
 import { EURO_INPUT_MAX_LENGTH } from "@/lib/euro-input";
-import { copaymentLegacyResetAction, copaymentReceiptAction, copaymentRefundAction, type CopaymentPaidState } from "./actions";
+import { copaymentLegacyResetAction, copaymentReceiptAction, copaymentRefundAction, copaymentStartAction, type CopaymentPaidState } from "./actions";
 
 const METHODS: Record<string, string> = { cash: "bar", card: "Karte", transfer: "Überweisung" };
 const inputCls = "h-11 rounded-lg border border-border bg-surface px-2 text-sm";
@@ -78,6 +78,27 @@ export function CopaymentRestForm({ rest, startedOnText, exemption, ...form }: {
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2">{open ? "Abbrechen" : startedOnText ? "Datum falsch? Rest quittieren" : exemption ? "Beginn angeben und quittieren" : "Rest quittieren"}</button>
       {open ? <CopaymentReceiptForm {...form} openCents={null} manual={false} /> : null}
     </div>
+  );
+}
+
+/** Tag der ersten Behandlung angeben oder berichtigen, wenn dadurch nichts mehr zu zahlen ist – ohne Storno und neue Quittung */
+export function CopaymentStartForm({ prescriptionId, patientId, startedOn, min, max }: { prescriptionId: string; patientId: string; startedOn: string | null; min: string; max: string }) {
+  const [state, action, pending] = useActionState<CopaymentPaidState, FormData>(copaymentStartAction, undefined);
+  return (
+    <details className="w-full text-xs">
+      <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-primary">{startedOn ? "Datum der ersten Behandlung berichtigen" : "Datum der ersten Behandlung eintragen"}</summary>
+      <form action={action} className="mt-1 flex flex-col gap-1">
+        <input type="hidden" name="prescriptionId" value={prescriptionId} />
+        <input type="hidden" name="patientId" value={patientId} />
+        <FormError message={state?.error} revealKey={state} />
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="date" name="startedOn" aria-label="Tag der ersten Behandlung" required min={min} max={max} defaultValue={startedOn ?? ""} className={`${inputCls} w-44`} />
+          <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2 disabled:opacity-60">{pending ? "Wird gespeichert …" : "Datum speichern"}</button>
+        </div>
+        <p className="text-muted">Nur wenn dadurch nichts mehr zu zahlen ist. Die Quittung bleibt gültig, altes und neues Datum stehen im Protokoll.</p>
+        {state?.ok ? <p role="status" className="font-medium text-primary">{state.ok}</p> : null}
+      </form>
+    </details>
   );
 }
 

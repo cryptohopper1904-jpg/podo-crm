@@ -11,7 +11,7 @@ import { PRESCRIPTION_STATUSES } from "@/lib/rules/prescription";
 import type { OcrSuggestion } from "@/integrations/ocr/schema";
 import { extractPrescriptionFromMedia } from "@/server/ocr";
 import { changePrescriptionStatus, prescriptionInput, savePrescription, setCopaymentPaid, setTreatmentStart } from "@/server/prescriptions";
-import { createCopaymentReceipt, refundCopaymentReceipt, type CopaymentReceiptInput, type CopaymentRefundInput } from "@/server/copayments";
+import { correctCopaymentStart, createCopaymentReceipt, refundCopaymentReceipt, type CopaymentReceiptInput, type CopaymentRefundInput } from "@/server/copayments";
 import { addSignature, markPaperSignatures, signatureFields } from "@/server/signatures";
 import { saveTherapyReport, therapyReportInput } from "@/server/therapy-reports";
 import { markFollowUpRequested, setFollowUpExpected } from "@/server/follow-ups";
@@ -105,6 +105,17 @@ export async function copaymentReceiptAction(_: CopaymentPaidState, form: FormDa
   revalidatePath(`/kunden/${d.patientId}/verordnungen`);
   revalidatePath("/kasse");
   return { ok: `Zuzahlungsquittung ${res.number} erstellt.`, ...(res.warning ? { warning: res.warning } : {}) };
+}
+
+/** Behandlungsbeginn einer abgerechneten Übernahme berichtigen (ohne neue Quittung, nur wenn danach nichts offen ist) */
+export async function copaymentStartAction(_: CopaymentPaidState, form: FormData): Promise<CopaymentPaidState> {
+  const auth = await requireAuth("invoices.write");
+  const parsed = z.object({ prescriptionId: z.string().uuid(), patientId: z.string().uuid(), startedOn: z.string().max(10) }).safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: "Ungültige Anfrage – bitte Seite neu laden." };
+  const res = await correctCopaymentStart(auth, parsed.data);
+  if ("error" in res) return { error: res.error };
+  revalidatePath(`/kunden/${parsed.data.patientId}/verordnungen`);
+  return { ok: "Behandlungsbeginn gespeichert." };
 }
 
 const refundSchema = z.object({

@@ -281,24 +281,24 @@ export async function copaymentReceiptsFor(tx: Tx, org: string, prescriptionIds:
 }
 
 /**
- * Beim Quittieren angegebener Behandlungsbeginn (Protokoll) je Verordnung: jüngste gültige Quittung mit Angabe. Nur für
- * abgerechnete Übernahmen nötig, an denen der Beginn nicht mehr eintragbar ist – deshalb eine eigene Abfrage.
+ * Behandlungsbeginn laut Protokoll je Verordnung: jüngste Angabe aus einer gültigen Quittung oder einer Berichtigung
+ * (correctCopaymentStart). Nur für abgerechnete Übernahmen nötig, an denen der Beginn nicht mehr eintragbar ist – deshalb
+ * eine eigene Abfrage.
  */
 export async function receiptStarts(tx: Tx, org: string, receipts: Map<string, CopaymentReceiptRow[]>, prescriptionIds: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const valid = new Map(prescriptionIds.map((id) => [id, (receipts.get(id) ?? []).filter((r) => r.status !== "cancelled" && r.status !== "draft")]));
-  const ids = prescriptionIds.filter((id) => valid.get(id)!.length);
-  if (!ids.length) return out;
+  if (!prescriptionIds.length) return out;
   const rows = await tx
-    .select({ prescriptionId: auditLog.entityId, meta: auditLog.meta })
+    .select({ prescriptionId: auditLog.entityId, action: auditLog.action, meta: auditLog.meta })
     .from(auditLog)
-    .where(and(eq(auditLog.organizationId, org), eq(auditLog.action, "prescription.copayment_receipt"), inArray(auditLog.entityId, ids)))
+    .where(and(eq(auditLog.organizationId, org), inArray(auditLog.action, ["prescription.copayment_receipt", START_CORRECTED]), inArray(auditLog.entityId, prescriptionIds)))
     // laufende Nummer statt Zeit: `at` ist der Beginn der Transaktion, geschrieben wird unter der Sperre der Verordnung
     .orderBy(desc(auditLog.id));
   for (const r of rows) {
     const id = r.prescriptionId!;
     const on = r.meta?.startedOn;
-    if (!out.has(id) && typeof on === "string" && valid.get(id)!.some((x) => x.invoiceId === r.meta!.invoiceId)) out.set(id, on);
+    if (!out.has(id) && typeof on === "string" && (r.action === START_CORRECTED || valid.get(id)!.some((x) => x.invoiceId === r.meta!.invoiceId))) out.set(id, on);
   }
   return out;
 }
@@ -464,6 +464,48 @@ export async function createCopaymentReceipt(auth: AuthContext, raw: CopaymentRe
     if (e instanceof InvoiceError) return { error: e.message };
     throw e;
   }
+}
+
+const START_CORRECTED = "prescription.copayment_start";
+
+export const copaymentStartInput = z.object({ prescriptionId: z.string().uuid(), patientId: z.string().uuid(), startedOn: z.string().trim().min(1, "Bitte das Datum der ersten Behandlung eintragen.").max(10) });
+
+/**
+ * Behandlungsbeginn einer abgerechneten Übernahme angeben oder berichtigen, OHNE Quittung und ohne Storno (z. B. beim
+ * Quittieren irrtümlich 2027 statt 2026 eingetragen). Nur wenn mit dem neuen Beginn nichts mehr offen ist – sonst läuft die
+ * Angabe über „Zuzahlung quittieren“. Ausgestellte Quittungen bleiben unverändert; alter und neuer Wert stehen im Protokoll.
+ */
+export async function correctCopaymentStart(auth: AuthContext, raw: z.infer<typeof copaymentStartInput>): Promise<{ ok: true } | { error: string }> {
+  assertCan(auth, "invoices.write");
+  const blocked = gkvGuard(auth.organization, "copayment");
+  if (blocked) return blocked;
+  const parsed = copaymentStartInput.safeParse(raw);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
+  const { prescriptionId, patientId, startedOn } = parsed.data;
+  const org = auth.organization.id;
+  const today = berlinDateIso();
+  return withOrg(org, async (tx) => {
+    // Sperre wie beim Quittieren: Angabe und Quittung können sich nicht überholen
+    const [vo] = await tx
+      .select()
+      .from(prescriptions)
+      .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId), eq(prescriptions.patientId, patientId)))
+      .for("update");
+    if (!vo) return { error: "Verordnung nicht gefunden." };
+    const [p] = await tx.select({ birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, patientId)));
+    if (!p) return { error: "Patient nicht gefunden." };
+    const dates = await treatmentDates(tx, org, vo.id);
+    const receipts = await copaymentReceiptsFor(tx, org, [vo.id]);
+    const previous = (await receiptStarts(tx, org, receipts, [vo.id])).get(vo.id) ?? null;
+    const due = copaymentDue(vo, p, dates, receipts.get(vo.id), today, startedOn);
+    if (!due.startAtReceipt || due.manual) return { error: "Der Behandlungsbeginn lässt sich hier nur bei übernommenen, schon abgerechneten Verordnungen berichtigen." };
+    const problem = treatmentStartProblem(startedOn, vo, dates[0] ?? null, today);
+    if (problem) return { error: problem };
+    if (previous === startedOn) return { error: "Der Behandlungsbeginn ist schon so eingetragen." };
+    if ((due.openCents ?? 0) > 0) return { error: `Mit diesem Beginn wären noch ${euro(due.openCents!)} offen – bitte über „Zuzahlung quittieren“ mit diesem Datum erfassen.` };
+    await audit({ organizationId: org, userId: auth.user.id, action: START_CORRECTED, entity: "prescription", entityId: vo.id, meta: { startedOn, previousStartedOn: previous } }, tx);
+    return { ok: true };
+  });
 }
 
 export const copaymentRefundInput = z.object({

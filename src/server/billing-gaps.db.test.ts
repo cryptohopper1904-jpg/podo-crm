@@ -651,6 +651,51 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     });
   });
 
+  describe("7: Behandlungsbeginn ohne Storno berichtigen (abgerechnete Übernahme)", () => {
+    const setup = async () => {
+      const w = await world();
+      in2027();
+      const vo = await w.vo({ issuedAt: "2026-12-10", status: "billed", rules: "import-tinana" });
+      await treatedAt(w, vo, "2027-01-14");
+      const receipt = (startedOn: string, amountCents: number | null = null) => copay.createCopaymentReceipt(w.auth, { prescriptionId: vo, patientId: w.patient, amountCents, method: "transfer", startedOn });
+      const correct = (startedOn: string) => copay.correctCopaymentStart(w.auth, { prescriptionId: vo, patientId: w.patient, startedOn });
+      return { w, vo, receipt, correct, due: async () => (await w.due(vo)).copaymentDue };
+    };
+
+    it("irrtümlich 2027 angegeben, 10 € kassiert → auf 2026 berichtigt: nichts mehr offen, alter und neuer Wert im Protokoll, keine neue Quittung", async () => {
+      const a = await setup();
+      expect(await a.receipt("2027-01-14", 1519)).toMatchObject({ amountCents: 1519 });
+      expect(await a.due()).toMatchObject({ openCents: 500, startedOn: "2027-01-14" });
+      expect(await a.correct("2026-12-01")).toEqual({ error: expect.stringMatching(/Ausstellungsdatum/) });
+      expect(await a.correct("2027-01-14")).toEqual({ error: expect.stringMatching(/schon so/) });
+      expect(await a.correct("2026-12-15")).toEqual({ ok: true });
+      expect(await a.w.meta("prescription.copayment_start", a.vo)).toEqual({ startedOn: "2026-12-15", previousStartedOn: "2027-01-14" });
+      expect(await a.due()).toMatchObject({ expectedCents: 1519, openCents: 0, overpaidCents: 0, startedOn: "2026-12-15" });
+      expect((await a.w.due(a.vo)).copaymentReceipts).toHaveLength(1);
+    });
+
+    it("bleibt danach etwas offen, geht es nur über eine Quittung; zu viel Gezahltes wird angezeigt", async () => {
+      const a = await setup();
+      expect(await a.receipt("2026-12-15")).toMatchObject({ amountCents: 1519 });
+      expect(await a.correct("2027-01-14")).toEqual({ error: expect.stringMatching(/5,00 € offen/) });
+      expect(await a.due()).toMatchObject({ openCents: 0, startedOn: "2026-12-15" });
+      // eine spätere Quittung mit anderem Beginn gilt wieder
+      expect(await a.receipt("2027-01-14")).toMatchObject({ amountCents: 500 });
+      expect(await a.due()).toMatchObject({ startedOn: "2027-01-14", overpaidCents: 0 });
+      expect(await a.correct("2026-12-15")).toEqual({ ok: true });
+      expect(await a.due()).toMatchObject({ startedOn: "2026-12-15", openCents: 0, overpaidCents: 500 });
+    });
+
+    it("nur für abgerechnete Übernahmen, nur mit Recht auf Rechnungen und in der eigenen Praxis", async () => {
+      const a = await setup();
+      const active = await a.w.vo({ issuedAt: "2026-12-10", status: "active", rules: "import-tinana" });
+      expect(await copay.correctCopaymentStart(a.w.auth, { prescriptionId: active, patientId: a.w.patient, startedOn: "2026-12-15" })).toHaveProperty("error");
+      const b = await world();
+      expect(await copay.correctCopaymentStart(b.auth, { prescriptionId: a.vo, patientId: a.w.patient, startedOn: "2026-12-15" })).toEqual({ error: "Verordnung nicht gefunden." });
+      await expect(copay.correctCopaymentStart({ ...(a.w.auth as object), can: () => false } as never, { prescriptionId: a.vo, patientId: a.w.patient, startedOn: "2026-12-15" })).rejects.toThrow();
+    });
+  });
+
   it("3: Hinweis auf Nachtragen nur, wenn Nachtragen möglich ist (automatisch abgelaufen, nicht von Hand)", async () => {
     const w = await world();
     const vo = await w.vo();

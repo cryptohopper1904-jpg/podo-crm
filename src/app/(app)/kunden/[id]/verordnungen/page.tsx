@@ -19,7 +19,7 @@ import type { PriceSnapshot } from "@/lib/rules/prescription";
 import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
-import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm, CopaymentRestForm } from "./copayment-form";
+import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm, CopaymentRestForm, CopaymentStartForm } from "./copayment-form";
 import { PrescriptionForm, type PrescriptionInitial } from "./prescription-form";
 import { TreatmentStartForm } from "./treatment-start-form";
 import { StatusControls } from "./status-controls";
@@ -247,6 +247,9 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       ) : null}
                       {canCash && !crossExempt && vo.copaymentDue.restIfLater ? (
                         <CopaymentRestForm prescriptionId={vo.id} patientId={id} external={external} rest={money(vo.copaymentDue.restIfLater.cents)} exemption={vo.copaymentDue.restIfLater.exemption} startedOnText={vo.copaymentDue.restIfLater.startedOn ? dateDe(vo.copaymentDue.restIfLater.startedOn) : null} askStart={{ min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() }} />
+                      ) : null}
+                      {canCash && !crossExempt && vo.copaymentDue.startAtReceipt && !vo.copaymentDue.manual && (vo.copaymentDue.startedOn || vo.copaymentDue.restIfLater || vo.copaymentCollectedCents > 0) ? (
+                        <CopaymentStartForm prescriptionId={vo.id} patientId={id} startedOn={vo.copaymentDue.startedOn} min={vo.issuedAt} max={vo.dates[0] ?? berlinDateIso()} />
                       ) : null}
                     </dd>
                   </div>
