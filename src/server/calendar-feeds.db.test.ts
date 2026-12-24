@@ -101,6 +101,35 @@ const CANCELLED_NEW = vevent("c@google.com", "20261113T080000", "20261113T083000
     expect(feed.url_enc).not.toContain("calendar.google.com");
   });
 
+  it("unveränderter Kalender (304): am nächsten Tag vollständig lesen – das Zeitfenster rückt weiter", async () => {
+    const { org, id } = await setup();
+    // 91 Tage nach NOW: heute noch außerhalb, einen Tag später im Fenster
+    const late = new Date(NOW.getTime() + 91 * 86400_000).toISOString().replace(/[-:]|\.\d+/g, "");
+    const state = { body: cal(["BEGIN:VEVENT", "UID:spaet@google.com", `DTSTART:${late}`, `DTEND:${late.replace(/\d{2}Z$/, "30Z")}`, "SUMMARY:Später Termin", "END:VEVENT"]), etag: '"fest"' };
+    const fetchImpl = server(state);
+    expect(await feeds.syncCalendarFeed(org, id, { fetchImpl, resolver: publicDns, now: NOW })).toMatchObject({ created: 0 });
+    const next = new Date(NOW.getTime() + 86400_000);
+    expect(await feeds.syncCalendarFeed(org, id, { fetchImpl, resolver: publicDns, now: next })).toMatchObject({ notModified: false, created: 1 });
+    expect(await feeds.syncCalendarFeed(org, id, { fetchImpl, resolver: publicDns, now: next })).toMatchObject({ notModified: true });
+  });
+
+  it("abgeschnittene Kalenderdatei sagt keine Termine ab, sondern meldet einen Fehler", async () => {
+    const { org, id } = await setup();
+    const state = { body: cal(A(), B()) };
+    const fetchImpl = server(state);
+    await feeds.syncCalendarFeed(org, id, { fetchImpl, resolver: publicDns, now: NOW });
+    state.body = cal(A()).replace(/\r\nEND:VCALENDAR$/, "");
+    expect(await feeds.syncCalendarFeed(org, id, { fetchImpl, resolver: publicDns, now: NOW })).toMatchObject({ error: expect.stringMatching(/unvollständig/) });
+    expect((await rows(org)).every((x) => x.status === "planned")).toBe(true);
+  });
+
+  it("Überschneidung mit einem Online-Termin ohne Behandler:in wird gekennzeichnet", async () => {
+    const { org, id } = await setup();
+    await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, starts_at, ends_at, source) values ($1,'2026-11-10T08:45:00Z','2026-11-10T09:15:00Z','online')", [org]));
+    expect(await feeds.syncCalendarFeed(org, id, { fetchImpl: server({ body: cal(A(), B()) }), resolver: publicDns, now: NOW })).toMatchObject({ created: 2, overlaps: 1 });
+    expect((await rows(org)).map((x) => [x.event_key, x.conflict])).toEqual([["a@google.com", "overlap"], ["b@google.com", null]]);
+  });
+
   it("übernimmt Verschiebung und Absage, sagt gelöschte Ereignisse ab (nie löschen) und stellt wieder her", async () => {
     const { org, id } = await setup();
     const state = { body: cal(A(), B(), SERIES) };

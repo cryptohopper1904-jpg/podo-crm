@@ -210,7 +210,10 @@ export async function applyFeedEvents(
   return res;
 }
 
-/** Kennzeichnet importierte Termine, die sich mit anderen Terminen derselben Behandler:in überschneiden. */
+/**
+ * Kennzeichnet importierte Termine, die sich mit anderen Terminen derselben Behandler:in überschneiden – oder mit eigenen
+ * Terminen ohne Behandler:in (Online-Buchung, KI-Telefon, Portal). Gleiche Regel wie die Anzeige (feedOverlapIds).
+ */
 async function flagOverlaps(tx: Tx, org: string, feedId: string, window: { from: Date; to: Date }): Promise<number> {
   const r = await tx.execute<{ id: string }>(sql`
     select m.id from calendar_feed_events m
@@ -219,7 +222,9 @@ async function flagOverlaps(tx: Tx, org: string, feedId: string, window: { from:
        and a.status <> 'cancelled' and a.therapist_id is not null
        and a.starts_at < ${window.to} and a.ends_at > ${window.from}
        and exists (select 1 from appointments b
-                    where b.organization_id = a.organization_id and b.id <> a.id and b.therapist_id = a.therapist_id
+                    where b.organization_id = a.organization_id and b.id <> a.id
+                      and (b.therapist_id = a.therapist_id
+                           or (b.therapist_id is null and not exists (select 1 from calendar_feed_events mb where mb.organization_id = b.organization_id and mb.appointment_id = b.id)))
                       and b.status <> 'cancelled' and b.starts_at < a.ends_at and b.ends_at > a.starts_at)`);
   const ids = r.rows.map((x) => x.id);
   await tx.execute(sql`
@@ -257,7 +262,10 @@ export async function syncCalendarFeed(org: string, feedId: string, deps: SyncDe
     } catch {
       throw new CalendarFeedError("Gespeicherte Adresse nicht lesbar – bitte neu eintragen.");
     }
-    const fetched = await fetchIcs(url, { etag: feed.etag, lastModified: feed.lastModified, fetchImpl: deps.fetchImpl, resolver: deps.resolver });
+    // „Unverändert“ (HTTP 304) nur am selben Tag nutzen: Das Zeitfenster (90 Tage) rückt jeden Tag weiter – in einem
+    // unveränderten Kalender kämen neue Tage am Ende sonst nie dazu.
+    const sameDay = feed.lastSyncAt !== null && berlinDateIso(feed.lastSyncAt) === berlinDateIso(now);
+    const fetched = await fetchIcs(url, { etag: sameDay ? feed.etag : null, lastModified: sameDay ? feed.lastModified : null, fetchImpl: deps.fetchImpl, resolver: deps.resolver });
     const window = feedWindow(now);
     if (fetched.status === "not_modified") {
       await setFeed({ lastSyncAt: now, lastAttemptAt: now, lastError: null });
