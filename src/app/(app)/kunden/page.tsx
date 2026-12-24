@@ -7,7 +7,7 @@ import { ageYears, dateDe, money } from "@/lib/format";
 import { STATUS_LABEL, type PatientStatus } from "@/lib/patient-status";
 import { DECEASED_LABEL } from "@/lib/patient-deceased";
 import { withOrg } from "@/db";
-import { listPatients } from "@/server/patients";
+import { patientList } from "@/server/patients";
 import { patientQuota } from "@/server/patient-limit";
 import { returnPath, withReturn } from "@/lib/back-link";
 
@@ -25,8 +25,8 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
   const sp = await props.searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
   const status = typeof sp.status === "string" ? sp.status : "";
-  const rows = await listPatients(auth, { q, status });
-  // Offene Beträge nur mit Rechnungs-Leserecht (listPatients lädt sie sonst gar nicht)
+  const { rows, total } = await patientList(auth, { q, status });
+  // Offene Beträge nur mit Rechnungs-Leserecht (patientList lädt sie sonst gar nicht)
   const showMoney = auth.can("invoices.read");
   const from = returnPath("/kunden", { q, status }); // Akte → „Zurück“ landet wieder auf dieser gefilterten Liste
   // Kostenlos-Tarif: „x von 20 Patient:innen“
@@ -43,7 +43,7 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
     <div className="max-w-7xl">
       <PageHeader
         title="Patienten"
-        subtitle={`${rows.length} ${rows.length === 1 ? "Eintrag" : "Einträge"}`}
+        subtitle={`${total} ${total === 1 ? "Eintrag" : "Einträge"}`}
         actions={
           <>
             {auth.can("import.run") ? (
@@ -83,6 +83,7 @@ export default async function PatientsPage(props: PageProps<"/kunden">) {
           }))}
         />
       </form>
+      {rows.length < total ? <p className="mb-3 text-sm text-muted">Angezeigt sind die ersten {rows.length} von {total} – bitte suchen, um die übrigen zu finden.</p> : null}
       {rows.length === 0 ? (
         <Empty
           title={q || status ? "Keine Treffer" : "Noch keine Patienten"}

@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
+import { revenuePaymentSql } from "./finance";
 import { assertPatientCapacity, PatientLimitError } from "./patient-limit";
 import { patientStatus } from "@/lib/patient-status";
 import { deceasedInfo, isDeceased } from "@/lib/patient-deceased";
@@ -123,6 +124,11 @@ function isoDate(t: string): string | null {
 }
 
 export async function listPatients(auth: AuthContext, opts: { q?: string; status?: string; limit?: number } = {}) {
+  return (await patientList(auth, opts)).rows;
+}
+
+/** Patientenliste mit Gesamtzahl der Treffer (`total`) – die Zeilen sind auf `limit` begrenzt, Suche und Statusfilter nicht */
+export async function patientList(auth: AuthContext, opts: { q?: string; status?: string; limit?: number } = {}) {
   const org = auth.organization.id;
   return withOrg(org, async (tx) => {
     const q = opts.q?.trim();
@@ -138,7 +144,8 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
     const open = tx
       .select({
         patientId: invoices.patientId,
-        openCents: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}), 0)`.as("open_cents"),
+        // nur Forderungen – offene Erstattungen (Stornorechnungen) mindern den offenen Betrag nicht
+        openCents: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents}) filter (where ${invoices.totalCents} > 0), 0)`.as("open_cents"),
       })
       .from(invoices)
       .where(and(eq(invoices.organizationId, org), sql`${invoices.status} in ('issued','partially_paid')`))
@@ -146,6 +153,10 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
       .as("op");
     // Offene Beträge nur mit Rechnungs-Leserecht – ohne (z. B. Azubi) wird die Summe gar nicht erst abgefragt
     const withMoney = auth.can("invoices.read");
+    const limit = opts.limit ?? 300;
+    // Der Status wird aus dem letzten Besuch berechnet: mit Statusfilter alle Treffer laden und erst danach kürzen
+    // (sonst fehlten alle passenden Personen hinter den ersten 300 im Alphabet).
+    const fetchMax = opts.status ? 100_000 : limit;
     const rows = withMoney
       ? await tx
           .select({ p: patients, last: lastVisit.last, openCents: open.openCents })
@@ -154,16 +165,15 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
           .leftJoin(open, eq(open.patientId, patients.id))
           .where(and(...where))
           .orderBy(asc(patients.lastName), asc(patients.firstName))
-          .limit(opts.limit ?? 300)
+          .limit(fetchMax)
       : await tx
           .select({ p: patients, last: lastVisit.last })
           .from(patients)
           .leftJoin(lastVisit, eq(lastVisit.patientId, patients.id))
           .where(and(...where))
           .orderBy(asc(patients.lastName), asc(patients.firstName))
-          .limit(opts.limit ?? 300);
-    await audit({ organizationId: org, userId: auth.user.id, action: "patients.list", meta: { q: q ? "[suche]" : null, n: rows.length } });
-    return rows
+          .limit(fetchMax);
+    const matches = rows
       .map((r) => ({
         ...r.p,
         lastVisit: r.last ? new Date(r.last) : null,
@@ -174,6 +184,10 @@ export async function listPatients(auth: AuthContext, opts: { q?: string; status
       }))
       // Filter „verstorben“ zeigt nur Verstorbene; die übrigen Status-Filter (z. B. „Überfällig“ für Rückholung) blenden sie aus
       .filter((r) => !opts.status || (opts.status === "deceased" ? r.deceased : !r.deceased && r.status === opts.status));
+    const shown = matches.slice(0, limit);
+    await audit({ organizationId: org, userId: auth.user.id, action: "patients.list", meta: { q: q ? "[suche]" : null, n: shown.length } });
+    const total = opts.status || rows.length < limit ? matches.length : (await tx.select({ n: sql<number>`count(*)::int` }).from(patients).where(and(...where)))[0].n;
+    return { rows: shown, total };
   });
 }
 
@@ -202,6 +216,19 @@ export async function getPatient(auth: AuthContext, id: string) {
         : Promise.resolve([]),
     );
     const lastDone = appts.find((a) => a.status === "done");
+    // Summen über alle Belege; Umsatz wie in der Auswertung (Zahlungen, angerechnete Quittungen/Gutscheine nur einmal)
+    const money = auth.can("invoices.read")
+      ? (
+          await tx.execute<{ open: number; refund: number; revenue: number }>(sql`
+            select
+              (select coalesce(sum(greatest(i.total_cents - i.paid_cents, 0)) filter (where i.total_cents > 0), 0) from invoices i
+                where i.organization_id = ${org} and i.patient_id = ${id} and i.status in ('issued', 'partially_paid'))::int as open,
+              (select coalesce(sum(i.paid_cents - i.total_cents) filter (where i.total_cents < 0), 0) from invoices i
+                where i.organization_id = ${org} and i.patient_id = ${id} and i.status in ('issued', 'partially_paid'))::int as refund,
+              (select coalesce(sum(p.amount_cents), 0) from payments p join invoices i on i.id = p.invoice_id and i.organization_id = p.organization_id
+                where p.organization_id = ${org} and i.patient_id = ${id} and ${revenuePaymentSql})::int as revenue`)
+        ).rows[0]
+      : null;
     return {
       patient: p,
       appointments: appts,
@@ -213,8 +240,10 @@ export async function getPatient(auth: AuthContext, id: string) {
       status: patientStatus(lastDone ? lastDone.startsAt : null, p.visitIntervalWeeks),
       deceased: deceasedInfo(p.extra),
       /** null = kein Rechnungs-Leserecht: Beträge nicht anzeigen (Rechnungen werden dann auch nicht geladen) */
-      openCents: auth.can("invoices.read") ? invs.filter((i) => i.status === "issued" || i.status === "partially_paid").reduce((s, i) => s + i.totalCents - i.paidCents, 0) : null,
-      revenueCents: auth.can("invoices.read") ? invs.filter((i) => i.status !== "cancelled" && i.status !== "draft").reduce((s, i) => s + i.paidCents, 0) : null,
+      openCents: money ? money.open : null,
+      /** offene Erstattungen aus Stornorechnungen (getrennt vom offenen Betrag) */
+      refundCents: money ? money.refund : null,
+      revenueCents: money ? money.revenue : null,
     };
   });
   if (result) await audit({ organizationId: org, userId: auth.user.id, action: "patient.read", entity: "patient", entityId: id });

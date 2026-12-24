@@ -195,7 +195,6 @@ import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
     const service = await f.asOrg(org, async (c) =>
       (await c.query("insert into services (organization_id, code, name, price_cents, vat_rate) values ($1,'PKB','Podologische Komplexbehandlung',6500,0) returning id", [org])).rows[0].id as string,
     );
-    const today = berlinDateIso();
     const shift = (days: number) => berlinDateIso(new Date(Date.now() - days * 86_400_000));
     const doc = (serviceDate: string, extra: Record<string, unknown> = {}) =>
       invoices.createInvoice(auth, base(patient, { serviceDate, lines: [line({ serviceId: service })], ...extra }));
