@@ -20,6 +20,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -2023,6 +2024,19 @@ export const docSnippets = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("doc_snippets_org_title").on(t.organizationId, t.title)],
+);
+
+/** Tageskontingent auf dem Plattform-Mailserver (Migration 0075, src/server/mail-quota.ts) – nur Anzahlen, keine Empfänger */
+export const mailRelayCounters = pgTable(
+  "mail_relay_counters",
+  {
+    organizationId: orgId(),
+    /** Berliner Kalendertag */
+    day: date("day").notNull(),
+    quota: text("quota").notNull(),
+    sent: integer("sent").notNull().default(0),
+  },
+  (t) => [primaryKey({ name: "mail_relay_counters_pk", columns: [t.organizationId, t.day, t.quota] })],
 );
 
 export const newsItems = pgTable(

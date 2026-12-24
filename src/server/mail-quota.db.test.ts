@@ -1,0 +1,92 @@
+/**
+ * Tageskontingent des Plattform-Mailservers gegen PostgreSQL: strenger, solange die Adresse der Inhaber:in unbestätigt ist;
+ * Zähler überstehen einen Neustart, gelten je Praxis und Berliner Tag und sind nicht zu überholen. Erfundene Daten.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
+
+(TEST_DB ? describe : describe.skip)("Tageskontingent Plattform-Mailserver (DB)", () => {
+  const f = fixtures(TEST_DB ?? "");
+  const env = { ...process.env };
+  let mail: typeof import("./mail");
+  let sent = 0;
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = TEST_DB;
+    env.DATABASE_URL = TEST_DB;
+    mail = await import("./mail");
+  });
+  beforeEach(() => {
+    sent = 0;
+    delete process.env.INTEGRATIONS_MODE;
+    process.env.SMTP_URL = "smtps://u:p@mail.example:465";
+    process.env.SMTP_FROM = "noreply@example.org";
+    mail._setTransportFactory(() => ({ sendMail: async () => ({ messageId: `<${++sent}@x>` }), verify: async () => true }));
+    mail._resetMailRateLimit();
+  });
+  afterEach(() => {
+    process.env = { ...env };
+    vi.useRealTimers();
+    mail._setTransportFactory(undefined);
+  });
+  afterAll(async () => {
+    await f.end();
+    const { db } = await import("@/db");
+    await (db.$client as { end: () => Promise<void> }).end();
+  });
+
+  const trialOrg = async (verified: boolean) => {
+    const org = await f.org();
+    await f.pool.query("update organizations set plan = 'trial', subscription_status = 'trialing' where id = $1", [org]);
+    const owner = await f.user(org, "owner");
+    if (!verified) await f.pool.query("update users set email_verified_at = null where id = $1", [owner]);
+    return { org, owner };
+  };
+  const reminder = (org: string, i: number | string) =>
+    mail.sendMail(org, { to: `p${i}@example.org`, subject: "Terminerinnerung", text: "Ihr Termin am 05.01.2027 um 09:30 Uhr." }, { purpose: "appointment_reminder", quota: "appointment_reminder" });
+  const other = (org: string) => mail.sendMail(org, { to: "p@example.org", subject: "Hallo", text: "Text" }, { purpose: "invoice" });
+
+  it("unbestätigte Inhaber-Adresse: 20 Erinnerungen je Tag, Hinweis auf das Bestätigen; danach gilt das normale Limit", async () => {
+    const { org, owner } = await trialOrg(false);
+    // eine bestätigte Person ohne Inhaber-Rolle ändert daran nichts
+    await f.user(org, "therapist");
+    for (let i = 0; i < 20; i++) await reminder(org, i);
+    await expect(reminder(org, "x")).rejects.toMatchObject({ code: "RELAY_LIMIT", message: expect.stringMatching(/höchstens 20 Terminerinnerungen.*Einstellungen → Sicherheit/) });
+    expect(sent).toBe(20);
+    await f.pool.query("update users set email_verified_at = now() where id = $1", [owner]);
+    await expect(reminder(org, "x")).resolves.toMatchObject({ mock: false });
+  });
+
+  it("bestätigte Adresse: normales Limit von 100", async () => {
+    const { org } = await trialOrg(true);
+    for (let i = 0; i < mail.MAIL_RELAY_TRIAL_REMINDERS_PER_DAY; i++) await reminder(org, i);
+    await expect(reminder(org, "x")).rejects.toMatchObject({ code: "RELAY_LIMIT", message: expect.stringMatching(/höchstens 100 Terminerinnerungen/) });
+  });
+
+  it("Zähler überstehen einen Neustart, gelten je Praxis und beginnen am nächsten Tag neu", async () => {
+    const [a, b] = [await trialOrg(true), await trialOrg(true)];
+    for (let i = 0; i < mail.MAIL_RELAY_TRIAL_PER_DAY; i++) await other(a.org);
+    mail._resetMailRateLimit(); // wie nach einem Neustart: Arbeitsspeicher leer
+    await expect(other(a.org)).rejects.toMatchObject({ code: "RELAY_LIMIT" });
+    await expect(other(b.org)).resolves.toMatchObject({ mock: false });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 25 * 3600_000 });
+    await expect(other(a.org)).resolves.toMatchObject({ mock: false });
+  });
+
+  it("gleichzeitige Mails überholen das Kontingent nicht", async () => {
+    const { org } = await trialOrg(false);
+    const r = await Promise.allSettled(Array.from({ length: 30 }, (_, i) => reminder(org, i)));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(20);
+    expect(sent).toBe(20);
+  });
+
+  it("Tabelle ist je Praxis abgeschottet (RLS FORCE)", async () => {
+    const t = (await f.pool.query("select relrowsecurity, relforcerowsecurity from pg_class where relname = 'mail_relay_counters'")).rows[0];
+    expect(t).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
+    const { org } = await trialOrg(true);
+    await other(org);
+    expect((await f.pool.query("select 1 from mail_relay_counters")).rowCount).toBe(0);
+    expect((await f.asOrg(org, (c) => c.query("select quota, sent from mail_relay_counters"))).rows).toEqual([{ quota: "default", sent: 1 }]);
+  });
+});

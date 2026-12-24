@@ -1,4 +1,4 @@
--- E-Mail-Bestätigung vor Annahme einer Einladung. Idempotent.
+-- E-Mail-Bestätigung vor Annahme einer Einladung; Tageskontingent des Plattform-Mailservers. Idempotent.
 --
 -- 1) users.email_verified_at: Wer eine Einladung einer Praxis annimmt, muss nachgewiesen haben, dass ihm die eingeladene
 --    Adresse gehört (sonst könnte jemand mit einem selbst registrierten Konto auf eine fremde Adresse deren Einladungen
@@ -31,3 +31,24 @@ CREATE TABLE IF NOT EXISTS "email_verifications" (
 CREATE UNIQUE INDEX IF NOT EXISTS "email_verifications_token" ON "email_verifications" USING btree ("token_hash");
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "email_verifications_user" ON "email_verifications" USING btree ("user_id");
+--> statement-breakpoint
+
+-- 2) Tageskontingent des Plattform-Mailservers (Testphase/Kostenlos-Tarif) dauerhaft zählen statt nur im Arbeitsspeicher.
+--    Je Praxis, Berliner Kalendertag und Kontingent eine Zeile; keine Empfänger, keine Inhalte.
+CREATE TABLE IF NOT EXISTS "mail_relay_counters" (
+	"organization_id" uuid NOT NULL REFERENCES "organizations"("id") ON DELETE cascade,
+	"day" date NOT NULL,
+	"quota" text NOT NULL,
+	"sent" integer DEFAULT 0 NOT NULL,
+	CONSTRAINT "mail_relay_counters_pk" PRIMARY KEY("organization_id","day","quota")
+);
+--> statement-breakpoint
+ALTER TABLE "mail_relay_counters" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "mail_relay_counters" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+DROP POLICY IF EXISTS tenant_isolation ON "mail_relay_counters";
+--> statement-breakpoint
+CREATE POLICY tenant_isolation ON "mail_relay_counters"
+  USING (organization_id = NULLIF(current_setting('app.org_id', true), '')::uuid)
+  WITH CHECK (organization_id = NULLIF(current_setting('app.org_id', true), '')::uuid);
