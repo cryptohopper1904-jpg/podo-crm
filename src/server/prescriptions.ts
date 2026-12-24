@@ -268,6 +268,7 @@ export function redact(vo: PrescriptionRow): PrescriptionRow {
     doctorLanr: null,
     doctorBsnr: null,
     interruptionNote: null,
+    reopenNote: null,
     scanMediaId: null,
     priceSnapshot: null,
     // Kennzeichen „04“/Genehmigung lassen auf den Heilmittelbedarf schließen (GKV Paket C)

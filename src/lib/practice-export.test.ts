@@ -5,7 +5,7 @@ import { mediaPath, sanitizeOrganizationRow, stripRow, tenantTables } from "./pr
 describe("Praxis-Export", () => {
   it("erfasst alle Mandanten-Tabellen und lässt Technik-Tabellen weg", () => {
     const names = tenantTables().map((t) => t.name);
-    expect(names).toEqual(expect.arrayContaining(["patients", "treatment_records", "media", "invoices", "memberships", "audit_log", "integration_connections"]));
+    expect(names).toEqual(expect.arrayContaining(["patients", "treatment_records", "media", "invoices", "memberships", "audit_log", "integration_connections", "prescription_changes", "record_prescription_links"]));
     expect(names).not.toContain("sessions");
     expect(names).not.toContain("archive_catchup_attempts");
     expect(names).not.toContain("organizations");

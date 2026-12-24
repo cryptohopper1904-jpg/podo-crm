@@ -98,7 +98,7 @@ const SECRET = /Erfund|erfunden|"diabetes":true|"mrsa":true|"anticoagulation":tr
   });
 
   it("Verordnungen: Empfang sieht Frist und Restmenge, aber weder Diagnose noch Diagnosegruppe (Liste und Terminplanung)", async () => {
-    await dbm.withOrg(org, (tx) => tx.insert(schema.prescriptions).values({ organizationId: org, patientId: patient, issuedAt: berlinDateIso(), diagnosisGroup: "DF", icd10: "E11.74", diagnosisText: "Diagnose erfunden", units: 6, startBy: "2099-01-01", status: "open" }));
+    await dbm.withOrg(org, (tx) => tx.insert(schema.prescriptions).values({ organizationId: org, patientId: patient, issuedAt: berlinDateIso(), diagnosisGroup: "DF", icd10: "E11.74", diagnosisText: "Diagnose erfunden", units: 6, startBy: "2099-01-01", status: "open", reopenNote: "Grund erfunden", importData: { diagnose: "Herkunft erfunden" } }));
     const { listRunningPrescriptions } = await import("./prescriptions");
     const { planningForPatient } = await import("./appointment-prescriptions");
     const load = async (role: Role) => {
@@ -113,6 +113,21 @@ const SECRET = /Erfund|erfunden|"diabetes":true|"mrsa":true|"anticoagulation":tr
     const therapist = await load("therapist");
     expect(therapist.vo).toMatchObject({ diagnosisGroup: "DF", icd10: "E11.74" });
     expect(therapist.planning.options[0].label).toMatch(/DF/);
+  });
+
+  it("Verordnung berichtigen, stornieren, zuordnen: Vermerke mit alten und neuen Werten nur mit medizinischem Leserecht", async () => {
+    const presc = await import("./prescriptions");
+    const { linkRecordToPrescription } = await import("./record-prescription");
+    const [vo] = await dbm.withOrg(org, (tx) => tx.select({ id: schema.prescriptions.id }).from(schema.prescriptions).where(eq(schema.prescriptions.patientId, patient)));
+    const author = await f.user(org, "therapist");
+    const values = [{ key: "icd10", label: "ICD-10", old: "E11.74", new: "E11.75" }];
+    await dbm.withOrg(org, (tx) => tx.insert(schema.prescriptionChanges).values({ organizationId: org, prescriptionId: vo.id, patientId: patient, kind: "correction", note: "Code falsch abgetippt", values, createdBy: author }));
+    const seen = await presc.listPatientPrescriptions(auth("therapist"), patient);
+    expect(seen!.prescriptions.find((p) => p.id === vo.id)!.history).toEqual([expect.objectContaining({ note: "Code falsch abgetippt", values })]);
+    await expect(presc.listPatientPrescriptions(auth("reception"), patient)).rejects.toThrow();
+    await expect(presc.changePrescriptionStatus(auth("reception"), { id: vo.id, patientId: patient, to: "cancelled" })).rejects.toThrow();
+    await expect(linkRecordToPrescription(auth("reception"), { recordId: vo.id, patientId: patient, prescriptionId: vo.id, note: "Test ohne Recht" })).rejects.toThrow();
+    expect(JSON.stringify(await presc.listRunningPrescriptions(auth("reception")))).not.toMatch(/E11|abgetippt|erfunden/);
   });
 
   it("Bearbeiten-Formular bekommt nur seine Felder (keine Befreiungen, keine Importdaten)", async () => {
