@@ -245,10 +245,10 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                       {canCash && !crossExempt && vo.status !== "cancelled" && copaymentFormVisible(vo.copaymentDue) && (!vo.copaymentDue.startUnclear || vo.copaymentDue.startAtReceipt || vo.copaymentDue.manual) ? (
                         <CopaymentReceiptForm prescriptionId={vo.id} patientId={id} openCents={vo.copaymentDue.openCents} manual={vo.copaymentDue.manual} external={external} estimated={vo.copaymentDue.beforeTreatment} askStart={vo.copaymentDue.startAtReceipt && !vo.copaymentDue.manual ? { min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() } : undefined} />
                       ) : null}
-                      {canCash && !crossExempt && vo.copaymentDue.restIfLater ? (
+                      {canCash && !crossExempt && vo.status !== "cancelled" && vo.copaymentDue.restIfLater ? (
                         <CopaymentRestForm prescriptionId={vo.id} patientId={id} external={external} rest={money(vo.copaymentDue.restIfLater.cents)} exemption={vo.copaymentDue.restIfLater.exemption} startedOnText={vo.copaymentDue.restIfLater.startedOn ? dateDe(vo.copaymentDue.restIfLater.startedOn) : null} askStart={{ min: vo.issuedAt, max: vo.dates[0] ?? berlinDateIso() }} />
                       ) : null}
-                      {canCash && !crossExempt && vo.copaymentDue.startAtReceipt && !vo.copaymentDue.manual && (vo.copaymentDue.startedOn || vo.copaymentDue.restIfLater || vo.copaymentCollectedCents > 0) ? (
+                      {canCash && !crossExempt && vo.status !== "cancelled" && vo.copaymentDue.startAtReceipt && !vo.copaymentDue.manual && (vo.copaymentDue.startedOn || vo.copaymentDue.restIfLater || vo.copaymentCollectedCents > 0) ? (
                         <CopaymentStartForm prescriptionId={vo.id} patientId={id} startedOn={vo.copaymentDue.startedOn} min={vo.issuedAt} max={vo.dates[0] ?? berlinDateIso()} />
                       ) : null}
                     </dd>

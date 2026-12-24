@@ -24,7 +24,7 @@ export function CopaymentReceiptForm({ prescriptionId, patientId, openCents, man
       <FormError message={state?.error} revealKey={state} />
       {askStart ? (
         <label className="flex flex-col gap-1 text-xs">
-          Erste Behandlung am (auch im bisherigen Programm) – vor dem 01.01.2027 sind es 10 € je Verordnung, sonst 15 €; mit Befreiung an diesem Tag entfällt der Betrag
+          Erste Behandlung am (auch im bisherigen Programm) – vor dem 01.01.2027 sind es 10 € je Verordnung, sonst 15 €; mit Befreiung an diesem Tag entfällt die Pauschale
           <input type="date" name="startedOn" required min={askStart.min} max={askStart.max} className={`${inputCls} w-44`} />
         </label>
       ) : null}
@@ -73,7 +73,7 @@ export function CopaymentRestForm({ rest, startedOnText, exemption, ...form }: {
   return (
     <div className="flex w-full flex-col items-start gap-1 text-xs">
       <p className={startedOnText ? "text-muted" : "font-medium text-warn-soft-text"}>
-        {startedOnText ? `Erste Behandlung laut Quittung: ${startedOnText}` : exemption ? `Die Befreiung gilt nur für einen Teil der Zeit. War die Person am Tag der ersten Behandlung nicht befreit, sind noch bis zu ${rest} offen.` : `Quittiert mit 10 € Pauschale. Beginn erst ab 01.01.2027? Dann ${rest} offen.`}
+        {startedOnText ? `Erste Behandlung laut Angabe: ${startedOnText}` : exemption ? `Die Befreiung gilt nur für einen Teil der Zeit. War die Person am Tag der ersten Behandlung nicht befreit, sind noch bis zu ${rest} offen.` : `Quittiert mit 10 € Pauschale. Beginn erst ab 01.01.2027? Dann ${rest} offen.`}
       </p>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2">{open ? "Abbrechen" : startedOnText ? "Datum falsch? Rest quittieren" : exemption ? "Beginn angeben und quittieren" : "Rest quittieren"}</button>
       {open ? <CopaymentReceiptForm {...form} openCents={null} manual={false} /> : null}
@@ -95,7 +95,7 @@ export function CopaymentStartForm({ prescriptionId, patientId, startedOn, min, 
           <input type="date" name="startedOn" aria-label="Tag der ersten Behandlung" required min={min} max={max} defaultValue={startedOn ?? ""} className={`${inputCls} w-44`} />
           <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-primary hover:bg-surface-2 disabled:opacity-60">{pending ? "Wird gespeichert …" : "Datum speichern"}</button>
         </div>
-        <p className="text-muted">Nur wenn dadurch nichts mehr zu zahlen ist. Die Quittung bleibt gültig, altes und neues Datum stehen im Protokoll.</p>
+        <p className="text-muted">Nur wenn dadurch nichts mehr zu zahlen ist. Die Quittung bleibt gültig, altes und neues Datum stehen im Protokoll. Der Text einer schon ausgestellten Quittung ändert sich nicht und nennt weiter den alten Stand – braucht die Person eine berichtigte Quittung, storniere die alte und quittiere neu.</p>
         {state?.ok ? <p role="status" className="font-medium text-primary">{state.ok}</p> : null}
       </form>
     </details>

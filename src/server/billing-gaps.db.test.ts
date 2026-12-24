@@ -686,6 +686,41 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
       expect(await a.due()).toMatchObject({ startedOn: "2026-12-15", openCents: 0, overpaidCents: 500 });
     });
 
+    it("bar kassiert und Tag abgeschlossen: Berichtigung ändert weder Beleg, Zahlung, Kassenvorgang noch Tagesabschluss", async () => {
+      const a = await setup();
+      const r = await copay.createCopaymentReceipt(a.w.auth, { prescriptionId: a.vo, patientId: a.w.patient, amountCents: 1519, method: "cash", startedOn: "2027-01-14" });
+      expect(r).toMatchObject({ amountCents: 1519 });
+      const kasse = await import("./kasse");
+      await kasse.closeDay(a.w.auth, { businessDate: "2027-01-20", denominations: { "1": 1519 }, openingCents: 0 });
+      const id = (r as { id: string }).id;
+      const books = async () => ({
+        invoice: await a.w.q("select * from invoices where id = $1", [id]),
+        lines: await a.w.q("select * from invoice_lines where invoice_id = $1 order by position", [id]),
+        payments: await a.w.q("select * from payments order by id"),
+        fiscal: await a.w.q("select * from fiscal_transactions order by id"),
+        closings: await a.w.q("select * from cash_closings order by id"),
+      });
+      const before = await books();
+      expect(before.payments).toMatchObject([{ method: "cash", amount_cents: 1519, cash_closing_id: expect.any(String) }]);
+      expect(await a.correct("2026-12-15")).toEqual({ ok: true });
+      expect(await books()).toEqual(before);
+      expect(await a.due()).toMatchObject({ openCents: 0, overpaidCents: 0, startedOn: "2026-12-15" });
+    });
+
+    it("stornierte Verordnung: nichts offen gemeldet, Beginn nicht berichtigbar", async () => {
+      const w = await world();
+      in2027();
+      // abgerechnete sind unveränderbar, stornieren lässt sich nur vorher (abrechnungsreif)
+      const vo = await w.vo({ issuedAt: "2026-12-10", status: "billing_ready", rules: "import-tinana" });
+      await treatedAt(w, vo, "2027-01-15");
+      const input = { prescriptionId: vo, patientId: w.patient, startedOn: "2026-12-15" };
+      expect(await copay.createCopaymentReceipt(w.auth, { ...input, amountCents: 1000, method: "transfer" })).toMatchObject({ amountCents: 1000 });
+      expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 519, startAtReceipt: true });
+      await w.q("update prescriptions set status = 'cancelled' where id = $1", [vo]);
+      expect((await w.due(vo)).copaymentDue).toMatchObject({ openCents: 0, restIfLater: null });
+      expect(await copay.correctCopaymentStart(w.auth, { ...input, startedOn: "2026-12-20" })).toEqual({ error: expect.stringMatching(/storniert/) });
+    });
+
     it("nur für abgerechnete Übernahmen, nur mit Recht auf Rechnungen und in der eigenen Praxis", async () => {
       const a = await setup();
       const active = await a.w.vo({ issuedAt: "2026-12-10", status: "active", rules: "import-tinana" });

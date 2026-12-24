@@ -202,7 +202,7 @@ export function copaymentDue(
   // ohne Preis: frei einzugebender Betrag – außer der Altvermerk gilt als vollständig erhalten (Paket-B-Nachzug)
   // ohne Preis (manuell) lässt sich nicht sagen, ob die Pauschale anfällt → Hinweis trotzdem zeigen
   const flatChangeNote = exp.firstDayAssumed && (!exp.snapshot.complete || exp.snapshot.flatFeeCents > 0) ? copaymentFlatChangeNote(today, vo.startBy ?? null) : null;
-  if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full ? 0 : null, overpaidCents: 0, estimated: exp.estimated, flatChangeNote, ...start };
+  if (!exp.snapshot.complete) return { manual: true, expectedCents: null, openCents: legacy?.full || vo.status === "cancelled" ? 0 : null, overpaidCents: 0, estimated: exp.estimated, flatChangeNote, ...start };
   const receipted = collectedCents(receipts);
   const paid = receipted + (legacy?.cents ?? 0);
   const diff = exp.breakdown.totalCents - paid;
@@ -212,12 +212,14 @@ export function copaymentDue(
   const highest = possible.reduce((m, x) => Math.max(m, x.cents), 0);
   // Reicht das Bezahlte für einen Beginn im alten Jahr (10 € bzw. befreit), gilt nichts als offen – nur ein Hinweis (restIfLater)
   const settled = startAtReceipt && !known && receipted > 0 && diff > 0 && possible.some((x) => x.on < COPAYMENT_FLAT_CHANGE_DATE && paid >= x.cents);
-  const open = legacy?.full || settled ? 0 : Math.max(0, diff);
+  // storniert: nichts mehr zu kassieren, auch wenn schon behandelt wurde
+  const cancelled = vo.status === "cancelled";
+  const open = cancelled || legacy?.full || settled ? 0 : Math.max(0, diff);
   // Beginn unbekannt: sicher zu viel ist nur, was über jeder möglichen Zuzahlung liegt
   const excess = !exp.startUnclear ? -diff : startAtReceipt ? paid - highest : 0;
   const overpaid = receipted > 0 && !legacy?.full && !exp.firstDayAssumed ? Math.min(receipted, Math.max(0, excess)) : 0;
   const exemption = possible.some((x) => !!exemptOn(patient.copaymentExemptions, x.on)) && possible.some((x) => !exemptOn(patient.copaymentExemptions, x.on));
-  const restIfLater = open === 0 && !legacy?.full && highest > paid ? { cents: highest - paid, startedOn: known, exemption } : null;
+  const restIfLater = !cancelled && open === 0 && !legacy?.full && highest > paid ? { cents: highest - paid, startedOn: known, exemption } : null;
   return { manual: false, expectedCents: exp.breakdown.totalCents, openCents: open, overpaidCents: overpaid, estimated: exp.estimated, flatChangeNote, ...start, restIfLater };
 }
 
@@ -492,6 +494,7 @@ export async function correctCopaymentStart(auth: AuthContext, raw: z.infer<type
       .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId), eq(prescriptions.patientId, patientId)))
       .for("update");
     if (!vo) return { error: "Verordnung nicht gefunden." };
+    if (vo.status === "cancelled") return { error: "Die Verordnung ist storniert – der Behandlungsbeginn lässt sich nicht mehr ändern." };
     const [p] = await tx.select({ birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, patientId)));
     if (!p) return { error: "Patient nicht gefunden." };
     const dates = await treatmentDates(tx, org, vo.id);
