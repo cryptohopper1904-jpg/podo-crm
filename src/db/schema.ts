@@ -281,6 +281,11 @@ export const users = pgTable("users", {
    * und keine Einladung annehmbar, bis die Person ein eigenes Passwort festgelegt hat (/login/passwort-festlegen).
    */
   mustChangePassword: boolean("must_change_password").notNull().default(false),
+  /**
+   * E-Mail-Adresse nachweislich bestätigt (Migration 0075) – null = nicht bestätigt: Einladungen anderer Praxen lassen
+   * sich nicht annehmen (src/server/invites.ts, src/server/email-verification.ts).
+   */
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   totpSecretEnc: text("totp_secret_enc"),
   totpEnabled: boolean("totp_enabled").notNull().default(false),
   /** zuletzt akzeptierter TOTP-Zeitschritt – verhindert Wiederverwendung (Replay) */
@@ -403,6 +408,23 @@ export const passwordResets = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("password_resets_token").on(t.tokenHash), index("password_resets_user").on(t.userId)],
+);
+
+/** E-Mail-Adresse bestätigen: Einmal-Links wie password_resets (nur sha256, 30 Minuten, keine RLS). */
+export const emailVerifications = pgTable(
+  "email_verifications",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdIp: text("created_ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("email_verifications_token").on(t.tokenHash), index("email_verifications_user").on(t.userId)],
 );
 
 // ───────────────────────── Patienten ─────────────────────────

@@ -7,7 +7,7 @@ Anlage zum Auftragsverarbeitungsvertrag (`docs/legal/AVV.md`). Fassung: Entwurf,
 ## Vertraulichkeit
 | Maßnahme | Umsetzung | Nachweis im Code |
 |---|---|---|
-| Zugangskontrolle | Passwort ≥ 12 Zeichen, Argon2id; Sperre nach 8 Fehlversuchen je Konto und Anschluss bzw. 50 je Konto über alle Anschlüsse (15 Min); Startpasswort einer Einladung muss vor dem ersten Zugriff ersetzt werden; 2FA (TOTP) | `src/lib/auth/*`, `src/app/(auth)/actions.ts` |
+| Zugangskontrolle | Passwort ≥ 12 Zeichen, Argon2id; Sperre nach 8 Fehlversuchen je Konto und Anschluss bzw. 50 je Konto über alle Anschlüsse (15 Min); Startpasswort einer Einladung muss vor dem ersten Zugriff ersetzt werden; Einladungen einer Praxis nimmt ein bestehendes Konto nur mit bestätigter E-Mail-Adresse an (Einmal-Link, 30 Minuten); 2FA (TOTP) | `src/lib/auth/*`, `src/app/(auth)/actions.ts` |
 | Sitzungen | Zufallstoken (256 Bit), nur Hash in DB, HttpOnly/Secure/SameSite-Cookie, 12 h Laufzeit | `src/lib/auth/session.ts` |
 | Zugriffskontrolle | Rollen (Inhaber, Podologe, Empfang, Azubi, Steuerberatung) mit Rechtematrix; Empfang ohne medizinische Inhalte | `src/lib/auth/permissions.ts` |
 | Mandantentrennung | App-Filter + PostgreSQL Row-Level-Security (FORCE), App-Rolle ohne Superuser; automatisierter Test | `drizzle/0001_security.sql`, `src/db/security.test.ts` |

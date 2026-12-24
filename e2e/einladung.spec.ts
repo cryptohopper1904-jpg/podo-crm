@@ -1,9 +1,10 @@
 /**
  * Einladung eines neuen Kontos: Startpasswort der Praxis → erst eigenes Passwort, dann Praxiszugriff; Ablehnen löscht das
- * nur dafür angelegte Konto; Fehlversuche eines Anschlusses.
+ * nur dafür angelegte Konto; bestehendes Konto mit unbestätigter E-Mail-Adresse kann nicht annehmen.
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { loginDemoWithFreshTotp } from "./support";
+import { Pool } from "pg";
+import { DEMO_EMAIL, DEMO_PASSWORD, loginDemoWithFreshTotp } from "./support";
 
 const run = Date.now().toString(36);
 const START = "Startpasswort-Praxis-2026";
@@ -83,4 +84,40 @@ test("Ablehnen mit dem Startpasswort löscht das nur dafür angelegte Konto", as
   const again = await login(browser, email, START);
   await expect(again.getByText(/nicht korrekt|gesperrt/)).toBeVisible();
   await again.context().close();
+});
+
+test("Unbestätigte E-Mail-Adresse: Annehmen erst nach dem Bestätigen", async ({ browser }) => {
+  const email = `unbestaetigt-${run}@example.org`;
+  const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL, max: 1 });
+  try {
+    // selbst registriertes Konto (ohne Praxis) mit dem Demo-Passwort
+    await pool.query("insert into users (email, name, password_hash) select $2, 'Uli Unbestätigt', password_hash from users where email = $1", [DEMO_EMAIL, email]);
+    await invite(email);
+    const page = await login(browser, email, DEMO_PASSWORD);
+    await page.waitForURL(/\/login\/einladungen/);
+    await expect(page.getByRole("button", { name: "Annehmen" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ablehnen" })).toBeVisible();
+    await page.getByRole("link", { name: "E-Mail-Adresse bestätigen" }).click();
+    await page.waitForURL(/\/login\/email-bestaetigen/);
+    await expect(page.getByRole("button", { name: "Bestätigungslink senden" })).toBeVisible();
+    await page.goto("/login/email-bestaetigen?token=falsch");
+    await page.getByRole("button", { name: "E-Mail-Adresse bestätigen" }).click();
+    await expect(page.getByText(/ungültig, abgelaufen/)).toBeVisible();
+    // gültiger Link (Token wie aus der E-Mail; in der Datenbank steht nur der Hash)
+    const token = `e2e-${run}-${"x".repeat(32)}`;
+    await pool.query("insert into email_verifications (user_id, token_hash, expires_at) select id, encode(sha256($2::bytea), 'hex'), now() + interval '10 minutes' from users where email = $1", [email, Buffer.from(token)]);
+    // ohne Anmeldung nur ein Hinweis
+    const anon = await (await browser.newContext()).newPage();
+    await anon.goto(`/login/email-bestaetigen?token=${token}`);
+    await expect(anon.getByText(/Melde dich zuerst/)).toBeVisible();
+    await anon.context().close();
+    await page.goto(`/login/email-bestaetigen?token=${token}`);
+    await page.getByRole("button", { name: "E-Mail-Adresse bestätigen" }).click();
+    await page.waitForURL(/\/login\/einladungen/);
+    await page.getByRole("button", { name: "Annehmen" }).click();
+    await page.waitForURL(/\/heute/);
+    await page.context().close();
+  } finally {
+    await pool.end();
+  }
 });
