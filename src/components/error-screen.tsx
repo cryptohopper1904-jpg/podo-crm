@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { NOT_FOUND_PATH } from "@/lib/auth/protected-roots";
 import { Logo } from "./logo";
 
 /**
@@ -28,7 +29,7 @@ export function ErrorScreen({ code, title, children, actions, hint }: { code: st
 /** Seiten, die Patient:innen sehen (Buchung, Praxis-Website, Portal, Anamnese-Link …) – dort Sie-Form, kein Weg in die Praxis-App */
 const PATIENT = ["/buchen", "/p", "/portal", "/anamnese", "/aktion", "/abmelden"];
 /** Öffentliche Website und Anmeldung (ohne Sitzung erreichbar) */
-const PUBLIC = ["/login", "/einrichtung", "/kein-zugriff", "/agb", "/avv", "/datenschutz", "/impressum", "/preise", "/funktionen", "/sicherheit", "/tom", "/kontakt", "/was-ist-neu", "/unterauftragnehmer", "/vergleich", "/wechseln", "/wissen", "/app", "/offline"];
+const PUBLIC = ["/login", "/einrichtung", "/kein-zugriff", "/agb", "/avv", "/datenschutz", "/impressum", "/preise", "/funktionen", "/sicherheit", "/tom", "/kontakt", "/was-ist-neu", "/unterauftragnehmer", "/vergleich", "/wechseln", "/wissen", "/app", "/offline", NOT_FOUND_PATH];
 
 const under = (path: string, prefixes: string[]) => prefixes.some((p) => path === p || path.startsWith(p + "/"));
 
