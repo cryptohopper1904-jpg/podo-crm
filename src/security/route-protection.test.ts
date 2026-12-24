@@ -38,6 +38,7 @@ export const INTENDED_PUBLIC: Record<string, string> = {
   "/preise": "Website",
   "/funktionen": "Website",
   "/sicherheit": "Website",
+  "/tom": "Website: technische und organisatorische Maßnahmen (Anlage zum AVV)",
   "/unterauftragnehmer": "Website",
   "/vergleich": "Website: Software-Vergleich (statisch)",
   "/wechseln": "Website: Wechsel-Ratgeber (statisch)",

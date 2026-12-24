@@ -2,7 +2,7 @@
 
 > **Entwurf – vor Verwendung anwaltlich prüfen lassen.**
 >
-> Version 0.5 · Stand 23.12.2026
+> Version 0.6 · Stand 24.12.2026
 
 ## 1. Unterauftragnehmer des Betreibers
 
@@ -12,8 +12,7 @@ Diese Dienstleister setzen wir ein bzw. werden wir einsetzen. Vor der Verarbeitu
 |---|---|---|---|---|
 | Hetzner Online GmbH (PodoHero-Cloud) | Server, Datenbank, verschlüsselte Dateiablage, Datensicherung; Hosting der öffentlichen Website (einschließlich Erklärvideo) | Deutschland | alle Praxisdaten (Fotos und Dokumente verschlüsselt); beim Aufruf der Website technisch notwendige Verbindungsdaten (u. a. IP-Adresse) | AVV und § 203-Verpflichtung **abzuschließen** |
 | Hetzner Online GmbH (Storage Box) | zweite Kopie der bereits verschlüsselten Datensicherung | Deutschland | nur verschlüsselte Sicherungen (Schlüssel liegt nicht beim Speicheranbieter) | **einzurichten** |
-
-<!-- TODO (Betreiber): System- und Vertriebs-E-Mail-Versand (SMTP_URL in deploy/.env) – Anbieter, Standort und AVV hier eintragen, BEVOR Vertriebs-E-Mails versendet werden (Datenschutzerklärung Abschnitt 6a/7 verweist hierher); bis dahin versenden Praxen über ihren eigenen SMTP-Zugang (Abschnitt 2). -->
+| E-Mail-Versand der Plattform | Systemnachrichten (z. B. Passwort zurücksetzen) und E-Mails von Praxen, die keinen eigenen Mailzugang hinterlegt haben | noch festzulegen | Empfängeradresse, Betreff, Text und Anhänge (z. B. Rechnungen) | **vorbereitet, Anbieter noch festzulegen** – Name, Sitz, Serverstandort und AVV stehen hier, bevor Praxisdaten darüber versendet werden |
 
 ### Dienstleister für eigene Zwecke des Betreibers (Vertrieb)
 
@@ -40,11 +39,16 @@ Die folgenden Schnittstellen sind in PodoHero vorbereitet. Sie sind standardmä�
 | Doctolib | Online-Termine | EU/DE | CSV-Import; keine Live-Schnittstelle |
 | Google Business Profile | Bewertungen lesen und beantworten | USA (Data Privacy Framework) | keine Gesundheitsdaten in Antworten |
 | WhatsApp Business (über einen Business Solution Provider) | organisatorische Nachrichten | EU/USA | nur mit Einwilligung, keine Befunde; AVV mit dem Anbieter |
+| E-Mail-Anbieter der Praxis (eigener Mailzugang) | Rechnungen, Erinnerungen und Antworten senden | je nach Anbieter der Praxis | wählt die Praxis; aktiv erst, wenn sie ihre Zugangsdaten hinterlegt; nur verschlüsselte Verbindung; AVV mit dem Anbieter |
 | SMS-Anbieter | Terminerinnerungen | DE | AVV mit dem Anbieter |
 | KI/LLM (EU-Anbieter empfohlen) | Sprachbericht strukturieren, Antwortvorschläge | EU empfohlen; Anbieter und Land gibt die Praxis beim Einschalten der Antwortvorschläge an | Sprachbericht: **nur mit AVV und Zero Data Retention**; vorher technisch gesperrt. Antwortvorschläge: kein Unterauftragnehmer, sondern vom Verantwortlichen selbst beauftragt (AVV § 7 Nr. 2), Zero Data Retention empfohlen; Antwortvorschläge standardmäßig aus, Einschalten nur durch die Inhaber:in nach Bestätigung von AVV und Geheimhaltungsverpflichtung (§ 203 Abs. 3 und 4 StGB), bei Drittland zusätzlich Angemessenheitsbeschluss/Standardvertragsklauseln; KIM-Nachrichten nie |
+| Verordnung per Foto auslesen (KI-Bilddienst) | Felder einer Papierverordnung aus dem Foto vorschlagen | EU vorgesehen; Anbieter wählt die Praxis | Übertragen wird das Foto mit Name, Geburtsdatum, Versichertennummer und Diagnose. Standardmäßig **aus**; Einschalten nur durch die Inhaber:in nach Bestätigung von AVV und Verarbeitung durch den Anbieter. Die Vorschläge werden erst nach Prüfung in der Praxis übernommen |
 | Transkription | Sprachbericht | EU oder selbst gehostet | **nur mit AVV**; vorher technisch gesperrt |
 | KI-Telefon | Anrufannahme | je nach gewähltem Anbieter (vor Aktivierung prüfen) | Pilot; Hinweis auf KI zu Beginn des Gesprächs (AI Act) |
-| Abrechnungszentrum (GKV) | Übermittlung nach § 302 SGB V | DE | Export als CSV, Vertrag der Praxis mit dem Zentrum |
+| Kalender-Abo (z. B. Google Kalender, gespeist über Docal.io oder CalMedi) | Termine aus einem fremden Kalender lesen | je nach Anbieter, bei Google auch USA | wählt die Praxis; aktiv erst, wenn sie eine private Kalenderadresse einträgt (kein Testmodus). PodoHero ruft den Kalender nur ab und sendet keine Termine dorthin. Die Anbieter erhalten die Termine von der Praxis bzw. aus Doctolib, nicht von PodoHero; AVV und Verschwiegenheit vereinbart die Praxis |
+| KIM-Anbieter (Telematikinfrastruktur) | KIM-Nachrichten abrufen und senden | je nach zugelassenem Anbieter | wählt die Praxis; **vorbereitet**, bisher nicht mit einer echten TI-Umgebung getestet. Aktiv erst mit den Zugangsdaten der Praxis; Ver- und Entschlüsselung übernimmt das KIM-Clientmodul des Anbieters |
+| fiskaly (technische Sicherheitseinrichtung der Kasse, TSE) | Kassenvorgänge signieren | vor der Freigabe zu prüfen | **nur vorbereitet und gesperrt**: Bis zur Freigabe durch den Betreiber entstehen nur Test-Signaturen, an fiskaly wird nichts übertragen. Vorgesehen sind Beträge, Steuersätze und Zahlungsarten, keine Gesundheitsdaten; Vertragspartner und AVV werden hier vor dem Start genannt |
+| Abrechnungszentrum (GKV) | Übermittlung nach § 302 SGB V | DE | Übergabe durch die Praxis als Exportpaket, keine direkte Verbindung; Vertrag der Praxis mit dem Zentrum |
 
 ## 3. Änderungen
 
