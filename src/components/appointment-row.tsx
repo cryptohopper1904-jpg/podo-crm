@@ -59,7 +59,7 @@ export function statusBarCls(a: { status: string; homeVisit: boolean }, overlap:
  * Die Umbrüche hängen an der Breite der Liste (Container-Query), nicht des Fensters – so brechen alle Zeilen
  * einer Liste gleich um.
  */
-export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, color, billable = false, therapistBadge = false, mark }: {
+export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, color, billable = false, therapistBadge = false, mark, size = "normal" }: {
   row: ApptRow;
   canDoc: boolean;
   canEdit: boolean;
@@ -80,6 +80,11 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
   therapistBadge?: boolean;
   /** Symbole N (Neupatient:in) und R (Rechnung offen/geschrieben) – src/server/appointment-marks.ts */
   mark?: AppointmentMark | null;
+  /**
+   * „Heute“: `focus` = aktueller/nächster Termin (Name und Zeit groß, alle Aktionen sichtbar), `compact` = übrige Termine
+   * (Status in der Zeitzeile, ohne Herkunft; seltenere Aktionen im „⋯“-Menü, auf dem Handy auch „Dokumentieren“).
+   */
+  size?: "normal" | "focus" | "compact";
 }) {
   const { a, patient, feed } = row;
   const apptHref = from ? withReturn(`/kalender/termin/${a.id}`, from, !from.startsWith("/kalender")) : `/kalender/termin/${a.id}`;
@@ -97,21 +102,67 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
   const who = patient ? [patient.firstName, patient.lastName].filter(Boolean).join(" ") : (a.title ?? "");
   // Markierungen rechts neben dem Namen: N/R und Kürzel der Behandler:in (gleiche Komponente wie in Tag/Woche)
   const hasMarks = markKinds(mark).length > 0 || (therapistBadge && !!row.therapist);
+  const changeLabel = canEdit && a.status !== "done" && !appointmentEditLock(a, !!feed) ? "Ändern" : "Details";
   const label = `${timeDe(a.startsAt)} ${who}`.trim();
+  const focus = size === "focus";
+  if (size === "compact") {
+    return (
+      <div data-appt-row="kompakt" data-row-id={a.id} data-cancelled={cancelled || undefined} className="@container border-t border-border py-2 first:border-t-0 has-[[data-more-menu]:not([hidden])]:relative has-[[data-more-menu]:not([hidden])]:z-10">
+        <div className="flex gap-3">
+          <span data-status-bar className={`w-1 shrink-0 self-stretch rounded ${statusBarCls(a, overlap)}`} aria-hidden />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="min-w-0 flex-[1_1_12rem]">
+              <p className="flex flex-wrap items-center gap-x-2 text-sm">
+                <Link href={apptHref} className="inline-block py-0.5 font-semibold whitespace-nowrap tabular-nums text-muted hover:text-primary" title="Termin öffnen (verschieben, abrechnen)">
+                  {timeDe(a.startsAt)}–{timeDe(a.endsAt)}
+                </Link>
+                {a.status === "planned" ? <span className="text-[13px] text-muted">{st.label}</span> : <Badge tone={st.tone} className="py-0.5!">{st.label}</Badge>}
+                {overlap && !cancelled ? <Badge tone="accent" className="py-0.5!">Überschneidung</Badge> : null}
+              </p>
+              <p className={`font-semibold ${hasMarks ? "flex items-start gap-2" : ""}`}>
+                <span className={`min-w-0 ${cancelled ? "text-muted line-through" : ""}`}>
+                  {patient ? <Link href={`/kunden/${patient.id}`} className="inline-block py-0.5 hover:text-primary">{who}</Link> : a.title}
+                </span>
+                {hasMarks ? <AppointmentMarks mark={mark} therapist={therapistBadge ? row.therapist : null} color={color} /> : null}
+              </p>
+              <p className="text-[13px] leading-5 text-muted">
+                {[patient ? a.title : a.notes, a.homeVisit ? `Hausbesuch${patient?.city ? ` ${patient.city}` : ""}` : null, feed ? `aus Kalender-Abo ${feed.label}` : null].filter(Boolean).join(" · ")}
+              </p>
+              {patient ? <RiskBadges flags={patient.riskFlags} compact /> : null}
+              {feed?.conflict === "local_change" ? <Badge tone="warn">in PodoHero geändert – Kalender-Änderung nicht übernommen</Badge> : null}
+            </div>
+            {assign ? <Link href={`/kalender/zuordnen/${a.id}`} className={`${btnBase} ${outline}`}>Patient:in zuordnen</Link> : null}
+            {showDoc && patient ? <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${slotSecondary} hidden! @md:inline-flex!`}>Dokumentieren</Link> : null}
+            {!showDoc && showReceipt ? <Link href={`/rechnungen/neu?termin=${a.id}&art=quittung`} className={slotSecondary} title="Quittung für diese Behandlung ausstellen (Zahlung jetzt annehmen)">Quittung</Link> : null}
+            {showStatus || showDoc || showDrive ? null : <Link href={apptHref} className={slotSecondary}>{changeLabel}</Link>}
+          </div>
+          {showStatus || showDoc || showDrive ? (
+            <MoreMenu label={`Weitere Aktionen für ${label}`} className={`w-11 ${btnBase} ${outline} cursor-pointer`}>
+              {showDoc && patient ? <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${moreMenuItemCls} @md:hidden`}>Dokumentieren</Link> : null}
+              {showDoc && patient ? <Link href={`/kunden/${patient.id}/anamnese/bogen?termin=${a.id}`} className={moreMenuItemCls}>Anamnese</Link> : null}
+              <Link href={apptHref} className={moreMenuItemCls}>{changeLabel}</Link>
+              {showDrive ? <Link href={`/touren/losfahren?termin=${a.id}`} className={moreMenuItemCls}>Losfahren</Link> : null}
+              {showStatus ? <StatusButtons id={a.id} label={label} noShow cancel={showCancel} className={moreMenuItemCls} /> : null}
+            </MoreMenu>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
   return (
-    <div data-appt-row data-cancelled={cancelled || undefined} className="@container border-t border-border py-3 first:border-t-0 has-[[data-more-menu]:not([hidden])]:relative has-[[data-more-menu]:not([hidden])]:z-10">
+    <div data-appt-row data-row-id={a.id} data-cancelled={cancelled || undefined} className={`@container py-3 ${focus ? "" : "border-t border-border first:border-t-0"} has-[[data-more-menu]:not([hidden])]:relative has-[[data-more-menu]:not([hidden])]:z-10`}>
       <div className="grid grid-cols-[4px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 @xl:grid-cols-[6.75rem_4px_minmax(0,1fr)_7.5rem] @xl:gap-y-2 @min-[62.5rem]:grid-cols-[6.75rem_4px_minmax(10rem,1fr)_7.5rem_28.5rem]">
         <span
           data-status-bar
           className={`col-start-1 row-span-4 row-start-1 w-1 self-stretch rounded @xl:col-start-2 @xl:row-span-2 @min-[62.5rem]:row-span-1 ${statusBarCls(a, overlap)}`}
           aria-hidden
         />
-        <Link href={apptHref} className="col-start-2 row-start-1 justify-self-start whitespace-nowrap text-sm font-semibold tabular-nums text-muted hover:text-primary @xl:col-start-1 @xl:text-base @xl:text-text" title="Termin öffnen (verschieben, abrechnen)">
+        <Link href={apptHref} className={`col-start-2 row-start-1 justify-self-start whitespace-nowrap text-sm font-semibold tabular-nums text-muted hover:text-primary @xl:col-start-1 @xl:text-base @xl:text-text${focus ? " text-base text-text" : ""}`} title="Termin öffnen (verschieben, abrechnen)">
           {timeDe(a.startsAt)}–{timeDe(a.endsAt)}
         </Link>
         <div className="col-start-2 row-start-2 min-w-0 @xl:col-start-3 @xl:row-start-1">
           {/* abgesagt: keine Deckkraft (Kontrast), sondern durchgestrichen + gedämpft; das Badge „abgesagt“ steht daneben */}
-          <p className={`font-semibold ${hasMarks ? "flex items-start justify-between gap-2" : ""}`}>
+          <p className={`font-semibold ${focus ? "font-display text-2xl leading-tight" : ""} ${hasMarks ? "flex items-start justify-between gap-2" : ""}`}>
             <span className={`min-w-0 ${cancelled ? "text-muted line-through" : ""}`}>
               {patient ? <Link href={`/kunden/${patient.id}`} className="hover:text-primary">{[patient.firstName, patient.lastName].filter(Boolean).join(" ")}</Link> : a.title}
             </span>
@@ -160,7 +211,7 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
           <Link href={apptHref} className={slotSecondary}>
             {/* Nur die Beschriftung: erledigte Termine heißen hier „Details“ statt „Ändern“ (Praxis-Wunsch). Die Detailseite
                 bleibt bearbeitbar – Sperren regelt allein appointmentEditLock (Doctolib, Kalender-Abo, abgerechnet). */}
-            {canEdit && a.status !== "done" && !appointmentEditLock(a, !!feed) ? "Ändern" : "Details"}
+            {changeLabel}
           </Link>
           {showDrive ? <Link href={`/touren/losfahren?termin=${a.id}`} className={slotSecondary}>Losfahren</Link> : null}
           {showStatus ? (
