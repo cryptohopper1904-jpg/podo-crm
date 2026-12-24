@@ -2169,7 +2169,7 @@ export const trips = pgTable(
     purpose: text("purpose").notNull().default("Hausbesuch"),
     distanceM: integer("distance_m").notNull(),
     durationSec: integer("duration_sec"),
-    /** route (Routing-Dienst) | estimate (Luftlinie × 1,3) | manual */
+    /** route (Routing-Dienst) | estimate (Luftlinie × 1,3) | manual | open (nicht berechnet, km offen; distance_m = 0) */
     distanceSource: text("distance_source").notNull(),
     provider: text("provider"),
     appointmentId: uuid("appointment_id"),
@@ -2227,7 +2227,7 @@ export const routeCache = pgTable(
   (t) => [uniqueIndex("route_cache_org_key").on(t.organizationId, t.keyHash)],
 );
 
-/** Geokodierung (Photon) je Praxis: sha256 der normalisierten Adresse → Koordinaten (4 Nachkommastellen), 90 Tage. */
+/** Geokodierung (nur eigene Photon-Instanz) je Praxis: sha256 der normalisierten Adresse → Koordinaten (4 Nachkommastellen), 90 Tage. */
 export const geocodeCache = pgTable(
   "geocode_cache",
   {

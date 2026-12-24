@@ -12,6 +12,7 @@ import { optimizeOrder, timeWarnings } from "@/lib/routing/optimize";
 import {
   applyCorrections,
   cleanLabel,
+  isDistanceOpen,
   isPrivatePayer,
   monthTotals,
   travelKm,
@@ -23,7 +24,7 @@ import {
   type TripRow,
   type TripSettings,
 } from "@/lib/routing/trip-log";
-import { geocodeAddress, routeLegs } from "./routing";
+import { geocodeAddress, geocodingEnabled, routeLegs } from "./routing";
 
 export class TripError extends Error {}
 
@@ -69,7 +70,7 @@ export const startLocationInput = z.object({
   isDefault: z.boolean().default(false),
 });
 
-/** Startort anlegen/ändern; Adresse wird geokodiert (Photon), Koordinaten gespeichert. */
+/** Startort anlegen/ändern; Adresse wird geokodiert (nur mit eigener Photon-Instanz), Koordinaten gespeichert. */
 export async function saveStartLocation(auth: AuthContext, input: z.infer<typeof startLocationInput>) {
   assertCan(auth, "settings.manage");
   const org = auth.organization.id;
@@ -201,6 +202,8 @@ export type DayTour = {
   optimized: boolean;
   startLocations: StartLocation[];
   settings: TripSettings;
+  /** Werden Adressen in Koordinaten umgewandelt? (sonst nur schon gespeicherte) */
+  geocoding: boolean;
 };
 
 /**
@@ -234,7 +237,8 @@ export async function dayTour(auth: AuthContext, input: { date: string; start?: 
     if (loc) start = locStop(loc, "start");
     else notes.push("Kein Startort angelegt (Einstellungen → Fahrten & Startorte) – die Route beginnt beim ersten Hausbesuch.");
   }
-  if (start && !start.point) notes.push(`Startort „${start.label}“ konnte nicht geokodiert werden.`);
+  const geocoding = geocodingEnabled();
+  if (geocoding && start && !start.point) notes.push(`Startort „${start.label}“ konnte nicht geokodiert werden.`);
 
   const retLoc = input.returnTo === "none" ? undefined : input.returnTo ? locations.find((l) => l.id === input.returnTo) : settings.returnToStart ? (start?.locationId ? locations.find((l) => l.id === start?.locationId) : defaultLoc) : undefined;
   const end: TourStop | null = retLoc ? locStop(retLoc, "end") : null;
@@ -255,7 +259,12 @@ export async function dayTour(auth: AuthContext, input: { date: string; start?: 
   }
   visits = ordered;
   const missing = visits.filter((v) => !v.point).length;
-  if (missing) notes.push(`${missing} Adresse(n) nicht gefunden – bitte in der Patientenakte prüfen.`);
+  if (!geocoding && (missing || (start && !start.point))) {
+    notes.push(
+      `${missing === visits.length ? "Die Strecke wird nicht berechnet" : "Ein Teil der Strecke wird nicht berechnet"}: PodoHero sendet Adressen an keinen Kartendienst, und für neue Adressen sind keine Koordinaten gespeichert. ` +
+        "Die Navigation öffnest du wie gewohnt per Tipp; die Kilometer trägst du bei der Ankunft ein.",
+    );
+  } else if (missing) notes.push(`${missing} Adresse(n) nicht gefunden – bitte in der Patientenakte prüfen.`);
 
   const stops: TourStop[] = [...(start ? [start] : []), ...visits.map((v) => ({ kind: "visit" as const, label: v.label, address: v.address, point: v.point, visit: v })), ...(end ? [end] : [])];
   const legsRaw = await routeLegs(org, stops.map((s) => ({ point: s.point })));
@@ -276,7 +285,7 @@ export async function dayTour(auth: AuthContext, input: { date: string; start?: 
     visits.map((v) => ({ label: v.label, startsAt: v.startsAt, endsAt: v.endsAt })),
     visitLegs,
   );
-  return { date: input.date, visits, stops, legs, totals, warnings, notes, optimized: !!input.optimize, startLocations: locations, settings };
+  return { date: input.date, visits, stops, legs, totals, warnings, notes, optimized: !!input.optimize, startLocations: locations, settings, geocoding };
 }
 
 // ───────────────────────── „Ich fahre los“ ─────────────────────────
@@ -380,7 +389,6 @@ export async function startTrip(auth: AuthContext, input: StartTripInput) {
   const destAddress = addressLine(r.p);
   if (!destAddress) throw new TripError("In der Patientenakte fehlt die Adresse.");
   const dest = await geocodeAddress(org, destAddress);
-  if (!dest) throw new TripError("Die Adresse der Patientin/des Patienten wurde nicht gefunden – bitte in der Akte prüfen oder km später manuell eintragen.");
 
   let from: LatLon | null = null;
   let fromLabel: string;
@@ -395,18 +403,16 @@ export async function startTrip(auth: AuthContext, input: StartTripInput) {
     const [l] = await withOrg(org, (tx) => tx.select().from(tripStartLocations).where(and(eq(tripStartLocations.organizationId, org), eq(tripStartLocations.id, input.locationId), eq(tripStartLocations.active, true))));
     if (!l) throw new TripError("Startort nicht gefunden.");
     from = pointOf(l);
-    if (!from) throw new TripError(`Startort „${l.name}“ hat keine Koordinaten – bitte Adresse in den Einstellungen prüfen.`);
     fromLabel = cleanLabel(l.name);
   } else {
     const prev = await previousCustomer(auth, r.a);
     if (!prev) throw new TripError("Kein vorheriger Hausbesuch heute gefunden.");
     from = prev.address ? await geocodeAddress(org, prev.address) : null;
-    if (!from) throw new TripError("Adresse des letzten Patienten nicht gefunden.");
     fromLabel = prev.label;
   }
 
+  // Ohne Koordinaten (Adresssuche aus oder Adresse nicht gefunden): Fahrt trotzdem erfassen, km bei der Ankunft nachtragen
   const [leg] = await routeLegs(org, [{ point: from, cacheable }, { point: dest }]);
-  if (!leg) throw new TripError("Strecke konnte nicht berechnet werden.");
   const settings = await loadTripSettings(org);
   const odo = input.odometerStart ?? null;
   const [row] = await withOrg(org, (tx) =>
@@ -419,10 +425,10 @@ export async function startTrip(auth: AuthContext, input: StartTripInput) {
         fromLabel,
         toLabel: tripTargetLabel(r.p.number),
         purpose: "Hausbesuch",
-        distanceM: leg.distanceM,
-        durationSec: leg.durationSec,
-        distanceSource: leg.estimated ? "estimate" : "route",
-        provider: leg.provider,
+        distanceM: leg?.distanceM ?? 0,
+        durationSec: leg?.durationSec ?? null,
+        distanceSource: !leg ? "open" : leg.estimated ? "estimate" : "route",
+        provider: leg?.provider ?? null,
         appointmentId: r.a.id,
         vehicleLabel: settings.vehicleLabel,
         plate: settings.plate,
@@ -431,8 +437,8 @@ export async function startTrip(auth: AuthContext, input: StartTripInput) {
       })
       .returning(),
   );
-  await audit({ organizationId: org, userId: auth.user.id, action: "trip.start", entity: "trip", entityId: row.id, meta: { appointmentId: r.a.id, start: input.kind, distanceM: leg.distanceM, estimated: leg.estimated } });
-  return { id: row.id, distanceM: leg.distanceM, durationSec: leg.durationSec, estimated: leg.estimated, destination: destAddress };
+  await audit({ organizationId: org, userId: auth.user.id, action: "trip.start", entity: "trip", entityId: row.id, meta: { appointmentId: r.a.id, start: input.kind, distanceM: leg?.distanceM ?? null, estimated: !!leg?.estimated, open: !leg } });
+  return { id: row.id, distanceM: leg?.distanceM ?? 0, durationSec: leg?.durationSec ?? null, estimated: !!leg?.estimated, open: !leg, destination: destAddress };
 }
 
 // ───────────────────────── Fahrtenbuch ─────────────────────────
@@ -504,6 +510,10 @@ export async function addTripCorrection(auth: AuthContext, input: z.infer<typeof
   if (input.kind === "arrival" && current.trip.arrivedAt) throw new TripError("Ankunft ist bereits erfasst – Änderungen bitte als Korrektur im Fahrtenbuch.");
   const odoStart = input.odometerStart ?? current.trip.odometerStart;
   if (odoStart !== null && input.odometerEnd !== null && input.odometerEnd !== undefined && input.odometerEnd < odoStart) throw new TripError("Kilometerstand Ende liegt unter dem Beginn.");
+  // Fahrt ohne berechnete Strecke: Aus beiden Kilometerständen ergeben sich die km
+  const odoEnd = input.odometerEnd ?? current.trip.odometerEnd;
+  const odoKm = isDistanceOpen(current.trip) && input.kind !== "void" && odoStart !== null && odoEnd !== null && odoEnd > odoStart ? odoEnd - odoStart : null;
+  const km = input.km ?? (odoKm !== null && odoKm <= 2000 ? odoKm : null);
   const [row] = await withOrg(org, (tx) =>
     tx
       .insert(tripCorrections)
@@ -511,7 +521,7 @@ export async function addTripCorrection(auth: AuthContext, input: z.infer<typeof
         organizationId: org,
         tripId: input.tripId,
         kind: input.kind,
-        distanceM: input.km !== null && input.km !== undefined ? Math.round(input.km * 1000) : null,
+        distanceM: km !== null ? Math.round(km * 1000) : null,
         purpose: input.purpose ? cleanLabel(input.purpose, 80) : null,
         odometerStart: input.odometerStart ?? null,
         odometerEnd: input.odometerEnd ?? null,
@@ -522,7 +532,7 @@ export async function addTripCorrection(auth: AuthContext, input: z.infer<typeof
       })
       .returning({ id: tripCorrections.id }),
   );
-  await audit({ organizationId: org, userId: auth.user.id, action: `trip.${input.kind}`, entity: "trip", entityId: input.tripId, meta: { correctionId: row.id, km: input.km ?? null } });
+  await audit({ organizationId: org, userId: auth.user.id, action: `trip.${input.kind}`, entity: "trip", entityId: input.tripId, meta: { correctionId: row.id, km } });
   return row.id;
 }
 
@@ -561,7 +571,7 @@ export async function travelSuggestions(auth: AuthContext, patientId: string | n
     const billedText = billedLines.map((l) => l.description).join("\n");
     const suggestions: TravelSuggestion[] = rows
       .map((t) => applyCorrections(t as TripRow, corr as CorrectionRow[]))
-      .filter((t) => !t.voided)
+      .filter((t) => !t.voided && !isDistanceOpen(t))
       .slice(0, 10)
       .map((t) => {
         const description = travelLineDescription(t.tripDate, t.distanceM, settings.billing);

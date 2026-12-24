@@ -14,7 +14,7 @@ export const metadata = pageMeta({
 const MEASURES = [
   {
     title: "Hosting in Deutschland",
-    text: "Die PodoHero-Cloud läuft bei Hetzner in Deutschland (Docker, PostgreSQL, automatisches HTTPS). Patienten- und Behandlungsdaten speichern wir nicht bei US-Cloud-Anbietern. Zahlungsdaten Ihres Abos verarbeitet Stripe (siehe Datenschutzerklärung). Optionale Schnittstellen (z. B. WhatsApp, Google-Bewertungen, KI-Telefon) übermitteln erst nach Ihrer Aktivierung die jeweils nötigen Daten an den gewählten Anbieter. Ausnahme: Adress-Vorschläge (siehe Unterauftragnehmer). Tägliche verschlüsselte Datensicherung, am Server 14 Tage aufbewahrt; zusätzlich Server-Sicherungen beim Hoster in Deutschland. An einem zweiten Standort (Deutschland), sobald eingerichtet, höchstens 30 Tage.",
+    text: "Die PodoHero-Cloud läuft bei Hetzner in Deutschland (Docker, PostgreSQL, automatisches HTTPS). Patienten- und Behandlungsdaten speichern wir nicht bei US-Cloud-Anbietern. Zahlungsdaten Ihres Abos verarbeitet Stripe (siehe Datenschutzerklärung). Optionale Schnittstellen (z. B. WhatsApp, Google-Bewertungen, KI-Telefon) übermitteln erst nach Ihrer Aktivierung die jeweils nötigen Daten an den gewählten Anbieter. Tägliche verschlüsselte Datensicherung, am Server 14 Tage aufbewahrt; zusätzlich Server-Sicherungen beim Hoster in Deutschland. An einem zweiten Standort (Deutschland), sobald eingerichtet, höchstens 30 Tage.",
   },
   {
     title: "Verschlüsselung",

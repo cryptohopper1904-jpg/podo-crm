@@ -100,7 +100,7 @@ Auf einer öffentlichen Domain oder öffentlichen IP-Adresse wird das bekannte P
 | `BACKUP_RETENTION_DAYS` | Aufbewahrung lokaler Backups (Standard 14) |
 | `SENTRY_DSN`, `ERROR_WEBHOOK_URL` | optionales Fehler-Reporting (Abschnitt 4.3) |
 | `TRUSTED_PROXY_HOPS` | Anzahl Proxys vor der App (Abschnitt 6) |
-| `ADDRESS_PROVIDER`, `PHOTON_URL` | Adress-Vorschläge (`photon` Standard, `off` = aus; eigene Photon-Instanz), Abschnitt 8 |
+| `ADDRESS_PROVIDER`, `PHOTON_URL` | Adress-Vorschläge und Koordinaten für Touren: Standard aus; an nur mit `photon` und eigener Photon-Instanz, Abschnitt 8 |
 
 Nach Änderungen an `deploy/.env`: `bash /opt/podo-crm/deploy/update.sh` (gleicher Stand → Container werden nur neu abgeglichen).
 
@@ -345,14 +345,13 @@ Nur `BACKUP_PASSPHRASE` vorhanden, `.env` sonst verloren: neue `.env` erzeugen l
 - Nicht zuordenbare SumUp-Zahlungen landen im Posteingang („bitte prüfen“). „Testzahlung simulieren“ ist in Produktion gesperrt, außer `ALLOW_TEST_PAYMENTS=true` (nur reine Testpraxis).
 
 ### Adress-Vorschläge (Kundenanlage, Praxisdaten, Pflegeheime)
-Beim Tippen in „Straße“ (z. B. `Friedrich-Herder-Str.`) schlägt die App vollständige Adressen vor und füllt PLZ und Ort; eine 5-stellige PLZ ergänzt den Ort, wenn er eindeutig ist. Freie Eingabe bleibt immer möglich.
+**Standard: aus.** PodoHero sendet keine Adressen an einen fremden Dienst. Straße, PLZ und Ort werden von Hand eingetragen. Den früher genutzten öffentlichen Dienst Photon (Komoot) verwendet die App nicht mehr, weil es dafür keinen Vertrag zur Auftragsverarbeitung gibt – auch dann nicht, wenn er in `PHOTON_URL` steht.
 
-- **Dienst:** [Photon](https://github.com/komoot/photon) (OpenStreetMap-Geocoder von Komoot, ohne API-Schlüssel, öffentliche Instanz `https://photon.komoot.io` in der EU). Der Browser spricht nur mit der App (`GET /api/adresse/vorschlaege`, nur mit Anmeldung, 60 Anfragen/min je Benutzer:in, 3–120 Zeichen); die App fragt Photon serverseitig an.
-- **Übertragen wird nur der eingetippte Adresstext** bzw. die PLZ – nie Namen, Kundennummern oder Gesundheitsdaten, keine Client-IP, keine Cookies; User-Agent `PodoHero/1.0 (+https://podo.algoverdict.com)`. Zielprüfung über `src/integrations/net-guard.ts` (nur https, öffentliche Adresse, keine Weiterleitungen), Zeitlimit 3 s, gleiche Anfragen 10 min im Speicher.
-- **Ortsgewichtung:** Die Praxisadresse wird einmal geokodiert und in `organizations.settings.geo` gespeichert (bei Adressänderung neu; Fehlschlag → erneuter Versuch nach 24 h). Suche ist auf Deutschland (bbox) begrenzt.
-- **Ausfall:** Ist Photon nicht erreichbar, gibt es einfach keine Vorschläge (Log `address.photon_error`/`address.photon_status`, ohne Suchtext).
-- **Abschalten:** `ADDRESS_PROVIDER=off` in `deploy/.env`.
-- **Datenschutz-Maximum:** eigene Photon-Instanz (Docker-Image mit Deutschland-Extrakt, ca. 10–20 GB) hinter Caddy mit HTTPS betreiben und `PHOTON_URL=https://photon.example.de` setzen; private/lokale Adressen lehnt net-guard bewusst ab. Die öffentliche Komoot-Instanz ist ein frei zugänglicher Dienst ohne AVV (siehe `docs/legal/UNTERAUFTRAGNEHMER.md`) und hat eine Fair-Use-Grenze.
+- **Einschalten** (nur bewusst, nur mit eigener Instanz): [Photon](https://github.com/komoot/photon) selbst betreiben (Docker-Image mit Deutschland-Extrakt, ca. 10–20 GB, hinter Caddy mit HTTPS) und in `deploy/.env` **beide** Zeilen setzen: `ADDRESS_PROVIDER=photon` und `PHOTON_URL=https://photon.example.de`. Fehlt eine davon, bleibt die Suche aus. Private/lokale Adressen lehnt net-guard bewusst ab. Läuft die Instanz bei einem Dienstleister, vorher AVV schließen und `docs/legal/UNTERAUFTRAGNEHMER.md` ergänzen.
+- **Dann gilt:** Beim Tippen in „Straße“ schlägt die App Adressen vor und füllt PLZ und Ort. Der Browser spricht nur mit der App (`GET /api/adresse/vorschlaege`, nur mit Anmeldung, 60 Anfragen/min je Benutzer:in, 3–120 Zeichen). Übertragen wird nur der Adresstext bzw. die PLZ – keine Namen, Kundennummern, Client-IP oder Cookies; Zeitlimit 3 s, gleiche Anfragen 10 min im Speicher. Ist die Instanz nicht erreichbar, gibt es keine Vorschläge (Log `address.photon_error`/`address.photon_status`, ohne Suchtext).
+- **Touren ohne Adresssuche:** Früher gespeicherte Koordinaten gelten weiter, die Strecke wird daraus als Luftlinie × 1,3 geschätzt. Für neue Adressen wird keine Strecke berechnet: „Ich fahre los“ legt die Fahrt mit „km offen“ an, die Kilometer oder der Kilometerstand werden bei der Ankunft eingetragen. Offene Fahrten sind im Fahrtenbuch gekennzeichnet und werden nicht als Wegegeld vorgeschlagen.
+- **Praxissuche im Vertrieb:** Der Startort wird als Koordinaten angegeben („52.39, 13.06“); ein schon gespeicherter Startort gilt weiter.
+- **Streckenberechnung** (`ROUTING_PROVIDER`): Standard aus. Vor openrouteservice den Vertrag zur Auftragsverarbeitung klären, denn Koordinaten von Hausbesuchen sind personenbezogen.
 
 ### Kasse / TSE (KassenSichV)
 - **Vor dem ersten echten Bargeld-Einsatz ist ein Vertrag mit einer zertifizierten TSE Pflicht** (z. B. fiskaly SIGN DE), dazu die Meldung der Kasse ans Finanzamt (§ 146a Abs. 4 AO) und die Verfahrensdokumentation.

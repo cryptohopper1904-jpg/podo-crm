@@ -89,7 +89,7 @@ services:
       TRANSCRIPTION_BASE_URL:
       TRANSCRIPTION_API_KEY:
       TRANSCRIPTION_MODEL:
-      # Touren/Fahrtenbuch: Routing (osrm|ors|off); Geokodierung (Photon) – auch für die Adress-Vervollständigung
+      # Touren/Fahrtenbuch: Routing (osrm|ors|off); Adresssuche nur mit ADDRESS_PROVIDER=photon und eigener PHOTON_URL (Standard: aus)
       ROUTING_PROVIDER:
       OSRM_URL:
       ORS_API_KEY:

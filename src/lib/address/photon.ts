@@ -19,9 +19,22 @@ export const QUERY_MIN = 3;
 export const QUERY_MAX = 120;
 /** Deutschland (minLon, minLat, maxLon, maxLat) */
 export const GERMANY_BBOX = "5.87,47.27,15.04,55.06";
-export const PHOTON_DEFAULT_URL = "https://photon.komoot.io";
 export const USER_AGENT = "PodoHero/1.0 (+https://podo.algoverdict.com)";
 const LIMIT = 6;
+
+/**
+ * Adresse der eigenen Photon-Instanz – oder null (Standard: aus). Eingeschaltet nur mit ADDRESS_PROVIDER=photon UND
+ * eigener PHOTON_URL. Die öffentliche Instanz von Komoot wird nie genutzt: Dafür gibt es keinen Vertrag zur
+ * Auftragsverarbeitung, und Anschriften von Patient:innen sind personenbezogen.
+ */
+export function ownPhotonUrl(env: Record<string, string | undefined> = process.env): string | null {
+  if ((env.ADDRESS_PROVIDER ?? "").trim().toLowerCase() !== "photon") return null;
+  const raw = (env.PHOTON_URL ?? "").trim();
+  if (!URL.canParse(raw)) return null;
+  const host = new URL(raw).hostname.toLowerCase().replace(/\.$/, "");
+  if (!host || host === "komoot.io" || host.endsWith(".komoot.io")) return null;
+  return raw.replace(/\/+$/, "");
+}
 
 /** Prüft und vereinheitlicht die Eingabe; null = nicht zulässig (zu kurz/lang, nur Sonderzeichen). */
 export function validateQuery(raw: unknown): string | null {

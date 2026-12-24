@@ -110,7 +110,7 @@ async function updateLeadSearch(fn: (cur: LeadSearch) => LeadSearch | null, admi
 export type LeadSearchInput = { enabled: boolean; centerText: string; ringKm: number; maxKm: number; resetProgress: boolean; allowNamed: boolean };
 
 /**
- * Einstellungen speichern. Startort: „lat, lon“ oder Adresse/PLZ (wird über Photon geokodiert; es verlässt nur
+ * Einstellungen speichern. Startort: „lat, lon“ oder – nur mit eigener Photon-Instanz – Adresse/PLZ (es verlässt nur
  * dieser Text den Server). Neuer Startort, andere Ringbreite oder „zurücksetzen“ → Suche beginnt wieder bei 0 km.
  */
 export async function saveLeadSearchSettings(adminUserId: string, input: LeadSearchInput, deps: { geocode?: (text: string) => Promise<{ lat: number; lon: number } | null> } = {}) {
@@ -121,8 +121,10 @@ export async function saveLeadSearchSettings(adminUserId: string, input: LeadSea
   let center = cur0.center;
   if (!text) center = null;
   else if (!center || text !== center.label) {
-    const geocode = deps.geocode ?? (addressProvider() === "off" ? async () => null : (t: string) => geocodePlace(t));
+    const canGeocode = !!deps.geocode || addressProvider() !== "off";
+    const geocode = deps.geocode ?? ((t: string) => geocodePlace(t));
     const geo = parseCoordinates(text) ?? (await geocode(text));
+    if (!geo && !canGeocode) throw new Error("Bitte den Startort als Koordinaten angeben („52.39, 13.06“) – die Adresssuche ist ausgeschaltet.");
     if (!geo) throw new Error("Startort nicht gefunden. Bitte Adresse/PLZ und Ort oder Koordinaten („52.39, 13.06“) angeben.");
     center = { lat: Math.round(geo.lat * 1e5) / 1e5, lon: Math.round(geo.lon * 1e5) / 1e5, label: text };
   }

@@ -1,6 +1,6 @@
 # Technische und organisatorische Maßnahmen (Art. 32 DSGVO) – Entwurf
 
-Anlage zum Auftragsverarbeitungsvertrag (`docs/legal/AVV.md`). Fassung: Entwurf, Stand 13.11.2026.
+Anlage zum Auftragsverarbeitungsvertrag (`docs/legal/AVV.md`). Fassung: Entwurf, Stand 24.12.2026.
 
 **Auftragsverarbeiter / Betreiber von PodoHero:** Pitt Petruschke, Veltener Straße 33, 16540 Hohen Neuendorf, Deutschland · E-Mail: cryptohopper1904@gmail.com
 
@@ -13,7 +13,7 @@ Anlage zum Auftragsverarbeitungsvertrag (`docs/legal/AVV.md`). Fassung: Entwurf,
 | Mandantentrennung | App-Filter + PostgreSQL Row-Level-Security (FORCE), App-Rolle ohne Superuser; automatisierter Test | `drizzle/0001_security.sql`, `src/db/security.test.ts` |
 | Verschlüsselung at rest | Fotos/Audio/Dokumente AES-256-GCM vor dem Speichern; Zugangsdaten und 2FA-Secrets AES-256-GCM | `src/lib/storage.ts`, `src/lib/crypto.ts` |
 | Verschlüsselung in transit | HTTPS (Caddy, automatische Zertifikate), HSTS | `deploy/Caddyfile`, `next.config.ts` |
-| Datensparsamkeit Dritte | Routen: nur Adresse an Maps; lexoffice: keine medizinischen Daten; KI: Redaktion + Freigabeschalter; iCal ohne Namen | `src/integrations/*` |
+| Datensparsamkeit Dritte | Adresssuche: standardmäßig aus, nur mit selbst betriebenem Dienst möglich; Navigation: nur Adresse, erst auf Tipp an den gewählten Kartendienst; lexoffice: keine medizinischen Daten; KI: Redaktion + Freigabeschalter; iCal ohne Namen | `src/integrations/*` |
 | Plattformbetreiber | Kein Dauerzugriff auf Patientendaten; Zugriff nur über zeitlich begrenzte, personengebundene Support-Freigabe der Praxis (Break-Glass, standardmäßig nur lesend), Erteilen/Widerrufen/Betreten und jede Seitenansicht im Audit-Log der Praxis | `src/server/support.ts` |
 
 ## Integrität
