@@ -249,6 +249,13 @@ describe("Paket A: Fristen, Frequenz, Zuzahlung je Tag, Anlage 3", () => {
     expect(icdMatchesGroup("UI2", "L60.1")).toBe("wrong");
     expect(icdMatchesGroup("NF", "G60.0")).toBe("ok");
   });
+  it("UI1/UI2 nur mit Klartext-Diagnose: Hinweis auf L60.0, keine Sperre", () => {
+    const base = { issuedAt: "2026-11-01", units: 4, diagnosisText: "Eingewachsener Nagel", positions: [], remedy: "Nagelspange", homeVisit: false };
+    const icd = (group: string, icd10?: string) => anlage3Findings({ ...base, diagnosisGroup: group, icd10 }).filter((x) => x.code.startsWith("icd"));
+    for (const g of ["UI1", "UI2"]) expect(icd(g)).toEqual([expect.objectContaining({ code: "icd_missing", level: "warning", message: expect.stringContaining("L60.0") })]);
+    expect(icd("UI1", "L60.0")).toEqual([]);
+    expect(icd("DF")).toEqual([]);
+  });
   it("Anlage 3: vollständige Verordnung ohne Befunde, fehlende Pflichtangaben je Stufe", () => {
     const ok = {
       diagnosisGroup: "DF", issuedAt: "2026-11-01", units: 6, icd10: "E11.74", leitsymptomatik: "c", frequency: "1x alle 4-6 Wochen",

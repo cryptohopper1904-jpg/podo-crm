@@ -829,6 +829,7 @@ export function anlage3Findings(v: Anlage3Input): Finding[] {
   const icds = [v.icd10, v.icd10Second].map((x) => (x ?? "").trim().toUpperCase()).filter(Boolean);
   if (!icds.length && !(v.diagnosisText ?? "").trim()) add("diagnosis_missing", "start", "Diagnose (ICD-10 oder Klartext) fehlt – Behandlung kann nicht begonnen werden.", `${A3}, Ziff. 3 und Ziff. 5 Buchst. k`);
   if (ui) {
+    if (!icds.length) add("icd_missing", "warning", `ICD-10 fehlt – bei ${v.diagnosisGroup} ist ausschließlich L60.0 maßgeblich. Bitte prüfen, ob die Klartext-Diagnose dazu passt.`, `${A3}, Ziff. 5 Buchst. k c)`);
     if (icds.length && !icds.some((c) => icdMatchesGroup(v.diagnosisGroup, c) === "ok")) {
       add("icd_group", "billing", `Bei ${v.diagnosisGroup} ist ausschließlich ICD-10 L60.0 maßgeblich – Korrektur durch die Ärztin/den Arzt erforderlich.`, `${A3}, Ziff. 5 Buchst. k c)`);
     }
