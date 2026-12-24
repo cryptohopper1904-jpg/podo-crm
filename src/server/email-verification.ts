@@ -61,6 +61,8 @@ export async function sendEmailVerification(
     log.warn("email_verification.no_mail_transport", { hint: "SMTP_URL/SMTP_FROM setzen oder die Adresse in der Plattform-Konsole bestätigen" });
     return { status: "unconfigured" };
   }
+  // Testmodus auf einem echten Server: es ginge nichts raus – ehrlich sagen statt „verschickt“
+  if (mail.isMock && process.env.NODE_ENV === "production") return { status: "unconfigured" };
   // beide Zähler immer erhöhen
   const byIp = ipLimiter.limited(meta.key);
   const byUser = userLimiter.limited(userId);

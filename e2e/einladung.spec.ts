@@ -99,7 +99,9 @@ test("Unbestätigte E-Mail-Adresse: Annehmen erst nach dem Bestätigen", async (
     await expect(page.getByRole("button", { name: "Ablehnen" })).toBeVisible();
     await page.getByRole("link", { name: "E-Mail-Adresse bestätigen" }).click();
     await page.waitForURL(/\/login\/email-bestaetigen/);
-    await expect(page.getByRole("button", { name: "Bestätigungslink senden" })).toBeVisible();
+    // Testserver ohne Mailversand: klare Auskunft statt „verschickt“
+    await page.getByRole("button", { name: "Bestätigungslink senden" }).click();
+    await expect(page.getByText(/kein E-Mail-Versand eingerichtet/)).toBeVisible();
     await page.goto("/login/email-bestaetigen?token=falsch");
     await page.getByRole("button", { name: "E-Mail-Adresse bestätigen" }).click();
     await expect(page.getByText(/ungültig, abgelaufen/)).toBeVisible();

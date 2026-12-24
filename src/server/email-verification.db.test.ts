@@ -111,6 +111,9 @@ import { fixtures, TEST_DB, withMigratedDatabase } from "./__tests__/db-fixtures
       throw new MailNotConfiguredError("nicht eingerichtet");
     };
     expect(await ev.sendEmailVerification(u.id, meta(), { platformPort: none })).toEqual({ status: "unconfigured" });
+    vi.stubEnv("NODE_ENV", "production");
+    expect(await ev.sendEmailVerification(u.id, meta(), { port: new MockMailAdapter() })).toEqual({ status: "unconfigured" });
+    vi.unstubAllEnvs();
     expect((await f.pool.query("select 1 from email_verifications where user_id = $1", [u.id])).rowCount).toBe(0);
 
     const admin = await f.user();
