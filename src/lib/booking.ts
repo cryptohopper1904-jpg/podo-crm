@@ -5,7 +5,7 @@ import { keepValues, NOTHING_SAVED, useSubmitLock, withConnection } from "./form
 import { newRequestId } from "./request-id";
 
 export const BOOKING_UNCLEAR =
-  "Die Verbindung ist abgebrochen. Ob schon gebucht wurde, ist noch unklar. Deine Eingaben stehen noch hier: Bitte lade die Seite nicht neu und sende sie unverändert noch einmal ab, sobald du wieder Internet hast. Es wird nichts doppelt gebucht.";
+  "Die Verbindung ist abgebrochen. Ob schon gebucht wurde, ist noch unklar. Deine Eingaben stehen noch hier: Bitte lade die Seite nicht neu und sende sie unverändert noch einmal ab, sobald du wieder Internet hast. Es wird nichts doppelt gebucht. Falls du doch neu geladen hast: Sieh erst im Kassenbuch oder bei den Belegen nach, bevor du neu buchst.";
 
 type State = { error?: string } | undefined;
 

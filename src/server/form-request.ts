@@ -1,9 +1,10 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/db";
 import { auditLog } from "@/db/schema";
+import { purposeKey } from "@/lib/crypto";
 import { REQUEST_ID } from "@/lib/request-id";
 
 /**
@@ -14,7 +15,10 @@ import { REQUEST_ID } from "@/lib/request-id";
  */
 export const requestIdField = z.string().regex(REQUEST_ID, "Formular abgelaufen – bitte neu öffnen.").nullish();
 
-/** Kennung samt Prüfsumme der Angaben (so steht im Protokoll kein Freitext) */
+/**
+ * Kennung samt Prüfsumme der Angaben (so steht im Protokoll kein Freitext). Mit Serverschlüssel, weil sich kurze Angaben wie
+ * ein Stornogrund sonst aus dem Protokoll durch Ausprobieren erraten ließen – und Einträge sind später nicht mehr änderbar.
+ */
 export type FormRequest = { id: string; fingerprint: string };
 
 /** `content`: alles, was die Buchung bestimmt – ohne Bestätigungen, die erst der zweite Versuch nachreicht. Ohne Kennung null. */
@@ -22,7 +26,7 @@ export function formRequest(id: string | null | undefined, content: Record<strin
   if (!id) return null;
   // Reihenfolge und leere Felder zählen nicht (ein Feld kann beim zweiten Versuch leer statt gar nicht mitkommen)
   const entries = Object.entries(content).filter(([k, v]) => k !== "requestId" && v !== null && v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
-  return { id: requestIdField.parse(id)!, fingerprint: createHash("sha256").update(JSON.stringify(entries)).digest("hex") };
+  return { id: requestIdField.parse(id)!, fingerprint: createHmac("sha256", purposeKey("podo:form-request:v1")).update(JSON.stringify(entries)).digest("hex") };
 }
 
 /** Teil des Protokolleintrags; `result` = Ergebnis für den zweiten Versuch (Nummern, IDs, Beträge – keine Personendaten) */

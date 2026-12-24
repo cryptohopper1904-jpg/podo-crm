@@ -52,6 +52,18 @@ describe.skipIf(!TEST_DB)("doppelt abgeschickte Formulare", () => {
     return a;
   };
 
+  it("Prüfsumme hängt am Serverschlüssel: Stornogrund lässt sich aus dem Protokoll nicht erraten", async () => {
+    const { formRequest } = await import("./form-request");
+    const { createHash } = await import("node:crypto");
+    const content = { reason: "Tippfehler" };
+    const first = formRequest(ID, content)!.fingerprint;
+    expect(formRequest(ID, { leer: null, ...content })!.fingerprint).toBe(first);
+    expect(first).not.toBe(createHash("sha256").update(JSON.stringify(Object.entries(content))).digest("hex"));
+    vi.stubEnv("APP_ENCRYPTION_KEY", Buffer.alloc(32, 9).toString("base64"));
+    expect(formRequest(ID, content)!.fingerprint).not.toBe(first);
+    vi.unstubAllEnvs();
+  });
+
   it("Rechnung mit Barzahlung: ein Beleg, eine Zahlung, eine Signatur, keine Lücke im Nummernkreis", async () => {
     const w = await world();
     const run = (o: object = {}) => w.invoice({ requestId: ID, ...o }, [{ method: "cash", amountCents: 5000 }]);
