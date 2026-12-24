@@ -10,7 +10,7 @@ const getAuth = vi.fn();
 vi.mock("@/lib/auth/session", () => ({ getAuth: () => getAuth() }));
 process.env.APP_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 
-const { POST } = await import("@/app/api/suche/route");
+const { POST, searchLimiter } = await import("@/app/api/suche/route");
 const { openSearch, sealSearch, searchFromParams } = await import("@/server/search-token");
 
 type A = Parameters<typeof sealSearch>[0];
@@ -45,6 +45,20 @@ describe("Suche ohne Namen in der Adresse", () => {
     const res = await POST(new NextRequest("https://praxis.example/api/suche", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" } }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toMatch(/^\/rechnungen\?s=[\w.-]+&filter=all$/);
+  });
+  it("zu große Anfrage ohne Content-Length → 413, ohne alles einzulesen", async () => {
+    let chunks = 0;
+    const body = new ReadableStream<Uint8Array>({ pull: (c) => (chunks++ < 1000 ? c.enqueue(new Uint8Array(1024).fill(97)) : c.close()) });
+    const req = new NextRequest("https://praxis.example/api/suche", { method: "POST", body, headers: { "content-type": "application/json" }, duplex: "half" } as never);
+    expect((await POST(req)).status).toBe(413);
+    expect(chunks).toBeLessThan(10);
+  });
+  it("gedrosselt je Person", async () => {
+    getAuth.mockResolvedValue(auth("o1", "u-viel"));
+    while (!searchLimiter.limited("user:u-viel"));
+    expect((await POST(json({ q: "a", ziel: "kunden" }))).status).toBe(429);
+    getAuth.mockResolvedValue(auth());
+    expect((await POST(json({ q: "a", ziel: "kunden" }))).status).toBe(200);
   });
   it("Rechte je Ziel, ohne Anmeldung 401, unbekanntes Ziel 400", async () => {
     expect((await POST(json({ q: "a", ziel: "https://evil.example" }))).status).toBe(400);
