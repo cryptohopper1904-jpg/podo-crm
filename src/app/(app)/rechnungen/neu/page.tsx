@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { externalRegisterEnabled } from "@/server/kasse";
 import { Building2, CalendarCheck, Info } from "lucide-react";
+import { PracticeDataNotice } from "@/components/practice-data-notice";
 import { Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { isPrivateOnly } from "@/lib/features";
@@ -95,6 +96,7 @@ export default async function NewInvoicePage(props: PageProps<"/rechnungen/neu">
   return (
     <div className="max-w-7xl">
       <PageHeader title="Neue Rechnung" subtitle="Rechnung, Quittung, Sammelrechnung oder Ausfallhonorar" />
+      <PracticeDataNotice auth={auth} />
 
       {termin || behandlung ? (
         <Card className="mb-6">

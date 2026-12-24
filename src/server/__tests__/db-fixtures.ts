@@ -159,7 +159,7 @@ export function fixtures(url: string) {
     pool,
     asOrg,
     async org(opts: { settings?: unknown; phone?: string } = {}) {
-      const r = await pool.query("insert into organizations (name, slug, phone, settings) values ('Testpraxis Fuß', $1, $2, $3) returning id", [
+      const r = await pool.query("insert into organizations (name, slug, phone, settings, street, zip, city, tax_number) values ('Testpraxis Fuß', $1, $2, $3, 'Teststraße 1', '10115', 'Berlin', '00/000/00000') returning id", [
         `t-${sfx()}`,
         opts.phone ?? "030 1234567",
         JSON.stringify(opts.settings ?? {}),

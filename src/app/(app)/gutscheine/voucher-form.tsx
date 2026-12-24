@@ -35,7 +35,13 @@ export function VoucherForm({
   const register = method === "cash" || method === "card";
   return (
     <form onSubmit={keepValues(action)} className="flex flex-col gap-6">
-      <FormError message={state?.error} />
+      {state?.link ? (
+        <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">
+          {state.error} <Link href={state.link.href} className="underline">{state.link.label}</Link>
+        </p>
+      ) : (
+        <FormError message={state?.error} />
+      )}
       <input type="hidden" name="patientId" value={sold ? (buyer?.id ?? "") : ""} />
       <Card>
         <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">

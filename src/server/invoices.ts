@@ -30,6 +30,7 @@ import { isRegisterMethod, PRAXISKASSE_REF_PREFIX, PRAXISKASSE_BON_RE, usesExter
 import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, type SignedPayment } from "./fiscal";
 import { openVatParts, takePayment, takePaymentAtRate, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE, stornoReceiptNumbers } from "./partial-vat";
 import { depositAllowed } from "@/lib/deposit-rules";
+import { missingPracticeData, PRACTICE_DATA_HREF, practiceDataMessage } from "@/lib/invoice-required";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
 import { accountingServiceDate, monthSpanTaxHint, serviceDays, serviceRange } from "@/lib/invoice-view";
 import { nextNumber } from "@/lib/numbering";
@@ -63,6 +64,17 @@ import { loadDayUnits, sameDayDocuments, sameDayGroups, unitId, type DayUnit } f
 import { insuranceTreatmentsFor, insuranceQuestion } from "./private-insurance-overlap";
 
 export class InvoiceError extends Error {}
+
+/** Pflichtangaben der Praxis fehlen (§ 14 Abs. 4 UStG) – `link` führt direkt zu den Einstellungen */
+export class PracticeDataError extends InvoiceError {
+  readonly link = { href: PRACTICE_DATA_HREF, label: "Praxisdaten ergänzen" };
+}
+
+/** vor dem Ausstellen: Ein Beleg ohne Pflichtangaben ließe sich danach nicht mehr korrigieren, nur stornieren */
+export function assertPracticeData(o: OrgRow, doc: { kind: string; totalCents: number; multiVoucher?: boolean }) {
+  const missing = missingPracticeData(o, doc);
+  if (missing.length) throw new PracticeDataError(practiceDataMessage(missing));
+}
 
 /** Fehler der Bestandsbuchung (Grenzen) als Rechnungsfehler melden */
 async function asInvoiceError<T>(fn: () => Promise<T>): Promise<T> {
@@ -988,6 +1000,7 @@ export async function createInvoice(auth: AuthContext, raw: InvoiceInput) {
     }
 
     const totals = computeTotals(lines);
+    assertPracticeData(o, { kind: input.kind, totalCents: totals.totalCents });
     if (totals.totalCents <= 0) throw new InvoiceError("Der Rechnungsbetrag muss größer 0 sein.");
     if (input.kind === "receipt") {
       const sum = input.payments.reduce((s, p) => s + p.amountCents, 0);
@@ -1333,6 +1346,7 @@ export async function createDeposit(auth: AuthContext, input: DepositInput) {
     // Tag der verknüpften Behandlung festschreiben („Anzahlung … für die Behandlung am …“)
     const depositDays = await linkedServiceDays(tx, org, input.appointmentId ? [input.appointmentId] : [], input.treatmentRecordId ? [input.treatmentRecordId] : []);
     const totals = computeTotals([line]);
+    assertPracticeData(o, { kind: "deposit", totalCents: totals.totalCents });
     const [draft] = await tx
       .insert(invoices)
       .values({ organizationId: org, patientId: input.patientId, kind: "deposit", status: "draft", serviceDate: depositDays[0] ?? null, serviceDateFixed: true, notes: input.notes ?? null, createdBy: auth.user.id })

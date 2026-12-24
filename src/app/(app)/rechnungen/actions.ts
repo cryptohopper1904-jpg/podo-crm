@@ -14,6 +14,7 @@ import {
   DuplicateInvoiceError,
   InvoiceError,
   OpenDepositError,
+  PracticeDataError,
   invoiceInput,
   openReceiptsForPatient,
   paymentInput,
@@ -26,7 +27,7 @@ import { createMissingPaymentReceipt, PaymentReceiptError, sendPaymentReceiptEma
 import { createDunnings, markDunningPosted, sendDunningEmail } from "@/server/dunning";
 import { DUNNING_STAGE_LABEL, type DunningStage } from "@/lib/dunning";
 
-export type InvoiceFormState = { error?: string; /** Feld zur Meldung – sie steht zusätzlich direkt daran */ field?: "patientId"; /** gleicher Beleg am selben Tag – „Trotzdem erstellen“ nötig */ duplicate?: { id: string; number: string | null; href?: string | null; label?: string }; /** Beleg zum Fehler (z. B. offene Anzahlung) */ link?: { id: string; label: string } } | undefined;
+export type InvoiceFormState = { error?: string; /** Feld zur Meldung – sie steht zusätzlich direkt daran */ field?: "patientId"; /** gleicher Beleg am selben Tag – „Trotzdem erstellen“ nötig */ duplicate?: { id: string; number: string | null; href?: string | null; label?: string }; /** Weg zum Beheben (z. B. offene Anzahlung, fehlende Praxisdaten) */ link?: { href: string; label: string } } | undefined;
 export type SimpleState = { error?: string; success?: string } | undefined;
 
 function parseJson(raw: FormDataEntryValue | null): unknown {
@@ -73,7 +74,8 @@ export async function createInvoiceAction(_: InvoiceFormState, form: FormData): 
     id = (await createInvoice(auth, parsed.data)).id;
   } catch (e) {
     if (e instanceof DuplicateInvoiceError) return { error: e.message, duplicate: e.duplicate };
-    if (e instanceof OpenDepositError) return { error: e.message, link: { id: e.deposit.id, label: `Anzahlung ${e.deposit.number} öffnen` } };
+    if (e instanceof OpenDepositError) return { error: e.message, link: { href: `/rechnungen/${e.deposit.id}`, label: `Anzahlung ${e.deposit.number} öffnen` } };
+    if (e instanceof PracticeDataError) return { error: e.message, link: e.link };
     return { error: errorMessage(e) };
   }
   revalidatePath("/rechnungen");
@@ -107,6 +109,7 @@ export async function createDepositAction(_: InvoiceFormState, form: FormData): 
   try {
     id = (await createDeposit(auth, parsed.data)).id;
   } catch (e) {
+    if (e instanceof PracticeDataError) return { error: e.message, link: e.link };
     return { error: errorMessage(e) };
   }
   revalidatePath("/rechnungen");

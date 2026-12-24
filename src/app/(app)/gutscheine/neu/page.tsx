@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PatientPicker } from "@/components/patient-search";
+import { PracticeDataNotice } from "@/components/practice-data-notice";
 import { Card, PageHeader } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { berlinDateIso } from "@/lib/format";
@@ -16,6 +17,7 @@ export default async function NewVoucherPage(props: PageProps<"/gutscheine/neu">
   return (
     <div className="max-w-4xl">
       <PageHeader title="Neuer Gutschein" subtitle="Der Code wird fortlaufend vergeben (G2026-0001 …)" />
+      <PracticeDataNotice auth={auth} />
       <Card className="mb-6">
         {buyer ? (
           <p className="text-sm">

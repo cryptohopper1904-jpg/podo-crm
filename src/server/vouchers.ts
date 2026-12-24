@@ -9,15 +9,13 @@ import type { AuthContext } from "@/lib/auth/session";
 import { berlinDateIso } from "@/lib/format";
 import { DEPOSIT_METHODS, NOTE_VAT_EXEMPT, NOTE_VOUCHER_MULTI, NOTE_VOUCHER_SINGLE } from "@/lib/invoice-labels";
 import { computeTotals, defaultVoucherValidUntil, effectiveVatRate, isVatRate, voucherBalance } from "@/lib/invoice-math";
+import { SMALL_INVOICE_CENTS } from "@/lib/invoice-required";
 import { nextNumber } from "@/lib/numbering";
 import { withArchiveCleanup } from "./document-archive";
-import { applyPayments, archiveIssued, InvoiceError, issuedSnapshot, loadOrg, reportInvoiceArchivePending } from "./invoices";
+import { applyPayments, archiveIssued, assertPracticeData, InvoiceError, issuedSnapshot, loadOrg, reportInvoiceArchivePending } from "./invoices";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
 const optText = (max: number) => z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(max).nullable().optional());
-
-/** Kleinbetragsrechnung (§ 33 UStDV): bis 250 € brutto ohne Namen und Anschrift der Käufer:in */
-export const SMALL_INVOICE_CENTS = 25_000;
 
 export const voucherInput = z
   .object({
@@ -90,6 +88,7 @@ export async function createVoucher(auth: AuthContext, raw: VoucherInput) {
       }
       const vatRate = single ? effectiveVatRate(input.vatRate!, { smallBusiness: o.smallBusiness }) : 0;
       const totals = computeTotals([{ totalCents: input.amountCents, vatRate }]);
+      assertPracticeData(o, { kind: "voucher_sale", totalCents: totals.totalCents, multiVoucher: !single });
       const code = await nextNumber(tx, org, "voucher", Number(today.slice(0, 4)));
       const taxNote = !single ? NOTE_VOUCHER_MULTI : [NOTE_VOUCHER_SINGLE, vatRate === 0 && !o.smallBusiness ? NOTE_VAT_EXEMPT : null].filter(Boolean).join("\n");
       const [draft] = await tx

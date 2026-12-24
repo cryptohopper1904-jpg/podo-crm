@@ -479,7 +479,7 @@ export function InvoiceForm({
       ) : state?.link ? (
         <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">
           {state.error}{" "}
-          <Link href={`/rechnungen/${state.link.id}`} className="underline">{state.link.label}</Link>
+          <Link href={state.link.href} className="underline">{state.link.label}</Link>
         </p>
       ) : (
         <FormError message={state?.error} revealKey={state} />
