@@ -36,12 +36,14 @@ CREATE INDEX IF NOT EXISTS "email_verifications_user" ON "email_verifications" U
 -- 2) Tageskontingent des Plattform-Mailservers (Testphase/Kostenlos-Tarif) dauerhaft zählen statt nur im Arbeitsspeicher.
 --    Je Praxis, Berliner Kalendertag und Kontingent eine Zeile; keine Empfänger, keine Inhalte.
 CREATE TABLE IF NOT EXISTS "mail_relay_counters" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"organization_id" uuid NOT NULL REFERENCES "organizations"("id") ON DELETE cascade,
 	"day" date NOT NULL,
 	"quota" text NOT NULL,
-	"sent" integer DEFAULT 0 NOT NULL,
-	CONSTRAINT "mail_relay_counters_pk" PRIMARY KEY("organization_id","day","quota")
+	"sent" integer DEFAULT 0 NOT NULL
 );
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "mail_relay_counters_day" ON "mail_relay_counters" USING btree ("organization_id","day","quota");
 --> statement-breakpoint
 ALTER TABLE "mail_relay_counters" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint

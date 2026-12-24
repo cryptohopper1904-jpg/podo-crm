@@ -20,7 +20,6 @@ import {
   numeric,
   pgEnum,
   pgTable,
-  primaryKey,
   smallint,
   text,
   timestamp,
@@ -2030,13 +2029,14 @@ export const docSnippets = pgTable(
 export const mailRelayCounters = pgTable(
   "mail_relay_counters",
   {
+    id: id(),
     organizationId: orgId(),
     /** Berliner Kalendertag */
     day: date("day").notNull(),
     quota: text("quota").notNull(),
     sent: integer("sent").notNull().default(0),
   },
-  (t) => [primaryKey({ name: "mail_relay_counters_pk", columns: [t.organizationId, t.day, t.quota] })],
+  (t) => [uniqueIndex("mail_relay_counters_day").on(t.organizationId, t.day, t.quota)],
 );
 
 export const newsItems = pgTable(
