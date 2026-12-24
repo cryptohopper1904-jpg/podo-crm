@@ -6,6 +6,8 @@
  * IDs oder andere Daten der Patient:innen.
  */
 
+import { log } from "@/lib/log";
+
 export type AddressSuggestion = {
   street: string;
   houseNumber?: string;
@@ -19,9 +21,28 @@ export const QUERY_MIN = 3;
 export const QUERY_MAX = 120;
 /** Deutschland (minLon, minLat, maxLon, maxLat) */
 export const GERMANY_BBOX = "5.87,47.27,15.04,55.06";
-export const PHOTON_DEFAULT_URL = "https://photon.komoot.io";
 export const USER_AGENT = "PodoHero/1.0 (+https://podo.algoverdict.com)";
 const LIMIT = 6;
+
+let warned = false;
+
+/**
+ * Adresse der eigenen Photon-Instanz – oder null (Standard: aus). Eingeschaltet nur mit ADDRESS_PROVIDER=photon UND
+ * eigener PHOTON_URL. Die öffentliche Instanz von Komoot wird nie genutzt: Dafür gibt es keinen Vertrag zur
+ * Auftragsverarbeitung, und Anschriften von Patient:innen sind personenbezogen. Eingeschaltet, aber ohne gültige eigene
+ * Adresse: einmal je Prozess im Log melden (ohne den Wert – er kann Zugangsdaten enthalten).
+ */
+export function ownPhotonUrl(env: Record<string, string | undefined> = process.env): string | null {
+  if ((env.ADDRESS_PROVIDER ?? "").trim().toLowerCase() !== "photon") return null;
+  const raw = (env.PHOTON_URL ?? "").trim();
+  const host = URL.canParse(raw) ? new URL(raw).hostname.toLowerCase().replace(/\.$/, "") : "";
+  if (host && host !== "komoot.io" && !host.endsWith(".komoot.io")) return raw.replace(/\/+$/, "");
+  if (!warned) {
+    warned = true;
+    log.warn("photon.no_own_url", { hint: "ADDRESS_PROVIDER=photon braucht eine eigene PHOTON_URL (nicht komoot.io) – Adresssuche bleibt aus" });
+  }
+  return null;
+}
 
 /** Prüft und vereinheitlicht die Eingabe; null = nicht zulässig (zu kurz/lang, nur Sonderzeichen). */
 export function validateQuery(raw: unknown): string | null {

@@ -83,6 +83,14 @@ describe("deploy/docker-compose.yml – Umgebung des App-Containers", () => {
     expect(readFileSync(path.join(process.cwd(), "src/server/lead-search.ts"), "utf8")).not.toMatch(/env\.LLM_/);
   });
 
+  it("Adresssuche: Compose und Vorlage überschreiben den Standard „aus“ nicht und nennen keine öffentliche Instanz", () => {
+    expect(app).toMatch(/^ {6}ADDRESS_PROVIDER:\s*$/m);
+    expect(app).toMatch(/^ {6}PHOTON_URL:\s*$/m);
+    const template = readFileSync(path.join(process.cwd(), "deploy/.env.example"), "utf8");
+    expect(template).not.toMatch(/^\s*(ADDRESS_PROVIDER|PHOTON_URL)=/m);
+    expect(template + compose).not.toMatch(/photon\.komoot\.io/);
+  });
+
   it("Eigentümer-Passwort nur bei db/migrate/backup, Backup-Passphrase nur bei backup", () => {
     expect(serviceBlock("migrate")).toContain("${DB_OWNER_PASSWORD}");
     expect(serviceBlock("backup")).toContain("${DB_OWNER_PASSWORD}");

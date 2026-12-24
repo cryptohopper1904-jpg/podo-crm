@@ -8,10 +8,10 @@ import { startTripAction } from "../actions";
 type Option = { value: string; label: string; sub?: string; icon: "here" | "loc" | "last"; disabled?: boolean };
 
 /**
- * „Ich fahre los“: große Schaltflächen (Handy). Der Standort wird NUR nach Klick auf „Ich fahre los“ mit
+ * „Ich fahre los“: große Schaltflächen (Handy). Der Standort wird NUR bei bekanntem Ziel und nach Klick auf „Ich fahre los“ mit
  * gewählter Option „Aktueller Standort“ abgefragt, auf 3 Nachkommastellen (~100 m) gerundet und einmalig gesendet.
  */
-export function DepartureForm({ appointmentId, options, initial }: { appointmentId: string; options: Option[]; initial: string }) {
+export function DepartureForm({ appointmentId, options, initial, locate }: { appointmentId: string; options: Option[]; initial: string; /** false: Ziel ohne Koordinaten, der Standort würde nicht gebraucht */ locate: boolean }) {
   const [state, run, pending] = useActionState(startTripAction, undefined);
   const [choice, setChoice] = useState(initial);
   const [geoError, setGeoError] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export function DepartureForm({ appointmentId, options, initial }: { appointment
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     setGeoError(null);
-    if (choice !== "here") {
+    if (choice !== "here" || !locate) {
       startTransition(() => run(fd));
       return;
     }
@@ -78,7 +78,7 @@ export function DepartureForm({ appointmentId, options, initial }: { appointment
       <Button type="submit" disabled={pending || locating || !choice} className="h-16 text-lg">
         {locating ? "Standort wird ermittelt …" : pending ? "Strecke wird berechnet …" : "Ich fahre los"}
       </Button>
-      <p className="text-xs text-muted">„Aktueller Standort“ wird nur für diese Berechnung verwendet (auf ca. 100 m gerundet) und nicht gespeichert.</p>
+      <p className="text-xs text-muted">{locate ? "„Aktueller Standort“ wird nur für diese Berechnung verwendet (auf ca. 100 m gerundet) und nicht gespeichert." : "Die Strecke zu dieser Adresse lässt sich nicht berechnen. Dein Standort wird deshalb nicht abgefragt – trage die km bei der Ankunft ein."}</p>
     </form>
   );
 }

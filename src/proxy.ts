@@ -6,7 +6,7 @@ import { isProtectedRoot, NOT_FOUND_PATH } from "@/lib/auth/protected-roots";
  * Optimistische Prüfung: ohne Session-Cookie direkt zum Login.
  * Die echte Prüfung (Session gültig, Rolle, Mandant) passiert serverseitig in requireAuth().
  */
-const PUBLIC = ["/login", "/login/passwort-vergessen", "/login/passwort-neu", "/einrichtung", "/api/webhooks", "/api/calendar", "/api/health", "/api/cron", "/buchen", "/anamnese", "/portal", "/kein-zugriff", "/api/billing/webhook", "/api/voice",
+const PUBLIC = ["/login", "/login/passwort-vergessen", "/login/passwort-neu", "/login/email-bestaetigen", "/einrichtung", "/api/webhooks", "/api/calendar", "/api/health", "/api/cron", "/buchen", "/anamnese", "/portal", "/kein-zugriff", "/api/billing/webhook", "/api/voice",
   // Zusatzmodul Praxis-Website (/p/[slug]) – nur veröffentlichte Geschäftsangaben, keine Sitzung
   "/p",
   // Abmeldung von Vertriebsmails (HMAC-signiertes Token, keine Daten in der Antwort)

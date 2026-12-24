@@ -4,6 +4,7 @@
  * Praxissoftware kann dieser Tag vor der ersten in PodoHero dokumentierten Behandlung liegen. Er wird an der Verordnung
  * unter import_data.treatmentStart gespeichert; fehlt er, wird nachgefragt statt still etwas anzunehmen.
  */
+import { addDaysIso } from "@/lib/calendar-grid";
 import { COPAYMENT_FLAT_CHANGE_DATE } from "./copayment-flat";
 
 /** `on` = erste Behandlung vor PodoHero ("JJJJ-MM-TT"); null = bestätigt: die erste Behandlung ist in PodoHero erfasst */
@@ -68,6 +69,16 @@ export function treatmentStartUnclear(vo: ImportedFields & { issuedAt?: string |
   if (!isImportedPrescription(vo) || !vo.issuedAt || treatmentStart(vo.importData)) return false;
   const first = dates.length ? dates.reduce((a, d) => (d < a ? d : a)) : today;
   return vo.issuedAt < COPAYMENT_FLAT_CHANGE_DATE && first >= COPAYMENT_FLAT_CHANGE_DATE;
+}
+
+/**
+ * Tage, die als Behandlungsbeginn in Frage kommen und zu verschiedenen Beträgen führen können: vom Ausstellen bis zur ersten
+ * bekannten Behandlung, dazu jede Grenze dazwischen – Jahreswechsel (10/15 €), Beginn und Ende einer Befreiung, 18. Geburtstag.
+ */
+export function possibleStartDays(from: string, to: string, exemptions: { validFrom: string; validTo: string }[] | null | undefined, birthDate: string | null): string[] {
+  const edges = [from, to, COPAYMENT_FLAT_CHANGE_DATE, ...(exemptions ?? []).flatMap((e) => [e.validFrom, addDaysIso(e.validTo, 1)])];
+  if (birthDate) edges.push(`${Number(birthDate.slice(0, 4)) + 18}${birthDate.slice(4)}`);
+  return [...new Set(edges)].filter((d) => d >= from && d <= to).sort();
 }
 
 export const TREATMENT_START_UNCLEAR =

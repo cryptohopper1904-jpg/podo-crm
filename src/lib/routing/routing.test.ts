@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { DETOUR_FACTOR, estimateLeg, haversineM, normalizeAddress, roundPoint } from "./geo";
-import { fetchRouteLegs, OSRM_DEMO_URL, photonGeocode, routingConfig, USER_AGENT } from "./provider";
+import { fetchRouteLegs, OSRM_DEMO_URL, photonGeocode, photonUrl, routingConfig, USER_AGENT } from "./provider";
 
 const POTSDAM = { lat: 52.3906, lon: 13.0645 };
 const BERLIN = { lat: 52.5200, lon: 13.4050 };
@@ -32,8 +32,10 @@ describe("Entfernung (Rückfall)", () => {
 });
 
 describe("Routing-Konfiguration", () => {
-  it("Entwicklung: öffentlicher OSRM-Demo-Server, Produktion: nur mit eigener URL oder ORS-Schlüssel", () => {
-    expect(routingConfig({ NODE_ENV: "development" })).toMatchObject({ provider: "osrm", baseUrl: OSRM_DEMO_URL, demo: true });
+  it("Standard aus; Entwicklung: öffentlicher OSRM-Demo-Server nur ausdrücklich, Produktion: nur mit eigener URL oder ORS-Schlüssel", () => {
+    expect(routingConfig({ NODE_ENV: "development" })).toMatchObject({ provider: "off" });
+    expect(routingConfig({ NODE_ENV: "development", ROUTING_PROVIDER: "osrm" })).toMatchObject({ provider: "osrm", baseUrl: OSRM_DEMO_URL, demo: true });
+    expect(routingConfig({ NODE_ENV: "production", ROUTING_PROVIDER: "osrm" })).toMatchObject({ provider: "off" });
     expect(routingConfig({ NODE_ENV: "production" })).toMatchObject({ provider: "off" });
     expect(routingConfig({ NODE_ENV: "production", OSRM_URL: "https://osrm.example.org/" })).toMatchObject({ provider: "osrm", baseUrl: "https://osrm.example.org", demo: false });
     expect(routingConfig({ NODE_ENV: "production", ORS_API_KEY: "k" })).toMatchObject({ provider: "ors", demo: false });
@@ -83,6 +85,18 @@ describe("Routing-Konfiguration", () => {
     });
     expect(p).toEqual({ lat: 52.4, lon: 13.06 });
     expect(url).toBe("https://photon.example.org/api/?q=Hauptstra%C3%9Fe%201%2C%2014467%20Potsdam&limit=1&lang=de");
+  });
+});
+
+describe("Geokodierung nur mit eigenem Dienst", () => {
+  it("ohne ADDRESS_PROVIDER=photon und eigene PHOTON_URL: kein Abruf, null", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{}"));
+    for (const env of [{}, { ADDRESS_PROVIDER: "photon" }, { PHOTON_URL: "https://photon.example.org" }, { ADDRESS_PROVIDER: "photon", PHOTON_URL: "https://photon.komoot.io/" }]) {
+      expect(photonUrl(env)).toBeNull();
+      expect(await photonGeocode("Hauptstraße 1, 14467 Potsdam", { baseUrl: photonUrl(env), fetchImpl })).toBeNull();
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(photonUrl({ ADDRESS_PROVIDER: "photon", PHOTON_URL: "https://photon.example.org/" })).toBe("https://photon.example.org");
   });
 });
 

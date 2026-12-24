@@ -9,7 +9,7 @@ vi.mock("@/db", () => ({
 }));
 
 import { GET } from "@/app/api/adresse/vorschlaege/route";
-import { addressLimiter, clearAddressCache, setAddressFetch, suggestAddresses, TIMEOUT_MS } from "./address-suggest";
+import { addressLimiter, clearAddressCache, geocodePlace, setAddressFetch, suggestAddresses, TIMEOUT_MS } from "./address-suggest";
 
 const PHOTON = {
   features: [{ properties: { type: "house", street: "Friedrich-Herder-Straße", housenumber: "12", postcode: "14467", city: "Potsdam", countrycode: "DE" } }],
@@ -22,6 +22,8 @@ beforeEach(() => {
   clearAddressCache();
   addressLimiter.reset();
   auth.current = { user: { id: "u1" }, organization: { id: "o1" } };
+  vi.stubEnv("ADDRESS_PROVIDER", "photon");
+  vi.stubEnv("PHOTON_URL", "https://photon.praxis.example/");
   setAddressFetch(async (url, init) => {
     calls.push({ url, init });
     return new Response(JSON.stringify(PHOTON), { headers: { "content-type": "application/json" } });
@@ -47,7 +49,7 @@ describe("GET /api/adresse/vorschlaege", () => {
     expect(await res.json()).toEqual({ suggestions: [{ street: "Friedrich-Herder-Straße", houseNumber: "12", zip: "14467", city: "Potsdam", label: "Friedrich-Herder-Straße 12, 14467 Potsdam" }] });
     expect(calls).toHaveLength(1);
     const u = new URL(calls[0].url);
-    expect(u.host).toBe("photon.komoot.io");
+    expect(u.host).toBe("photon.praxis.example");
     expect(u.searchParams.get("q")).toBe("Friedrich-Herder-Straße 12");
     expect(u.searchParams.get("bbox")).toBe("5.87,47.27,15.04,55.06");
     const h = new Headers(calls[0].init?.headers);
@@ -96,10 +98,24 @@ describe("GET /api/adresse/vorschlaege", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("PHOTON_URL: eigene Instanz", async () => {
-    vi.stubEnv("PHOTON_URL", "https://photon.praxis.example");
-    await call("?q=Hauptstraße");
-    expect(new URL(calls[0].url).host).toBe("photon.praxis.example");
+  it("Standard ist aus: ohne bewusstes Einschalten UND eigene PHOTON_URL verlässt nichts den Server", async () => {
+    for (const [provider, url] of [
+      ["", ""],
+      ["", "https://photon.praxis.example"],
+      ["photon", ""],
+      ["photon", "  "],
+      ["photon", "https://photon.komoot.io"],
+      ["photon", "https://PHOTON.komoot.io./api"],
+      ["photon", "kein-url"],
+      ["ja", "https://photon.praxis.example"],
+    ]) {
+      vi.stubEnv("ADDRESS_PROVIDER", provider);
+      vi.stubEnv("PHOTON_URL", url);
+      expect(await (await call("?q=Hauptstraße")).json(), `${provider}|${url}`).toMatchObject({ disabled: true, suggestions: [] });
+      expect(await suggestAddresses("Hauptstraße", null)).toEqual([]);
+      expect(await geocodePlace("14467 Potsdam")).toBeNull();
+    }
+    expect(calls).toHaveLength(0);
   });
 
   it("Dienst nicht erreichbar/Fehlerstatus: leere Liste statt Fehler", async () => {

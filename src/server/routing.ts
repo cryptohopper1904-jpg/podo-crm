@@ -5,7 +5,7 @@ import { withOrg } from "@/db";
 import { geocodeCache, routeCache } from "@/db/schema";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { estimateLeg, normalizeAddress, roundCoord, type LatLon, type Leg } from "@/lib/routing/geo";
-import { fetchRouteLegs, photonGeocode, routingConfig, type FetchImpl, type RoutingConfig } from "@/lib/routing/provider";
+import { fetchRouteLegs, photonGeocode, photonUrl, routingConfig, type FetchImpl, type RoutingConfig } from "@/lib/routing/provider";
 import { log } from "@/lib/log";
 
 const ROUTE_TTL_MS = 30 * 86400_000;
@@ -30,22 +30,30 @@ export function routingStatus(): { provider: string; ok: boolean; demo: boolean;
   };
 }
 
-/** Adresse → Koordinaten (Cache je Praxis, 90 Tage). null = nicht gefunden / Dienst nicht erreichbar. */
+/** Werden Adressen in Koordinaten umgewandelt? (Standard: nein, dann gelten nur schon gespeicherte Koordinaten) */
+export const geocodingEnabled = () => photonUrl() !== null;
+
+/**
+ * Adresse → Koordinaten (Cache je Praxis, 90 Tage). null = nicht gefunden / Dienst nicht erreichbar oder aus.
+ * Ohne Dienst gibt es keinen neueren Wert: Dann gelten gespeicherte Koordinaten ohne Frist weiter, es wird nichts abgerufen.
+ */
 export async function geocodeAddress(org: string, address: string, deps: { fetchImpl?: FetchImpl } = {}): Promise<LatLon | null> {
   const norm = normalizeAddress(address);
   if (norm.length < 3) return null;
   const key = sha(`v1|${norm}`);
+  const base = photonUrl();
   const [hit] = await withOrg(org, (tx) =>
     tx
       .select({ lat: geocodeCache.lat, lon: geocodeCache.lon })
       .from(geocodeCache)
-      .where(and(eq(geocodeCache.organizationId, org), eq(geocodeCache.addressHash, key), gt(geocodeCache.createdAt, new Date(Date.now() - GEOCODE_TTL_MS)))),
+      .where(and(eq(geocodeCache.organizationId, org), eq(geocodeCache.addressHash, key), base ? gt(geocodeCache.createdAt, new Date(Date.now() - GEOCODE_TTL_MS)) : undefined)),
   );
   if (hit) return hit.lat !== null && hit.lon !== null ? { lat: hit.lat, lon: hit.lon } : null;
+  if (!base) return null; // Dienst aus: nichts abrufen, nichts als „nicht gefunden“ merken
   if (providerLimiter.limited(`geo:${org}`)) return null;
   let found: LatLon | null;
   try {
-    found = await photonGeocode(address, { fetchImpl: deps.fetchImpl });
+    found = await photonGeocode(address, { baseUrl: base, fetchImpl: deps.fetchImpl });
   } catch (e) {
     log.warn("geocode.failed", { error: e instanceof Error ? e.message : String(e) });
     return null; // nicht cachen – nächster Versuch später
