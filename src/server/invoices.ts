@@ -56,6 +56,7 @@ import { bookSaleStock, lockProducts, ProductError, productsForInvoice, restoreS
 import { buildInvoiceSnapshot, copaymentNoteFor, readInvoiceSnapshot, smallBusinessNoteFor, withSnapshot } from "@/lib/invoice-snapshot";
 import { bookingDocumentRetentionEnd } from "@/lib/retention";
 import { findInvoiceArchive, reportToInbox, withArchiveCleanup, type PendingFiles } from "./document-archive";
+import { alreadyBooked, earlierRequest, formRequest, requestAudit, requestIdField } from "./form-request";
 import { archivePaymentReceipts, paymentReceiptsFor, paymentsMissingReceipt, recordPaymentReceipts, reportReceiptRecordFailure } from "./payment-receipts";
 import { log } from "@/lib/log";
 import { discardStored } from "@/lib/storage";
@@ -198,6 +199,8 @@ export const invoiceInput = z.object({
    *  nacheinander bestätigte Belege durch Komma getrennt. Ebenso bestätigt werden Verordnungen (private-insurance-overlap)
    *  und zwei Leistungen desselben Tages auf diesem Beleg (IDs der Dokus/Termine). */
   duplicateAck: z.preprocess(emptyToNull, z.string().max(15_000).regex(/^[0-9a-f-]{36}(,[0-9a-f-]{36})*$/i, "Bestätigung ungültig.").nullable().optional()),
+  /** Kennung des geöffneten Formulars: Doppelklick und erneutes Absenden stellen nur einen Beleg aus (form-request.ts) */
+  requestId: requestIdField,
 });
 type ParsedInvoiceInput = z.infer<typeof invoiceInput>;
 /** Positionen ohne Termin-/Doku-Bezug und ohne Anzahlungen dürfen die Felder weglassen. */
@@ -833,8 +836,12 @@ export async function createInvoice(auth: AuthContext, raw: InvoiceInput) {
   const issuedYear = Number(input.issuedAt.slice(0, 4));
   const collectiveYear = input.collectiveYear ?? issuedYear;
   if (receiptIds.length && (collectiveYear > issuedYear || collectiveYear < issuedYear - 1)) throw new InvoiceError(`Das Leistungsjahr ${collectiveYear} passt nicht zum Rechnungsdatum.`);
+  // Prüfsumme ohne die Bestätigung „Trotzdem erstellen“ – sie ändert den Beleg nicht
+  const request = formRequest(raw.requestId, { ...raw, duplicateAck: null });
 
-  const result = await withArchiveCleanup(org, (pending) => withOrg(org, async (tx) => {
+  const { repeated, ...result } = await withArchiveCleanup(org, (pending) => withOrg(org, async (tx) => {
+    const earlier = await earlierRequest(tx, org, "invoice.create", request);
+    if (earlier) return { ...(repeatedInvoice(earlier) as typeof booked), repeated: true };
     const o = await loadOrg(tx, org);
     const smallBusiness = o.smallBusiness;
 
@@ -1261,7 +1268,7 @@ export async function createInvoice(auth: AuthContext, raw: InvoiceInput) {
     // 6) Beleg-Archiv: PDF im Stand der Ausstellung (mit TSE-Angaben der Zahlungen) festschreiben – letzter Schritt,
     //    im Savepoint (ein Archivfehler rollt die signierten Zahlungen nicht zurück)
     const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
-    return {
+    const booked = {
       archived,
       id: draft.id,
       number,
@@ -1277,33 +1284,44 @@ export async function createInvoice(auth: AuthContext, raw: InvoiceInput) {
       productLines,
       productsInTreatment,
     };
+    // in derselben Transaktion: Daran erkennt ein zweiter Versuch mit derselben Formular-Kennung den ausgestellten Beleg
+    await audit(
+      {
+        organizationId: org,
+        userId: auth.user.id,
+        action: "invoice.create",
+        entity: "invoice",
+        entityId: draft.id,
+        meta: {
+          number,
+          kind: input.kind,
+          totalCents: totals.totalCents,
+          payments: input.payments.length,
+          deposits: depositIds.length,
+          depositCents,
+          receipts: receiptIds.length,
+          receiptCents,
+          duplicateOf: confirmedDuplicates.map((d) => d.number).join(", ") || null,
+          ...(sameDayConfirmed ? { sameDayConfirmed } : {}),
+          ...(alongsidePrescriptions.length ? { alongsidePrescriptions } : {}),
+          ustWaechter: booked.ustWaechter,
+          productLines,
+          productsInTreatment,
+          ...requestAudit(request, booked),
+        },
+      },
+      tx,
+    );
+    return { ...booked, repeated: false };
   }));
-  await reportInvoiceArchivePending(org, result);
-
-  await audit({
-    organizationId: org,
-    userId: auth.user.id,
-    action: "invoice.create",
-    entity: "invoice",
-    entityId: result.id,
-    meta: {
-      number: result.number,
-      kind: input.kind,
-      totalCents: result.totalCents,
-      payments: input.payments.length,
-      deposits: depositIds.length,
-      depositCents: result.depositCents,
-      receipts: receiptIds.length,
-      receiptCents: result.receiptCents,
-      duplicateOf: result.confirmedDuplicates.map((d) => d.number).join(", ") || null,
-      ...(result.sameDayConfirmed ? { sameDayConfirmed: result.sameDayConfirmed } : {}),
-      ...(result.alongsidePrescriptions.length ? { alongsidePrescriptions: result.alongsidePrescriptions } : {}),
-      ustWaechter: result.ustWaechter,
-      productLines: result.productLines,
-      productsInTreatment: result.productsInTreatment,
-    },
-  });
+  if (!repeated) await reportInvoiceArchivePending(org, result);
   return result;
+}
+
+/** Ergebnis des ersten Versuchs (Rechnung oder Anzahlung) – mit geänderten Angaben eine klare Meldung statt eines stillen „Erfolgs“ */
+function repeatedInvoice(earlier: NonNullable<Awaited<ReturnType<typeof earlierRequest>>>) {
+  if (earlier.same) return earlier.result;
+  throw new InvoiceError(alreadyBooked(`der Beleg ${earlier.meta.number} ausgestellt`, "Bitte dort prüfen und bei Bedarf stornieren. Für einen weiteren Beleg das Formular neu öffnen."));
 }
 
 export const depositInput = z.object({
@@ -1317,6 +1335,7 @@ export const depositInput = z.object({
   notes: z.preprocess(emptyToNull, z.string().trim().max(1000).nullable().optional()),
   /** Bon-Nr. der eigenen Praxiskasse (optional, Prüfung in applyPayments) */
   registerReceiptNo: z.preprocess(emptyToNull, z.string().trim().max(40).nullable().optional()),
+  requestId: requestIdField,
 });
 export type DepositInput = z.infer<typeof depositInput>;
 
@@ -1332,7 +1351,10 @@ export async function createDeposit(auth: AuthContext, input: DepositInput) {
   const org = auth.organization.id;
   const today = berlinDateIso();
   if (!isVatRate(input.vatRate)) throw new InvoiceError("Steuersatz muss 0, 7 oder 19 % sein.");
-  const result = await withArchiveCleanup(org, (pending) => withOrg(org, async (tx) => {
+  const request = formRequest(input.requestId, input);
+  const { repeated, ...result } = await withArchiveCleanup(org, (pending) => withOrg(org, async (tx) => {
+    const earlier = await earlierRequest(tx, org, "invoice.deposit_create", request);
+    if (earlier) return { ...(repeatedInvoice(earlier) as typeof booked), repeated: true };
     const o = await loadOrg(tx, org);
     const [p] = await tx
       .select({ id: patients.id, archivedAt: patients.archivedAt, contactErasedAt: patients.contactErasedAt })
@@ -1424,25 +1446,34 @@ export async function createDeposit(auth: AuthContext, input: DepositInput) {
     );
     void _paymentIds;
     const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
-    return { id: draft.id, number, totalCents: totals.totalCents, archived, ...paid };
+    const booked = { id: draft.id, number, totalCents: totals.totalCents, archived, ...paid };
+    await audit(
+      {
+        organizationId: org,
+        userId: auth.user.id,
+        action: "invoice.deposit_create",
+        entity: "invoice",
+        entityId: draft.id,
+        meta: { number, totalCents: totals.totalCents, method: input.method, appointmentId: input.appointmentId ?? null, treatmentRecordId: input.treatmentRecordId ?? null, ...requestAudit(request, booked) },
+      },
+      tx,
+    );
+    return { ...booked, repeated: false };
   }));
-  await reportInvoiceArchivePending(org, result);
-  await audit({
-    organizationId: org,
-    userId: auth.user.id,
-    action: "invoice.deposit_create",
-    entity: "invoice",
-    entityId: result.id,
-    meta: { number: result.number, totalCents: result.totalCents, method: input.method, appointmentId: input.appointmentId ?? null, treatmentRecordId: input.treatmentRecordId ?? null },
-  });
+  if (!repeated) await reportInvoiceArchivePending(org, result);
   return result;
 }
 
-export async function addPayments(auth: AuthContext, invoiceId: string, list: PaymentInput[]) {
+/** `requestId`: Kennung des Formulars – ein zweiter Versuch bucht nichts, sondern liefert das erste Ergebnis (form-request.ts) */
+export async function addPayments(auth: AuthContext, invoiceId: string, list: PaymentInput[], opts: { requestId?: string | null } = {}) {
   assertCan(auth, "invoices.write");
   const org = auth.organization.id;
   if (!list.length) throw new InvoiceError("Keine Zahlung angegeben.");
-  const result = await withOrg(org, async (tx) => {
+  const request = formRequest(opts.requestId, { invoiceId, list });
+  const { repeated, ...result } = await withOrg(org, async (tx) => {
+    const earlier = await earlierRequest(tx, org, "invoice.pay", request);
+    if (earlier && !earlier.same) throw new InvoiceError(alreadyBooked("eine Zahlung gebucht", "Bitte die Seite neu laden und dort prüfen, was gebucht ist."));
+    if (earlier) return { ...(earlier.result as typeof booked), repeated: true };
     const [inv] = await tx
       .select()
       .from(invoices)
@@ -1463,18 +1494,24 @@ export async function addPayments(auth: AuthContext, invoiceId: string, list: Pa
       log.error("payment_receipt.record_failed", { error: e, invoiceId: inv.id });
       receiptFailed = true;
     }
-    return { ...paid, receipts, receiptFailed, number: inv.number };
+    const booked = { ...paid, receipts, receiptFailed, number: inv.number };
+    // in derselben Transaktion wie die Zahlung (PDF-Ablage danach: ein Fehler dort steht im Posteingang)
+    await audit(
+      {
+        organizationId: org,
+        userId: auth.user.id,
+        action: "invoice.pay",
+        entity: "invoice",
+        entityId: invoiceId,
+        meta: { amounts: list.map((p) => p.amountCents), methods: list.map((p) => p.method), status: paid.status, receipts: receipts.map((r) => r.number), ...requestAudit(request, booked) },
+      },
+      tx,
+    );
+    return { ...booked, repeated: false };
   });
+  if (repeated) return result;
   if (result.receiptFailed) await reportReceiptRecordFailure(org, { id: invoiceId, number: result.number }, list.reduce((sum, p) => sum + p.amountCents, 0));
-  const archived = await archivePaymentReceipts(org, result.receipts, auth.user.id);
-  await audit({
-    organizationId: org,
-    userId: auth.user.id,
-    action: "invoice.pay",
-    entity: "invoice",
-    entityId: invoiceId,
-    meta: { amounts: list.map((p) => p.amountCents), methods: list.map((p) => p.method), status: result.status, receipts: result.receipts.map((r) => r.number), receiptsNotArchived: archived.failed },
-  });
+  await archivePaymentReceipts(org, result.receipts, auth.user.id);
   return result;
 }
 
@@ -1506,14 +1543,20 @@ async function deactivateProviderCheckout(org: string, checkoutRef: string) {
 /**
  * `restockLineIds`: Produktpositionen, deren Ware zurück ins Lager geht (Auswahl im Storno-Dialog);
  * fehlt = alle verkauften Produkte. In der Behandlung angewendete Produkte werden nie zurückgebucht.
+ * `requestId`: Kennung des Formulars (form-request.ts); `requestContent`: weitere Angaben dieses Formulars (Zahlart der
+ * Erstattung) für den Vergleich beim zweiten Versuch.
  */
-export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawReason: string, opts: { restockLineIds?: string[] } = {}) {
+export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawReason: string, opts: { restockLineIds?: string[]; requestId?: string | null; requestContent?: Record<string, unknown> } = {}) {
   assertCan(auth, "invoices.write");
   // Grund steht in Zeile 1 der Notiz – ohne Zeilenumbrüche, damit er keine internen (System-)Zeilen vortäuschen kann
   const reason = rawReason.replace(/[\r\n]+/g, " ").trim().slice(0, 300);
   const org = auth.organization.id;
   const today = berlinDateIso();
-  const result = await withArchiveCleanup(org, (pending) => withOrg(org, async (tx) => {
+  const request = formRequest(opts.requestId, { invoiceId, reason, restockLineIds: opts.restockLineIds ?? null, ...opts.requestContent });
+  const { repeated, checkoutRef, ...result } = await withArchiveCleanup(org, (pending) => withOrg(org, async (tx) => {
+    const earlier = await earlierRequest(tx, org, "invoice.cancel", request);
+    if (earlier && !earlier.same) throw new InvoiceError(alreadyBooked(`storniert (Stornobeleg ${earlier.meta.creditNoteNumber})`, "Bitte die Seite neu laden und den Stornobeleg prüfen."));
+    if (earlier) return { ...(earlier.result as typeof booked), checkoutRef: null, repeated: true };
     const [orig] = await tx
       .select()
       .from(invoices)
@@ -1650,35 +1693,39 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
     }
     // Stornorechnung archivieren (das Original bleibt im Archiv unverändert)
     const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
-    return {
+    const booked = {
       archived,
       id: draft.id,
       number,
       originalNumber: orig.number,
       refundCents: orig.paidCents - creditedCents,
-      checkoutRef: orig.checkoutRef,
       releasedDeposits: creditedDeposits.length,
       releasedReceipts: creditedReceipts.length,
       restoredProducts,
     };
+    await audit(
+      {
+        organizationId: org,
+        userId: auth.user.id,
+        action: "invoice.cancel",
+        entity: "invoice",
+        entityId: invoiceId,
+        meta: {
+          creditNoteId: draft.id,
+          creditNoteNumber: number,
+          refundCents: booked.refundCents,
+          releasedDeposits: booked.releasedDeposits,
+          releasedReceipts: booked.releasedReceipts,
+          restoredProducts,
+          ...requestAudit(request, booked),
+        },
+      },
+      tx,
+    );
+    return { ...booked, checkoutRef: orig.checkoutRef, repeated: false };
   }));
-  await reportInvoiceArchivePending(org, result);
-  if (result.checkoutRef) await deactivateProviderCheckout(org, result.checkoutRef);
-  await audit({
-    organizationId: org,
-    userId: auth.user.id,
-    action: "invoice.cancel",
-    entity: "invoice",
-    entityId: invoiceId,
-    meta: {
-      creditNoteId: result.id,
-      creditNoteNumber: result.number,
-      refundCents: result.refundCents,
-      releasedDeposits: result.releasedDeposits,
-      releasedReceipts: result.releasedReceipts,
-      restoredProducts: result.restoredProducts,
-    },
-  });
+  if (!repeated) await reportInvoiceArchivePending(org, result);
+  if (checkoutRef) await deactivateProviderCheckout(org, checkoutRef);
   return result;
 }
 

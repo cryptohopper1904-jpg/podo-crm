@@ -2141,7 +2141,11 @@ export const auditLog = pgTable(
     meta: jsonb("meta").$type<Record<string, unknown>>(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("audit_org_time").on(t.organizationId, t.at)],
+  (t) => [
+    index("audit_org_time").on(t.organizationId, t.at),
+    // Suche nach der Formular-Kennung (src/server/form-request.ts), Migration 0081
+    index("audit_org_request").on(t.organizationId, t.action, t.at).where(sql`(${t.meta} ->> 'requestId') is not null`),
+  ],
 );
 
 /** KI-Telefonagent: Anrufe (Pilot). Transkript nur mit Einwilligung / nach Hinweis gespeichert. */
