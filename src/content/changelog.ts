@@ -25,6 +25,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-24-j",
+    date: "2026-12-24",
+    title: "Kartenzahlung am Terminal nicht doppelt",
+    items: [
+      { tag: "verbessert", text: "Drückst du „Kartenzahlung am Terminal“ ein zweites Mal, sieht PodoHero erst bei SumUp nach. Ist schon bezahlt, wird die Zahlung gebucht. Steht das Ergebnis noch nicht fest, fragt PodoHero nach, bevor der Betrag noch einmal ans Terminal geht." },
+    ],
+  },
+  {
     id: "2026-12-24-i",
     date: "2026-12-24",
     title: "Kassieren auch bei wackligem Internet",

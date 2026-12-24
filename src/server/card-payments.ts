@@ -1,11 +1,12 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { consents, invoices, messages, patients, billingContacts } from "@/db/schema";
+import { IntegrationHttpError } from "@/integrations/errors";
 import { getAdapter } from "@/integrations/registry";
 import { describeError } from "@/integrations/test-connection";
-import type { MessagingProvider, NormalizedWebhookEvent } from "@/integrations/types";
+import type { MessagingProvider, NormalizedWebhookEvent, PaymentPort } from "@/integrations/types";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
@@ -43,14 +44,53 @@ async function sumupPort(org: string) {
 
 const webhookUrl = (org: string) => (process.env.PUBLIC_URL ? `${process.env.PUBLIC_URL.replace(/\/$/, "")}/api/webhooks/sumup?org=${org}` : undefined);
 
-export async function startTerminalPayment(auth: AuthContext, invoiceId: string) {
+const READER = "reader:";
+
+/** Ergebnis eines früheren Terminal-Starts. „unclear“: läuft noch, SumUp nicht erreichbar oder Zahlung nicht buchbar. */
+async function earlierTerminalPayment(org: string, port: PaymentPort, ref: string): Promise<"booked" | "over" | "unclear"> {
+  // Testmodus: Der Mock meldet jede Zahlung sofort als bezahlt; gebucht wird dort nur über „Testzahlung simulieren“
+  if (port.isMock) return "unclear";
+  const objectId = ref.slice(READER.length);
+  try {
+    const { status } = await port.getTransaction(objectId, "client_transaction_id");
+    if (status === "failed" || status === "cancelled" || status === "refunded") return "over";
+    if (status !== "paid") return "unclear";
+    // bezahlt, aber die Meldung von SumUp ist noch nicht da: über denselben Weg buchen wie der Webhook
+    const booked = await processSumupEvent(org, { provider: "sumup", externalId: `terminal:${objectId}`, type: "solo.transaction.updated", objectId, status, needsFetch: true, raw: null }, { port });
+    return booked === "gebucht" ? "booked" : booked === "bereits gebucht" ? "over" : "unclear";
+  } catch (e) {
+    await logSync(org, "sumup", { direction: "in", ok: false, message: `Stand der letzten Terminal-Zahlung: ${describeError(e)}` });
+    return "unclear";
+  }
+}
+
+/**
+ * Betrag an das Solo-Terminal senden. Lief für die Rechnung schon ein Start (Doppelklick, Verbindungsabbruch, zweites Gerät),
+ * wird erst bei SumUp nachgesehen: bezahlt → gebucht statt neu gestartet; unklar → Rückfrage. `confirmRef` ist der Start, den
+ * die Person am Terminal geprüft hat – ein inzwischen neuerer Start fragt wieder nach.
+ */
+export async function startTerminalPayment(auth: AuthContext, invoiceId: string, opts: { confirmRef?: string | null; port?: PaymentPort } = {}) {
   assertCan(auth, "invoices.write");
   const org = auth.organization.id;
   const { inv, open } = await loadOpenInvoice(org, invoiceId);
-  const { port, conn } = await sumupPort(org);
+  const { port: configuredPort, conn } = await sumupPort(org);
+  const port = opts.port ?? configuredPort;
   const configured = typeof conn?.config?.readerId === "string" ? (conn.config.readerId as string).trim() : "";
   const readerId = configured || (port.isMock ? "mock-reader" : "");
   if (!readerId) throw new InvoiceError("Bitte die Reader-ID des Solo-Terminals unter Einstellungen → Schnittstellen → SumUp hinterlegen.");
+  const before = inv.checkoutRef;
+  if (before?.startsWith(READER)) {
+    const earlier = await earlierTerminalPayment(org, port, before);
+    if (earlier === "booked") return { status: "booked" as const, mock: port.isMock };
+    if (earlier === "unclear" && opts.confirmRef !== before) return { status: "confirm" as const, ref: before, mock: port.isMock };
+  }
+  // Start VOR dem Aufruf vermerken: Ein gleichzeitiger zweiter Start findet ihn, und nach einem Abbruch wird nachgefragt
+  const setRef = (from: string | null, to: string | null) =>
+    withOrg(org, (tx) =>
+      tx.update(invoices).set({ checkoutRef: to }).where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id), from === null ? isNull(invoices.checkoutRef) : eq(invoices.checkoutRef, from))).returning({ id: invoices.id }),
+    );
+  const claim = `${READER}start-${randomUUID()}`;
+  if (!(await setRef(before, claim)).length) throw new InvoiceError("Für diese Rechnung wurde gerade schon eine Kartenzahlung gestartet. Bitte am Terminal nachsehen und die Seite neu laden.");
   let clientTransactionId: string;
   try {
     ({ clientTransactionId } = await port.startTerminalPayment({
@@ -61,13 +101,20 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string)
       returnUrl: webhookUrl(org),
     }));
   } catch (e) {
+    // Von SumUp abgelehnt (4xx): am Terminal steht nichts. Sonst (Zeitüberschreitung, 5xx) bleibt der Vermerk → Rückfrage.
+    const refused = e instanceof IntegrationHttpError && e.status >= 400 && e.status < 500 && e.status !== 408;
+    if (refused) await setRef(claim, before);
     await logSync(org, "sumup", { direction: "out", ok: false, message: `Terminal: ${describeError(e)}`, entity: "invoice", entityId: inv.id });
-    throw new InvoiceError("Terminal-Zahlung konnte nicht gestartet werden (Details im Synchronisationsprotokoll).");
+    throw new InvoiceError(
+      refused
+        ? "Terminal-Zahlung konnte nicht gestartet werden (Details im Synchronisationsprotokoll)."
+        : "Keine Antwort von SumUp. Bitte am Terminal nachsehen, ob der Betrag dort steht, bevor du es noch einmal versuchst.",
+    );
   }
-  await withOrg(org, (tx) => tx.update(invoices).set({ checkoutRef: `reader:${clientTransactionId}` }).where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id))));
+  await setRef(claim, `${READER}${clientTransactionId}`);
   await logSync(org, "sumup", { direction: "out", ok: true, message: `Terminal-Zahlung ${money(open)} gestartet${port.isMock ? " (Testmodus)" : ""}`, entity: "invoice", entityId: inv.id });
   await audit({ organizationId: org, userId: auth.user.id, action: "invoice.terminal_start", entity: "invoice", entityId: inv.id, meta: { amountCents: open, mock: port.isMock } });
-  return { mock: port.isMock, amountCents: open };
+  return { status: "started" as const, mock: port.isMock, amountCents: open };
 }
 
 export async function createPaymentLink(auth: AuthContext, invoiceId: string) {

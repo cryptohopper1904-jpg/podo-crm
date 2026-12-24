@@ -251,13 +251,18 @@ export async function sendPaymentReceiptEmailAction(_: SimpleState, form: FormDa
   }
 }
 
-export async function startTerminalAction(_: SimpleState, form: FormData): Promise<SimpleState> {
+export type TerminalState = { error?: string; success?: string; confirmRef?: string } | undefined;
+
+export async function startTerminalAction(_: TerminalState, form: FormData): Promise<TerminalState> {
   const auth = await requireAuth("invoices.write");
   const id = invoiceIdOf(form);
   if (!id.success) return { error: "Rechnung nicht gefunden." };
   try {
-    const r = await startTerminalPayment(auth, id.data);
+    const confirmRef = form.get("confirmRef");
+    const r = await startTerminalPayment(auth, id.data, { confirmRef: typeof confirmRef === "string" ? confirmRef : null });
+    if (r.status === "confirm") return { confirmRef: r.ref };
     refresh(id.data);
+    if (r.status === "booked") return { success: "Die Kartenzahlung von eben ist schon eingegangen und jetzt gebucht. Es wurde nichts neu gestartet." };
     return {
       success: r.mock
         ? "Testmodus: Terminal-Zahlung vorgemerkt. Mit „Testzahlung simulieren“ als bezahlt buchen."

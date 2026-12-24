@@ -2,7 +2,7 @@
 
 import { useToggleFocus } from "@/lib/toggle-focus";
 import { useBooking } from "@/lib/booking";
-import { keepValues } from "@/lib/forms";
+import { keepValues, withConnection } from "@/lib/forms";
 import { useActionState, useState } from "react";
 import { Ban, Copy, CreditCard, FlaskConical, Link2, Mail, Printer, Send, Smartphone } from "lucide-react";
 import { Button, Card, Checkbox, Field, FormError, FormSuccess, Input, Select } from "@/components/ui";
@@ -292,6 +292,11 @@ function CopyButton({ value }: { value: string }) {
   );
 }
 
+const startTerminalSafe = withConnection(
+  startTerminalAction,
+  "Die Verbindung ist abgebrochen. Bitte am Terminal nachsehen, ob der Betrag dort steht. Du kannst den Knopf danach gefahrlos noch einmal drücken: PodoHero prüft zuerst, ob schon bezahlt wurde.",
+);
+
 /** SumUp: Kartenzahlung am Terminal, Zahlungslink (anzeigen, kopieren, senden) und im Testmodus „Testzahlung simulieren“. */
 export function SumupPanel({
   invoiceId,
@@ -304,7 +309,7 @@ export function SumupPanel({
   mock: boolean;
   channels: { value: "email" | "sms" | "whatsapp"; label: string }[];
 }) {
-  const [terminal, startTerminal, terminalPending] = useActionState(startTerminalAction, undefined);
+  const [terminal, startTerminal, terminalPending] = useActionState(startTerminalSafe, undefined);
   const [link, createLink, linkPending] = useActionState(createPaymentLinkAction, undefined);
   const [sent, sendLink, sendPending] = useActionState(sendPaymentLinkAction, undefined);
   const [sim, simulate, simPending] = useActionState(simulatePaymentAction, undefined);
@@ -335,9 +340,20 @@ export function SumupPanel({
           </form>
         ) : null}
       </div>
+      {terminal?.confirmRef ? (
+        <form onSubmit={keepValues(startTerminal)} role="alert" className="mt-3 flex flex-col items-start gap-3 rounded-xl bg-warn-soft p-3 text-warn-soft-text">
+          <input type="hidden" name="invoiceId" value={invoiceId} />
+          <input type="hidden" name="confirmRef" value={terminal.confirmRef} />
+          <p>
+            Für diese Rechnung wurde schon eine Kartenzahlung gestartet, und ihr Ergebnis steht noch nicht fest. Bitte erst am Terminal nachsehen.
+            Starte nur neu, wenn dort nichts mehr läuft und die Zahlung nicht geklappt hat – sonst wird die Karte doppelt belastet.
+          </p>
+          <Button type="submit" variant="secondary" disabled={terminalPending}>Nicht bezahlt – neu starten</Button>
+        </form>
+      ) : null}
       <div className="mt-3 flex flex-col gap-2">
-        <FormSuccess message={terminal?.success ?? sim?.success} />
-        {terminal?.success ? (
+        <FormSuccess message={terminal?.error ? undefined : terminal?.success ?? sim?.success} />
+        {terminal?.success && !terminal.error ? (
           <p className="text-xs text-muted">
             Nach erfolgreicher Kartenzahlung erscheint der Zahlungsbeleg (Kassenbeleg) unten unter „Zahlungseingang nach Ausstellung“ – Seite neu
             laden, dann drucken oder per E-Mail senden.

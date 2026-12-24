@@ -101,6 +101,31 @@ test("Teilzahlung: Zahlungsbeleg nach dem zweiten Versuch, danach ist eine weite
   expect(await count("payments")).toBe(2);
 });
 
+test("Karte am Terminal: nach verlorener Antwort Rückfrage statt zweiter Belastung", async () => {
+  await page.goto(page.url().split("?")[0]);
+  const card = page.getByRole("button", { name: "Kartenzahlung am Terminal" });
+  const started = () => count("audit_log", "action = 'invoice.terminal_start'");
+  const lose = async (route: Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fetch({ maxRedirects: 0 });
+    await route.abort("connectionreset");
+  };
+  await page.route("**/*", lose);
+  await card.click();
+  await expect(page.getByRole("alert").filter({ hasText: "ob der Betrag dort steht" })).toBeVisible();
+  await expect(errorPage()).toHaveCount(0);
+  await page.unroute("**/*", lose);
+  expect(await started()).toBe(1);
+  await card.click();
+  const ask = page.getByRole("alert").filter({ hasText: "schon eine Kartenzahlung gestartet" });
+  await expect(ask).toBeVisible();
+  expect(await started()).toBe(1);
+  await ask.getByRole("button", { name: "Nicht bezahlt – neu starten" }).click();
+  await expect(page.getByText("Terminal-Zahlung vorgemerkt")).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  expect(await started()).toBe(2);
+});
+
 test("Storno: zweiter Versuch öffnet den Stornobeleg", async () => {
   await page.goto(page.url().split("?")[0]);
   await page.getByRole("button", { name: "Stornieren" }).click();
