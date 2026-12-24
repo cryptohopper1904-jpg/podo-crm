@@ -121,6 +121,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const dead = await f.patient(org, { lastName: "Tot", phoneMobile: "+49 170 5555555" });
     for (const p of [alive, dead]) {
       await f.consent(org, p, "sms_reminders");
+      await f.consent(org, p, "recall_notices");
       await appt(org, p, new Date(Date.now() - 200 * 86400_000), "done"); // überfällig → Rückholung fällig
     }
     expect((await mod.markPatientDeceased(auth(org, user), dead, { cancelFuture: false })).ok).toBe(true);
