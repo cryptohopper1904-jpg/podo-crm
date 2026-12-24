@@ -1257,6 +1257,58 @@ export const treatmentSignatures = pgTable(
   ],
 );
 
+/** Nachträgliche Zuordnung einer ohne Verordnung gespeicherten Behandlung (append-only, Migration 0079); lesen über src/server/record-prescription-sql.ts */
+export const recordPrescriptionLinks = pgTable(
+  "record_prescription_links",
+  {
+    id: id(),
+    organizationId: orgId(),
+    recordId: uuid("record_id")
+      .notNull()
+      .references(() => treatmentRecords.id, { onDelete: "restrict" }),
+    patientId: uuid("patient_id")
+      .notNull()
+      .references(() => patients.id, { onDelete: "restrict" }),
+    prescriptionId: uuid("prescription_id")
+      .notNull()
+      .references(() => prescriptions.id, { onDelete: "restrict" }),
+    note: text("note").notNull(),
+    /** Abweichung von der Frequenz mit Begründung (wie structured.frequencyDeviation am Eintrag) */
+    frequencyDeviation: jsonb("frequency_deviation").$type<Record<string, unknown>>(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("record_prescription_links_record").on(t.recordId), index("record_prescription_links_org_prescription").on(t.organizationId, t.prescriptionId)],
+);
+
+/** Berichtigung, Storno und Rücknahme einer Verordnung mit altem und neuem Wert (append-only, Migration 0079) – src/server/prescription-changes.ts */
+export const prescriptionChanges = pgTable(
+  "prescription_changes",
+  {
+    id: id(),
+    organizationId: orgId(),
+    prescriptionId: uuid("prescription_id")
+      .notNull()
+      .references(() => prescriptions.id, { onDelete: "cascade" }),
+    patientId: uuid("patient_id")
+      .notNull()
+      .references(() => patients.id, { onDelete: "cascade" }),
+    /** correction | billing_details | cancel | restore */
+    kind: text("kind").notNull(),
+    note: text("note"),
+    values: jsonb("values").$type<{ key: string; label: string; old: unknown; new: unknown }[]>().notNull().default([]),
+    doctorChangedOn: date("doctor_changed_on"),
+    typo: boolean("typo").notNull().default(false),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("prescription_changes_org_prescription").on(t.organizationId, t.prescriptionId)],
+);
+
 export const recordAddenda = pgTable("record_addenda", {
   id: id(),
   organizationId: orgId(),

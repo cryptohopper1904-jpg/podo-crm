@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import { prescriptions, therapyReports, treatmentRecords, users } from "@/db/schema";
+import { recordOnPrescription } from "@/server/record-prescription-sql";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import { gkvGuard } from "@/lib/features";
@@ -87,7 +88,7 @@ export async function saveTherapyReport(auth: AuthContext, raw: TherapyReportInp
       const [first] = await tx
         .select({ at: treatmentRecords.treatedAt })
         .from(treatmentRecords)
-        .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, d.prescriptionId)))
+        .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([d.prescriptionId])))
         .orderBy(asc(treatmentRecords.treatedAt))
         .limit(1);
       if (first && d.reportDate < berlinDateIso(first.at)) return { error: `Das Berichtsdatum liegt vor dem ersten Behandlungstag (${berlinDateIso(first.at).split("-").reverse().join(".")}).` };
@@ -135,7 +136,7 @@ async function loadReport(tx: Tx, org: string, prescriptionId: string) {
   const recs = await tx
     .select({ treatedAt: treatmentRecords.treatedAt })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, prescriptionId)))
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([prescriptionId])))
     .orderBy(asc(treatmentRecords.treatedAt));
   return { report, author: author?.name ?? null, dates: [...new Set(recs.map((r) => berlinDateIso(r.treatedAt)))] };
 }

@@ -24,7 +24,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/verordnu
   // den Arbeitsbereich (UX V-04). Ein ausdrücklicher Prüflauf-Link (?p302=…) zeigt sie ebenfalls.
   const s302 = await gkv302Status(auth.organization.id);
   const show302 = !!quelle || !!s302.tarifkennzeichen || s302.kotr.length > 0;
-  const rows: ReadyRow[] = ready.map(({ vo, p, evaluation: ev, exemptionHint }) => {
+  const rows: ReadyRow[] = ready.map(({ vo, p, evaluation: ev, exemptionHint, copaymentState }) => {
     const missing = [!vo.icd10 && "ICD-10", !vo.doctorLanr && "LANR", !vo.doctorBsnr && "BSNR"].filter(Boolean);
     return {
       id: vo.id,
@@ -33,7 +33,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/verordnu
       issuedAt: dateDe(vo.issuedAt),
       units: `${ev.unitsUsed}/${vo.units}`,
       remedy: vo.remedyCostCents === null ? "–" : money(vo.remedyCostCents),
-      copayment: `${money(vo.copaymentCents)}${(vo.copaymentCents ?? 0) > 0 ? (vo.copaymentPaidAt ? " ✓" : " (offen)") : ""}`,
+      copayment: copaymentState ?? money(vo.copaymentCents),
       warning:
         [
           missing.length ? `Fehlt: ${missing.join(", ")}` : null,

@@ -3,6 +3,7 @@ import { and, asc, eq, gte, inArray, isNull, lt, ne, notInArray, or, type SQL } 
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import { appointmentServices, appointments, invoiceLines, invoices, patients, services, treatmentRecords } from "@/db/schema";
+import { recordPrescriptionId } from "@/server/record-prescription-sql";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
 import { isPrivateOnly } from "@/lib/features";
@@ -97,7 +98,7 @@ async function unbilledItems(tx: Tx, org: string, opts: { from: Date; to: Date; 
   const to = opts.to < opts.now ? opts.to : opts.now;
   const byPatient = (col: Parameters<typeof inArray>[0]) => (opts.patientIds ? [inArray(col, opts.patientIds)] : []);
   const recsAll = await tx
-    .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId, servicesText: treatmentRecords.servicesText })
+    .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: recordPrescriptionId, servicesText: treatmentRecords.servicesText })
     .from(treatmentRecords)
     .where(and(eq(treatmentRecords.organizationId, org), gte(treatmentRecords.treatedAt, opts.from), lt(treatmentRecords.treatedAt, opts.to), ...byPatient(treatmentRecords.patientId)))
     .orderBy(asc(treatmentRecords.treatedAt));
@@ -221,7 +222,7 @@ export async function billingFromSource(auth: AuthContext, src: BillingSource) {
     let record: { id: string; patientId: string; treatedAt: Date; appointmentId: string | null; prescriptionId: string | null; servicesText: string | null } | null = null;
     if (recIn) {
       const [r] = await tx
-        .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId, servicesText: treatmentRecords.servicesText })
+        .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: recordPrescriptionId, servicesText: treatmentRecords.servicesText })
         .from(treatmentRecords)
         .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.id, recIn)));
       if (!r) return null;
@@ -239,7 +240,7 @@ export async function billingFromSource(auth: AuthContext, src: BillingSource) {
     if (appt?.source === "import") return { patient: null, error: IMPORTED_APPOINTMENT_NOT_BILLABLE } as const;
     if (!record && appt) {
       const [r] = await tx
-        .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId, servicesText: treatmentRecords.servicesText })
+        .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: recordPrescriptionId, servicesText: treatmentRecords.servicesText })
         .from(treatmentRecords)
         .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.appointmentId, appt.id)))
         .orderBy(asc(treatmentRecords.treatedAt))

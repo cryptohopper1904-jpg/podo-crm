@@ -128,9 +128,30 @@ export function legacyCopaymentNote(legacy: LegacyCopayment): string {
 }
 
 /**
+ * Altvermerk an einer stornierten oder ohne Behandlung verfallenen Verordnung (sonst null). Zum Vermerk gibt es keine
+ * Quittung: Der Text darf nicht nach dem Storno eines Belegs klingen.
+ */
+export function legacyEndedText(legacy: LegacyCopayment | null, due: { untreatedEnd: "cancelled" | "expired" | null; cancelledTreated: boolean }): string | null {
+  if (!legacy || !(due.untreatedEnd || due.cancelledTreated) || (legacy.amountKnown && legacy.cents === 0)) return null;
+  return `Die Verordnung ist ${due.untreatedEnd === "expired" ? "ohne Behandlung verfallen" : "storniert"}, eine Zuzahlung fällt nicht an. Früher wurde aber vermerkt, dass ${legacy.amountKnown ? `${eur(legacy.cents)} bezahlt wurden` : "die Zuzahlung bezahlt wurde"}. Bitte prüfe, ob du das Geld zurückzahlen musst. Eine Quittung dazu gibt es in PodoHero nicht.`;
+}
+
+/**
  * Formular „Zuzahlung erhalten“ in der Akte: ohne Preis (manuell), solange nichts als erledigt gilt (ein voller Altvermerk
  * setzt openCents auf 0); mit Berechnung nur bei offenem Betrag.
  */
 export function copaymentFormVisible(due: { manual: boolean; openCents: number | null }): boolean {
   return due.manual ? due.openCents !== 0 : (due.openCents ?? 0) > 0;
+}
+
+/** Stand der Zuzahlung in der Abrechnungsliste: quittiert ✓, Rest offen oder überzahlt – nach Quittungen, Teilzahlungen und Stornos */
+export function copaymentStateLabel(due: { manual: boolean; expectedCents: number | null; openCents: number | null; overpaidCents: number; /** Leistungen je Tag noch nicht bestätigt */ distributionOpen?: boolean }, receivedCents: number): string {
+  const eur = (c: number) => `${(c / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+  if (due.manual) return due.openCents === 0 ? "erhalten ✓" : "Betrag prüfen";
+  if (due.distributionOpen) return "noch nicht bestätigt";
+  const expected = eur(due.expectedCents ?? 0);
+  if (due.overpaidCents > 0) return `${expected} (${eur(due.overpaidCents)} zu viel erhalten)`;
+  if ((due.expectedCents ?? 0) === 0) return expected;
+  if ((due.openCents ?? 0) === 0) return `${expected} ✓`;
+  return receivedCents > 0 ? `${expected} (noch ${eur(due.openCents!)} offen)` : `${expected} (offen)`;
 }

@@ -176,14 +176,17 @@ const TRANSITIONS: Record<PrescriptionStatus, readonly PrescriptionStatus[]> = {
   active: ["completed", "billing_ready", "expired", "cancelled"],
   completed: ["billing_ready"],
   // zurück nach „Korrektur nötig“ nur, solange der Korrekturvermerk offen ist (ctx.openCorrection, Trigger prüft dasselbe)
-  billing_ready: ["billed", "completed", "correction_needed"],
+  // „expired“: Rückweg, wenn nach Fristablauf nur das Erbrachte abgerechnet werden sollte
+  billing_ready: ["billed", "completed", "correction_needed", "expired"],
   // „abgerechnet“ → „Korrektur nötig“ nur über markCorrectionNeeded (Korrekturvermerk mit Begründung, src/server/gkv-billing.ts)
   billed: [],
   // nach der Korrektur erneut abrechnen (Preis-Snapshot neu, nächster Abrechnungslauf); ohne Neuabrechnung → resolveCorrection
   correction_needed: ["billing_ready"],
   // Rückweg nur mit Begründung (z. B. Beginn war rechtzeitig, aber nicht erfasst) – PR #111 C1, siehe canTransition
-  expired: ["open", "active"],
-  cancelled: [],
+  // „abrechnungsreif“: nur das bis zum Fristablauf Erbrachte abrechnen
+  expired: ["open", "active", "billing_ready"],
+  // versehentlich storniert: Rückweg nur mit Begründung
+  cancelled: ["open", "active"],
 };
 
 /** Mindestlänge einer Begründung (Abbruch, Wiederaufnahme) – Produktentscheidung */
@@ -192,9 +195,14 @@ export const NOTE_MIN = 5;
 export function canTransition(
   from: PrescriptionStatus,
   to: PrescriptionStatus,
-  ctx: { unitsUsed?: number; units?: number; interruptionNote?: string | null; rulesVersion?: string | null; openCorrection?: boolean } = {},
+  ctx: { unitsUsed?: number; units?: number; interruptionNote?: string | null; rulesVersion?: string | null; openCorrection?: boolean; /** schon einmal abgerechnet (billed_at bzw. Korrekturvermerk) */ billedBefore?: boolean } = {},
 ): { ok: true } | { ok: false; reason: string } {
   if (!TRANSITIONS[from]?.includes(to)) return { ok: false, reason: `Statuswechsel ${STATUS_LABEL[from]} → ${STATUS_LABEL[to]} ist nicht erlaubt.` };
+  // schon abgerechnet: weder zurücknehmen noch stornieren oder wieder aufnehmen – sonst ließe sich die Behandlung ein zweites
+  // Mal privat abrechnen (Trigger podo_prescription_rebill_guard, Migration 0079, prüft dasselbe)
+  if (ctx.billedBefore && !["billed", "correction_needed", "billing_ready"].includes(to)) {
+    return { ok: false, reason: "Die Verordnung war schon abgerechnet. Änderungen gehen nur über „Korrektur nötig“ und einen neuen Abrechnungslauf." };
+  }
   if (to === "correction_needed" && !ctx.openCorrection) return { ok: false, reason: "„Korrektur nötig“ gibt es nur mit offenem Korrekturvermerk (an der abgerechneten Verordnung)." };
   // „in Behandlung“ ohne erfasste Einheit gibt es nur bei Übernahmen/Altbestand (Beginn im Fremdsystem). Bei mit
   // PodoHero erfassten Verordnungen setzt erst die dokumentierte Einheit den Status (statusAfterUnit) – sonst ließe sich
@@ -206,7 +214,11 @@ export function canTransition(
     return { ok: false, reason: "Vorzeitige Abrechnung nur mit Begründung des Behandlungsabbruchs." };
   }
   if (to === "billing_ready" && (ctx.unitsUsed ?? 0) === 0) return { ok: false, reason: "Ohne erbrachte Einheit gibt es nichts abzurechnen." };
-  if (from === "expired") {
+  if (from === "cancelled") {
+    if (!(ctx.interruptionNote && ctx.interruptionNote.trim().length >= NOTE_MIN)) return { ok: false, reason: "Storno zurücknehmen nur mit Begründung (mind. 5 Zeichen)." };
+    if (to === "open" && (ctx.unitsUsed ?? 0) > 0) return { ok: false, reason: "Es sind schon Einheiten erbracht – bitte „in Behandlung“ wählen." };
+  }
+  if (from === "expired" && to !== "billing_ready") {
     // Wiederaufnahme: nur mit Begründung (wird protokolliert); „offen“ nur ohne erbrachte Einheit, sonst „in Behandlung“
     if (!(ctx.interruptionNote && ctx.interruptionNote.trim().length >= NOTE_MIN)) return { ok: false, reason: "Wiederaufnahme nur mit Begründung (z. B. Behandlung hat rechtzeitig begonnen, war aber nicht erfasst)." };
     if (to === "open" && (ctx.unitsUsed ?? 0) > 0) return { ok: false, reason: "Es sind schon Einheiten erbracht – bitte „in Behandlung“ wählen." };
@@ -283,28 +295,70 @@ export function interruptionDeadline(lastTreatment: string): string {
   return addDaysIso(lastTreatment, INTERRUPTION_WEEKS * 7);
 }
 
+const NUMBER_WORDS: Record<string, string> = { ein: "1", eine: "1", einen: "1", einem: "1", einer: "1", zwei: "2", drei: "3", vier: "4", fünf: "5", sechs: "6", sieben: "7", acht: "8", neun: "9", zehn: "10", zwölf: "12", zweite: "2.", dritte: "3.", vierte: "4.", sechste: "6." };
+/** Tage je Zeiteinheit (Monat: 28 bis 31 Tage) */
+const UNIT_DAYS: Record<string, [number, number]> = { tag: [1, 1], woche: [7, 7], monat: [28, 31] };
+
+/** Schreibweisen vereinheitlichen: „Sechs-wöchentlich“ → „6-wöchentlich“, „zweimal pro Woche“ → „2x pro woche“ */
+function normalizeFrequency(frequency: string): string {
+  return frequency
+    .toLowerCase()
+    .replace(/[‐-―]/g, "-")
+    .replace(/[×*]/g, "x")
+    .replace(/\s+/g, " ")
+    .replace(/(ein|zwei|drei|vier)mal/g, (_, w: string) => `${NUMBER_WORDS[w]}x`)
+    .replace(/[a-zäöüß]+/g, (w) => NUMBER_WORDS[w] ?? w)
+    .replace(/(\d) ?mal\b/g, "$1x")
+    .replace(/(\d) x/g, "$1x")
+    .replace(/x(?=[a-zäöü\d])/g, "x ")
+    .replace(/(\d) ?(?:-|bis) ?(?=\d)/g, "$1-")
+    .replace(/\bwo(?:ch)?\b\.?/g, "wochen")
+    .replace(/\.$/, "")
+    .trim();
+}
+
 /**
- * Abstände laut Frequenzangabe in Tagen: { min, max }. Versteht „1x wöchentlich“, „2x/Woche“, „1-2x pro Woche“,
- * „1x alle 4-6 Wochen“, „alle 3 Wochen“, „14-tägig“. null = nicht verstanden bzw. „nach Bedarf“ (keine Prüfung).
+ * Abstände laut Frequenzangabe in Tagen: { min, max }. Versteht nur vollständig erkannte Angaben, z. B. „1x wöchentlich“,
+ * „2x/Woche“, „1-2x pro Woche“, „1x alle 4-6 Wochen“, „4-6 Wochen“, „6-wöchentlich“, „alle vier Wochen“, „14-tägig“,
+ * „1x monatlich“. null = „nach Bedarf“ (keine Prüfung) oder nicht verstanden (dann meldet frequencyUnclear).
  */
 export function frequencyGap(frequency: string | null | undefined): { min: number; max: number } | null {
   if (!frequency) return null;
-  const f = frequency.toLowerCase().replace(/\s+/g, " ").trim();
-  if (/bedarf/.test(f)) return null;
-  const range = f.match(/alle (\d+)\s*(?:-|–|bis)\s*(\d+) woche/);
-  if (range) return { min: Number(range[1]) * 7, max: Number(range[2]) * 7 };
-  const every = f.match(/alle (\d+) woche/);
-  if (every) return { min: Number(every[1]) * 7, max: Number(every[1]) * 7 };
-  const tage = f.match(/(\d+)-?tägig/) ?? f.match(/alle (\d+) tage/);
-  if (tage) return { min: Number(tage[1]), max: Number(tage[1]) };
-  const perWeek = f.match(/(\d+)(?:\s*(?:-|–|bis)\s*(\d+))?\s*x?\s*(?:\/|pro |je |in der )?\s*woche/);
-  if (perWeek) {
-    const lo = Number(perWeek[1]);
-    const hi = perWeek[2] ? Number(perWeek[2]) : lo;
-    return lo > 0 && hi > 0 ? { min: Math.floor(7 / hi), max: Math.ceil(7 / lo) } : null;
+  const f = normalizeFrequency(frequency);
+  const range = (lo: string, hi: string | undefined) => [Number(lo), Number(hi ?? lo)].sort((a, b) => a - b);
+  /** alle lo–hi Einheiten, darin `times` Behandlungen */
+  const every = (lo: string, hi: string | undefined, unit: string, times = 1) => {
+    const [a, b] = range(lo, hi);
+    const [dMin, dMax] = UNIT_DAYS[unit];
+    return a > 0 && times > 0 ? { min: Math.floor((a * dMin) / times), max: Math.ceil((b * dMax) / times) } : null;
+  };
+  // „alle 4-6 Wochen“, „1x in 4 Wochen“, „4-6 Wochen“, „jede 2. Woche“
+  let m = f.match(/^(?:(\d+)x )?(?:(?:alle|in|innerhalb von) )?(\d+)(?:-(\d+))? ?(tag|woche|monat)(?:e|n|en)?$/);
+  if (m) return every(m[2], m[3], m[4], Number(m[1] ?? 1));
+  m = f.match(/^(?:1x )?jede[nrs]? (\d+)\. ?(tag|woche|monat)$/);
+  if (m) return every(m[1], undefined, m[2]);
+  // „6-wöchentlich“, „4-6 wöchentlich“, „14-tägig“; „2 wöchentlich“ ohne Bindestrich ist mehrdeutig (2x je Woche?)
+  m = f.match(/^(?:1x )?(?:alle )?(\d+)(?:-(\d+))?([- ]?)(wöchentlich|wöchig|tägig|tägl|monatlich)$/);
+  if (m) {
+    const unit = m[4].startsWith("w") ? "woche" : m[4].startsWith("t") ? "tag" : "monat";
+    if (m[3] === " " && unit !== "tag" && Number(m[1]) <= 3) return null;
+    return every(m[1], m[2], unit);
   }
-  if (/wöchentlich/.test(f)) return { min: 7, max: 7 };
+  // „2x/Woche“, „1-2x pro Woche“, „1x wöchentlich“, „1x im Monat“, „wöchentlich“, „jede Woche“
+  m = f.match(/^(?:(\d+)(?:-(\d+))?(?:x|(?= ?(?:\/|pro|je))))? ?(?:(?:\/|pro|je|in der|im|die|jede|jeden) ?)?(woche|monat|wöchentlich|monatlich)$/);
+  if (m) {
+    const [lo, hi] = range(m[1] ?? "1", m[2] ?? m[1]);
+    const [dMin, dMax] = UNIT_DAYS[m[3].startsWith("w") ? "woche" : "monat"];
+    return lo > 0 ? { min: Math.floor(dMin / hi), max: Math.ceil(dMax / lo) } : null;
+  }
   return null;
+}
+
+/** Hinweis, wenn PodoHero eine Frequenzangabe nicht versteht: dann wird nicht gerechnet, die Praxis prüft selbst. */
+export function frequencyUnclear(frequency: string | null | undefined): string | null {
+  const f = (frequency ?? "").trim();
+  if (!f || /^(?:(?:nach|bei) )?bedarf\.?$/i.test(f) || frequencyGap(f)) return null;
+  return `Frequenz „${f}“ nicht erkannt – die Abstände der Behandlungen bitte selbst prüfen (verständlich ist z. B. „1x alle 4-6 Wochen“).`;
 }
 
 /** Größter zulässiger Abstand laut Frequenzangabe (in Tagen) – null, wenn nicht verstanden */
@@ -510,6 +564,10 @@ export type PriceSnapshot = {
   firstTreatmentOn?: string;
   /** private Belege (IDs), die beim Setzen auf „abrechnungsreif“ als zusätzliche Leistung bestätigt wurden */
   confirmedPrivateDocuments?: string[];
+  /** Leistungen je Tag von der Praxis bestätigt (./position-days.ts): die Behandlungstage, für die das gilt */
+  confirmedDistribution?: string[];
+  /** mehr erbrachte Einheiten als die Höchstmenge der Heilmittel-Richtlinie bewusst bestätigt (Verordnungsart 03) */
+  confirmedUnitsMax?: number;
 };
 
 /**
@@ -535,7 +593,8 @@ export type PriceSnapshot = {
  *    verteilbar“ (Runde 3 B1, Runde 4 V-1).
  * Annahme (docs/GKV.md, offene Punkte): Die Einheiten je Position werden den Behandlungstagen in zeitlicher
  * Reihenfolge zugeordnet (je Tag eine Einheit jeder Position, solange vorhanden). Die tatsächlich abgegebenen
- * Positionen je Tag erfasst PodoHero (noch) nicht einzeln.
+ * Positionen je Tag erfasst PodoHero (noch) nicht einzeln. Ist die Zuordnung nicht eindeutig, fragt „abrechnungsreif“
+ * nach (./position-days.ts) und übergibt die Antwort als `distribution`.
  */
 export function priceSnapshot(input: {
   positions: PrescriptionPosition[];
@@ -555,8 +614,11 @@ export function priceSnapshot(input: {
   therapyReportDate?: string | null;
   /** erste Behandlung vor PodoHero (./treatment-start.ts): zählt als erster Behandlungstag für die Pauschale, ergibt aber keine Zeile */
   startedOn?: string | null;
+  /** von der Praxis bestätigte Leistungen je Tag (./position-days.ts) – angesetzt wird genau das, Tage ohne Leistung entfallen */
+  distribution?: { date: string; position: string; units: number }[] | null;
 }): PriceSnapshot {
-  const dates = [...input.treatmentDates].sort();
+  const given = input.distribution ?? null;
+  const dates = input.treatmentDates.filter((d) => !given || given.some((l) => l.date === d)).sort();
   const lines: SnapshotLine[] = [];
   const notes: string[] = [];
   // doppelte Positionen (auch ZL/KH/KB-Nummer derselben Leistung) zusammenfassen – sonst entstünden je Tag zwei Zeilen
@@ -593,13 +655,16 @@ export function priceSnapshot(input: {
     positions.forEach((p, pi) => {
       const rest = left.get(pi) ?? 0;
       if (rest <= 0) return;
+      // Behandlungsabschluss (78520) gehört zur letzten Behandlung, nicht zur ersten
+      if (!given && p.units === 1 && positionKey(p.position) === "78520" && !input.endedEarly && daysLeft > 1) return;
       const perDay = input.endedEarly ? 1 : Math.max(1, positionInfo(p.position)?.maxPerDay ?? 1);
-      const units = Math.min(perDay, Math.max(1, Math.ceil(rest / daysLeft)), rest);
-      left.set(pi, rest - units);
       const code = toZlHpnr(p.position) ?? p.position ?? p.label;
+      const units = given ? (given.find((l) => l.date === date && l.position === code)?.units ?? 0) : Math.min(perDay, Math.max(1, Math.ceil(rest / daysLeft)), rest);
+      if (units <= 0) return;
+      left.set(pi, rest - units);
       // mehr Einträge als die Tageshöchstmenge (78610: 2, sonst 1) → Hinweis; zwei Einträge bei 78610 sind zulässig
-      if (entries > perDay) notes.push(`${entries} Behandlungseinträge am ${de(date)} – nur ${perDay} ${perDay === 1 ? "Einheit" : "Einheiten"} ${code} abrechenbar, bitte prüfen.`);
-      else if (units > entries) notes.push(`${units} × ${code} am ${de(date)} angenommen – bitte mit Doku abgleichen.`);
+      if (!given && entries > perDay) notes.push(`${entries} Behandlungseinträge am ${de(date)} – nur ${perDay} ${perDay === 1 ? "Einheit" : "Einheiten"} ${code} abrechenbar, bitte prüfen.`);
+      else if (!given && units > entries) notes.push(`${units} × ${code} am ${de(date)} angenommen – bitte mit Doku abgleichen.`);
       const pr = p.position ? priceFor(p.position, date) : null;
       if (!pr) {
         complete = false;
@@ -640,7 +705,8 @@ export function priceSnapshot(input: {
     const rest = left.get(pi) ?? 0;
     if (rest > 0 && days.length) {
       const code = toZlHpnr(p.position) ?? p.position ?? p.label;
-      notes.push(`${rest} ${rest === 1 ? "Einheit" : "Einheiten"} ${code} nicht verteilbar (${days.length} ${days.length === 1 ? "Behandlungstag" : "Behandlungstage"}${input.endedEarly ? ", vorzeitig beendet" : ""}) – nicht angesetzt.`);
+      if (given) notes.push(`${rest} ${rest === 1 ? "Einheit" : "Einheiten"} ${code} laut Bestätigung nicht abgegeben – nicht angesetzt.`);
+      else notes.push(`${rest} ${rest === 1 ? "Einheit" : "Einheiten"} ${code} nicht verteilbar (${days.length} ${days.length === 1 ? "Behandlungstag" : "Behandlungstage"}${input.endedEarly ? ", vorzeitig beendet" : ""}) – nicht angesetzt.`);
     }
   });
   if (input.birthDate === null || input.birthDate === undefined) notes.push("Geburtsdatum fehlt – Zuzahlungspflicht (ab 18) bitte prüfen.");
@@ -685,6 +751,8 @@ export function validatePrescription(input: {
   positions: PrescriptionPosition[];
   icd10?: string | null;
   today: string;
+  /** Kennzeichen Verordnungsart, falls schon bestätigt */
+  prescriptionKind?: string | null;
 }): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -694,8 +762,7 @@ export function validatePrescription(input: {
   else if (input.issuedAt > input.today) errors.push("Das Ausstellungsdatum liegt in der Zukunft.");
   if (!Number.isInteger(input.units) || input.units < 1) errors.push("Bitte die verordneten Einheiten angeben.");
   if (group && input.units > group.maxUnitsPerPrescription) {
-    // [Anlage 3] Buchst. f b): nur so viele Einheiten abrechenbar, wie nach HeilM-RL zulässig; Arzt informieren
-    warnings.push(`Mehr als die Höchstmenge je Verordnung (${group.maxUnitsPerPrescription}) für ${group.code} – abrechenbar sind höchstens ${group.maxUnitsPerPrescription}; Ärztin/Arzt informieren.`);
+    if (input.prescriptionKind !== "04") warnings.push(unitsMaxText(group, input.units));
   }
   if (input.positions.length === 0) errors.push("Bitte mindestens eine Heilmittelposition angeben.");
   for (const p of input.positions) {
@@ -749,9 +816,24 @@ export type Anlage3Input = {
   doctorBsnr?: string | null;
   /** Arztstempel + Unterschrift vorhanden (null = nicht erfasst, z. B. eVerordnung/Altbestand) */
   doctorSigned?: boolean | null;
+  /** Kennzeichen Verordnungsart: „04“ (langfristiger Heilmittelbedarf, HeilM-RL § 7 Abs. 6) darf über der Höchstmenge liegen */
+  prescriptionKind?: string | null;
   /** IK der Praxis (Stammdaten) */
   practiceIk?: string | null;
 };
+
+/**
+ * Mehr Einheiten als die Höchstmenge (Verordnungsart 03). Anlage 3 Ziff. 5 Buchst. f b) verweist auf die zulässige Menge nach
+ * HeilM-RL; ob gekürzt oder ärztlich korrigiert wird, klärt die Praxis – PodoHero kürzt nicht (docs/GKV.md, offene Punkte).
+ */
+const unitsMaxText = (group: { code: string; maxUnitsPerPrescription: number }, units: number) =>
+  `Verordnet sind ${units} Einheiten, die Höchstmenge je Verordnung für ${group.code} ist ${group.maxUnitsPerPrescription}. Bitte vor der Behandlung mit der Ärztin/dem Arzt oder der Krankenkasse klären. Bei langfristigem Heilmittelbedarf (Verordnungsart 04) gilt die Höchstmenge nicht.`;
+
+/** Mehr Einheiten erbracht als die Höchstmenge und Verordnungsart 03? Dann vor der Abrechnung bewusst bestätigen lassen. */
+export function unitsAboveMax(vo: { diagnosisGroup: string; prescriptionKind?: string | null }, unitsUsed: number): { units: number; max: number } | null {
+  const max = DIAGNOSIS_GROUPS[vo.diagnosisGroup as DiagnosisGroup]?.maxUnitsPerPrescription;
+  return max && vo.prescriptionKind !== "04" && unitsUsed > max ? { units: unitsUsed, max } : null;
+}
 
 const A3 = "Anlage 3 Podologie (16.06.2025)";
 
@@ -787,6 +869,7 @@ export function anlage3Findings(v: Anlage3Input): Finding[] {
   const icds = [v.icd10, v.icd10Second].map((x) => (x ?? "").trim().toUpperCase()).filter(Boolean);
   if (!icds.length && !(v.diagnosisText ?? "").trim()) add("diagnosis_missing", "start", "Diagnose (ICD-10 oder Klartext) fehlt – Behandlung kann nicht begonnen werden.", `${A3}, Ziff. 3 und Ziff. 5 Buchst. k`);
   if (ui) {
+    if (!icds.length) add("icd_missing", "warning", `ICD-10 fehlt – bei ${v.diagnosisGroup} ist ausschließlich L60.0 maßgeblich. Bitte prüfen, ob die Klartext-Diagnose dazu passt.`, `${A3}, Ziff. 5 Buchst. k c)`);
     if (icds.length && !icds.some((c) => icdMatchesGroup(v.diagnosisGroup, c) === "ok")) {
       add("icd_group", "billing", `Bei ${v.diagnosisGroup} ist ausschließlich ICD-10 L60.0 maßgeblich – Korrektur durch die Ärztin/den Arzt erforderlich.`, `${A3}, Ziff. 5 Buchst. k c)`);
     }
@@ -807,13 +890,15 @@ export function anlage3Findings(v: Anlage3Input): Finding[] {
     add("home_visit", "billing", "Hausbesuch ist nur abrechenbar, wenn auf der Verordnung „Hausbesuch: ja“ angekreuzt ist (Änderung nur durch die Ärztin/den Arzt).", `${A3}, Ziff. 5 Buchst. c`);
   }
   // f) Höchstmenge
-  if (group && v.units > group.maxUnitsPerPrescription) {
-    add("units_max", "warning", `Mehr als ${group.maxUnitsPerPrescription} Einheiten verordnet – abrechenbar sind höchstens ${group.maxUnitsPerPrescription}; Ärztin/Arzt informieren.`, `${A3}, Ziff. 5 Buchst. f b); HeilM-RL Heilmittelkatalog`);
+  if (group && v.units > group.maxUnitsPerPrescription && v.prescriptionKind !== "04") {
+    add("units_max", "warning", unitsMaxText(group, v.units), `${A3}, Ziff. 5 Buchst. f b); HeilM-RL Heilmittelkatalog`);
   }
   // i) Frequenz
   if (group?.frequencyBinding && !(v.frequency ?? "").trim()) {
     add("frequency_missing", "warning", `Keine Frequenz angegeben – es gilt die Katalog-Frequenz (${group.defaultFrequency}).`, `${A3}, Ziff. 5 Buchst. i b)`);
   }
+  const unclear = group?.frequencyBinding ? frequencyUnclear(v.frequency) : null;
+  if (unclear) add("frequency_unclear", "warning", unclear, "Vertrag § 7 Abs. 6");
   // l) Leitsymptomatik (UI: Korrekturen nicht erforderlich)
   if (!ui && !v.leitsymptomatik && !(v.leitsymptomatikText ?? "").trim()) {
     add("leitsymptomatik_missing", "warning", "Leitsymptomatik fehlt – im Einvernehmen mit der Ärztin/dem Arzt nachtragen (ohne neue Unterschrift).", `${A3}, Ziff. 5 Buchst. l`);
@@ -968,6 +1053,8 @@ export function planningWarnings(input: {
         : `Nur noch ${remaining} von ${input.units} Einheiten frei (${used} erbracht, ${planned} geplant) – ${input.newDates.length} Termine geplant.`,
     );
   }
+  const unclear = DIAGNOSIS_GROUPS[input.group as DiagnosisGroup]?.frequencyBinding ? frequencyUnclear(input.frequency) : null;
+  if (unclear && input.treatmentDates.length + planned + input.newDates.length > 1) out.push(unclear);
   const startBy = input.startBy ?? startDeadline(input.issuedAt, input.urgent);
   const all = [...input.treatmentDates, ...input.plannedDates].sort();
   const firstNew = [...input.newDates].sort()[0];

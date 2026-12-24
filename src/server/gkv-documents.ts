@@ -11,6 +11,7 @@ import { practiceWebsite, readDocumentSettings } from "@/lib/practice-documents"
 import { priceSnapshot, type PriceSnapshot } from "@/lib/rules/prescription";
 import { SIGNER_ROLE_LABEL } from "@/lib/signature";
 import { assertCan } from "./authz";
+import { distributionOpen } from "./copayments";
 import { loadLogos } from "./practice-logos";
 import { proofRows, signatureImages, type ProofRow } from "./signatures";
 
@@ -78,12 +79,14 @@ export async function loadPrescriptionWithPatient(tx: Tx, org: string, prescript
  * (priceSnapshot, zeitliche Reihenfolge) – so passt der Leistungsnachweis zur Abrechnung.
  */
 export function positionsByDay(
-  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk" | "interruptionNote" | "units">,
+  vo: Pick<typeof prescriptions.$inferSelect, "positions" | "priceSnapshot" | "insurerIk" | "interruptionNote" | "units"> & { status?: string; importData?: unknown },
   dates: string[],
   birthDate: string | null,
   therapyReportDate: string | null = null,
 ): Map<string, { text: string; units: number }> {
   const stored = vo.priceSnapshot as PriceSnapshot | null;
+  // vorzeitig beendet und Leistungen je Tag nicht eindeutig: nichts behaupten, bis sie bestätigt sind
+  if (!stored?.lines?.length && distributionOpen(vo, dates)) return new Map(dates.map((d) => [d, { text: "noch nicht bestätigt", units: 0 }]));
   const snap = stored?.lines?.length
     ? stored
     : priceSnapshot({ positions: vo.positions, treatmentDates: dates, birthDate, exemptions: [], computedOn: berlinDateIso(), insurerIk: vo.insurerIk, endedEarly: !!vo.interruptionNote && dates.length < vo.units, therapyReportDate });

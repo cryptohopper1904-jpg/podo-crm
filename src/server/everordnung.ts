@@ -7,7 +7,7 @@ import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import { condensedImportData, parseEverordnungText, positionsFrom, type EverordnungSummary } from "@/lib/everordnung/parse";
 import { berlinDateIso } from "@/lib/format";
-import { DIAGNOSIS_GROUP_CODES, validatePrescription } from "@/lib/rules/prescription";
+import { DIAGNOSIS_GROUP_CODES, icdMatchesGroup, validatePrescription } from "@/lib/rules/prescription";
 import { assertCan } from "./authz";
 import { gkvGuard } from "@/lib/features";
 import { prescriptionInput, savePrescription } from "./prescriptions";
@@ -60,6 +60,20 @@ async function findCandidates(org: string, s: EverordnungSummary): Promise<Patie
   }));
 }
 
+/**
+ * Eine Verordnung hat zwei Felder für ICD-10-Codes: die ersten zwei Diagnosen; passt keine davon zur Diagnosegruppe, eine
+ * spätere aber schon, rückt diese an die zweite Stelle. Nicht übernommene werden genannt.
+ */
+function pickDiagnoses(s: EverordnungSummary, group: string | null): { first?: string; second?: string; warning: string | null } {
+  const codes = s.diagnoses.map((d) => d.code);
+  const fits = (c: string) => !!group && icdMatchesGroup(group, c) === "ok";
+  const picked = codes.slice(0, 2);
+  const later = codes.slice(2).find(fits);
+  if (later && !picked.some(fits)) picked[1] = later;
+  const rest = codes.filter((c) => !picked.includes(c));
+  return { first: picked[0], second: picked[1], warning: rest.length ? `Die eVerordnung nennt ${codes.length} Diagnosen. Übernommen: ${picked.join(", ")}. Nicht übernommen: ${rest.join(", ")} – bei Bedarf im Feld „Diagnose (Klartext)“ ergänzen.` : null };
+}
+
 export async function previewEverordnung(auth: AuthContext, text: string): Promise<EverordnungPreview | { error: string }> {
   assertCan(auth, "medical.write");
   const blocked = gkvGuard(auth.organization, "everordnung");
@@ -70,7 +84,8 @@ export async function previewEverordnung(auth: AuthContext, text: string): Promi
   const duplicate = await withOrg(org, (tx) => findExisting(tx, org, parsed.summary.externalRef));
   const candidates = await findCandidates(org, parsed.summary);
   await audit({ organizationId: org, userId: auth.user.id, action: "everordnung.preview", meta: { duplicate: !!duplicate, candidates: candidates.length } });
-  return { summary: parsed.summary, duplicate, candidates };
+  const more = pickDiagnoses(parsed.summary, parsed.summary.diagnosisGroup).warning;
+  return { summary: more ? { ...parsed.summary, warnings: [...parsed.summary.warnings, more] } : parsed.summary, duplicate, candidates };
 }
 
 export interface ImportChoice {
@@ -112,7 +127,8 @@ export async function importEverordnung(auth: AuthContext, text: string, choice:
   if (!units) return { error: "Bitte die verordneten Einheiten angeben." };
   if (!issuedAt) return { error: "Bitte das Ausstellungsdatum angeben." };
   const positions = positionsFrom(s, units);
-  const icd10 = s.diagnoses[0]?.code;
+  const dx = pickDiagnoses(s, diagnosisGroup);
+  const icd10 = dx.first;
   const pre = validatePrescription({ issuedAt, diagnosisGroup, units, positions, icd10, today: berlinDateIso() });
   if (pre.errors.length) return { error: pre.errors[0] };
 
@@ -134,6 +150,7 @@ export async function importEverordnung(auth: AuthContext, text: string, choice:
     doctorBsnr: s.organization.bsnr ?? "",
     diagnosisGroup,
     icd10: icd10 ?? "",
+    icd10Second: dx.second ?? "",
     remedy,
     units: String(units),
     frequencyPerWeek: s.frequency ?? "",
@@ -204,5 +221,5 @@ export async function importEverordnung(auth: AuthContext, text: string, choice:
   if (done.created) await audit({ organizationId: org, userId: auth.user.id, action: "patient.create", entity: "patient", entityId: done.patientId, meta: { source: "everordnung" } });
   await done.afterCommit?.();
   await audit({ organizationId: org, userId: auth.user.id, action: "everordnung.import", entity: "prescription", entityId: done.id, meta: { patientId: done.patientId, patientCreated: done.created, warnings: s.warnings.length } });
-  return { id: done.id, patientId: done.patientId, warnings: [...s.warnings, ...done.warnings] };
+  return { id: done.id, patientId: done.patientId, warnings: [...s.warnings, ...(dx.warning ? [dx.warning] : []), ...done.warnings] };
 }
