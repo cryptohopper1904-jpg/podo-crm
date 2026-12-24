@@ -3,9 +3,14 @@
  * Rechtliche/steuerliche Aussagen nur mit Quelle (Gesetzestext, G-BA, Behörden); keine Rechts- oder Steuerberatung.
  * Vor Änderungen Quellen erneut prüfen und `modified` anpassen.
  */
+import { PRACTICE_ARTICLES } from "./articles-praxis";
+import { G, PODOLOGY_ADMISSION, PODOLOGY_CONTRACT } from "./article-sources";
 import type { Source } from "./competitors";
 
-export type ArticleSection = { heading: string; paragraphs?: string[]; list?: string[]; ordered?: boolean; /** interne Links unter dem Abschnitt */ links?: { href: string; label: string }[] };
+export type ArticleSection = { heading: string; paragraphs?: string[]; list?: string[]; ordered?: boolean; /** Links unter dem Abschnitt; https-Adressen öffnen in neuem Tab */ links?: { href: string; label: string }[] };
+
+/** Checkliste zum Ausdrucken (print-checklist.tsx) */
+export type PrintChecklist = { title: string; note: string; groups: { heading: string; items: string[] }[] };
 
 export type Article = {
   slug: string;
@@ -23,21 +28,25 @@ export type Article = {
   published: string;
   modified: string;
   minutes: number;
-  topic: "Abrechnung" | "Steuern" | "Verordnungen" | "Hygiene" | "Organisation";
+  topic: "Abrechnung" | "Steuern" | "Verordnungen" | "Hygiene" | "Organisation" | "Telematikinfrastruktur" | "Gründung";
   intro: string;
   sections: ArticleSection[];
+  /** Druckbare Checkliste nach den Abschnitten */
+  print?: PrintChecklist;
   sources: Source[];
   /** Weiterführend in PodoHero */
   feature?: { href: string; label: string };
   legal: boolean;
 };
 
-/** Vertrag nach § 125 Abs. 1 SGB V über die Versorgung mit Podologie (Lesefassung, GKV-Spitzenverband) */
-export const PODOLOGY_CONTRACT =
-  "https://www.gkv-spitzenverband.de/media/dokumente/krankenversicherung/ambulante-leistungen/heilmittel/vertraege-125abs1/podologie/20250617-podologie-vertrag-lesefassung.pdf";
-export const G = (path: string) => `https://www.gesetze-im-internet.de/${path}`;
+const FRAME_PLAN = "https://www.gesunde.sachsen.de/download/Rahmenhygieneplan-Podologie.pdf";
+const FRAME_PLAN_BERLIN =
+  "https://www.berlin.de/ba-tempelhof-schoeneberg/_assets/politik-und-verwaltung/aemter/gesundheitsamt/hygiene-und-umweltmedizin/rahmenhygieneplan-podologie.pdf";
+const FRAME_PLAN_BAYERN = "https://www.podo-deutschland.de/wp-content/uploads/2026/11/Rahmenhygieneplan_Stand_11_2023.pdf";
+const INSPECTION_FORM = "https://www.gesunde.sachsen.de/download/Begehungsbogen-Podologie.pdf";
 
 export const ARTICLES: Article[] = [
+  ...PRACTICE_ARTICLES,
   {
     slug: "sammelrechnung-und-quittung-podologie",
     title: "Sammelrechnung und Quittung in der Podologie",
@@ -290,18 +299,31 @@ export const ARTICLES: Article[] = [
     summary:
       "Ein Hygieneplan für die Podologie regelt Flächen- und Händedesinfektion, die Aufbereitung der Instrumente mit validierten Verfahren (§ 8 MPBetreibV), die Freigabe jeder Sterilgut-Charge sowie Wartungs- und Prüffristen der Geräte – und hält das nachvollziehbar fest.",
     faq: [
+      ["Gibt es eine Vorlage für den Hygieneplan?", "Ja. Rahmenhygienepläne für die Podologie haben unter anderem der Länder-Arbeitskreis, Berlin und Bayern veröffentlicht; die Links stehen im Artikel. Sie müssen die Vorlage an Ihre Praxis anpassen und aktuell halten."],
       ["Was gehört in einen Hygieneplan für die Podologie?", "Flächen- und Händehygiene, die Aufbereitung der Instrumente (Reinigung, Desinfektion, Verpackung, Sterilisation), die Freigabe jeder Sterilgut-Charge, Wartungs-, Validierungs- und Prüffristen der Geräte sowie die Dokumentation."],
       ["Was muss ich zu einer Sterilgut-Charge dokumentieren?", "Datum, Gerät, Zyklusnummer, Ergebnis der Indikatoren und die Freigabe durch eine berechtigte Person. Die Chargennummer wird in der Behandlungsdoku vermerkt – so lässt sich nachvollziehen, bei welchen Behandlungen welche Instrumente verwendet wurden."],
       ["Welche Vorschriften gelten für die Aufbereitung der Instrumente?", "§ 8 MPBetreibV verlangt geeignete validierte Verfahren, § 5 MPBetreibV die nötige Sachkenntnis. Eine ordnungsgemäße Aufbereitung wird vermutet, wenn die gemeinsame Empfehlung von KRINKO und BfArM von 2012 beachtet wird. Für den Arbeitsschutz gilt die TRBA 250; viele Bundesländer haben zusätzlich eigene Hygieneverordnungen."],
     ],
-    related: ["hausbesuche-und-pflegeheime-organisieren", "verordnung-df-nf-qf-praxissoftware", "umsatzsteuer-podologie-paragraf-4-nr-14-ustg"],
+    related: ["podologie-praxis-gruenden", "hausbesuche-und-pflegeheime-organisieren", "ti-anbindung-podologie"],
     published: "2026-11-13",
-    modified: "2026-12-23",
-    minutes: 6,
+    modified: "2026-12-24",
+    minutes: 7,
     topic: "Hygiene",
     intro:
       "In der Podologie wird mit Instrumenten gearbeitet, die Haut und Nägel durchdringen oder verletzen können. Die Aufbereitung dieser Medizinprodukte und ein gelebter Hygieneplan gehören deshalb zu den wichtigsten Pflichten der Praxis.",
     sections: [
+      {
+        heading: "Vorlagen: Rahmenhygienepläne der Gesundheitsämter",
+        paragraphs: [
+          "Sie müssen nicht bei null anfangen. Rahmenhygienepläne beschreiben, was ein Hygieneplan enthalten sollte. Sie sind eine Grundlage, kein fertiger Plan: Räume, Geräte, Mittel und Zuständigkeiten Ihrer Praxis tragen Sie selbst ein. Fragen Sie Ihr Gesundheitsamt, welche Fassung in Ihrem Land gilt.",
+          "Ohne einen Hygieneplan, den das ganze Team unterschrieben hat, gibt es keine Kassenzulassung (Anlage 5 zum Podologie-Vertrag, Ziffer 3.3.3).",
+        ],
+        links: [
+          { href: FRAME_PLAN, label: "Rahmenhygieneplan Podologie des Länder-Arbeitskreises (PDF)" },
+          { href: FRAME_PLAN_BERLIN, label: "Rahmenhygieneplan Berlin (PDF)" },
+          { href: FRAME_PLAN_BAYERN, label: "Rahmenhygieneplan Bayern, Stand 11/2023 (PDF)" },
+        ],
+      },
       {
         heading: "Rechtlicher Rahmen (Überblick)",
         paragraphs: [
@@ -354,10 +376,63 @@ export const ARTICLES: Article[] = [
         ],
       },
     ],
+    print: {
+      title: "Hygieneplan prüfen: Checkliste zum Drucken",
+      note: "Damit sehen Sie, ob Ihr Hygieneplan vollständig ist und gelebt wird. Die Punkte folgen dem Begehungsbogen des Landes Sachsen und Anlage 5 zum Podologie-Vertrag; Ihr Gesundheitsamt kann mehr verlangen.",
+      groups: [
+        {
+          heading: "Hygieneplan und Team",
+          items: [
+            "Hygieneplan ist vorhanden, aktuell und für alle einsehbar",
+            "Vom gesamten Team unterschrieben",
+            "Reinigungs- und Desinfektionsplan hängt aus",
+            "Belehrung des Teams mindestens einmal im Jahr, schriftlich festgehalten",
+            "Hausbesuche sind im Plan geregelt",
+          ],
+        },
+        {
+          heading: "Hände, Flächen, Wäsche, Abfall",
+          items: [
+            "Flüssigseife, Händedesinfektionsmittel, Einmalhandtücher und Hautpflege sind da",
+            "Für jedes Desinfektionsmittel stehen Konzentration und Einwirkzeit im Plan",
+            "Kontaktflächen werden nach jeder Person desinfiziert",
+            "Fußboden wird an jedem Arbeitstag gereinigt",
+            "Einmalhandschuhe, Mundschutz und Schutzbrille liegen bereit",
+            "Spitze und scharfe Gegenstände kommen in durchstichsichere Behälter",
+          ],
+        },
+        {
+          heading: "Instrumente aufbereiten",
+          items: [
+            "Mindestens fünf Instrumentensätze vorhanden",
+            "Schriftliche Arbeitsanweisung für die Aufbereitung",
+            "Rein und unrein sind getrennt",
+            "Desinfektion der Instrumente wirkt viruzid",
+            "Sterilisation im Dampfsterilisator oder Vertrag mit einer Aufbereitungsstelle",
+            "Jede Charge ist kontrolliert, freigegeben und dokumentiert",
+            "Verfahren sind validiert, der nächste Termin steht fest",
+            "Aufbereitete Instrumente sind verpackt und geschützt gelagert",
+          ],
+        },
+        {
+          heading: "Geräte und Hausbesuche",
+          items: [
+            "Wartung und Funktionsprüfung von Sterilisator und Ultraschallbad sind erledigt",
+            "Für jede besuchte Person ist ein eigener Instrumentensatz eingepackt",
+            "Transportbehälter für benutzte Instrumente und Abwurfbehälter sind dabei",
+          ],
+        },
+      ],
+    },
     sources: [
       { label: "§ 8 MPBetreibV – Aufbereitung von Medizinprodukten", url: G("mpbetreibv_2025/__8.html") },
       { label: "§ 5 MPBetreibV – Besondere Anforderungen (Sachkenntnis)", url: G("mpbetreibv_2025/__5.html") },
       { label: "RKI (edoc) – KRINKO/BfArM: Anforderungen an die Hygiene bei der Aufbereitung von Medizinprodukten (2012)", url: "https://edoc.rki.de/handle/176904/12400" },
+      { label: "Länder-Arbeitskreis – Rahmenhygieneplan Podologie, Juni 2009 (PDF)", url: FRAME_PLAN },
+      { label: "Berlin – Rahmenhygieneplan Podologie (PDF)", url: FRAME_PLAN_BERLIN },
+      { label: "Bayern – Rahmenhygieneplan, Stand 11/2023 (PDF)", url: FRAME_PLAN_BAYERN },
+      { label: "Sachsen – Begehungsbogen Medizinische Fußpflege/Podologie (PDF)", url: INSPECTION_FORM },
+      { label: "GKV-Heilmittel – Anlage 5: Zulassungsvoraussetzungen (PDF)", url: PODOLOGY_ADMISSION },
       { label: "BAuA – TRBA 250", url: "https://www.baua.de/DE/Angebote/Regelwerk/TRBA/TRBA-250" },
     ],
     feature: { href: "/funktionen/hygiene", label: "Hygiene & Gerätebuch in PodoHero" },
