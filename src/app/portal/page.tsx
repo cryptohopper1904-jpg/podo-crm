@@ -22,7 +22,7 @@ export default async function PortalPage() {
   if (portalFailLimiter.exceeded(key) || portalLimiter.limited(`view:${key}`)) {
     return (
       <Shell>
-        <Empty title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
+        <Empty titleAs="h1" title="Zu viele Aufrufe">Bitte versuchen Sie es in einigen Minuten erneut.</Empty>
       </Shell>
     );
   }
@@ -32,7 +32,7 @@ export default async function PortalPage() {
     return (
       <Shell>
         {/* Ohne gültigen Link kennen wir die Praxis nicht – deshalb konkrete nächste Schritte statt Kontaktdaten */}
-        <Empty title="Sitzung abgelaufen oder Link ungültig">
+        <Empty titleAs="h1" title="Sitzung abgelaufen oder Link ungültig">
           <ol className="mx-auto mt-1 flex max-w-sm list-decimal flex-col gap-2 pl-5 text-left text-[15px]">
             <li>Öffnen Sie die Nachricht Ihrer Praxis erneut und tippen Sie auf Ihren persönlichen Link.</li>
             <li>Ist der Link abgelaufen, rufen Sie bitte Ihre Praxis an – dort erhalten Sie einen neuen.</li>
