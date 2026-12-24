@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "@/components/toaster";
+import { confirmTellText } from "@/lib/appointment-confirm";
 import { offerPreviewText } from "@/lib/waitlist";
 import { changeAppointmentStatusAction, type AppointmentStatus } from "./actions";
 
@@ -44,8 +45,10 @@ export function StatusButtons({
       router.refresh();
       const prev = res.prev;
       const wl = "waitlist" in res ? res.waitlist : null;
-      toast(`Termin ${label} ${DONE_TEXT[status] ?? "geändert"}.${wl ? ` ${offerPreviewText(wl)}` : ""}`, {
-        link: wl && wl.offers + wl.calls > 0 ? { label: "Ansehen", href: "/kalender/warteliste" } : undefined,
+      const tell = status === "confirmed" ? confirmTellText(("contact" in res && res.contact) || null) : null;
+      toast(`Termin ${label} ${DONE_TEXT[status] ?? "geändert"}.${wl ? ` ${offerPreviewText(wl)}` : ""}${tell ? ` ${tell.text}` : ""}`, {
+        link: tell?.link ?? (wl?.hoursMissing ? { label: "Öffnungszeiten eintragen", href: "/einstellungen/oeffnungszeiten" } : wl && wl.offers + wl.calls > 0 ? { label: "Ansehen", href: "/kalender/warteliste" } : undefined),
+        duration: tell || wl?.blocked ? 15_000 : undefined,
         action: {
           label: "Rückgängig",
           onClick: () =>

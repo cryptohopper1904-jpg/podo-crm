@@ -61,6 +61,10 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await patientOf("messages", m)).toBe(person);
     expect(await cs.changeAppointmentStatus(auth(), { id, status: "confirmed" })).toMatchObject({ ok: true, prev: "planned" });
     expect((await one("select status from appointments where id = $1", [id])).status).toBe("confirmed");
+    // Kontakt zum Bescheidgeben: nur mit Recht auf Patient:innen
+    await f.asOrg(org, (c) => c.query("update patients set phone_landline = '03381 000000', email = 'z@example.org' where id = $1", [person]));
+    expect(await cs.confirmContact(auth(), id)).toEqual({ phone: "03381 000000", email: "z@example.org" });
+    expect(await cs.confirmContact({ ...auth(), can: () => false } as AuthContext, id)).toBeNull();
     // zurück nur als „Rückgängig“ (mit erwartetem Status)
     expect(await cs.changeAppointmentStatus(auth(), { id, status: "planned" })).toMatchObject({ ok: false });
     expect(await cs.changeAppointmentStatus(auth(), { id, status: "planned", expected: "confirmed" })).toMatchObject({ ok: true });
@@ -88,10 +92,14 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await as.assignAppointmentPatient(auth(), id, archived)).toEqual({ ok: false, error: as.ASSIGN_ARCHIVED });
     expect(await as.assignAppointmentPatient(auth(), id, dead)).toEqual({ ok: false, error: as.ASSIGN_DECEASED });
     expect(await as.matchMessagePatient(auth(), m, { patientId: archived })).toEqual({ ok: false, error: as.ASSIGN_ARCHIVED });
-    expect(await as.matchMessagePatient(auth(), m, { patientId: dead })).toEqual({ ok: false, error: as.MATCH_DECEASED });
     expect(await as.matchMessagePatient(auth(), m, { bySender: true })).toMatchObject({ ok: false });
-    expect(await patientOf("appointments", id)).toBeNull();
     expect(await patientOf("messages", m)).toBeNull();
+    // Nachricht (z. B. von Angehörigen) geht, der künftige Termin bleibt ohne Person
+    expect(await as.matchMessagePatient(auth(), m, { patientId: dead })).toEqual({ ok: true, appointmentId: null, appointmentSkipped: true });
+    expect(await patientOf("messages", m)).toBe(dead);
+    expect(await patientOf("appointments", id)).toBeNull();
+    const plain = await msg({ channel: "email", from: "angehoerige@example.org" });
+    expect(await as.matchMessagePatient(auth(), plain, { patientId: dead })).toEqual({ ok: true, appointmentId: null });
     const past = await appt({ start: new Date(Date.now() - 5 * 86400_000) });
     expect(await as.assignAppointmentPatient(auth(), past, dead)).toMatchObject({ ok: true });
     expect(await as.assignAppointmentPatient(auth(), past, archived)).toEqual({ ok: false, error: as.ASSIGN_ARCHIVED });
@@ -114,6 +122,21 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const free = await appt();
     expect(await as.assignAppointmentPatient(auth(), free, foreign)).toEqual({ ok: false, error: as.ASSIGN_NOT_FOUND });
     expect(await as.assignAppointmentPatient(auth(o2), free, foreign)).toEqual({ ok: false, error: as.ASSIGN_NOT_FOUND });
+  });
+
+  it("zwei Fenster: wer mit veraltetem Stand zuordnet, überschreibt nicht still", async () => {
+    const second = await f.patient(org, { lastName: "Zweite" });
+    const id = await appt();
+    const res = await Promise.all([person, second].map((p) => as.assignAppointmentPatient(auth(), id, p, { expectedPatientId: null })));
+    expect(res.filter((r) => r.ok)).toHaveLength(1);
+    expect(res.find((r) => !r.ok)).toEqual({ ok: false, error: as.ASSIGN_STALE });
+    expect(await patientOf("appointments", id)).toBe(res[0].ok ? person : second);
+    // mit aktuellem Stand geht das Umordnen
+    expect(await as.assignAppointmentPatient(auth(), id, res[0].ok ? second : person, { expectedPatientId: res[0].ok ? person : second })).toMatchObject({ ok: true });
+    const m = await msg({ channel: "email" });
+    const both = await Promise.all([person, second].map((p) => as.matchMessagePatient(auth(), m, { patientId: p })));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toEqual({ ok: false, error: as.MATCH_STALE });
   });
 
   it("gefälschter thread_key (E-Mail mit Anbieter-ID): die Nachricht zieht beim Zuordnen des Termins nicht mit", async () => {

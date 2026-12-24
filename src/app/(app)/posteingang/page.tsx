@@ -52,7 +52,7 @@ function MessageCard({ row, appointment, canWrite, suggestions = [], aiEnabled =
     <div className="flex flex-col gap-2">
       <ActionForm action={matchPatientAction} variant="secondary" submit="Zuordnen" className="flex flex-col gap-3">
         <input type="hidden" name="id" value={m.id} />
-        <PatientSelect name="patientId" blockDeceased />
+        <PatientSelect name="patientId" />
       </ActionForm>
       {/* KIM: Absender ist eine Arztpraxis – nie über die Adresse zuordnen */}
       {m.channel !== "kim" && m.fromAddress ? (

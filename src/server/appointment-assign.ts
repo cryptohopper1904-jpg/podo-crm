@@ -16,13 +16,16 @@ import { lockBooking } from "./portal-booking";
  * Person zu einem Termin bzw. einer Nachricht zuordnen – die eine Stelle für Kalender-Abo, Online-Buchung, KI-Telefon,
  * selbst angelegte Termine und den Posteingang. Immer bewusst durch die Praxis, nie automatisch über den Namen.
  * Archivierte Personen sind ausgeschlossen, verstorbene ebenso (Ausnahme: vergangene Termine, z. B. für die Abrechnung –
- * wie bei der Terminanlage).
+ * wie bei der Terminanlage). Nachrichten bleiben Verstorbenen zuordenbar (z. B. von Angehörigen), ein dazu
+ * vorgemerkter künftiger Termin aber nicht.
  */
 
 export const ASSIGN_NOT_FOUND = "Zuordnung nicht möglich (Termin oder Patient:in nicht gefunden).";
 export const ASSIGN_ARCHIVED = "Diese Patient:in ist archiviert – bitte zuerst wiederherstellen.";
 export const ASSIGN_DECEASED = "Patient:in ist als verstorben markiert – ein künftiger Termin kann nicht zugeordnet werden.";
-export const MATCH_DECEASED = "Patient:in ist als verstorben markiert – die Nachricht kann nicht zugeordnet werden.";
+
+export const ASSIGN_STALE = "Der Termin wurde inzwischen einer anderen Person zugeordnet – bitte die Seite neu laden und prüfen.";
+export const MATCH_STALE = "Die Nachricht wurde inzwischen einer anderen Person zugeordnet – bitte die Seite neu laden und prüfen.";
 
 export type AssignResult = { ok: true; prescriptionCleared: boolean } | { ok: false; error: string };
 
@@ -55,7 +58,8 @@ function requestMessages(a: { id: string; source: string; externalId: string | n
  * (Beleg bzw. Dokumentation gehören schon zu einer Person). Beim Umordnen entfällt die Verordnung der bisherigen Person,
  * die zugehörige Nachricht im Posteingang (Online-Anfrage, KI-Telefon) zieht mit um.
  */
-export async function assignAppointmentPatient(auth: AuthContext, appointmentId: string, patientId: string, now = new Date()): Promise<AssignResult> {
+export async function assignAppointmentPatient(auth: AuthContext, appointmentId: string, patientId: string, opts: { /** Person beim Öffnen der Seite (null = noch niemand) – sonst gewinnt bei zwei Fenstern still das letzte */ expectedPatientId?: string | null; now?: Date } = {}): Promise<AssignResult> {
+  const now = opts.now ?? new Date();
   assertCan(auth, "appointments.write");
   const org = auth.organization.id;
   if (!z.uuid().safeParse(appointmentId).success || !z.uuid().safeParse(patientId).success) return { ok: false, error: ASSIGN_NOT_FOUND };
@@ -65,6 +69,7 @@ export async function assignAppointmentPatient(auth: AuthContext, appointmentId:
     if (!a) return { ok: false, error: ASSIGN_NOT_FOUND };
     if (a.status === "cancelled") return { ok: false, error: "Der Termin ist abgesagt – eine Zuordnung ist nicht mehr möglich." };
     if (a.patientId === patientId) return { ok: true, prescriptionCleared: false };
+    if (opts.expectedPatientId !== undefined && a.patientId !== opts.expectedPatientId) return { ok: false, error: ASSIGN_STALE };
     if ((await billedIdsInTx(tx, org, [a.id])).size) return { ok: false, error: "Der Termin ist bereits abgerechnet – bitte zuerst die Rechnung stornieren." };
     const [doc] = await tx.select({ id: treatmentRecords.id }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.appointmentId, a.id))).limit(1);
     if (doc) return { ok: false, error: "Zum Termin gibt es schon eine Dokumentation – die Zuordnung kann nicht mehr geändert werden." };
@@ -113,7 +118,7 @@ export type MatchTarget = { patientId: string } | { bySender: true };
  * KI-Telefon) ohne Person, wird der Termin gleich mit zugeordnet – sonst bliebe er „unbestätigt ohne Akte“ (und eine
  * Online-Anfrage fiele nach 6 Monaten unter die automatische Löschung).
  */
-export async function matchMessagePatient(auth: AuthContext, messageId: string, target: MatchTarget, now = new Date()): Promise<{ ok: true; appointmentId: string | null } | { ok: false; error: string }> {
+export async function matchMessagePatient(auth: AuthContext, messageId: string, target: MatchTarget, now = new Date()): Promise<{ ok: true; appointmentId: string | null; /** künftiger Termin blieb ohne Person (verstorben) */ appointmentSkipped?: true } | { ok: false; error: string }> {
   assertCan(auth, "messages.write");
   const org = auth.organization.id;
   const notFound = { ok: false as const, error: "Nachricht nicht gefunden." };
@@ -136,6 +141,10 @@ export async function matchMessagePatient(auth: AuthContext, messageId: string, 
   const voiceKey = m.channel === "phone" && m.direction === "inbound" && !m.externalId && !requestId ? m.threadKey : null;
   return withOrg(org, async (tx) => {
     await lockBooking(tx, org);
+    // der Posteingang ordnet nur Nachrichten ohne Person zu – war jemand schneller, nicht still überschreiben
+    const [cur] = await tx.select({ patientId: messages.patientId }).from(messages).where(and(eq(messages.organizationId, org), eq(messages.id, m.id))).for("update");
+    if (!cur) return notFound;
+    if (cur.patientId && cur.patientId !== patientId) return { ok: false as const, error: MATCH_STALE };
     const [appt] =
       m.threadKey && (requestId || voiceKey)
         ? await tx
@@ -151,12 +160,15 @@ export async function matchMessagePatient(auth: AuthContext, messageId: string, 
             )
             .for("update")
         : [];
-    const problem = await patientProblem(tx, org, patientId, { allowDeceased: false, deceasedMessage: MATCH_DECEASED });
+    const problem = await patientProblem(tx, org, patientId, { allowDeceased: true, deceasedMessage: ASSIGN_DECEASED });
     if (problem) return { ok: false as const, error: problem === ASSIGN_NOT_FOUND ? "Patient:in nicht gefunden." : problem };
     await tx.update(messages).set({ patientId }).where(and(eq(messages.organizationId, org), eq(messages.id, m.id)));
-    if (appt) await tx.update(appointments).set({ patientId, updatedAt: sql`now()` }).where(and(eq(appointments.organizationId, org), eq(appointments.id, appt.id)));
-    await audit({ organizationId: org, userId: auth.user.id, action: "message.match", entity: "message", entityId: m.id, meta: { patientId, ...(appt ? { appointmentId: appt.id } : {}) } }, tx);
-    return { ok: true as const, appointmentId: appt && appt.status !== "cancelled" && appt.startsAt > now ? appt.id : null };
+    // gleiche Regel wie beim Termin selbst: Verstorbene nur bei Vergangenem
+    const skip = !!appt && !!(await patientProblem(tx, org, patientId, { allowDeceased: appt.startsAt <= now, deceasedMessage: ASSIGN_DECEASED }));
+    const linked = skip ? undefined : appt;
+    if (linked) await tx.update(appointments).set({ patientId, updatedAt: sql`now()` }).where(and(eq(appointments.organizationId, org), eq(appointments.id, linked.id)));
+    await audit({ organizationId: org, userId: auth.user.id, action: "message.match", entity: "message", entityId: m.id, meta: { patientId, ...(linked ? { appointmentId: linked.id } : {}) } }, tx);
+    return { ok: true as const, appointmentId: linked && linked.status !== "cancelled" && linked.startsAt > now ? linked.id : null, ...(skip && appt.status !== "cancelled" ? { appointmentSkipped: true as const } : {}) };
   });
 }
 

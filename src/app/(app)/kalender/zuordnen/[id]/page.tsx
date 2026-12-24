@@ -37,7 +37,7 @@ export default async function AssignAppointmentPage(props: PageProps<"/kalender/
           )}
         </p>
         {patient ? <p className="mb-4 text-sm font-semibold">Zugeordnet: {fullName(patient)} (Nr. {patient.number}) – eine neue Auswahl ersetzt die Zuordnung.</p> : null}
-        <AssignForm appointmentId={a.id} past={a.startsAt < new Date()} />
+        <AssignForm appointmentId={a.id} currentPatientId={a.patientId} past={a.startsAt < new Date()} />
         {patient && needsConfirmation(a) ? (
           <div className="mt-4 border-t border-border pt-4">
             <LinkButton href={`/kalender/termin/${a.id}`}>Weiter: Termin bestätigen</LinkButton>

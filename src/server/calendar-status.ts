@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withOrg } from "@/db";
-import { appointments, auditLog, calendarFeedEvents, organizations, patientLinks, reminderLog } from "@/db/schema";
+import { appointments, auditLog, calendarFeedEvents, organizations, patientLinks, patients, reminderLog } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
@@ -11,7 +11,7 @@ import { billedIdsInTx } from "./appointments";
 import { lockBooking } from "./portal-booking";
 import { offerFreedSlot, offerKey, type OfferDeps } from "./waitlist";
 import { log } from "@/lib/log";
-import { UNCONFIRMED_SOURCES } from "@/lib/appointment-confirm";
+import { type ConfirmContact, UNCONFIRMED_SOURCES } from "@/lib/appointment-confirm";
 
 /**
  * Statuswechsel aus der Terminzeile/Terminseite („Nicht da“, „Absagen“) und deren „Rückgängig“.
@@ -27,6 +27,20 @@ import { UNCONFIRMED_SOURCES } from "@/lib/appointment-confirm";
 
 export const STATUSES = ["planned", "confirmed", "done", "cancelled", "no_show"] as const;
 export type AppointmentStatus = (typeof STATUSES)[number];
+/** Telefon/E-Mail aus der Akte zum Termin – nur mit Recht auf Patient:innen */
+export async function confirmContact(auth: AuthContext, appointmentId: string): Promise<ConfirmContact | null> {
+  if (!auth.can("patients.read")) return null;
+  const org = auth.organization.id;
+  const [p] = await withOrg(org, (tx) =>
+    tx
+      .select({ mobile: patients.phoneMobile, landline: patients.phoneLandline, email: patients.email })
+      .from(appointments)
+      .innerJoin(patients, and(eq(patients.organizationId, org), eq(patients.id, appointments.patientId)))
+      .where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId))),
+  );
+  return p ? { phone: p.mobile || p.landline || null, email: p.email || null } : null;
+}
+
 export type StatusResult = { ok: true; prev: AppointmentStatus; changedAt: Date } | { ok: false; error: string };
 
 const ACTIVE = new Set<string>(["planned", "confirmed"]);

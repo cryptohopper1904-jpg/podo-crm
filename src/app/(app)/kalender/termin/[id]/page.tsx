@@ -8,11 +8,12 @@ import { requireAuth } from "@/lib/auth/session";
 import { downloadAllowed } from "@/lib/auth/access";
 import { isUpcomingAppointment } from "@/lib/appointment-slip";
 import { durationMinutes } from "@/lib/appointment-edit";
-import { appointmentNotes, needsConfirmation } from "@/lib/appointment-confirm";
+import { appointmentNotes, confirmTellText, needsConfirmation, UNCONFIRMED_SOURCES } from "@/lib/appointment-confirm";
 import { depositAllowed } from "@/lib/deposit-rules";
 import { berlinDateIso, dateDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE, RECEIPT_COLLECTIVE_HINT } from "@/lib/invoice-labels";
 import { billingFromSource } from "@/server/appointment-billing";
+import { confirmContact } from "@/server/calendar-status";
 import { getAppointment, therapists } from "@/server/appointments";
 import { RescheduleForm } from "./reschedule-form";
 import { backHref } from "@/lib/back-link";
@@ -53,6 +54,11 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
   // falsche Person: umordnen, solange der Termin offen und nicht abgerechnet ist (Doku/Entwurf prüft der Server)
   const reassign = canEdit && !auth.readOnly && !!patient && open && data.lock?.reason !== "billed";
   const confirm = canEdit && !auth.readOnly && !!patient && needsConfirmation(a);
+  // Bestätigen verschickt nichts: auf der Seite steht, wie die Praxis selbst Bescheid geben kann
+  const tell =
+    canEdit && !!patient && UNCONFIRMED_SOURCES.includes(a.source) && (a.status === "planned" || a.status === "confirmed") && isUpcomingAppointment(a)
+      ? confirmTellText(await confirmContact(auth, a.id))
+      : null;
   const notes = appointmentNotes(a, !!patient);
   const showDrive = canEdit && !!patient && a.homeVisit && open;
   const showStatus = canEdit && open && !auth.readOnly;
@@ -127,6 +133,14 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
           ) : null}
           {reassign ? <LinkButton variant="ghost" href={`/kalender/zuordnen/${a.id}`}>Andere Patient:in zuordnen</LinkButton> : null}
         </nav>
+      ) : null}
+
+      {tell ? (
+        <p className="mb-6 text-sm text-muted">
+          {a.status === "planned" ? "Nach dem Bestätigen: " : ""}
+          {tell.text}
+          {tell.link ? <>{" "}<a className="touch-target font-semibold text-primary underline" href={tell.link.href}>{tell.link.label}</a></> : null}
+        </p>
       ) : null}
 
       <Card className="mb-6">

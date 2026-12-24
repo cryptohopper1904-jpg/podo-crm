@@ -331,6 +331,7 @@ test("öffentliche Online-Buchung", async ({ browser }) => {
   await expect(page).toHaveURL(/\/kalender\/termin\//);
   await expect(page.getByText(/unbestätigt/i).first()).toBeVisible();
   await page.getByRole("button", { name: "Termin bestätigen" }).click();
+  await expect(page.getByText(/bestätigt\. PodoHero schickt keine Nachricht – bitte selbst Bescheid geben/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Termin bestätigen" })).toHaveCount(0);
   await expect(page.getByText("Unbestätigt", { exact: false })).toHaveCount(0);
 });

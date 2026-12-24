@@ -38,6 +38,7 @@ export async function matchPatientAction(_: InboxState, form: FormData): Promise
   if (!res.ok) return { error: res.error };
   revalidatePath("/kalender");
   revalidatePath("/posteingang");
+  if (res.appointmentSkipped) return { ok: "Nachricht zugeordnet. Der vorgemerkte Termin bleibt ohne Person, weil sie als verstorben markiert ist – bitte im Kalender absagen oder einer anderen Person zuordnen." };
   return { ok: res.appointmentId ? "Zugeordnet. Bitte jetzt noch den Termin bestätigen." : "Zugeordnet." };
 }
 

@@ -20,7 +20,8 @@ import { keepOptionParams, parseOptionParams, resolveCalendarOptions, sanitizeId
 import { assignAppointmentPatient } from "@/server/appointment-assign";
 import { seriesStarts } from "@/lib/appointment-series";
 import { CREATE_REQUEST_ID, findDuplicates, insertPatient, parseBirthDate, patientCreatedByRequest, patientInput, toPatientValues } from "@/server/patients";
-import { changeAppointmentStatus, offerAfterCancel, UNDO_GRACE_MS, type StatusResult } from "@/server/calendar-status";
+import { changeAppointmentStatus, confirmContact, offerAfterCancel, UNDO_GRACE_MS, type StatusResult } from "@/server/calendar-status";
+import type { ConfirmContact } from "@/lib/appointment-confirm";
 import type { OfferPreview } from "@/lib/waitlist";
 import { previewFreedSlot } from "@/server/waitlist";
 import { durationFromServices } from "@/lib/appointment-duration";
@@ -179,7 +180,7 @@ export type { AppointmentStatus, StatusResult } from "@/server/calendar-status";
  * Regeln (erlaubte Übergänge, Abrechnung, Doctolib/Kalender-Abo, Zeit inzwischen vergeben) in changeAppointmentStatus.
  * Gibt den vorherigen Status zurück, damit die Oberfläche die Änderung rückgängig machen kann.
  */
-export async function changeAppointmentStatusAction(input: { id: string; status: string; expected?: string }): Promise<StatusResult & { waitlist?: OfferPreview | null }> {
+export async function changeAppointmentStatusAction(input: { id: string; status: string; expected?: string }): Promise<StatusResult & { waitlist?: OfferPreview | null; contact?: ConfirmContact | null }> {
   const auth = await requireAuth("appointments.write");
   const org = auth.organization.id;
   const res = await changeAppointmentStatus(auth, input);
@@ -197,6 +198,8 @@ export async function changeAppointmentStatusAction(input: { id: string; status:
   revalidatePath("/kalender");
   revalidatePath("/heute");
   revalidatePath(`/kalender/termin/${input.id}`);
+  // Bestätigt: es geht keine Nachricht raus – Kontakt für „selbst Bescheid geben“ mitgeben (Fehler hier ändert nichts)
+  if (input.status === "confirmed" && !input.expected) return { ...res, contact: await confirmContact(auth, input.id).catch(() => null) };
   if (input.status !== "cancelled") return res;
   // Meldung: passt jemand von der Warteliste? Nur Anzahlen; ein Fehler hier darf die Absage nie scheitern lassen
   const waitlist = await previewFreedSlot(auth, input.id).catch(() => {
@@ -215,12 +218,16 @@ export async function assignPatientAction(_: AssignState, form: FormData): Promi
   const patient = z.string().uuid().safeParse(form.get("patientId"));
   if (!id.success) return { error: "Termin fehlt." };
   if (!patient.success) return { error: "Bitte eine Patient:in wählen." };
-  const res = await assignAppointmentPatient(auth, id.data, patient.data);
+  // Stand beim Öffnen der Seite (leer = noch niemand zugeordnet)
+  const expected = z.union([z.literal(""), z.uuid()]).safeParse(form.get("expectedPatientId"));
+  if (!expected.success) return { error: "Bitte die Seite neu laden und erneut zuordnen." };
+  const res = await assignAppointmentPatient(auth, id.data, patient.data, { expectedPatientId: expected.data || null });
   if (!res.ok) return { error: res.error };
   revalidatePath("/kalender");
   revalidatePath("/heute");
   revalidatePath("/posteingang");
   revalidatePath(`/kalender/termin/${id.data}`);
+  revalidatePath(`/kalender/zuordnen/${id.data}`);
   return { ok: res.prescriptionCleared ? "Termin zugeordnet. Die Verordnung der bisherigen Person wurde vom Termin gelöst." : "Termin zugeordnet." };
 }
 
