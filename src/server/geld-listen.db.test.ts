@@ -40,7 +40,7 @@ describe.skipIf(!TEST_DB)("Listen und Summen (DB)", () => {
     expect(cut).toMatchObject({ truncated: true, totals: want });
     expect((await inv.listInvoices(a.auth, { filter: "open" })).totals).toMatchObject({ openCents: 11000, refundCents: 3000 });
     // Patientenliste und Akte rechnen gleich
-    expect((await pts.listPatients(a.auth))[0].openCents).toBe(11000);
+    expect((await pts.listPatients(a.auth)).rows[0].openCents).toBe(11000);
     expect(await pts.getPatient(a.auth, a.patient)).toMatchObject({ openCents: 11000, refundCents: 3000, revenueCents: 4000 });
   });
 
@@ -84,12 +84,12 @@ describe.skipIf(!TEST_DB)("Listen und Summen (DB)", () => {
     const auth = { organization: { id: org }, user: { id: await f.user(org) }, can: () => true } as never;
     for (const n of ["Aal", "Bär"]) await f.patient(org, { lastName: n });
     const late = await f.patient(org, { lastName: "Zander" });
-    const status = (await pts.listPatients(auth)).find((p) => p.id === late)!.status;
+    const status = (await pts.listPatients(auth)).rows.find((p) => p.id === late)!.status;
     await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2, now() - interval '3 years', now() - interval '3 years' + interval '30 minutes', 'done')", [org, late]));
-    const moved = (await pts.listPatients(auth)).find((p) => p.id === late)!.status;
+    const moved = (await pts.listPatients(auth)).rows.find((p) => p.id === late)!.status;
     expect(moved).not.toBe(status);
-    expect((await pts.patientList(auth, { status: moved, limit: 1 })).rows.map((p) => p.id)).toEqual([late]);
-    const cut = await pts.patientList(auth, { limit: 2 });
+    expect((await pts.listPatients(auth, { status: moved, perPage: 1 })).rows.map((p) => p.id)).toEqual([late]);
+    const cut = await pts.listPatients(auth, { perPage: 2 });
     expect([cut.rows.length, cut.total]).toEqual([2, 3]);
   });
 });

@@ -16,6 +16,7 @@ import {
   OpenDepositError,
   PracticeDataError,
   invoiceInput,
+  invoiceReceiver,
   openReceiptsForPatient,
   paymentInput,
 } from "@/server/invoices";
@@ -88,6 +89,12 @@ export async function openReceiptsAction(patientId: string, year: number) {
   const auth = await requireAuth("invoices.write");
   if (typeof patientId !== "string" || typeof year !== "number") return [];
   return openReceiptsForPatient(auth, patientId, year);
+}
+
+/** Hinterlegter Rechnungsempfänger bzw. Pflegeheim einer im Formular gewählten Person (null = nicht gefunden). */
+export async function invoiceReceiverAction(patientId: string) {
+  const auth = await requireAuth("invoices.write");
+  return typeof patientId === "string" ? invoiceReceiver(auth, patientId) : null;
 }
 
 /** Anzahlung (Vorauszahlung vor der Behandlung) – aus einem künftigen Termin oder ohne Termin; wird später angerechnet. */

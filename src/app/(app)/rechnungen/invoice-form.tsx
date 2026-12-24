@@ -11,17 +11,18 @@ import { serviceDateDefaults } from "@/lib/invoice-view";
 import { computeTotals, lineTotalCents } from "@/lib/invoice-math";
 import { findServiceByCode, normalizeServiceCode } from "@/lib/service-code";
 import { PRODUCT_IN_TREATMENT_LABEL, productVatHint, resolveProductVat, type VatRuleLine } from "@/lib/product-vat";
-import { PatientPicker } from "@/app/(app)/kalender/neu/patient-picker";
+import { PatientSelect } from "@/components/patient-select";
+import type { PickerPatient } from "@/lib/calendar-patient-search";
 import { CREATABLE_KINDS, INVOICE_KIND_LABEL, NOTE_SMALL_BUSINESS, RECEIPT_COLLECTIVE_HINT, THERAPEUTIC_LABEL, type CreatableKind } from "@/lib/invoice-labels";
 import { depositCheckHint, depositNotYetCreditable, depositPreselected } from "@/lib/deposit-rules";
 import { euro, isEmptyLine, newLine, receiptMark, syncDepositLines, type Line, type OpenDeposit, type OpenReceipt } from "@/lib/partial-lines";
-import { createInvoiceAction, openReceiptsAction } from "./actions";
+import { createInvoiceAction, invoiceReceiverAction, openReceiptsAction } from "./actions";
 import { newPaymentRow, PaymentsEditor, paymentsSum, paymentsToJson, type PaymentRow } from "./payments-editor";
 
 type Service = { id: string; code: string; name: string; priceCents: number; vatRate: number; requiresTherapeuticPurpose: boolean };
 /** Verkaufsprodukt (Produkte-Katalog); vatRate = regulärer Satz (19/7 %) */
 export type ProductOpt = { id: string; code: string | null; name: string; priceCents: number; vatRate: number; unit: string };
-type PatientOpt = { id: string; number: number; firstName: string | null; lastName: string; billingContactId: string | null; careHomeId: string | null };
+type PatientOpt = PickerPatient & { billingContactId: string | null; careHomeId: string | null };
 /** Kurzerklärung je Belegart in der Auswahl */
 const KIND_HINT: Partial<Record<CreatableKind, string>> = {
   invoice: "zahlt später",
@@ -62,7 +63,7 @@ const num = (s: string) => {
 const PRODUCT_PREFIX = "p:";
 
 export function InvoiceForm({
-  patients,
+  patient = null,
   services,
   products = [],
   billingContacts,
@@ -80,7 +81,8 @@ export function InvoiceForm({
   alreadyBilled = [],
   externalRegister = false,
 }: {
-  patients: PatientOpt[];
+  /** vorausgewählte Person mit ihrem Rechnungsempfänger (vom Server geladen); weitere über die Suche im Formular */
+  patient?: PatientOpt | null;
   services: Service[];
   /** aktive Verkaufsprodukte (Salben, Cremes …) */
   products?: ProductOpt[];
@@ -117,10 +119,11 @@ export function InvoiceForm({
     ],
     [services, products],
   );
-  const initialPatient = patients.find((p) => p.id === (preset ? preset.patientId : preselectPatientId));
+  const initialPatient = patient && patient.id === (preset ? preset.patientId : preselectPatientId) ? patient : undefined;
 
   const [kind, setKind] = useState<CreatableKind>(preset?.kind ?? "invoice");
   const [patientId, setPatientId] = useState(initialPatient?.id ?? "");
+  const [lastName, setLastName] = useState(initialPatient?.lastName ?? "");
   const [billingContactId, setBillingContactId] = useState(preset?.billingContactId ?? initialPatient?.billingContactId ?? "");
   /** Auswahl der anzurechnenden Anzahlungen (Standard: bei Sammelrechnung alle offenen der Person, sonst keine) */
   const [depositSel, setDepositSel] = useState<Record<string, boolean>>({});
@@ -386,8 +389,15 @@ export function InvoiceForm({
 
   /** zuletzt gewählte Person (überdauert „ändern“ ohne neue Auswahl) */
   const lastPatientId = useRef(initialPatient?.id ?? "");
-  function choosePatient(id: string) {
+  /** Rechnungsempfänger der gewählten Person wird nachgeladen; `receiverFailed`: bitte von Hand prüfen */
+  const [loadingReceiver, startLoadingReceiver] = useTransition();
+  const [receiverFailed, setReceiverFailed] = useState(false);
+  /** von Hand gewählt, während noch geladen wird → die Antwort überschreibt es nicht */
+  const receiverTouched = useRef(false);
+  function choosePatient(sel: PickerPatient | null) {
+    const id = sel?.id ?? "";
     setPatientId(id);
+    setLastName(sel?.lastName ?? "");
     applyDeposits(kind, id, depositSel);
     // „ändern“ meldet zuerst "" – erst eine wirklich andere Person bringt ihren Rechnungsempfänger mit; wird dieselbe wieder
     // gewählt, bleibt der von Hand gesetzte stehen
@@ -396,8 +406,16 @@ export function InvoiceForm({
     lastPatientId.current = id;
     // vor der ersten Personenwahl gesetzter Empfänger (von Hand oder vorbelegt) bleibt
     if (first && billingContactId) return;
-    const p = patients.find((x) => x.id === id);
-    if (p) setBillingContactId(p.billingContactId ?? (kind === "collective" ? (p.careHomeId ?? "") : ""));
+    // Empfänger der vorigen Person sofort entfernen; ausgestellt wird erst, wenn der neue geladen ist
+    setBillingContactId("");
+    setReceiverFailed(false);
+    receiverTouched.current = false;
+    startLoadingReceiver(async () => {
+      const p = await invoiceReceiverAction(id).catch(() => null);
+      if (lastPatientId.current !== id || receiverTouched.current) return;
+      if (p) setBillingContactId(p.billingContactId ?? (cur.current.kind === "collective" ? (p.careHomeId ?? "") : ""));
+      else setReceiverFailed(true);
+    });
   }
 
   const [addedTrips, setAddedTrips] = useState<string[]>([]);
@@ -507,9 +525,8 @@ export function InvoiceForm({
             einzeilig, Hinweise unter dem Feld – die Eingaben einer Zeile stehen immer auf derselben Höhe. */}
         <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {/* ein Feld wie im Termin-Formular: tippen, Vorschlag wählen (statt Suchfeld + Auswahlliste) */}
-          <PatientPicker
-            patients={patients}
-            defaultId={patientId}
+          <PatientSelect
+            initial={initialPatient ?? null}
             name="patientId"
             onChange={choosePatient}
             error={!pending && !patientId && state?.field === "patientId" ? state.error : null}
@@ -517,9 +534,10 @@ export function InvoiceForm({
           />
           <Field
             label={kind === "collective" ? "Rechnungsempfänger" : "Abweichender Rechnungsempfänger"}
-            hint={kind === "collective" ? "z. B. Pflegeheim – Patient oder Rechnungsempfänger angeben" : "z. B. Pflegeheim, Betreuer:in, Angehörige"}
+            hint={loadingReceiver ? "wird geladen …" : kind === "collective" ? "z. B. Pflegeheim – Patient oder Rechnungsempfänger angeben" : "z. B. Pflegeheim, Betreuer:in, Angehörige"}
+            error={receiverFailed ? "Der hinterlegte Empfänger konnte nicht geladen werden – bitte prüfen und selbst wählen." : null}
           >
-            <Select name="billingContactId" value={billingContactId} onChange={(e) => setBillingContactId(e.target.value)} aria-required={kind === "collective" && !patientId}>
+            <Select name="billingContactId" value={billingContactId} onChange={(e) => { receiverTouched.current = true; setReceiverFailed(false); setBillingContactId(e.target.value); }} aria-required={kind === "collective" && !patientId}>
               <option value="">– keiner –</option>
               {billingContacts.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -567,7 +585,7 @@ export function InvoiceForm({
         <Card>
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-semibold">
-              Anzahlungen von {patients.find((p) => p.id === patientId)?.lastName ?? "der Patient:in"} ({patientDeposits.length})
+              Anzahlungen von {lastName || "der Patient:in"} ({patientDeposits.length})
             </h2>
             <div className="flex gap-3 text-sm font-semibold">
               <button type="button" className="text-primary hover:underline" onClick={() => selectAllDeposits(true)}>Alle wählen</button>
@@ -604,7 +622,7 @@ export function InvoiceForm({
         <Card>
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-semibold">
-              Quittungen & Anzahlungen von {patients.find((p) => p.id === patientId)?.lastName ?? "der Patient:in"} ({partialItems.length})
+              Quittungen & Anzahlungen von {lastName || "der Patient:in"} ({partialItems.length})
             </h2>
             <div className="flex gap-3 text-sm font-semibold">
               <button type="button" className="text-primary hover:underline" onClick={() => selectAllPartials(true)}>Alle wählen</button>
@@ -903,7 +921,7 @@ export function InvoiceForm({
         <Button
           type="submit"
           disabled={
-            pending || totals.totalCents <= 0 || openAfterDeposits < 0 || (needsConfirm && !confirmed) || !!productError || alreadyBilled.length > 0 || (!!state?.duplicate && !confirmDuplicate)
+            pending || loadingReceiver || totals.totalCents <= 0 || openAfterDeposits < 0 || (needsConfirm && !confirmed) || !!productError || alreadyBilled.length > 0 || (!!state?.duplicate && !confirmDuplicate)
           }
         >
           {pending ? "Wird ausgestellt …" : `${INVOICE_KIND_LABEL[kind]} ausstellen`}

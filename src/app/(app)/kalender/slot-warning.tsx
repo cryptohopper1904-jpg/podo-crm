@@ -10,6 +10,8 @@ type Status = {
   /** überschneidende Sperrzeiten, z. B. „Pause 12:00–12:30“ (ältere Antworten ohne Feld → leer) */
   blocks?: string[];
   hours: { start: string; end: string }[];
+  /** Beginn liegt vor jetzt (Nachtragen bleibt möglich) */
+  past?: boolean;
   holiday: string | null;
 };
 
@@ -61,11 +63,12 @@ export function SlotWarning({ query, override = "Trotzdem eintragen" }: { query:
   if (!s) return null;
   const blocks = s.blocks ?? [];
   const blocked = s.clashes.length > 0 || s.absent || blocks.length > 0;
-  if (!blocked && !s.outsideHours) return null;
+  if (!blocked && !s.outsideHours && !s.past) return null;
   return (
     <div role="status" aria-live="polite" className={`flex gap-2 rounded-xl p-3 text-sm ${blocked ? "bg-accent-soft text-accent-soft-text" : "bg-warn-soft text-warn-soft-text"}`}>
       {blocked ? <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden /> : <Clock size={18} className="mt-0.5 shrink-0" aria-hidden />}
       <div>
+        {s.past ? <p><strong>Liegt in der Vergangenheit:</strong> Bitte Datum und Uhrzeit prüfen. Nachtragen ist möglich.</p> : null}
         {s.absent ? <p><strong>Abwesend – nicht verfügbar:</strong> Die Behandler:in ist an diesem Tag laut Team-Planung abwesend.</p> : null}
         {s.clashes.length ? (
           <p>

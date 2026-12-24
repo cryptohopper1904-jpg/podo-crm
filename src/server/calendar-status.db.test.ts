@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { berlinDateIso, berlinToUtc } from "@/lib/format";
 import type { MessagingPort } from "@/integrations/types";
+import { holidayOn } from "@/lib/holidays";
 import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
 /** Werktag (Di–Do) mindestens `minDays` Tage in der Zukunft (Berliner Datum) */
@@ -14,7 +15,7 @@ function futureWeekday(minDays: number) {
   for (;;) {
     const iso = berlinDateIso(new Date(t));
     const wd = new Date(`${iso}T12:00:00Z`).getUTCDay();
-    if (wd >= 2 && wd <= 4) return iso;
+    if (wd >= 2 && wd <= 4 && !holidayOn(iso, "BB")) return iso;
     t += 86400_000;
   }
 }

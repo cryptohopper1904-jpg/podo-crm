@@ -38,6 +38,15 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await status.remindersWithoutMail(auth(on))).toBe(false);
   });
 
+  it("E-Mail-Schnittstelle im Testmodus: Hinweis wie ohne E-Mail-Konto, außer die ganze Installation ist im Testmodus", async () => {
+    const org = await f.org({ settings: { reminders: { r24: true } } });
+    await f.asOrg(org, (c) => c.query("insert into integration_connections (organization_id, provider, status) values ($1,'email_imap','mock')", [org]));
+    vi.stubEnv("PATIENT_MAIL_VIA_PLATFORM", "1");
+    expect(await status.remindersWithoutMail(auth(org))).toBe(true);
+    vi.stubEnv("INTEGRATIONS_MODE", "mock");
+    expect(await status.remindersWithoutMail(auth(org))).toBe(false);
+  });
+
   it("Erinnerungslauf: nichts versendet, Protokoll nennt den nächsten Schritt", async () => {
     const org = await f.org({ settings: { reminders: { r24: true } } });
     const p = await f.patient(org, { email: "erika@example.org" });

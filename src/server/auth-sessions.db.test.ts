@@ -520,4 +520,36 @@ const redirectOf = async (p: Promise<unknown>) => {
       expect(await redirectOf(authActions.loginAction(undefined, form))).toBe("/login/2fa-einrichten");
     });
   });
+
+  it("neue Praxis startet mit ausgeschalteter Online-Buchung; Einschalten behält übrige Einstellungen und wird protokolliert", async () => {
+    const { parseOnlineBookingSettings } = await import("@/lib/portal-booking");
+    const { setOnlineBookingEnabled } = await import("@/server/portal-booking");
+    const prev = process.env.ALLOW_SIGNUP;
+    process.env.ALLOW_SIGNUP = "true";
+    const email = `neu-${randomBytes(6).toString("hex")}@example.org`;
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ practiceName: "Praxis Startklar", name: "Test Person", email, password: `Sicher-${randomBytes(12).toString("hex")}`, state: "BB", privacy: "on", agb: "on", avv: "on" })) form.set(k, v);
+    await f.user(); // nicht die Erstinstallation
+    try {
+      expect(await redirectOf(authActions.setupAction(undefined, form))).toBeTruthy();
+    } finally {
+      if (prev === undefined) delete process.env.ALLOW_SIGNUP;
+      else process.env.ALLOW_SIGNUP = prev;
+    }
+    const load = async () => (await f.pool.query("select o.id, o.settings, u.id as user_id from organizations o join memberships m on m.organization_id = o.id join users u on u.id = m.user_id where u.email = $1", [email])).rows[0];
+    const o = await load();
+    expect(parseOnlineBookingSettings(o.settings).enabled).toBe(false);
+    expect(o.settings.legalAcceptance).toBeTruthy();
+    // Praxis von früher ohne gespeicherten Wert: bleibt an
+    expect(parseOnlineBookingSettings({}).enabled).toBe(true);
+
+    const auth = { organization: { id: o.id }, user: { id: o.user_id }, can: () => true } as unknown as Parameters<typeof setOnlineBookingEnabled>[0];
+    await f.pool.query("update organizations set settings = jsonb_set(settings, '{onlineBooking,serviceCodes}', '[\"PK\"]') where id = $1", [o.id]);
+    await setOnlineBookingEnabled(auth, true);
+    const after = await load();
+    expect(after.settings.onlineBooking).toEqual({ enabled: true, serviceCodes: ["PK"] });
+    expect(after.settings.legalAcceptance).toEqual(o.settings.legalAcceptance);
+    expect((await f.asOrg(o.id, (c) => c.query("select 1 from audit_log where organization_id = $1 and action = 'settings.online_booking.on'", [o.id]))).rowCount).toBe(1);
+    await expect(setOnlineBookingEnabled({ ...auth, can: () => false } as typeof auth, false)).rejects.toThrow();
+  });
 });

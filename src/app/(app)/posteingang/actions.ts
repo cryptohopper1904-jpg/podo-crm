@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, withOrg } from "@/db";
-import { appointments, consents, messages, organizations, patients } from "@/db/schema";
+import { consents, messages, organizations } from "@/db/schema";
 import { redact, restore } from "@/integrations/llm/redact";
 import { MailNotConfiguredError } from "@/integrations/mail/mail";
 import { describeError } from "@/integrations/test-connection";
@@ -15,11 +15,10 @@ import { AI_CONSENT_REFUSED_MESSAGE, AI_NO_PATIENT_MESSAGE, aiProcessingConsent 
 import { adapterFor, logSync } from "@/server/integrations";
 import { KIM_CONNECTION_PROVIDER } from "@/integrations/kim/provider";
 import { kimAdapterFor, syncKimInbox } from "@/server/kim";
-import { matchPatientByAddress } from "@/server/messages";
+import { matchMessagePatient } from "@/server/appointment-assign";
 import { replyFacts } from "@/server/reply-context";
 import { replySuggestionInput } from "@/server/reply-suggestion";
 import { aiReplySettings } from "@/lib/ai-replies";
-import { onlineRequestMessageAppointmentId } from "@/lib/online-request";
 
 export type InboxState = { error?: string; ok?: string } | undefined;
 
@@ -30,45 +29,18 @@ async function loadMessage(org: string, id: string) {
   return m ?? null;
 }
 
+/** Nachricht (und ggf. ihren vorgemerkten Termin) einer Person zuordnen: ausgewählt oder bewusst „über Absender“. */
 export async function matchPatientAction(_: InboxState, form: FormData): Promise<InboxState> {
   const auth = await requireAuth("messages.write");
-  const org = auth.organization.id;
-  const id = z.string().uuid().safeParse(form.get("id"));
-  if (!id.success) return { error: "Nachricht nicht gefunden." };
-  const m = await loadMessage(org, id.data);
-  if (!m) return { error: "Nachricht nicht gefunden." };
-  const numRaw = String(form.get("patientNumber") ?? "").trim();
-  let patientId: string | null = null;
-  if (numRaw) {
-    const n = Number(numRaw);
-    if (!Number.isInteger(n)) return { error: "Bitte eine Patientennummer eingeben." };
-    const [p] = await withOrg(org, (tx) => tx.select({ id: patients.id }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.number, n))));
-    if (!p) return { error: `Patientennummer ${n} nicht gefunden.` };
-    patientId = p.id;
-  } else if (m.channel === "kim") {
-    // KIM: Absender ist eine Arztpraxis – nie über die Adresse zuordnen, nur bewusst per Patientennummer
-    return { error: "Bitte die Patientennummer angeben oder einen Vorschlag wählen." };
-  } else {
-    patientId = await matchPatientByAddress(org, m.fromAddress);
-    if (!patientId) return { error: "Keine eindeutige Zuordnung über Absender möglich – bitte Patientennummer angeben." };
-  }
-  // Online-Anfrage (/buchen): den vorgemerkten Termin derselben Praxis gleich mit zuordnen, sofern noch ohne Person –
-  // sonst bliebe er „unbestätigt ohne Akte“ und fiele nach 6 Monaten unter die automatische Löschung
-  // nur echte Formular-Eingänge (thread_key, ohne external_id, fester Betreff – AppSec I-4)
-  const requestAppointmentId = onlineRequestMessageAppointmentId(m);
-  const linked = await withOrg(org, async (tx) => {
-    await tx.update(messages).set({ patientId }).where(and(eq(messages.organizationId, org), eq(messages.id, m.id)));
-    if (!requestAppointmentId || !m.threadKey) return [];
-    return tx
-      .update(appointments)
-      .set({ patientId })
-      .where(and(eq(appointments.organizationId, org), eq(appointments.id, requestAppointmentId), eq(appointments.externalId, m.threadKey), isNull(appointments.patientId)))
-      .returning({ id: appointments.id });
-  });
-  await audit({ organizationId: org, userId: auth.user.id, action: "message.match", entity: "message", entityId: m.id, meta: { patientId, ...(linked.length ? { appointmentId: linked[0].id } : {}) } });
-  if (linked.length) revalidatePath("/kalender");
+  const patientId = String(form.get("patientId") ?? "");
+  const bySender = form.get("bySender") === "1";
+  if (!patientId && !bySender) return { error: "Bitte eine Patient:in wählen." };
+  const res = await matchMessagePatient(auth, String(form.get("id") ?? ""), bySender ? { bySender: true } : { patientId });
+  if (!res.ok) return { error: res.error };
+  revalidatePath("/kalender");
   revalidatePath("/posteingang");
-  return { ok: "Zugeordnet." };
+  if (res.appointmentSkipped) return { ok: "Nachricht zugeordnet. Der vorgemerkte Termin bleibt ohne Person, weil sie als verstorben markiert ist – bitte im Kalender absagen oder einer anderen Person zuordnen." };
+  return { ok: res.appointmentId ? "Zugeordnet. Bitte jetzt noch den Termin bestätigen." : "Zugeordnet." };
 }
 
 export async function suggestReplyAction(_: InboxState, form: FormData): Promise<InboxState> {
