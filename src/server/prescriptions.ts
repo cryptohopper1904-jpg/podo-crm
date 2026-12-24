@@ -45,6 +45,7 @@ import { keepHistory, prescriptionHistory, withHistory } from "@/lib/rules/presc
 import { isImportedPrescription, startedElsewhereOn, treatmentStart, treatmentStartAllowed, treatmentStartEditable, treatmentStartProblem, treatmentStartUnclear, withImportOrigin, withTreatmentStart, TREATMENT_START_UNCLEAR, type TreatmentStart } from "@/lib/rules/treatment-start";
 import { DISTRIBUTION_QUESTION, distributionProblem, distributionQuestion, type DistributionLine, type DistributionQuestion } from "@/lib/rules/position-days";
 import { INSURED_STATUS, normalizeId } from "@/lib/rules/gkv-ids";
+import { copaymentStateLabel } from "@/lib/rules/copayment";
 import { copaymentFlatChangeNote } from "@/lib/rules/copayment-flat";
 import { collectedCents, copaymentDue, copaymentReceiptsFor, distributionOpen, legacyCopayment, overpaidText, receiptStarts, type CopaymentReceiptRow } from "./copayments";
 import { lockInvoiceRecords } from "./invoices";
@@ -463,7 +464,7 @@ export async function listRunningPrescriptions(auth: AuthContext, statuses: Pres
   const org = auth.organization.id;
   const rows = await withOrg(org, async (tx) => {
     const list = await tx
-      .select({ vo: prescriptions, p: { id: patients.id, number: patients.number, firstName: patients.firstName, lastName: patients.lastName, title: patients.title, salutation: patients.salutation, insurerName: patients.insurerName }, exemptions: patients.copaymentExemptions })
+      .select({ vo: prescriptions, p: { id: patients.id, number: patients.number, firstName: patients.firstName, lastName: patients.lastName, title: patients.title, salutation: patients.salutation, insurerName: patients.insurerName }, birthDate: patients.birthDate, exemptions: patients.copaymentExemptions })
       .from(prescriptions)
       .innerJoin(patients, eq(patients.id, prescriptions.patientId))
       .where(and(eq(prescriptions.organizationId, org), inArray(prescriptions.status, statuses)))
@@ -471,10 +472,18 @@ export async function listRunningPrescriptions(auth: AuthContext, statuses: Pres
     const usage = await usageFor(tx, org, list.map((r) => r.vo.id));
     const expired = canAutoExpire(auth) ? await expireOverdue(tx, org, list.map((r) => r.vo), usage) : [];
     const ik = await practiceIk(tx, org);
+    // Abrechnungsliste: Stand der Zuzahlung nach den Quittungen, nicht nach dem Altvermerk (copayment_paid_at)
+    const ready = medical ? list.filter((r) => r.vo.status === "billing_ready").map((r) => r.vo.id) : [];
+    const receipts = await copaymentReceiptsFor(tx, org, ready);
+    const starts = await receiptStarts(tx, org, receipts, ready);
+    const copayment = (r: (typeof list)[number]) =>
+      ready.includes(r.vo.id)
+        ? copaymentStateLabel(copaymentDue(r.vo, { birthDate: r.birthDate, copaymentExemptions: r.exemptions }, usage.get(r.vo.id) ?? [], receipts.get(r.vo.id), undefined, starts.get(r.vo.id)), collectedCents(receipts.get(r.vo.id)) + (legacyCopayment(r.vo)?.cents ?? 0))
+        : null;
     // Ohne medizinisches Leserecht (Empfang): nur Fristen/Einheiten, keine Diagnose-/Arztdetails
     const out = list
       .filter((r) => (statuses as string[]).includes(r.vo.status))
-      .map(({ exemptions, ...r }) => ({ ...r, exemptionHint: medical ? exemptionHint(r.vo, exemptions) : null, vo: medical ? r.vo : redact(r.vo), evaluation: evaluate(r.vo, usage.get(r.vo.id) ?? []), findings: medical ? findingsFor(r.vo, ik) : [] }));
+      .map(({ exemptions, birthDate, ...r }) => ({ ...r, copaymentState: copayment({ ...r, exemptions, birthDate }), exemptionHint: medical ? exemptionHint(r.vo, exemptions) : null, vo: medical ? r.vo : redact(r.vo), evaluation: evaluate(r.vo, usage.get(r.vo.id) ?? []), findings: medical ? findingsFor(r.vo, ik) : [] }));
     return { out, expired };
   });
   await auditExpired(auth, rows.expired);

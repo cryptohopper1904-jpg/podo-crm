@@ -134,3 +134,14 @@ export function legacyCopaymentNote(legacy: LegacyCopayment): string {
 export function copaymentFormVisible(due: { manual: boolean; openCents: number | null }): boolean {
   return due.manual ? due.openCents !== 0 : (due.openCents ?? 0) > 0;
 }
+
+/** Stand der Zuzahlung in der Abrechnungsliste: quittiert ✓, Rest offen oder überzahlt – nach Quittungen, Teilzahlungen und Stornos */
+export function copaymentStateLabel(due: { manual: boolean; expectedCents: number | null; openCents: number | null; overpaidCents: number }, receivedCents: number): string {
+  const eur = (c: number) => `${(c / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+  if (due.manual) return due.openCents === 0 ? "erhalten ✓" : "Betrag prüfen";
+  const expected = eur(due.expectedCents ?? 0);
+  if (due.overpaidCents > 0) return `${expected} (${eur(due.overpaidCents)} zu viel erhalten)`;
+  if ((due.expectedCents ?? 0) === 0) return expected;
+  if ((due.openCents ?? 0) === 0) return `${expected} ✓`;
+  return receivedCents > 0 ? `${expected} (noch ${eur(due.openCents!)} offen)` : `${expected} (offen)`;
+}

@@ -289,4 +289,21 @@ type Position = { position?: string; label: string; units: number };
       expect(await presc.savePrescription(w.auth, w.input({ id: open, issuedAt: addDaysIso(today, -5), icd10: "E11.75" }))).toMatchObject({ id: open });
     });
   });
+
+  describe("Abrechnungsliste: Stand der Zuzahlung", () => {
+    it("offen → teilweise → voll quittiert → nach Storno der Quittung wieder offen", async () => {
+      const w = await world();
+      const id = await w.vo({ units: 2, days: [-40, -5], issuedAt: addDaysIso(today, -50), status: "completed" });
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      const state = async () => (await presc.listRunningPrescriptions(w.auth, ["billing_ready"])).find((r) => r.vo.id === id)!.copaymentState!.replace(/\u00a0/g, " ");
+      expect(await state()).toBe("20,38 € (offen)");
+      await w.receipt(id, 1000);
+      expect(await state()).toBe("20,38 € (noch 10,38 € offen)");
+      const rest = await w.receipt(id);
+      expect(await state()).toBe("20,38 € ✓");
+      if ("error" in rest) throw new Error(rest.error);
+      await cop.refundCopaymentReceipt(w.auth, { invoiceId: rest.id, patientId: w.patient, method: "transfer", registerReceiptNo: null, reason: "Falsch gebucht" } as never);
+      expect(await state()).toBe("20,38 € (noch 10,38 € offen)");
+    });
+  });
 });
