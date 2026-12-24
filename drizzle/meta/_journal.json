@@ -537,6 +537,13 @@
     {
       "idx": 76,
       "version": "7",
+      "when": 1795089659152,
+      "tag": "0076_einwilligung_folgetermine",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
       "when": 1795090459152,
       "tag": "0080_haertung_dezember",
       "breakpoints": true

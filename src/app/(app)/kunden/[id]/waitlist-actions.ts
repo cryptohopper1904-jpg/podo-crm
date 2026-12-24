@@ -18,7 +18,7 @@ export async function addWaitlistAction(_: WaitlistState, form: FormData): Promi
       weekdays: form.getAll("weekday").map(Number),
       dayparts: form.getAll("daypart").map(String).filter((d): d is Daypart => (DAYPARTS as readonly string[]).includes(d)),
       note: String(form.get("note") ?? "").slice(0, 500),
-    });
+    }, form.get("notify") === "on");
   } catch (e) {
     if (e instanceof WaitlistError) return { error: e.message };
     throw e;

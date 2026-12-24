@@ -109,6 +109,7 @@ export const consentTypeEnum = pgEnum("consent_type", [
   "ai_processing",
   "call_recording",
   "no_show_terms",
+  "recall_notices",
 ]);
 export const billingContactKindEnum = pgEnum("billing_contact_kind", [
   "guardian",
@@ -642,6 +643,8 @@ export const waitlist = pgTable("waitlist", {
   /** morning | afternoon | evening (leer = egal) */
   dayparts: text("dayparts").array().notNull().default(sql`'{}'::text[]`),
   note: text("note"),
+  /** Person hat beim Eintragen um eine Nachricht bei freiem Termin gebeten; null = Altbestand, nicht festgehalten (0076) */
+  notifyWanted: boolean("notify_wanted"),
   createdAt: createdAt(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 });

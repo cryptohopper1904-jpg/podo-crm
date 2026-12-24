@@ -70,4 +70,4 @@ export function retentionDecision(f: RetentionFacts, now = new Date()): Retentio
 }
 
 /** Einwilligungen, die beim Löschen der Kontaktdaten widerrufen werden (Werbung, Kontaktkanäle, Fotos für Werbung). */
-export const ERASABLE_CONSENTS = ["photo_marketing", "marketing", "review_request", "whatsapp", "email_reminders", "sms_reminders"] as const;
+export const ERASABLE_CONSENTS = ["photo_marketing", "marketing", "review_request", "whatsapp", "email_reminders", "sms_reminders", "recall_notices"] as const;

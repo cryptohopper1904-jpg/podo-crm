@@ -9,7 +9,7 @@ import { audit } from "@/lib/audit";
 import { parseAnamnesis } from "@/lib/anamnesis";
 import { createAnamnesisLink, revokeAnamnesisLink, saveAnamnesis } from "@/server/anamnesis";
 
-export type AnamnesisFormState = { error?: string } | undefined;
+export type AnamnesisFormState = { error?: string; /** Feld zur Meldung */ field?: string } | undefined;
 export type LinkState = { error?: string; url?: string; expiresAt?: string } | undefined;
 
 export async function saveAnamnesisAction(_: AnamnesisFormState, form: FormData): Promise<AnamnesisFormState> {
@@ -17,7 +17,7 @@ export async function saveAnamnesisAction(_: AnamnesisFormState, form: FormData)
   const patientId = z.string().uuid().safeParse(form.get("patientId"));
   if (!patientId.success) return { error: "Ungültige Anfrage." };
   const parsed = parseAnamnesis(Object.fromEntries(form), "practice");
-  if (!parsed.ok) return { error: parsed.error };
+  if (!parsed.ok) return { error: parsed.error, field: parsed.field };
   const id = await saveAnamnesis(auth, patientId.data, parsed.data, { updateRiskFlags: form.get("updateRiskFlags") === "on" });
   if (!id) return { error: "Patient nicht gefunden." };
   revalidatePath(`/kunden/${patientId.data}`);

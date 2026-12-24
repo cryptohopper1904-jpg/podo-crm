@@ -47,7 +47,7 @@ vi.mock("@/integrations/net-guard", () => ({
 }));
 
 import { MailNotConfiguredError, MailSendError, MockMailAdapter, SmtpMailAdapter } from "@/integrations/mail/mail";
-import { _resetMailRateLimit, _setTransportFactory, MAIL_RATE_PER_HOUR, MAIL_RELAY_TRIAL_PER_DAY, MAIL_RELAY_TRIAL_REMINDERS_PER_DAY, REMINDERS_PER_RECIPIENT, mailMessagingPort, mailPortFor, relayRestricted, sendMail } from "./mail";
+import { _resetMailRateLimit, _setTransportFactory, MAIL_RATE_PER_HOUR, MAIL_RELAY_TRIAL_PER_DAY, MAIL_RELAY_TRIAL_REMINDERS_PER_DAY, REMINDERS_PER_RECIPIENT, mailMessagingPort, mailPortFor, platformMailPort, relayRestricted, sendMail } from "./mail";
 
 const PASSWORD = "sehr-geheim-987";
 const connected = (host = "smtp.example.org") => ({ status: "connected", config: { smtpHost: host, user: "praxis@example.org" }, secretEnc: JSON.stringify({ password: PASSWORD }) });
@@ -65,6 +65,8 @@ describe("server/mail", () => {
     delete process.env.INTEGRATIONS_MODE;
     delete process.env.SMTP_URL;
     delete process.env.SMTP_FROM;
+    // Relay für die Tests unten eingeschaltet; der gesperrte Standard hat einen eigenen Test
+    process.env.PATIENT_MAIL_VIA_PLATFORM = "1";
   });
   afterEach(() => {
     process.env = { ...env };
@@ -130,6 +132,26 @@ describe("server/mail", () => {
     await expect(sendMail("org-1", msg, { purpose: "reminder" })).rejects.toBeInstanceOf(MailNotConfiguredError);
     expect(state.audits[0].action).toBe("mail.failed");
     vi.unstubAllEnvs();
+  });
+
+  it("Plattform-Server gesperrt (Standard): Patientenmail wird mit klarer Meldung abgelehnt, nichts geht raus; Konto-Mails laufen", async () => {
+    delete process.env.PATIENT_MAIL_VIA_PLATFORM;
+    process.env.SMTP_URL = "smtps://u:p@mail.example:465";
+    process.env.SMTP_FROM = "noreply@example.org";
+    let sent = 0;
+    _setTransportFactory(() => ({
+      sendMail: async () => {
+        sent++;
+        return { messageId: "<k@x>" };
+      },
+      verify: async () => true,
+    }));
+    const port = await mailMessagingPort("org-1", { purpose: "invoice" });
+    await expect(port.send({ to: msg.to, subject: "Rechnung", body: "x" })).rejects.toThrow(/eigenes E-Mail-Konto/);
+    expect(sent).toBe(0);
+    expect(state.sync.at(-1)).toMatchObject({ ok: false, message: expect.stringContaining("eigenes E-Mail-Konto") });
+    await platformMailPort().send({ to: "inhaberin@example.org", subject: "Passwort", text: "x" });
+    expect(sent).toBe(1);
   });
 
   it(`Drosselung: höchstens ${MAIL_RATE_PER_HOUR} Mails je Praxis und Stunde`, async () => {

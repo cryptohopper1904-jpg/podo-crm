@@ -65,10 +65,8 @@ const url = process.env.TEST_DATABASE_URL;
     expect(an).toHaveLength(1);
     expect(an[0].data).toMatchObject({ source: "online", diabetes: true });
     const cons = await asOrg<{ type: string; via: string; granted: boolean }>("select type, via, granted from consents where patient_id = $1 order by type", [patientId]);
-    // jede Online-Einwilligung mit tatsächlichem Wert (nicht angehakt = false)
-    expect(Object.fromEntries(cons.map((c) => [c.type, c.granted]))).toEqual({
-      privacy_notice: true, sms_reminders: true, email_reminders: false, photo_documentation: false, whatsapp: false,
-    });
+    // nur Angekreuztes wird gespeichert – ein leeres Kästchen ist kein Widerruf
+    expect(cons.map((c) => [c.type, c.granted])).toEqual([["privacy_notice", true], ["sms_reminders", true]]);
     expect(cons.every((c) => c.via === "online-anamnese")).toBe(true);
     const aud = await asOrg<{ action: string; ip: string | null }>("select action, ip from audit_log where entity_id = $1 and action = 'anamnesis.online.submit'", [patientId]);
     expect(aud).toHaveLength(1);
@@ -77,6 +75,64 @@ const url = process.env.TEST_DATABASE_URL;
     expect(msg).toHaveLength(1);
     expect(msg[0].subject).toBe("Anamnesebogen eingegangen");
     expect(msg[0].body).not.toContain("Beispielmedikament");
+  });
+
+  it("nicht angekreuzt ist kein Widerruf: bereits erteilte Einwilligungen bleiben bestehen, gespeicherte Widerrufe auch", async () => {
+    const { grantedConsents } = await import("@/lib/reminders");
+    const p = (await asOrg<{ id: string }>("insert into patients (organization_id, number, last_name) values ($1, 50, 'Bestand') returning id", [orgId]))[0].id;
+    await asOrg("insert into consents (organization_id, patient_id, type, granted, via, recorded_at) values ($1,$2,'email_reminders',true,'praxis', now() - interval '1 day'), ($1,$2,'photo_documentation',true,'praxis', now() - interval '1 day'), ($1,$2,'whatsapp',false,'praxis', now() - interval '1 day')", [orgId, p]);
+    const { token, tokenHash } = generateLinkToken();
+    await pool.query("insert into patient_links (organization_id, patient_id, purpose, token_hash, expires_at) values ($1,$2,'anamnesis',$3, now() + interval '1 day')", [orgId, p, tokenHash]);
+    // doppelte und unbekannte Werte (manipulierter Aufruf) werden nicht gespeichert
+    expect(await submit(token, data, ["sms_reminders", "sms_reminders", "marketing" as never])).toEqual({ ok: true });
+    const rows = await asOrg<{ type: string; granted: boolean; recordedAt: Date; via: string }>('select type, granted, recorded_at as "recordedAt", via from consents where patient_id = $1', [p]);
+    expect([...grantedConsents(rows)].sort()).toEqual(["email_reminders", "photo_documentation", "privacy_notice", "sms_reminders"]);
+    expect(rows.filter((r) => r.via === "online-anamnese").map((r) => r.type).sort()).toEqual(["privacy_notice", "sms_reminders"]);
+  });
+
+  it("Hinweise auf Folgetermine: eigene Einwilligung mit eigener Textversion – online wie in der Akte", async () => {
+    const { RECALL_CONSENT_VERSION } = await import("@/lib/consents");
+    const { recordConsent } = await import("@/server/consents");
+    const userId = (await pool.query("insert into users (email, name, password_hash) values ($1, 'T', 'x') returning id", [`ein-${Date.now()}@example.org`])).rows[0].id;
+    await pool.query("insert into memberships (organization_id, user_id, role) values ($1,$2,'owner')", [orgId, userId]);
+    const p = (await asOrg<{ id: string }>("insert into patients (organization_id, number, last_name) values ($1, 51, 'Folge') returning id", [orgId]))[0].id;
+    const { token, tokenHash } = generateLinkToken();
+    await pool.query("insert into patient_links (organization_id, patient_id, purpose, token_hash, expires_at) values ($1,$2,'anamnesis',$3, now() + interval '1 day')", [orgId, p, tokenHash]);
+    expect(await submit(token, data, ["email_reminders", "recall_notices"])).toEqual({ ok: true });
+    expect(await recordConsent(orgId, { patientId: p, type: "recall_notices", granted: true, via: "praxis", recordedBy: userId })).toEqual({ ok: true });
+    const rows = await asOrg<{ type: string; via: string; version: string }>("select type::text, via, version from consents where patient_id = $1 order by via, type::text", [p]);
+    const { ONLINE_CONSENT_VERSION } = await import("@/server/anamnesis");
+    expect(rows).toEqual([
+      { type: "email_reminders", via: "online-anamnese", version: ONLINE_CONSENT_VERSION },
+      { type: "privacy_notice", via: "online-anamnese", version: ONLINE_CONSENT_VERSION },
+      { type: "recall_notices", via: "online-anamnese", version: RECALL_CONSENT_VERSION },
+      { type: "recall_notices", via: "praxis", version: RECALL_CONSENT_VERSION },
+    ]);
+  });
+
+  it("Nachweis nennt die Textversion je Einwilligung", async () => {
+    const { RECALL_CONSENT_VERSION } = await import("@/lib/consents");
+    const { ONLINE_CONSENT_VERSION } = await import("@/server/anamnesis");
+    const p = (await asOrg<{ id: string }>("insert into patients (organization_id, number, last_name) values ($1, 52, 'Nachweis') returning id", [orgId]))[0].id;
+    const { token, tokenHash } = generateLinkToken();
+    await pool.query("insert into patient_links (organization_id, patient_id, purpose, token_hash, expires_at) values ($1,$2,'anamnesis',$3, now() + interval '1 day')", [orgId, p, tokenHash]);
+    expect(await submit(token, data, ["recall_notices"])).toEqual({ ok: true });
+    const [log] = await asOrg<{ meta: { consentVersions: unknown } }>("select meta from audit_log where action = 'anamnesis.online.submit' and entity_id = $1", [p]);
+    expect(log.meta.consentVersions).toEqual({ privacy_notice: ONLINE_CONSENT_VERSION, recall_notices: RECALL_CONSENT_VERSION });
+  });
+
+  it("nach beantragter Löschung der Praxis: Bogen gesperrt, Link wird nicht verbraucht", async () => {
+    const { publicLinkInfo } = await import("@/server/anamnesis");
+    const token = await newLink();
+    expect(await publicLinkInfo(token)).not.toBeNull();
+    await pool.query("update organizations set deletion_requested_at = now() where id = $1", [orgId]);
+    try {
+      expect(await publicLinkInfo(token)).toBeNull();
+      expect(await submit(token, data, [])).toEqual({ ok: false });
+    } finally {
+      await pool.query("update organizations set deletion_requested_at = null where id = $1", [orgId]);
+    }
+    expect(await submit(token, data, [])).toEqual({ ok: true });
   });
 
   it("parallele Einlösung: genau eine gewinnt", async () => {
