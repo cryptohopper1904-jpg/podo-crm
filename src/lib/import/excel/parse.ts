@@ -182,7 +182,12 @@ function readRow<M extends ColumnMap<string>>(ctx: Ctx, sheet: SheetName, row: E
 }
 
 function* dataRows(ws: ExcelJS.Worksheet, headerRow: number): Generator<ExcelJS.Row> {
-  for (let r = headerRow + 1; r <= ws.rowCount; r++) yield ws.getRow(r);
+  // fehlende Zeilen nur begrenzt mitzählen: eine einzelne Zeile 1048576 darf keine Million leerer Zeilen erzeugen
+  let gaps = 0;
+  for (let r = headerRow + 1; r <= ws.rowCount; r++) {
+    const row = ws.findRow(r) ?? (gaps++ < 1000 ? ws.getRow(r) : undefined);
+    if (row) yield row;
+  }
 }
 
 /**
@@ -810,12 +815,11 @@ export async function parseWorkbook(buffer: ArrayBuffer | Uint8Array, opts: Pars
   try {
     const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     // exceljs erwartet einen Node-Buffer
-    // Tabellen-/Filter-/Validierungsknoten überspringen: exceljs stürzt sonst bei Excel-Tabellen mit
-    // Autofilter ab ("filterButton") – für den Import brauchen wir nur Zellwerte.
-    const cleaned = await stripExcelTables(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
-    await wb.xlsx.load(cleaned as unknown as Parameters<ExcelJS.Workbook["xlsx"]["load"]>[0], {
-      ignoreNodes: ["tableParts", "autoFilter", "dataValidations", "extLst", "conditionalFormatting"],
-    } as unknown as Parameters<ExcelJS.Workbook["xlsx"]["load"]>[1]);
+    const cleaned = await keepCellParts(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+    // benannte Bereiche ebenso: exceljs legt sonst für jede Zelle des Bereichs ein Objekt an
+    Object.defineProperty(wb.definedNames, "model", { get: () => [], set: () => {} });
+    await wb.xlsx.load(cleaned as unknown as Parameters<ExcelJS.Workbook["xlsx"]["load"]>[0], { ignoreNodes: IGNORED_NODES } as unknown as Parameters<ExcelJS.Workbook["xlsx"]["load"]>[1]);
+    assertReasonableSize(wb);
   } catch (e) {
     ctx.warn("Arbeitsmappe", null, `Datei konnte nicht gelesen werden: ${(e as Error).message}`);
     return { patients: [], services: [], vouchers: [], invoices: [], fixedCosts: [], report };
@@ -847,29 +851,63 @@ export async function parseWorkbook(buffer: ArrayBuffer | Uint8Array, opts: Pars
 }
 
 
+/** Teile der Datei, aus denen Zellwerte kommen (Namen wie bei exceljs) – alles andere wird gar nicht erst gelesen */
+const NEEDED_PARTS = /^(_rels\/\.rels|xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/sharedStrings\.xml|xl\/styles\.xml|xl\/worksheets\/sheet\d+\.xml)$/;
+
+/** Blattknoten neben den Zellen: exceljs bläht verbundene Zellen, Spalten usw. zu Millionen Objekten auf */
+const IGNORED_NODES = [
+  "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetProtection", "autoFilter", "mergeCells", "conditionalFormatting", "dataValidations", "hyperlinks",
+  "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "drawing", "legacyDrawing", "picture", "tableParts", "extLst",
+];
+
+/** Excel selbst kennt höchstens 1.048.576 Zeilen */
+const MAX_ROW = 1_048_576;
+/** Text aller Zellen zusammen; mehr geht nur, wenn dieselben langen Texte tausendfach wiederverwendet werden */
+const MAX_TEXT = 50_000_000;
+
+class WorkbookTooLargeError extends Error {}
+
 /**
- * Entfernt Excel-„Tabellen“ (ListObjects) aus der Datei, bevor exceljs sie liest.
- * exceljs 4.4 stürzt bei Tabellen mit Autofilter ab („filterButton“, z. B. Rechnungsmanager V0.9.2).
- * Für den Import werden nur die Zellwerte gebraucht; die Originaldatei bleibt unverändert.
+ * Datei auf die Teile mit Zellwerten verkleinern, bevor exceljs sie liest. Der Import braucht weder verbundene Zellen
+ * noch Tabellen, Links, Bilder oder Kommentare; exceljs 4.4 stürzt bei Tabellen mit Autofilter sogar ab („filterButton“).
+ * Die Originaldatei bleibt unverändert.
  */
-async function stripExcelTables(buf: Buffer): Promise<Buffer> {
+async function keepCellParts(buf: Buffer): Promise<Buffer> {
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(buf);
-  const tables = Object.keys(zip.files).filter((f) => /^xl\/tables\/.+\.xml$/i.test(f));
-  if (!tables.length) return buf;
-  for (const f of tables) zip.remove(f);
-  for (const f of Object.keys(zip.files).filter((n) => /^xl\/worksheets\/_rels\/.+\.rels$/i.test(n))) {
-    const xml = await zip.file(f)!.async("string");
-    zip.file(f, xml.replace(/<Relationship\b[^>]*Target="[^"]*tables\/[^"]*"[^>]*\/>/gi, ""));
+  const out = new JSZip();
+  for (const [name, file] of Object.entries(zip.files)) {
+    const path = name.replace(/^\/+/, "");
+    if (file.dir || !NEEDED_PARTS.test(path)) continue;
+    const data = await file.async("uint8array");
+    if (path === "xl/styles.xml") assertPlainFormats(new TextDecoder().decode(data));
+    out.file(path, data);
   }
-  for (const f of Object.keys(zip.files).filter((n) => /^xl\/worksheets\/[^/]+\.xml$/i.test(n))) {
-    const xml = await zip.file(f)!.async("string");
-    zip.file(f, xml.replace(/<tableParts\b[^>]*>[\s\S]*?<\/tableParts>/gi, "").replace(/<tableParts\b[^>]*\/>/gi, ""));
+  return out.generateAsync({ type: "nodebuffer" });
+}
+
+/** Zahlenformate prüft exceljs je Zelle mit einem Suchmuster, das bei vielen offenen Klammern sehr lange läuft. */
+function assertPlainFormats(xml: string) {
+  for (const part of xml.split(/["'<>]/)) {
+    if (part.length > 1000 || (part.match(/[[&]/g)?.length ?? 0) > 64) throw new WorkbookTooLargeError("Zahlenformat zu lang.");
   }
-  const ct = zip.file("[Content_Types].xml");
-  if (ct) {
-    const xml = await ct.async("string");
-    zip.file("[Content_Types].xml", xml.replace(/<Override\b[^>]*PartName="\/xl\/tables\/[^"]*"[^>]*\/>/gi, ""));
+}
+
+/** Nach dem Einlesen, vor der Auswertung: unmögliche Zeilennummern und tausendfach wiederholte Riesentexte ablehnen */
+function assertReasonableSize(wb: ExcelJS.Workbook) {
+  let text = 0;
+  const add = (n: number) => {
+    text += n;
+    if (text > MAX_TEXT) throw new WorkbookTooLargeError("Zu viel Text in den Zellen.");
+  };
+  for (const ws of wb.worksheets) {
+    if (ws.rowCount > MAX_ROW) throw new WorkbookTooLargeError("Zu viele Zeilen.");
+    ws.eachRow((row) =>
+      row.eachCell((cell) => {
+        const v = cell.value;
+        if (typeof v === "string") add(v.length);
+        else if (v && typeof v === "object" && "richText" in v) for (const r of v.richText) add(1 + (r.text?.length ?? 0));
+      }),
+    );
   }
-  return zip.generateAsync({ type: "nodebuffer" });
 }
