@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: PageProps<"/vergleich/[anbiet
   const c = competitorBySlug((await params).anbieter);
   if (!c) return {};
   return pageMeta({
-    title: `PodoHero oder ${c.name}? Vergleich mit Quellen`,
+    title: `Alternative zu ${c.name}: PodoHero im Vergleich`,
     absolute: true,
     description: `PodoHero und ${c.name} im Vergleich: Abrechnung, Dokumentation, TI, Kasse, Hygiene und Einstieg – mit Quellen der Herstellerwebsite, Stand ${COMPARISON_STAND}.`,
     path: `/vergleich/${c.slug}`,
