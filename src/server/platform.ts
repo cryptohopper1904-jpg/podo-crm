@@ -1,9 +1,11 @@
 import "server-only";
 import { notFound } from "next/navigation";
-import { and, count, desc, eq, gt, gte, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, inArray, isNull, sql } from "drizzle-orm";
 import { db, withBillingWrite, withOrg } from "@/db";
 import { appointments, auditLog, memberships, organizations, patients, supportGrants, users } from "@/db/schema";
 import { getSession, requestMeta } from "@/lib/auth/session";
+import { BillingNotConfiguredError, getBillingPort, type BillingPort } from "@/integrations/stripe";
+import { log } from "@/lib/log";
 import { isPlanId, PLANS, seatCounts, voiceAddonActive, type PlanId } from "@/lib/plans";
 import { websiteAddonActive } from "@/lib/website";
 import { isDemoPractice } from "@/lib/demo-practice";
@@ -186,4 +188,40 @@ export async function setWebsiteAddon(adminUserId: string, organizationId: strin
     .set({ settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) || jsonb_build_object('websiteAddon', ${on}::boolean)` })
     .where(eq(organizations.id, organizationId)));
   await platformAudit(organizationId, adminUserId, "platform.website_addon", { from: websiteAddonActive(o.settings), to: on });
+}
+
+/** Praxen, deren laufendes Abo ohne Umsatzsteuer abgerechnet wird; null ohne Stripe. Nur lesen. */
+export async function subscriptionsWithoutTax(port: BillingPort = getBillingPort()) {
+  if (port.isMock) return null;
+  const none = { practices: [] as { id: string; name: string }[], unknown: 0, truncated: false };
+  try {
+    const { subscriptions, truncated } = await port.subscriptionsWithoutTax();
+    const customers = [...new Set(subscriptions.map((s) => s.customerId).filter((c): c is string => !!c))];
+    const rows = customers.length
+      ? await db.select({ id: organizations.id, name: organizations.name, customer: organizations.stripeCustomerId }).from(organizations).where(inArray(organizations.stripeCustomerId, customers)).orderBy(organizations.name)
+      : [];
+    const known = new Set(rows.map((r) => r.customer));
+    return { practices: rows.map(({ id, name }) => ({ id, name })), unknown: subscriptions.filter((s) => !known.has(s.customerId)).length, truncated, error: false };
+  } catch (e) {
+    log.error("billing.tax_check_failed", { error: e instanceof Error ? e.message : String(e) });
+    return { ...none, error: true };
+  }
+}
+
+/** Umsatzsteuer im laufenden Abo einer Praxis ergänzen – ab der nächsten Rechnung, bewusst durch den Betreiber. */
+export async function addSubscriptionTax(adminUserId: string, organizationId: string, port: BillingPort = getBillingPort()): Promise<{ ok: string } | { error: string }> {
+  const [o] = await db.select({ customer: organizations.stripeCustomerId }).from(organizations).where(eq(organizations.id, organizationId));
+  if (!o?.customer || port.isMock) return { error: "Zu dieser Praxis gibt es kein Abo bei Stripe." };
+  try {
+    const subscriptions = await port.ensureSubscriptionTax(o.customer);
+    if (!subscriptions.length) return { ok: "Alle laufenden Abos dieser Praxis werden schon mit Umsatzsteuer berechnet." };
+    await platformAudit(organizationId, adminUserId, "platform.subscription_tax_added", { subscriptions });
+    return { ok: "Umgestellt. Ab der nächsten Rechnung kommen 19 % USt dazu." };
+  } catch (e) {
+    const reason = e instanceof BillingNotConfiguredError ? e.message : null;
+    log.error("billing.tax_missing", { organizationId, error: e instanceof Error ? e.message : String(e) });
+    // Bei mehreren Abos kann ein Teil schon umgestellt sein – deshalb auch den Fehlversuch festhalten
+    await platformAudit(organizationId, adminUserId, "platform.subscription_tax_failed", { error: e instanceof Error ? e.name : "unbekannt" });
+    return { error: reason ?? "Stripe hat die Umstellung nicht bestätigt. Bitte die Seite neu laden und nachsehen, ob die Praxis noch in der Liste steht." };
+  }
 }

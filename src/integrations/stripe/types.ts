@@ -84,7 +84,9 @@ export interface BillingPort {
   createCustomer(input: { organizationId: string; email: string | null }): Promise<{ id: string }>;
   /** Offene Bezahlvorgänge des Kunden beenden (Status „open“) – so kann nur der neueste zu einem Abo führen. */
   expireOpenCheckouts(customerId: string): Promise<void>;
-  /** Laufende Abos des Kunden ohne Umsatzsteuer ergänzen – gilt ab der nächsten Rechnung, ohne Nachberechnung. Liefert die geänderten IDs. */
+  /** Alle laufenden Abos ohne Umsatzsteuer, nur lesen. `truncated` = es gibt mehr Abos, als gelesen wurden. */
+  subscriptionsWithoutTax(): Promise<{ subscriptions: { id: string; customerId: string | null }[]; truncated: boolean }>;
+  /** Laufende Abos des Kunden ohne Umsatzsteuer ergänzen (nur auf ausdrücklichen Wunsch des Betreibers) – gilt ab der nächsten Rechnung, ohne Nachberechnung. Liefert die geänderten IDs. */
   ensureSubscriptionTax(customerId: string): Promise<string[]>;
   createPortalSession(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Abo lesen; null, wenn es bei Stripe nicht (mehr) existiert. */

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Badge, Card, LinkButton, Table } from "@/components/ui";
 import { dateDe } from "@/lib/format";
 import { PLAN_IDS, PLANS, isPlanId, VOICE_ADDON_PLANS } from "@/lib/plans";
@@ -5,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { listPractices, requirePlatformAdmin } from "@/server/platform";
 import { platformUsage } from "@/server/platform-stats";
 import { UsageDashboard } from "./usage-dashboard";
+import { SubscriptionTaxCard } from "./subscription-tax";
 import { ManualNoticeForm } from "./manual-notice-form";
 import { MANUAL_NOTICE_VIAS } from "@/lib/readonly-expiry";
 import { OpenDemoButton } from "@/components/org-switcher";
@@ -116,6 +118,7 @@ export default async function PlatformPage({ searchParams }: PageProps<"/plattfo
           </ul>
         </Card>
       ) : null}
+      <Suspense fallback={null}><SubscriptionTaxCard /></Suspense>
       <UsageDashboard usage={usage} />
       <Card className="mt-6">
         <h2 className="font-display text-xl font-semibold">E-Mail-Adresse von Hand bestätigen</h2>

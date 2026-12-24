@@ -70,7 +70,7 @@ export async function openPortalAction(): Promise<void> {
   const port = getBillingPort();
   if (!org?.stripeCustomerId || port.isMock) redirect("/einstellungen/abo?portal=nicht-verfuegbar");
   const base = publicBase();
-  const { url } = await openPortal(port, { organizationId: auth.organization.id, customerId: org.stripeCustomerId, returnUrl: `${base}/einstellungen/abo` });
+  const { url } = await openPortal(port, { customerId: org.stripeCustomerId, returnUrl: `${base}/einstellungen/abo` });
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "billing.portal_opened" });
   redirect(url);
 }

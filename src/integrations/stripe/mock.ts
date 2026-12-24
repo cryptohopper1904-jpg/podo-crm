@@ -81,6 +81,10 @@ export class StripeMock implements BillingPort {
     void _customerId;
   }
 
+  async subscriptionsWithoutTax() {
+    return { subscriptions: [], truncated: false };
+  }
+
   async ensureSubscriptionTax(_customerId: string): Promise<string[]> {
     void _customerId;
     return [];

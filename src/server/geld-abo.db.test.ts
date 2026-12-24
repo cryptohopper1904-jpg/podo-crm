@@ -8,10 +8,10 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
 describe.skipIf(!TEST_DB)("Bezahlvorgang (DB, Attrappe)", () => {
   const f = fixtures(TEST_DB!);
-  let checkout: typeof import("./checkout"), billing: typeof import("./billing");
+  let platform: typeof import("./platform"), checkout: typeof import("./checkout"), billing: typeof import("./billing");
   beforeAll(async () => {
     process.env.DATABASE_URL = TEST_DB;
-    [checkout, billing] = await Promise.all([import("./checkout"), import("./billing")]);
+    [platform, checkout, billing] = await Promise.all([import("./platform"), import("./checkout"), import("./billing")]);
   });
   afterAll(async () => {
     await f.end();
@@ -20,7 +20,7 @@ describe.skipIf(!TEST_DB)("Bezahlvorgang (DB, Attrappe)", () => {
   });
 
   const fake = () => {
-    const s = { subs: [] as { status: string }[], open: 0, customers: 0, sessions: [] as CheckoutInput[], expired: 0, taxError: null as Error | null, delay: 0 };
+    const s = { subs: [] as { status: string }[], open: 0, customers: 0, sessions: [] as CheckoutInput[], expired: 0, taxError: null as Error | null, untaxed: [] as { id: string; customerId: string }[], taxed: 0, delay: 0 };
     const port = {
       isMock: false,
       listSubscriptions: async () => s.subs,
@@ -33,7 +33,14 @@ describe.skipIf(!TEST_DB)("Bezahlvorgang (DB, Attrappe)", () => {
         s.open++;
         return { id: "cs", url: "https://checkout.example/x" };
       },
-      ensureSubscriptionTax: async () => { if (s.taxError) throw s.taxError; return []; },
+      subscriptionsWithoutTax: async () => { if (s.taxError) throw s.taxError; return { subscriptions: s.untaxed, truncated: false }; },
+      ensureSubscriptionTax: async (c: string) => {
+        s.taxed++;
+        if (s.taxError) throw s.taxError;
+        const ids = s.untaxed.filter((x) => x.customerId === c).map((x) => x.id);
+        s.untaxed = s.untaxed.filter((x) => x.customerId !== c);
+        return ids;
+      },
       createPortalSession: async () => ({ url: "https://portal.example/x" }),
     };
     return { s, port: port as unknown as BillingPort };
@@ -72,7 +79,26 @@ describe.skipIf(!TEST_DB)("Bezahlvorgang (DB, Attrappe)", () => {
     s.taxError = new BillingNotConfiguredError("Umsatzsteuer fehlt");
     expect(await checkout.startCheckout(port, input(org))).toEqual({ error: expect.stringMatching(/noch nicht vollständig eingerichtet.*nichts gebucht/) });
     expect((await row(org)).stripe_customer_id).toMatch(/^cus_/);
-    expect(await checkout.openPortal(port, { organizationId: org, customerId: "cus_x", returnUrl: "https://x" })).toEqual({ url: "https://portal.example/x" });
+    expect(await checkout.openPortal(port, { customerId: "cus_x", returnUrl: "https://x" })).toEqual({ url: "https://portal.example/x" });
+  });
+
+  it("Abo ohne USt: das Kundenportal ändert nichts; der Betreiber sieht es und stellt bewusst um, mit Protokoll", async () => {
+    const org = await f.org(), admin = await f.user(org);
+    const { s, port } = fake();
+    const cus = `cus_${org.replace(/-/g, "")}`;
+    await f.pool.query("begin; set local app.billing_write = 'on'; update organizations set stripe_customer_id = '" + cus + "' where id = '" + org + "'; commit");
+    s.untaxed = [{ id: "sub_alt", customerId: cus }, { id: "sub_fremd", customerId: "cus_unbekannt" }];
+    await checkout.openPortal(port, { customerId: cus, returnUrl: "https://x" });
+    expect(s.taxed).toBe(0);
+    expect(await platform.subscriptionsWithoutTax(port)).toMatchObject({ practices: [{ id: org }], unknown: 1, error: false });
+    expect(await platform.addSubscriptionTax(admin, org, port)).toHaveProperty("ok");
+    const log = async () => (await f.pool.query("select action, user_id, meta from audit_log where organization_id=$1 and action like 'platform.subscription_tax%' order by id", [org])).rows;
+    expect(await log()).toMatchObject([{ action: "platform.subscription_tax_added", user_id: admin, meta: { subscriptions: ["sub_alt"] } }]);
+    expect(await platform.subscriptionsWithoutTax(port)).toMatchObject({ practices: [] });
+    s.taxError = new Error("Zeitüberschreitung");
+    expect(await platform.subscriptionsWithoutTax(port)).toMatchObject({ error: true });
+    expect(await platform.addSubscriptionTax(admin, org, port)).toHaveProperty("error");
+    expect((await log()).map((r) => r.action)).toEqual(["platform.subscription_tax_added", "platform.subscription_tax_failed"]);
   });
 
   it("Webhook: zweites bezahltes Abo überschreibt das laufende nicht und wird vermerkt", async () => {

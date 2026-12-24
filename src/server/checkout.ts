@@ -55,16 +55,9 @@ export async function startCheckout(
 }
 
 /**
- * Kundenportal öffnen (Tarif, Plätze, Zahlungsart, Rechnungen). Ältere Abos ohne Umsatzsteuer werden vorher ergänzt, damit
- * auch Platz- und Tarifänderungen mit USt berechnet werden. Das Portal öffnet auch, wenn das scheitert – die Praxis muss
- * immer an Rechnungen und Kündigung kommen.
+ * Kundenportal öffnen (Tarif, Plätze, Zahlungsart, Rechnungen). Ändert nichts am Abo – ältere Abos ohne Umsatzsteuer stellt
+ * nur der Betreiber in der Plattform-Konsole um (addSubscriptionTax), nachdem die Praxis davon weiß.
  */
-export async function openPortal(port: BillingPort, input: { organizationId: string; customerId: string; returnUrl: string }): Promise<{ url: string }> {
-  try {
-    const changed = await port.ensureSubscriptionTax(input.customerId);
-    if (changed.length) log.info("billing.tax_added", { organizationId: input.organizationId, subscriptions: changed });
-  } catch (e) {
-    log.error("billing.tax_missing", { organizationId: input.organizationId, error: e instanceof Error ? e.message : String(e) });
-  }
+export async function openPortal(port: BillingPort, input: { customerId: string; returnUrl: string }): Promise<{ url: string }> {
   return port.createPortalSession({ customerId: input.customerId, returnUrl: input.returnUrl });
 }

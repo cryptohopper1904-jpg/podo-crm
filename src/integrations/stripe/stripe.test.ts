@@ -157,20 +157,32 @@ describe("Umsatzsteuer im Abo", () => {
   });
 
   it("Stripe Tax nur mit deutscher Registrierung (sonst berechnet Stripe still 0 %)", async () => {
-    const ok = adapter({ automatic: true }, { "/tax/registrations": { data: [{ country: "DE" }] } });
+    const de = { "/tax/registrations": { data: [{ country: "DE" }] } };
+    const ex = Object.fromEntries(Object.values(prices).map((id) => [`/prices/${id}`, { tax_behavior: "exclusive" }]));
+    const ok = adapter({ automatic: true }, { ...de, ...ex });
     await ok.a.createCheckoutSession(input);
     expect(ok.calls.at(-1)!.body.get("automatic_tax[enabled]")).toBe("true");
     const none = adapter({ automatic: true }, { "/tax/registrations": { data: [] } });
     await expect(none.a.createCheckoutSession(input)).rejects.toThrow(/Registrierung/);
+    // Preis „inklusive“ oder ohne Angabe: dann zählt die Voreinstellung des Kontos
+    const seat = `/prices/${prices.seat}`;
+    for (const [behavior, standard, good] of [["inclusive", "exclusive", false], ["unspecified", "exclusive", true], ["unspecified", "inferred_by_currency", false], ["unspecified", null, false]] as const) {
+      const x = adapter({ automatic: true }, { ...de, ...ex, [seat]: { tax_behavior: behavior }, "/tax/settings": { defaults: { tax_behavior: standard } } });
+      if (good) await x.a.createCheckoutSession(input);
+      else await expect(x.a.createCheckoutSession(input)).rejects.toThrow(/exklusiv/);
+      expect(x.calls.some((c) => c.path === "/checkout/sessions")).toBe(good);
+    }
   });
 
-  it("vor dem Kundenportal: laufende Abos ohne USt ergänzen, ohne Nachberechnung; offene Bezahlvorgänge beenden", async () => {
+  it("laufende Abos ohne USt finden (nur lesen) und auf Wunsch ergänzen, ohne Nachberechnung; offene Bezahlvorgänge beenden", async () => {
     const subs = [
       { id: "sub_alt", status: "active", items: { data: [{ tax_rates: [] }] } },
       { id: "sub_neu", status: "active", default_tax_rates: [{ id: "txr_19" }] },
       { id: "sub_ende", status: "canceled" },
     ];
     const { a, calls } = adapter(tax, { "/tax_rates/txr_19": rate19, "/subscriptions": { data: subs } });
+    expect(await a.subscriptionsWithoutTax()).toEqual({ subscriptions: [{ id: "sub_alt", customerId: null }], truncated: false });
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
     expect(await a.ensureSubscriptionTax("cus_1")).toEqual(["sub_alt"]);
     const posts = calls.filter((c) => c.method === "POST");
     expect(posts.map((p) => p.path)).toEqual(["/subscriptions/sub_alt"]);

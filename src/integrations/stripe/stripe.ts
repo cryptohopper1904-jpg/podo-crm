@@ -122,13 +122,16 @@ function hasTax(raw: Record<string, unknown>): boolean {
   return items.length > 0 && items.every((i) => some(i.tax_rates));
 }
 
+const subscriptionPrices = (raw: Record<string, unknown>): string[] =>
+  (((raw.items as { data?: unknown } | undefined)?.data ?? []) as { price?: { id?: unknown } }[]).map((i) => i.price?.id).filter((id): id is string => typeof id === "string");
+
 /** Höchstzahl Seiten (à 100) beim Lesen offener Posten – genug für jeden realistischen Kunden, begrenzt die Laufzeit */
 const LIST_MAX_PAGES = 10;
 
 const cents = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 0);
 
 /** Stripe-IDs landen im URL-Pfad: nur das erwartete Format zulassen */
-function stripeId(id: string, prefix: "sub_" | "cus_" | "cs_"): string {
+function stripeId(id: string, prefix: "sub_" | "cus_" | "cs_" | "price_"): string {
   if (!new RegExp(`^${prefix}[A-Za-z0-9_]{1,250}$`).test(id)) throw new BillingHttpError(400, "Ungültige ID", prefix);
   return id;
 }
@@ -171,11 +174,22 @@ export class StripeAdapter implements BillingPort {
   }
 
   /** Steuereinstellung bei Stripe prüfen: Ein falscher Satz oder eine fehlende Registrierung kassierte still zu wenig. */
-  private async checkedTax(): Promise<TaxConfig> {
+  private async checkedTax(priceIds: string[]): Promise<TaxConfig> {
     const tax = requireTax(this.opts.tax === undefined ? taxFromEnv() : this.opts.tax);
     if (tax.automatic) {
       const r = await this.request<{ data?: { country?: unknown }[] }>("GET", "/tax/registrations", { status: "active", limit: 100 });
       if (!r.data?.some((x) => x.country === "DE")) throw new BillingNotConfiguredError("Stripe Tax hat keine aktive Registrierung für Deutschland – es würde keine Umsatzsteuer berechnet.");
+      // Stripe Tax richtet sich nach dem Preis: „inklusive“ zöge die USt vom Nettopreis ab. Ohne Angabe am Preis gilt die
+      // Voreinstellung des Kontos; „nach Währung“ heißt bei Euro inklusive.
+      let fallback: unknown;
+      for (const id of new Set(priceIds)) {
+        const price = await this.request<{ tax_behavior?: unknown }>("GET", `/prices/${stripeId(id, "price_")}`);
+        const own = price.tax_behavior === "exclusive" || price.tax_behavior === "inclusive";
+        if (!own && fallback === undefined) fallback = (await this.request<{ defaults?: { tax_behavior?: unknown } }>("GET", "/tax/settings")).defaults?.tax_behavior ?? null;
+        if ((own ? price.tax_behavior : fallback) !== "exclusive") {
+          throw new BillingNotConfiguredError(`Der Preis ${id} ist bei Stripe nicht als „zzgl. Steuer“ (exklusiv) eingestellt – die Umsatzsteuer würde vom Nettopreis abgezogen.`);
+        }
+      }
       return tax;
     }
     const rate = await this.request<{ active?: unknown; inclusive?: unknown; percentage?: unknown }>("GET", `/tax_rates/${tax.rateId}`);
@@ -196,10 +210,19 @@ export class StripeAdapter implements BillingPort {
     for (const s of open.data) await this.post(`/checkout/sessions/${stripeId(String(s.id), "cs_")}/expire`, {});
   }
 
+  async subscriptionsWithoutTax() {
+    // ohne Status-Filter liefert Stripe alle nicht beendeten Abos
+    const r = await this.listAll("/subscriptions", {});
+    const subscriptions = r.data
+      .filter((s) => (STRIPE_LIVE_STATUSES as readonly unknown[]).includes(s.status) && !hasTax(s))
+      .map((s) => ({ id: String(s.id), customerId: subscriptionInfo(s).customerId }));
+    return { subscriptions, truncated: r.more };
+  }
+
   async ensureSubscriptionTax(customerId: string): Promise<string[]> {
     const subs = (await this.listAll("/subscriptions", { customer: stripeId(customerId, "cus_"), status: "all" })).data.filter((s) => (STRIPE_LIVE_STATUSES as readonly unknown[]).includes(s.status) && !hasTax(s));
     if (!subs.length) return [];
-    const tax = await this.checkedTax();
+    const tax = await this.checkedTax(subs.flatMap(subscriptionPrices));
     const done: string[] = [];
     for (const s of subs) {
       const id = stripeId(String(s.id), "sub_");
@@ -210,7 +233,9 @@ export class StripeAdapter implements BillingPort {
   }
 
   async createCheckoutSession(input: CheckoutInput) {
-    const params = checkoutParams(input, this.opts.prices ?? priceIdsFromEnv(), await this.checkedTax());
+    const prices = this.opts.prices ?? priceIdsFromEnv();
+    const tax = await this.checkedTax([prices[input.plan], prices.seat].filter((x): x is string => !!x));
+    const params = checkoutParams(input, prices, tax);
     const s = await this.post<{ id: string; url: string }>("/checkout/sessions", params, randomUUID());
     if (!s.url) throw new BillingHttpError(500, "Keine Checkout-URL erhalten", "/checkout/sessions");
     return { id: s.id, url: s.url };
