@@ -12,7 +12,7 @@ import { DIAGNOSIS_GROUPS, RULES_VERSION, STATUS_LABEL, copaymentOverpaid, hasAn
 import { ocrStatus } from "@/server/ocr";
 import { externalRegisterEnabled } from "@/server/kasse";
 import { PAYMENT_METHOD_LABEL } from "@/lib/invoice-labels";
-import { overpaidText } from "@/server/copayments";
+import { DISTRIBUTION_OPEN, overpaidText } from "@/server/copayments";
 import { COPAYMENT_METHODS, listPatientPrescriptions } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
@@ -215,11 +215,12 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                         vo.copaymentDue.openCents === 0 ? null : collected ? <Badge tone="primary">{collected} (Betrag manuell)</Badge> : <Badge tone="warn">offen – Betrag manuell eingeben</Badge>
                       ) : (current || !vo.copaymentExempt) && (vo.copaymentDue.expectedCents ?? 0) > 0 ? (
                         vo.copaymentDue.openCents === 0 ? (
-                          <Badge tone="primary">{collected ?? "nichts offen"}</Badge>
+                          <Badge tone="primary">{collected ?? (vo.copaymentDue.distributionOpen ? "noch nicht bestätigt" : "nichts offen")}</Badge>
                         ) : collected ? (
                           <Badge tone="warn">{collected} · offen {money(vo.copaymentDue.openCents)}</Badge>
                         ) : <Badge tone="warn">offen</Badge>
                       ) : null}
+                      {vo.copaymentDue.distributionOpen && !vo.copaymentDue.manual ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.status === "cancelled" ? "Vorzeitig beendet: Der Betrag ist nur geschätzt. Bitte selbst prüfen, welche Leistungen erbracht wurden und ob etwas zu erstatten ist." : DISTRIBUTION_OPEN}</span> : null}
                       {overpaidText(vo.copaymentDue) ? <span className="w-full text-xs font-medium text-warn-soft-text">{overpaidText(vo.copaymentDue)}</span> : null}
                       {vo.exemptionHint ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.exemptionHint}</span> : null}
                       {vo.treatmentStart?.on ? <span className="w-full text-xs text-muted">Erste Behandlung im bisherigen Programm: {dateDe(vo.treatmentStart.on)}</span> : null}

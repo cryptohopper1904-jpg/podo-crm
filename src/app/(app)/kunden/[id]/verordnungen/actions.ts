@@ -7,6 +7,7 @@ import { requireAuth } from "@/lib/auth/session";
 import { EURO_INPUT_MAX_LENGTH, parseEuroInputCents } from "@/lib/euro-input";
 import { readPrivateAck } from "@/lib/private-ack";
 import type { ConfirmDocument } from "@/components/private-documents-confirm";
+import type { DistributionLine, DistributionQuestion } from "@/lib/rules/position-days";
 import { PRESCRIPTION_STATUSES } from "@/lib/rules/prescription";
 import type { OcrSuggestion } from "@/integrations/ocr/schema";
 import { extractPrescriptionFromMedia } from "@/server/ocr";
@@ -17,7 +18,7 @@ import { saveTherapyReport, therapyReportInput } from "@/server/therapy-reports"
 import { markFollowUpRequested, setFollowUpExpected } from "@/server/follow-ups";
 import { addCopaymentExemption, exemptionInput, removeCopaymentExemption } from "@/server/copayment-exemptions";
 
-export type PrescriptionFormState = { error?: string; warning?: string; /** private Belege zur selben Behandlung – Bestätigung nötig */ confirm?: ConfirmDocument[] } | undefined;
+export type PrescriptionFormState = { error?: string; warning?: string; /** private Belege zur selben Behandlung – Bestätigung nötig */ confirm?: ConfirmDocument[]; /** Leistungen je Behandlungstag nicht eindeutig – bitte eintragen */ distribution?: DistributionQuestion } | undefined;
 
 export async function savePrescriptionAction(_: PrescriptionFormState, form: FormData): Promise<PrescriptionFormState> {
   const auth = await requireAuth("medical.write");
@@ -36,7 +37,20 @@ const statusSchema = z.object({
   patientId: z.string().uuid(),
   to: z.enum(PRESCRIPTION_STATUSES),
   interruptionNote: z.string().trim().max(500).optional(),
+  emptyDaysOk: z.literal("on").optional(),
 });
+
+/** Felder „dist:JJJJ-MM-TT|Position“ = abgegebene Einheiten (Rückfrage vor „abrechnungsreif“) */
+function readDistribution(form: FormData): DistributionLine[] | null {
+  if (!form.has("distributionAsked")) return null;
+  const out: DistributionLine[] = [];
+  for (const [k, v] of form.entries()) {
+    const m = k.match(/^dist:(\d{4}-\d{2}-\d{2})\|(.{1,200})$/);
+    const units = m && typeof v === "string" ? Number(v) : 0;
+    if (m && units !== 0) out.push({ date: m[1], position: m[2], units });
+  }
+  return out.slice(0, 500);
+}
 
 export async function prescriptionStatusAction(_: PrescriptionFormState, form: FormData): Promise<PrescriptionFormState> {
   const auth = await requireAuth("medical.write");
@@ -44,8 +58,8 @@ export async function prescriptionStatusAction(_: PrescriptionFormState, form: F
   if (!parsed.success) return { error: "Ungültige Anfrage." };
   const ack = readPrivateAck(form);
   if ("error" in ack) return { error: ack.error };
-  const res = await changePrescriptionStatus(auth, { ...parsed.data, privateAck: ack.keys });
-  if ("error" in res) return { error: res.error, ...(res.confirm ? { confirm: res.confirm.map(({ key, id, number, label, prescription }) => ({ key, id, number, label, prescription })) } : {}) };
+  const res = await changePrescriptionStatus(auth, { ...parsed.data, emptyDaysOk: parsed.data.emptyDaysOk === "on", distribution: readDistribution(form), privateAck: ack.keys });
+  if ("error" in res) return { error: res.error, ...(res.confirm ? { confirm: res.confirm.map(({ key, id, number, label, prescription }) => ({ key, id, number, label, prescription })) } : {}), ...(res.distribution ? { distribution: res.distribution } : {}) };
   revalidatePath(`/kunden/${parsed.data.patientId}/verordnungen`);
   revalidatePath("/verordnungen");
   return res.warning ? { warning: res.warning } : undefined;

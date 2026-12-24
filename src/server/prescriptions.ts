@@ -40,9 +40,10 @@ import {
 } from "@/lib/rules/prescription";
 import { prescriptionLabel, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
 import { isImportedPrescription, startedElsewhereOn, treatmentStart, treatmentStartAllowed, treatmentStartEditable, treatmentStartProblem, treatmentStartUnclear, withImportOrigin, withTreatmentStart, TREATMENT_START_UNCLEAR, type TreatmentStart } from "@/lib/rules/treatment-start";
+import { DISTRIBUTION_QUESTION, distributionProblem, distributionQuestion, type DistributionLine, type DistributionQuestion } from "@/lib/rules/position-days";
 import { INSURED_STATUS, normalizeId } from "@/lib/rules/gkv-ids";
 import { copaymentFlatChangeNote } from "@/lib/rules/copayment-flat";
-import { collectedCents, copaymentDue, copaymentReceiptsFor, legacyCopayment, overpaidText, receiptStarts, type CopaymentReceiptRow } from "./copayments";
+import { collectedCents, copaymentDue, copaymentReceiptsFor, distributionOpen, legacyCopayment, overpaidText, receiptStarts, type CopaymentReceiptRow } from "./copayments";
 import { lockInvoiceRecords } from "./invoices";
 import { privateDocumentsFor, privateDocumentsQuestion, type PrivateDocument, PRIVATE_DOCUMENTS_NEUTRAL } from "./private-insurance-overlap";
 import { privateAckKey } from "@/lib/private-ack";
@@ -626,8 +627,8 @@ export async function savePrescription(
 
 export async function changePrescriptionStatus(
   auth: AuthContext,
-  input: { id: string; patientId: string; to: PrescriptionStatus; interruptionNote?: string | null; /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */ privateAck?: string[] },
-): Promise<{ ok: true; warning?: string } | { error: string; confirm?: PrivateDocument[] }> {
+  input: { id: string; patientId: string; to: PrescriptionStatus; interruptionNote?: string | null; /** als zusätzliche Leistung bestätigte private Belege („Verordnung:Beleg“) */ privateAck?: string[]; /** bestätigte Leistungen je Behandlungstag, falls nicht eindeutig (position-days.ts) */ distribution?: DistributionLine[] | null; /** Tage ohne Leistung sind Absicht */ emptyDaysOk?: boolean },
+): Promise<{ ok: true; warning?: string } | { error: string; confirm?: PrivateDocument[]; distribution?: DistributionQuestion }> {
   assertCan(auth, "medical.write");
   const blocked = gkvGuard(auth.organization, "verordnungen");
   if (blocked) return blocked;
@@ -674,21 +675,31 @@ export async function changePrescriptionStatus(
       const reportDate = await therapyReportDate(tx, org, vo.id);
       // Übernahme mit unbekanntem Beginn: 10 € oder 15 € je Verordnung – nachfragen statt annehmen
       if (treatmentStartUnclear(vo, dates, today)) return { error: `Noch nicht abrechnungsreif: ${TREATMENT_START_UNCLEAR}` };
-      const snap = priceSnapshot({ positions: vo.positions, treatmentDates: dates, birthDate: pt?.birthDate, exemptions: pt?.copaymentExemptions, computedOn: today, insurerIk: vo.insurerIk ?? pt?.insurerIk ?? null, endedEarly, therapyReportDate: reportDate, startedOn: startedElsewhereOn(vo.importData) });
+      const startedOn = startedElsewhereOn(vo.importData);
+      const calculate = (distribution: DistributionLine[] | null) => priceSnapshot({ positions: vo.positions, treatmentDates: dates, birthDate: pt?.birthDate, exemptions: pt?.copaymentExemptions, computedOn: today, insurerIk: vo.insurerIk ?? pt?.insurerIk ?? null, endedEarly, therapyReportDate: reportDate, startedOn, distribution });
+      let snap = calculate(null);
       // ohne Preis für jede Position und jeden Behandlungstag keine korrekten Heilmittelkosten/Zuzahlung (PR #111 S2)
       if (!snap.complete) return { error: `Noch nicht abrechnungsreif: Preis fehlt. ${snap.notes.filter((n) => n.startsWith("Kein Preis")).join(" ") || "Keine Behandlung erfasst."} Bitte jeder Position eine Positionsnummer aus der Vergütungsliste zuordnen.` };
       // Kennzeichen Verordnungsart (Anlage 3 § 302, 8.1.12) muss bestätigt sein – nie raten (GKV Paket C)
       if (!vo.prescriptionKind) return { error: `Noch nicht abrechnungsreif: ${KIND_MISSING}` };
+      // Leistungen je Tag nicht eindeutig (Abbruch, 78010 und 78020 …): bestätigen lassen, nichts Unerbrachtes ansetzen
+      const question = distributionQuestion({ positions: vo.positions, dates, endedEarly, startedOn, stored: vo.priceSnapshot as PriceSnapshot | null });
+      if (question) {
+        const problem = input.distribution ? distributionProblem(question, input.distribution, !!input.emptyDaysOk) : DISTRIBUTION_QUESTION;
+        if (problem) return { error: problem, distribution: question };
+        snap = { ...calculate(input.distribution!), confirmedDistribution: question.days };
+        if (!snap.complete) return { error: `Noch nicht abrechnungsreif: ${snap.notes.filter((n) => n.startsWith("Kein Preis")).join(" ")}`, distribution: question };
+      }
       // Privat gegen Kasse: dieselbe Behandlung nicht doppelt abrechnen (Zusatzleistung nach Bestätigung möglich)
       const privateDocs = await privateDocumentsFor(tx, org, [vo.id]);
       // Belege sehen und bestätigen nur Personen mit Zugriff auf Rechnungen (nicht Azubis)
       if (privateDocs.length && !auth.can("invoices.read")) return { error: PRIVATE_DOCUMENTS_NEUTRAL };
       const ask = privateDocs.filter((x) => !input.privateAck?.includes(x.key));
-      if (ask.length) return { error: privateDocumentsQuestion(ask), confirm: ask };
+      if (ask.length) return { error: privateDocumentsQuestion(ask), confirm: ask, ...(question ? { distribution: question } : {}) };
       if (privateDocs.length) snap.confirmedPrivateDocuments = privateDocs.map((x) => x.id);
       Object.assign(extra, { priceSnapshot: snap, remedyCostCents: snap.remedyCents, copaymentCents: snap.copaymentCents });
       // bisherigen Snapshot nachvollziehbar halten, wenn neu berechnet wird (billing_ready → completed → billing_ready, S1)
-      auditMeta = { snapshot: { remedyCents: snap.remedyCents, copaymentCents: snap.copaymentCents, computedOn: snap.computedOn }, ...(privateDocs.length ? { confirmedPrivateDocuments: privateDocs.map((x) => x.number ?? x.id) } : {}), ...(vo.priceSnapshot ? { previousSnapshot: vo.priceSnapshot } : {}) };
+      auditMeta = { snapshot: { remedyCents: snap.remedyCents, copaymentCents: snap.copaymentCents, computedOn: snap.computedOn }, ...(question ? { confirmedDistribution: snap.lines.map((l) => `${l.date} ${l.position} × ${l.units}`) } : {}), ...(privateDocs.length ? { confirmedPrivateDocuments: privateDocs.map((x) => x.number ?? x.id) } : {}), ...(vo.priceSnapshot ? { previousSnapshot: vo.priceSnapshot } : {}) };
       // 78530 verordnet, aber kein Bericht → wird nicht abgerechnet; Hinweis statt Sperre (Review R2-23)
       if (!reportDate && reportOrdered(vo.positions)) warning = "Therapiebericht fehlt – Position 78530 wird nicht abgerechnet. Bericht erstellen und „abrechnungsreif“ erneut setzen, falls er angefordert war.";
       // Neuabrechnung nach Korrektur: geändertes Zuzahlungs-Soll anzeigen (nicht blockieren) – gegenüber der
@@ -713,7 +724,7 @@ export async function changePrescriptionStatus(
     await tx.update(prescriptions).set({ status: input.to, ...extra }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, vo.id)));
     return { ok: true as const, from: vo.status, warning, meta: reopen ? { reopen: true, note, expiredReason: vo.expiredReason } : auditMeta };
   });
-  if ("error" in result) return { error: result.error ?? "Fehler", ...("confirm" in result && result.confirm ? { confirm: result.confirm } : {}) };
+  if ("error" in result) return { error: result.error ?? "Fehler", ...("confirm" in result && result.confirm ? { confirm: result.confirm } : {}), ...("distribution" in result && result.distribution ? { distribution: result.distribution } : {}) };
   await audit({ organizationId: org, userId: auth.user.id, action: "prescription.status", entity: "prescription", entityId: input.id, meta: { from: result.from, to: input.to, ...result.meta } });
   return result.warning ? { ok: true, warning: result.warning } : { ok: true };
 }
@@ -823,6 +834,10 @@ export async function createBillingBatch(auth: AuthContext, ids: string[], opts:
     // Kennzeichen Verordnungsart nicht bestätigt (Bestand vor Paket C) → erst bestätigen, nie raten
     const noKind = rows.filter((r) => !r.prescriptionKind);
     if (noKind.length) return { error: `${noKind.length === 1 ? "Eine Verordnung hat" : `${noKind.length} Verordnungen haben`} kein bestätigtes Kennzeichen Verordnungsart (03/04) – bitte in der Akte unter „Abrechnungsangaben“ wählen.` };
+    // vorzeitig beendet und Leistungen je Tag nicht bestätigt (Bestand vor der Rückfrage) → erst bestätigen
+    const usage = await usageFor(tx, org, rows.map((r) => r.id));
+    const open = rows.filter((r) => distributionOpen(r, usage.get(r.id) ?? []));
+    if (open.length) return { error: `${open.length === 1 ? "Eine vorzeitig beendete Verordnung hat" : `${open.length} vorzeitig beendete Verordnungen haben`} noch keine bestätigten Leistungen je Behandlungstag – bitte „Abrechnungsreif zurücknehmen“ und erneut auf „Abrechnungsreif“ setzen.` };
     // private Belege, die seit „abrechnungsreif“ dazugekommen sind (dort bestätigte stehen im Snapshot)
     const known = new Set(rows.flatMap((r) => ((r.priceSnapshot as PriceSnapshot).confirmedPrivateDocuments ?? []).map((id) => privateAckKey(r.id, id))));
     const newDocs = (await privateDocumentsFor(tx, org, rows.map((r) => r.id))).filter((x) => !known.has(x.key));

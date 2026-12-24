@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 import { Button, FormError, Input } from "@/components/ui";
 import { PrivateDocumentsConfirm } from "@/components/private-documents-confirm";
 import type { PrescriptionStatus } from "@/lib/rules/prescription";
+import { DistributionConfirm } from "./distribution-confirm";
 import { prescriptionStatusAction, type PrescriptionFormState } from "./actions";
 
 /** Statuswechsel einer Verordnung (Regeln in src/lib/rules/prescription.ts → canTransition). */
@@ -28,6 +29,7 @@ export function StatusControls({ id, patientId, status, unitsUsed, units, openCo
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="patientId" value={patientId} />
       {state?.confirm && state.error ? <PrivateDocumentsConfirm message={state.error} documents={state.confirm} /> : <FormError message={state?.error} />}
+      {state?.distribution ? <DistributionConfirm question={state.distribution} /> : null}
       {status === "billing_ready" && openCorrection ? (
         <p className="text-xs text-muted">Korrekturvermerk offen: geht mit dem nächsten Abrechnungslauf als Neuabrechnung. „Zurück zu „Korrektur nötig““ öffnet die Korrektur wieder – z. B. um sie ohne Neuabrechnung abzuschließen (nur, wenn die Verordnung unverändert ist).</p>
       ) : null}

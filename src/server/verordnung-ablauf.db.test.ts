@@ -111,4 +111,54 @@ type Position = { position?: string; label: string; units: number };
       expect(await w.to(id, "cancelled", { interruptionNote: "Doppelt erfasst", confirmDelivered: true })).toMatchObject({ ok: true, warning: expect.stringMatching(/Überzahlt: 20,76/) });
     });
   });
+
+  describe("Leistungen je Behandlungstag", () => {
+    const UI = { diagnosisGroup: "UI1", icd10: "L60.0", units: 4, leitsymptomatik: "a", frequencyPerWeek: "", positions: [["78100", 1], ["78610", 4], ["78510", 2], ["78520", 1]].map(([position, units]) => ({ position: String(position), label: String(position), units: Number(units) })) };
+
+    it("Abbruch nach einem Termin: Rückfrage; angesetzt wird nur Bestätigtes (114,72 € statt 158,95 €)", async () => {
+      const w = await world();
+      const id = await w.vo({ ...UI, days: [-10], issuedAt: addDaysIso(today, -20) });
+      const note = { interruptionNote: "Umzug der Patientin" };
+      const day = addDaysIso(today, -10);
+      const ask = await w.to(id, "billing_ready", note);
+      expect(ask).toMatchObject({ error: expect.stringMatching(/Welche Leistungen/), distribution: { days: [day], early: true, suggested: [] } });
+      expect((await w.row(id)).status).toBe("active");
+      expect(await w.to(id, "billing_ready", { ...note, distribution: [{ date: day, position: "78100", units: 2 }] })).toMatchObject({ error: expect.stringMatching(/höchstens 1/) });
+      const distribution = [{ date: day, position: "78100", units: 1 }, { date: day, position: "78610", units: 1 }];
+      expect(await w.to(id, "billing_ready", { ...note, distribution })).toEqual({ ok: true });
+      const r = await w.row(id);
+      // 57,52 € + 57,20 €; Zuzahlung 5,75 € + 5,72 € + 10 €
+      expect(r).toMatchObject({ status: "billing_ready", remedy_cost_cents: 11472, copayment_cents: 2147 });
+      expect((await w.lastAudit(id, "prescription.status")).confirmedDistribution).toEqual([`${day} 78100 × 1`, `${day} 78610 × 1`]);
+      // zurücknehmen und erneut: die Bestätigung ist vorbelegt
+      await w.to(id, "completed");
+      expect(await w.to(id, "billing_ready")).toMatchObject({ distribution: { suggested: distribution } });
+    });
+
+    it("3 × 78010 + 3 × 78020, Abbruch nach drei Terminen: 3 statt 6 Leistungen; bis dahin steht die Zuzahlung nicht fest", async () => {
+      const w = await world();
+      const positions = [{ position: "78010", label: "klein", units: 3 }, { position: "78020", label: "groß", units: 3 }];
+      const id = await w.vo({ positions, days: [-90, -60, -30], issuedAt: addDaysIso(today, -100), status: "completed" });
+      await w.q("update prescriptions set interruption_note = 'Umzug' where id = $1", [id]);
+      expect((await w.listed(id)).copaymentDue).toMatchObject({ distributionOpen: true, openCents: 0, overpaidCents: 0 });
+      expect(await w.receipt(id)).toMatchObject({ error: expect.stringMatching(/steht fest, sobald/) });
+      const [a, b, c] = [-90, -60, -30].map((d) => addDaysIso(today, d));
+      expect(await w.to(id, "billing_ready", { distribution: [{ date: a, position: "78010", units: 1 }, { date: b, position: "78020", units: 1 }, { date: c, position: "78020", units: 1 }] })).toEqual({ ok: true });
+      // 36,10 € + 2 × 51,92 € = 139,94 € (vorher 264,06 €); Zuzahlung 3,61 € + 2 × 5,19 € + 10 € = 23,99 €
+      expect(await w.row(id)).toMatchObject({ remedy_cost_cents: 13994, copayment_cents: 2399 });
+      expect((await w.listed(id)).copaymentDue).toMatchObject({ distributionOpen: false, expectedCents: 2399, openCents: 2399 });
+    });
+
+    it("eindeutig: ohne Rückfrage abrechnungsreif; Abrechnungslauf lehnt unbestätigten Altbestand ab", async () => {
+      const w = await world();
+      const full = await w.vo({ units: 3, days: [-60, -30, -1], issuedAt: addDaysIso(today, -70), status: "completed" });
+      expect(await w.to(full, "billing_ready")).toEqual({ ok: true });
+      const old = await w.vo({ ...UI, days: [-10], issuedAt: addDaysIso(today, -20) });
+      const day = addDaysIso(today, -10);
+      expect(await w.to(old, "billing_ready", { interruptionNote: "Umzug", distribution: [{ date: day, position: "78100", units: 1 }] })).toEqual({ ok: true });
+      await w.q("update prescriptions set price_snapshot = price_snapshot - 'confirmedDistribution' where id = $1", [old]);
+      expect(await presc.createBillingBatch(w.auth, [old], { partner: "manual" })).toMatchObject({ error: expect.stringMatching(/bestätigten Leistungen je Behandlungstag/) });
+      expect(await presc.createBillingBatch(w.auth, [full], { partner: "manual" })).toMatchObject({ count: 1 });
+    });
+  });
 });

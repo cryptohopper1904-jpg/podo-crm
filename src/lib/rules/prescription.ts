@@ -552,6 +552,10 @@ export type PriceSnapshot = {
   firstTreatmentOn?: string;
   /** private Belege (IDs), die beim Setzen auf „abrechnungsreif“ als zusätzliche Leistung bestätigt wurden */
   confirmedPrivateDocuments?: string[];
+  /** Leistungen je Tag von der Praxis bestätigt (./position-days.ts): die Behandlungstage, für die das gilt */
+  confirmedDistribution?: string[];
+  /** mehr erbrachte Einheiten als die Höchstmenge der Heilmittel-Richtlinie bewusst bestätigt (Verordnungsart 03) */
+  confirmedUnitsMax?: number;
 };
 
 /**
@@ -577,7 +581,8 @@ export type PriceSnapshot = {
  *    verteilbar“ (Runde 3 B1, Runde 4 V-1).
  * Annahme (docs/GKV.md, offene Punkte): Die Einheiten je Position werden den Behandlungstagen in zeitlicher
  * Reihenfolge zugeordnet (je Tag eine Einheit jeder Position, solange vorhanden). Die tatsächlich abgegebenen
- * Positionen je Tag erfasst PodoHero (noch) nicht einzeln.
+ * Positionen je Tag erfasst PodoHero (noch) nicht einzeln. Ist die Zuordnung nicht eindeutig, fragt „abrechnungsreif“
+ * nach (./position-days.ts) und übergibt die Antwort als `distribution`.
  */
 export function priceSnapshot(input: {
   positions: PrescriptionPosition[];
@@ -597,8 +602,11 @@ export function priceSnapshot(input: {
   therapyReportDate?: string | null;
   /** erste Behandlung vor PodoHero (./treatment-start.ts): zählt als erster Behandlungstag für die Pauschale, ergibt aber keine Zeile */
   startedOn?: string | null;
+  /** von der Praxis bestätigte Leistungen je Tag (./position-days.ts) – angesetzt wird genau das, Tage ohne Leistung entfallen */
+  distribution?: { date: string; position: string; units: number }[] | null;
 }): PriceSnapshot {
-  const dates = [...input.treatmentDates].sort();
+  const given = input.distribution ?? null;
+  const dates = input.treatmentDates.filter((d) => !given || given.some((l) => l.date === d)).sort();
   const lines: SnapshotLine[] = [];
   const notes: string[] = [];
   // doppelte Positionen (auch ZL/KH/KB-Nummer derselben Leistung) zusammenfassen – sonst entstünden je Tag zwei Zeilen
@@ -635,13 +643,16 @@ export function priceSnapshot(input: {
     positions.forEach((p, pi) => {
       const rest = left.get(pi) ?? 0;
       if (rest <= 0) return;
+      // Behandlungsabschluss (78520) gehört zur letzten Behandlung, nicht zur ersten
+      if (!given && p.units === 1 && positionKey(p.position) === "78520" && !input.endedEarly && daysLeft > 1) return;
       const perDay = input.endedEarly ? 1 : Math.max(1, positionInfo(p.position)?.maxPerDay ?? 1);
-      const units = Math.min(perDay, Math.max(1, Math.ceil(rest / daysLeft)), rest);
-      left.set(pi, rest - units);
       const code = toZlHpnr(p.position) ?? p.position ?? p.label;
+      const units = given ? (given.find((l) => l.date === date && l.position === code)?.units ?? 0) : Math.min(perDay, Math.max(1, Math.ceil(rest / daysLeft)), rest);
+      if (units <= 0) return;
+      left.set(pi, rest - units);
       // mehr Einträge als die Tageshöchstmenge (78610: 2, sonst 1) → Hinweis; zwei Einträge bei 78610 sind zulässig
-      if (entries > perDay) notes.push(`${entries} Behandlungseinträge am ${de(date)} – nur ${perDay} ${perDay === 1 ? "Einheit" : "Einheiten"} ${code} abrechenbar, bitte prüfen.`);
-      else if (units > entries) notes.push(`${units} × ${code} am ${de(date)} angenommen – bitte mit Doku abgleichen.`);
+      if (!given && entries > perDay) notes.push(`${entries} Behandlungseinträge am ${de(date)} – nur ${perDay} ${perDay === 1 ? "Einheit" : "Einheiten"} ${code} abrechenbar, bitte prüfen.`);
+      else if (!given && units > entries) notes.push(`${units} × ${code} am ${de(date)} angenommen – bitte mit Doku abgleichen.`);
       const pr = p.position ? priceFor(p.position, date) : null;
       if (!pr) {
         complete = false;
@@ -682,7 +693,8 @@ export function priceSnapshot(input: {
     const rest = left.get(pi) ?? 0;
     if (rest > 0 && days.length) {
       const code = toZlHpnr(p.position) ?? p.position ?? p.label;
-      notes.push(`${rest} ${rest === 1 ? "Einheit" : "Einheiten"} ${code} nicht verteilbar (${days.length} ${days.length === 1 ? "Behandlungstag" : "Behandlungstage"}${input.endedEarly ? ", vorzeitig beendet" : ""}) – nicht angesetzt.`);
+      if (given) notes.push(`${rest} ${rest === 1 ? "Einheit" : "Einheiten"} ${code} laut Bestätigung nicht abgegeben – nicht angesetzt.`);
+      else notes.push(`${rest} ${rest === 1 ? "Einheit" : "Einheiten"} ${code} nicht verteilbar (${days.length} ${days.length === 1 ? "Behandlungstag" : "Behandlungstage"}${input.endedEarly ? ", vorzeitig beendet" : ""}) – nicht angesetzt.`);
     }
   });
   if (input.birthDate === null || input.birthDate === undefined) notes.push("Geburtsdatum fehlt – Zuzahlungspflicht (ab 18) bitte prüfen.");
