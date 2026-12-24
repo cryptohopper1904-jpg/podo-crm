@@ -133,8 +133,11 @@ export function AppointmentRow({ row, canDoc, canEdit, overlap = false, from, co
             </div>
             {assign ? <Link href={`/kalender/zuordnen/${a.id}`} className={`${btnBase} ${outline}`}>Patient:in zuordnen</Link> : null}
             {showDoc && patient ? <Link href={`/kunden/${patient.id}/doku/neu?termin=${a.id}`} className={`${slotSecondary} hidden! @md:inline-flex!`}>Dokumentieren</Link> : null}
-            {!showDoc && showReceipt ? <Link href={`/rechnungen/neu?termin=${a.id}&art=quittung`} className={slotSecondary} title="Quittung für diese Behandlung ausstellen (Zahlung jetzt annehmen)">Quittung</Link> : null}
-            {showStatus || showDoc || showDrive ? null : <Link href={apptHref} className={slotSecondary}>{changeLabel}</Link>}
+            {/* erledigt/abgesagt: „Quittung“ und „Details“ immer nebeneinander auf einer Höhe */}
+            <div className="flex gap-1.5 empty:hidden">
+              {!showDoc && showReceipt ? <Link href={`/rechnungen/neu?termin=${a.id}&art=quittung`} className={slotSecondary} title="Quittung für diese Behandlung ausstellen (Zahlung jetzt annehmen)">Quittung</Link> : null}
+              {showStatus || showDoc || showDrive ? null : <Link href={apptHref} className={slotSecondary}>{changeLabel}</Link>}
+            </div>
           </div>
           {showStatus || showDoc || showDrive ? (
             <MoreMenu label={`Weitere Aktionen für ${label}`} className={`w-11 ${btnBase} ${outline} cursor-pointer`}>
