@@ -1684,6 +1684,9 @@ export async function listInvoices(auth: AuthContext, opts: { filter?: InvoiceFi
     // Gutscheinverkäufe sind keine Leistung – die steht auf der Rechnung, mit der der Gutschein eingelöst wird.
     const billed = sql`${invoices.status} <> 'cancelled' and ${invoices.kind} not in ('credit_note', 'deposit', 'voucher_sale')`;
     const outstanding = sql`${invoices.status} in ('issued', 'partially_paid')`;
+    // Je Treffer ein gezielter Zugriff über payments_org_invoice bzw. invoices_org_collective (beide zwingend nötig: ohne
+    // Index liest jede Unterabfrage alle Zahlungen der Praxis). Bewusst kein vorsummierter Join: Den verbindet Postgres bei
+    // veralteter Tabellenstatistik Zeile für Zeile (gemessen: 8.000 Belege 16 s). Siehe geld-listen.db.test.ts.
     const [t] = await tx
       .select({
         count: sql<number>`count(*)::int`,

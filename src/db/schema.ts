@@ -1737,6 +1737,8 @@ export const payments = pgTable("payments", {
 }, (t) => [
   index("payments_org_closing").on(t.organizationId, t.cashClosingId, t.paidAt),
   index("payments_org_paid").on(t.organizationId, t.paidAt),
+  /** Zahlungen je Rechnung (Listensummen, Belegseite – Migration 0077) */
+  index("payments_org_invoice").on(t.organizationId, t.invoiceId),
   /** SumUp-Zahlung je Transaktion höchstens einmal (Webhook-Idempotenz zusätzlich zur Sperre, Migration 0048) */
   uniqueIndex("payments_org_sumup_ref").on(t.organizationId, t.externalRef).where(sql`${t.externalRef} like 'sumup:%'`),
 ]);

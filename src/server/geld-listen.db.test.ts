@@ -44,6 +44,31 @@ describe.skipIf(!TEST_DB)("Listen und Summen (DB)", () => {
     expect(await pts.getPatient(a.auth, a.patient)).toMatchObject({ openCents: 11000, refundCents: 3000, revenueCents: 4000 });
   });
 
+  it("Summen der Rechnungsliste lesen jede Zahlung nur einmal – auch ohne aktuelle Tabellenstatistik", async () => {
+    const a = await setup();
+    const n = 1500;
+    await f.asOrg(a.org, async (c) => {
+      await c.query("insert into invoices (organization_id, patient_id, status, kind, total_cents, paid_cents, number, issued_at) select $1, $2, 'paid', 'invoice', 5000, 5000, 'L' || g, '2026-05-01' from generate_series(1, $3::int) g", [a.org, a.patient, n]);
+      await c.query("insert into payments (organization_id, invoice_id, method, amount_cents, vat_parts) select $1, id, 'transfer', 5000, '[]' from invoices where organization_id = $1", [a.org]);
+    });
+    const { Client } = await import("pg");
+    const spy = vi.spyOn(Client.prototype, "query");
+    const r = await inv.listInvoices(a.auth, { filter: "all" });
+    const seen = spy.mock.calls.map((c) => c as unknown as [string | { text: string }, unknown[]?]).map(([q, v]) => ({ text: typeof q === "string" ? q : q.text, values: v ?? [] }));
+    spy.mockRestore();
+    expect(r.totals).toMatchObject({ count: n, totalCents: n * 5000, paidCents: n * 5000 });
+    type Node = { "Actual Rows": number; "Actual Loops": number; "Rows Removed by Filter"?: number; "Rows Removed by Join Filter"?: number; Plans?: Node[] };
+    // größte Zahl gelesener Zeilen in einem Schritt (Zeilen × Durchläufe, samt verworfener)
+    const read = (x: Node): number =>
+      Math.max(x["Actual Loops"] * (x["Actual Rows"] + (x["Rows Removed by Filter"] ?? 0) + (x["Rows Removed by Join Filter"] ?? 0)), ...(x.Plans ?? []).map(read));
+    const sums = seen.filter((q) => /^select/.test(q.text) && q.text.includes("sum("));
+    expect(sums.some((q) => q.text.includes("payments"))).toBe(true);
+    for (const q of sums) {
+      const plan = await f.asOrg(a.org, async (c) => (await c.query(`explain (analyze, format json) ${q.text}`, q.values)).rows[0]["QUERY PLAN"][0].Plan as Node);
+      expect(read(plan)).toBeLessThan(n * 10);
+    }
+  });
+
   it("Gutscheine: Verkauf ist Geldeingang, die Einlösung nicht noch einmal; der Verkauf zählt nicht als Rechnungsbetrag", async () => {
     const a = await setup();
     const v = await vou.createVoucher(a.auth, { origin: "sold", amountCents: 5000, validUntil: `${Number(berlinDateIso().slice(0, 4)) + 2}-12-31`, purpose: "multi", method: "cash", patientId: a.patient } as never);

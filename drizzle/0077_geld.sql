@@ -42,12 +42,27 @@ END $$;
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "vouchers_sold_invoice" ON "vouchers" USING btree ("organization_id","sold_invoice_id") WHERE "vouchers"."sold_invoice_id" is not null;
 --> statement-breakpoint
+-- „Schon eingelöst“ (Übernahme) nie negativ – sonst wäre mehr Guthaben da als der Gutschein wert ist. NOT VALID: gilt für
+-- jede neue und geänderte Zeile sofort; Bestand wird nur bestätigt, wenn er passt (die Migration scheitert nicht daran).
+ALTER TABLE vouchers DROP CONSTRAINT IF EXISTS vouchers_opening_redeemed_nonneg;
+--> statement-breakpoint
+ALTER TABLE vouchers ADD CONSTRAINT vouchers_opening_redeemed_nonneg CHECK (opening_redeemed_cents >= 0) NOT VALID;
+--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE vouchers VALIDATE CONSTRAINT vouchers_opening_redeemed_nonneg;
+EXCEPTION WHEN check_violation THEN
+  RAISE NOTICE 'vouchers: Altbestand mit negativem opening_redeemed_cents – Prüfung gilt nur für neue und geänderte Zeilen.';
+END $$;
+--> statement-breakpoint
+-- Summen der Rechnungsliste, Belegseite und Kasse suchen Zahlungen je Rechnung
+CREATE INDEX IF NOT EXISTS "payments_org_invoice" ON "payments" USING btree ("organization_id","invoice_id");
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS vouchers_fk_same_org ON vouchers;
 --> statement-breakpoint
 CREATE TRIGGER vouchers_fk_same_org BEFORE INSERT OR UPDATE OF sold_invoice_id, organization_id ON vouchers
   FOR EACH ROW EXECUTE FUNCTION podo_fk_same_org('sold_invoice_id', 'invoices');
 --> statement-breakpoint
--- Verkaufte Gutscheine: Wert, Zweck, Steuersatz, Code und Beleg sind festgeschrieben; ein Storno bleibt ein Storno.
+-- Verkaufte Gutscheine: Wert, Zweck, Steuersatz, Code, Gültigkeit und Beleg sind festgeschrieben; ein Storno bleibt ein Storno.
 CREATE OR REPLACE FUNCTION podo_voucher_guard() RETURNS trigger LANGUAGE plpgsql
   SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -61,7 +76,8 @@ BEGIN
   IF NEW.sold_invoice_id IS DISTINCT FROM OLD.sold_invoice_id OR NEW.amount_cents IS DISTINCT FROM OLD.amount_cents
      OR NEW.purpose IS DISTINCT FROM OLD.purpose OR NEW.vat_rate IS DISTINCT FROM OLD.vat_rate
      OR NEW.origin IS DISTINCT FROM OLD.origin OR NEW.code IS DISTINCT FROM OLD.code
-     OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+     OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.valid_until IS DISTINCT FROM OLD.valid_until
+     OR NEW.opening_redeemed_cents IS DISTINCT FROM OLD.opening_redeemed_cents OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
      OR (OLD.cancelled_at IS NOT NULL AND NEW.cancelled_at IS DISTINCT FROM OLD.cancelled_at) THEN
     RAISE EXCEPTION 'Verkaufte Gutscheine sind unveränderbar (Verkauf stornieren).' USING ERRCODE = 'P0001';
   END IF;

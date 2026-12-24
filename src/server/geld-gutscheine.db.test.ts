@@ -133,9 +133,11 @@ describe.skipIf(!TEST_DB)("Gutscheine und Tagesabgleich", () => {
   it("verkaufte Gutscheine sind in der Datenbank unveränderlich", async () => {
     const a = await setup();
     const v = await sell(a, 5000);
-    for (const sql of ["update vouchers set amount_cents = 9900 where id = $1", "update vouchers set purpose = 'single' where id = $1", "delete from vouchers where id = $1"])
+    for (const sql of ["update vouchers set amount_cents = 9900 where id = $1", "update vouchers set purpose = 'single' where id = $1", "update vouchers set valid_until = '2099-12-31' where id = $1", "update vouchers set opening_redeemed_cents = 100 where id = $1", "delete from vouchers where id = $1"])
       await expect(q(a, sql, [v.id])).rejects.toThrow(/Verkaufte Gutscheine/);
     await q(a, "update vouchers set note = 'neu' where id = $1", [v.id]);
+    const g = await vou.createVoucher(a.auth, { origin: "gift", amountCents: 2000, validUntil: until, purpose: "multi" } as never);
+    await expect(q(a, "update vouchers set opening_redeemed_cents = -100 where id = $1", [g.id])).rejects.toThrow(/vouchers_opening_redeemed_nonneg/);
   });
 
   it("Einzweck über 250 € nur mit Käufer:in; Zahlart Pflicht; eigene Praxiskasse nur Vermerk", async () => {
