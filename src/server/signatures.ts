@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import { prescriptions, treatmentRecords, treatmentSignatures, users } from "@/db/schema";
+import { recordOnPrescription, recordPrescriptionId } from "@/server/record-prescription-sql";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import { gkvGuard } from "@/lib/features";
@@ -82,7 +83,7 @@ export async function insertSignature(
   pending: PendingSignatureFiles,
 ): Promise<{ id: string; prescriptionId: string }> {
   const [rec] = await tx
-    .select({ patientId: treatmentRecords.patientId, prescriptionId: treatmentRecords.prescriptionId })
+    .select({ patientId: treatmentRecords.patientId, prescriptionId: recordPrescriptionId })
     .from(treatmentRecords)
     .where(and(eq(treatmentRecords.organizationId, ctx.org), eq(treatmentRecords.id, ref.recordId)));
   if (!rec || rec.patientId !== ref.patientId) throw new SignatureError("Behandlungseintrag nicht gefunden.");
@@ -228,9 +229,9 @@ export async function proofRows(tx: Tx, org: string, prescriptionIds: string[]):
   const out = new Map<string, ProofRow[]>();
   if (!prescriptionIds.length) return out;
   const recs = await tx
-    .select({ id: treatmentRecords.id, prescriptionId: treatmentRecords.prescriptionId, treatedAt: treatmentRecords.treatedAt })
+    .select({ id: treatmentRecords.id, prescriptionId: recordPrescriptionId, treatedAt: treatmentRecords.treatedAt })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.prescriptionId, prescriptionIds)))
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription(prescriptionIds)))
     .orderBy(asc(treatmentRecords.treatedAt));
   const sigs = recs.length
     ? await tx

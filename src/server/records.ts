@@ -4,6 +4,7 @@ import { and, asc, count, desc, eq, gte, inArray, lt, notExists, sql } from "dri
 import { alias } from "drizzle-orm/pg-core";
 import { withOrg, type Tx } from "@/db";
 import { appointments, organizations, patients, prescriptions, treatmentRecords, type FootPoint } from "@/db/schema";
+import { recordOnPrescription } from "@/server/record-prescription-sql";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import type { Role } from "@/lib/auth/permissions";
@@ -206,7 +207,7 @@ export async function prescriptionGate(
   const recs = await tx
     .select({ treatedAt: treatmentRecords.treatedAt })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, input.prescriptionId)));
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([input.prescriptionId])));
   if (input.date < vo.issuedAt) {
     return { error: `Das Behandlungsdatum liegt vor dem Ausstellungsdatum der Verordnung (${vo.issuedAt.split("-").reverse().join(".")}).` };
   }
@@ -252,8 +253,25 @@ export async function unitsUsed(tx: Tx, org: string, prescriptionId: string): Pr
   const [r] = await tx
     .select({ n: count() })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, prescriptionId)));
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([prescriptionId])));
   return Number(r?.n ?? 0);
+}
+
+/** Status nach einer neu gebuchten Einheit fortschreiben (open → active → completed); true = abgelaufene Verordnung läuft weiter */
+export async function countPrescriptionUnit(tx: Tx, org: string, prescriptionId: string): Promise<boolean> {
+  const [vo] = await tx
+    .select({ status: prescriptions.status, units: prescriptions.units })
+    .from(prescriptions)
+    .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId)));
+  const used = await unitsUsed(tx, org, prescriptionId);
+  // „Frist überschritten“ kommt hier nur beim Nachtragen an (checkTreatmentRefs, prescriptionGate): Die Behandlung war
+  // rechtzeitig, der Ablauf beruhte auf der fehlenden Erfassung → Verordnung läuft weiter
+  const resumed = vo.status === "expired";
+  const next = statusAfterUnit(resumed ? "active" : (vo.status as PrescriptionStatus), used, vo.units);
+  if (next !== vo.status) {
+    await tx.update(prescriptions).set({ status: next, ...(resumed ? { expiredReason: null } : {}) }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId)));
+  }
+  return resumed;
 }
 
 /**
@@ -383,18 +401,7 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
   }
   let prescriptionResumed = false;
   if (input.prescriptionId) {
-    const [vo] = await tx
-      .select({ status: prescriptions.status, units: prescriptions.units })
-      .from(prescriptions)
-      .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId)));
-    const used = await unitsUsed(tx, org, input.prescriptionId);
-    // „Frist überschritten“ kommt hier nur beim Nachtragen an (checkTreatmentRefs, prescriptionGate): Die Behandlung war
-    // rechtzeitig, der Ablauf beruhte auf der fehlenden Erfassung → Verordnung läuft weiter
-    prescriptionResumed = vo.status === "expired";
-    const next = statusAfterUnit(prescriptionResumed ? "active" : (vo.status as PrescriptionStatus), used, vo.units);
-    if (next !== vo.status) {
-      await tx.update(prescriptions).set({ status: next, ...(prescriptionResumed ? { expiredReason: null } : {}) }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId)));
-    }
+    prescriptionResumed = await countPrescriptionUnit(tx, org, input.prescriptionId);
   }
   return { id: rec.id, treatedOn: resolved.date, backdated: !!backdated, appointmentNotLinked, prescriptionResumed };
 }

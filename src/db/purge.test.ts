@@ -61,6 +61,8 @@ d("Löschlauf gekündigter Praxen", PURGE_TIMEOUT, () => {
       const record = (
         await c.query("insert into treatment_records (organization_id, patient_id, author_id, treated_at, findings, hash) values ($1,$2,$3, now(), 'Befund', 'h') returning id", [org, patient, user])
       ).rows[0].id;
+      const linkedVo = (await c.query("insert into prescriptions (organization_id, patient_id, issued_at, diagnosis_group, units) values ($1,$2, current_date - 1, 'DF', 6) returning id", [org, patient])).rows[0].id;
+      await c.query("insert into record_prescription_links (organization_id, record_id, patient_id, prescription_id, note, created_by) values ($1,$2,$3,$4,'vergessen',$5)", [org, record, patient, linkedVo, user]);
       await c.query("insert into record_addenda (organization_id, record_id, author_id, text, hash) values ($1,$2,$3,'Nachtrag','h2')", [org, record, user]);
       await c.query(
         "insert into media (organization_id, patient_id, record_id, kind, purpose, storage_key, mime, size_bytes, sha256, uploaded_by) values ($1,$2,$3,'photo','finding',$4,'image/jpeg',1,'x',$5)",
@@ -170,7 +172,7 @@ d("Löschlauf gekündigter Praxen", PURGE_TIMEOUT, () => {
 
     // A ist weg – inklusive unveränderbarer Tabellen, Benutzer, Sitzungen und Dateien
     expect((await pool.query("select 1 from organizations where id = $1", [a.org])).rowCount).toBe(0);
-    for (const t of ["patients", "treatment_records", "record_addenda", "media", "invoices", "invoice_lines", "payments", "consents", "anamneses", "integration_connections", "prescriptions", "billing_batches"])
+    for (const t of ["patients", "treatment_records", "record_prescription_links", "record_addenda", "media", "invoices", "invoice_lines", "payments", "consents", "anamneses", "integration_connections", "prescriptions", "billing_batches"])
       expect(await count(a.org, t)).toBe(0);
     expect((await pool.query("select 1 from memberships where organization_id = $1", [a.org])).rowCount).toBe(0);
     expect((await pool.query("select 1 from sessions where organization_id = $1", [a.org])).rowCount).toBe(0);

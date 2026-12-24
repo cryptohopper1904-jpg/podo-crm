@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, exists, gte, inArray, isNull, ne, or } from 
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import { appointments, followUpRequests, patients, prescriptions, treatmentRecords } from "@/db/schema";
+import { recordOnPrescription, recordPrescriptionId } from "@/server/record-prescription-sql";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import { feature, gkvGuard } from "@/lib/features";
@@ -33,10 +34,9 @@ async function latestPrescriptionState(tx: Tx, org: string, patientIds: string[]
   const ids = rows.map((r) => r.id);
   const pids = rows.map((r) => r.patientId);
   const used = await tx
-    .select({ id: treatmentRecords.prescriptionId, n: count() })
+    .select({ id: recordPrescriptionId })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.prescriptionId, ids)))
-    .groupBy(treatmentRecords.prescriptionId);
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription(ids)));
   const future = await tx
     .select({ patientId: appointments.patientId, n: count() })
     .from(appointments)
@@ -49,7 +49,8 @@ async function latestPrescriptionState(tx: Tx, org: string, patientIds: string[]
     .where(and(eq(followUpRequests.organizationId, org), inArray(followUpRequests.prescriptionId, ids)))
     .orderBy(asc(followUpRequests.requestedOn));
   // Maps statt find je Zeile (Review R2-23)
-  const usedBy = new Map(used.map((u) => [u.id, Number(u.n)]));
+  const usedBy = new Map<string | null, number>();
+  for (const u of used) usedBy.set(u.id, (usedBy.get(u.id) ?? 0) + 1);
   const futureBy = new Map(future.map((f) => [f.patientId, Number(f.n)]));
   const patBy = new Map(pats.map((x) => [x.id, x]));
   const reqBy = new Map<string, string>();
@@ -179,7 +180,7 @@ export async function followUpDocument(auth: AuthContext, prescriptionId: string
     const recs = await tx
       .select({ treatedAt: treatmentRecords.treatedAt })
       .from(treatmentRecords)
-      .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, prescriptionId)));
+      .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([prescriptionId])));
     return { ...row, o, report, dates: [...new Set(recs.map((r) => berlinDateIso(r.treatedAt)))] };
   });
   if (!data) return null;

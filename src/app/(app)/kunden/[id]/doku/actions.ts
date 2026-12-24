@@ -13,6 +13,7 @@ import { parseFootPoints } from "@/lib/foot3d-schema";
 import { chainHash } from "@/lib/records";
 import { BRACE_RULES_VERSION, braceEndProblem, checkBracePhotos, type BraceAction } from "@/lib/rules/brace";
 import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain, recordAuditMeta, type SavedTreatment } from "@/server/records";
+import { linkRecordToPrescription } from "@/server/record-prescription";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, prepareSignature, signatureFields, type PendingSignatureFiles } from "@/server/signatures";
 import { berlinDateIso } from "@/lib/format";
 import { isIsoDay } from "@/lib/treatment-date";
@@ -192,4 +193,18 @@ export async function addAddendumAction(form: FormData) {
   });
   await audit({ organizationId: org, userId: auth.user.id, action: `record.${kind}`, entity: "treatment_record", entityId: recordId });
   revalidatePath(`/kunden/${patientId}/doku/${recordId}`);
+}
+
+export type LinkState = { error?: string; deviationText?: string | null } | undefined;
+
+/** Behandlung ohne Verordnung nachträglich zuordnen (src/server/record-prescription.ts) */
+export async function linkPrescriptionAction(_: LinkState, form: FormData): Promise<LinkState> {
+  const auth = await requireAuth("medical.write");
+  const text = (k: string) => String(form.get(k) ?? "");
+  const input = { recordId: text("recordId"), patientId: text("patientId"), prescriptionId: text("prescriptionId"), note: text("note"), frequencyDeviationNote: text("frequencyDeviationNote") || null };
+  const res = await linkRecordToPrescription(auth, input);
+  if ("error" in res) return { error: res.error, deviationText: res.deviationText };
+  revalidatePath(`/kunden/${input.patientId}/verordnungen`);
+  revalidatePath(`/kunden/${input.patientId}/doku/${input.recordId}`);
+  return undefined;
 }

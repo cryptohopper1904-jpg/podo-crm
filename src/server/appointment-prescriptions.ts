@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray, isNull, max, ne, notExists } from "drizzle-orm";
 import { withOrg, type Tx } from "@/db";
 import { appointments, patients, prescriptions, treatmentRecords } from "@/db/schema";
+import { recordOnPrescription } from "@/server/record-prescription-sql";
 import type { AuthContext } from "@/lib/auth/session";
 import { feature } from "@/lib/features";
 import { berlinDateIso } from "@/lib/format";
@@ -104,7 +105,7 @@ async function afterEndWarning(tx: Tx, org: string, patientId: string, dates: st
   const [rec] = await tx
     .select({ at: max(treatmentRecords.treatedAt) })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, last.id)));
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([last.id])));
   const w = afterPrescriptionWarning({ lastPrescription: { issuedAt: last.issuedAt, status: last.status, lastDate: rec?.at ? berlinDateIso(rec.at) : null }, newDates: dates });
   // ohne medizinisches Leserecht (Empfang) keine Verordnungs-/Behandlungsdaten im Hinweis (Review R2-22)
   return w && !medical ? "Keine laufende Verordnung – Termin nach dem Ende der letzten Verordnung. Bitte Folgeverordnung anfordern (sonst Behandlung als Selbstzahler)." : w;

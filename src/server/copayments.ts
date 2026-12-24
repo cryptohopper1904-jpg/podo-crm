@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import { auditLog, invoiceLines, invoices, patients, payments, prescriptions, treatmentRecords } from "@/db/schema";
+import { recordOnPrescription } from "@/server/record-prescription-sql";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
@@ -72,7 +73,7 @@ async function treatmentDates(tx: Tx, org: string, prescriptionId: string): Prom
   const rows = await tx
     .select({ treatedAt: treatmentRecords.treatedAt })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, prescriptionId)))
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([prescriptionId])))
     .orderBy(asc(treatmentRecords.treatedAt));
   return rows.map((r) => berlinDateIso(r.treatedAt));
 }

@@ -28,10 +28,10 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
     const svc = await tx.select({ id: services.id, code: services.code, name: services.name }).from(services).where(and(eq(services.organizationId, org), eq(services.active, true))).orderBy(asc(services.code));
     const [brace] = await tx.select().from(braceEpisodes).where(and(eq(braceEpisodes.organizationId, org), eq(braceEpisodes.patientId, id), eq(braceEpisodes.status, "active"))).limit(1);
     const [voice] = await tx.select().from(integrationConnections).where(and(eq(integrationConnections.organizationId, org), eq(integrationConnections.provider, "transcription")));
-    const vos = feature(auth.organization, "verordnungen") ? await backdatablePrescriptions(tx, org, id) : [];
     const [appt] = appointmentId && /^[0-9a-f-]{36}$/.test(appointmentId)
       ? await tx.select({ id: appointments.id, prescriptionId: appointments.prescriptionId, status: appointments.status, startsAt: appointments.startsAt }).from(appointments).where(and(eq(appointments.organizationId, org), eq(appointments.id, appointmentId), eq(appointments.patientId, id)))
       : [];
+    const vos = feature(auth.organization, "verordnungen") ? await backdatablePrescriptions(tx, org, id, appt?.prescriptionId) : [];
     const openAppointments = await undocumentedAppointments(tx, org, id);
     const invoiced = appt ? (await invoicedAppointmentIdsInTx(tx, org, [appt.id], { deposits: true })).has(appt.id) : false;
     return { openAppointments, invoiced, p, svc, brace, voiceEnabled: !!voice && voice.status !== "disconnected", vos, defaultVo: appt?.prescriptionId ?? null, appt: appt ?? null };

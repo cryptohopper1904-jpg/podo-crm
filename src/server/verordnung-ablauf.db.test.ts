@@ -18,7 +18,12 @@ type Position = { position?: string; label: string; units: number };
   let cop: typeof import("./copayments");
   let gb: typeof import("./gkv-billing");
   let dbm: typeof import("@/db");
+  let rec: typeof import("./records");
+  let links: typeof import("./record-prescription");
   let today: string;
+  const invoice = async (w: { auth: never; patient: string }, recordId: string) =>
+    (await import("./invoices")).createInvoice(w.auth, { kind: "invoice", patientId: w.patient, billingContactId: null, issuedAt: today, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [],
+      lines: [{ serviceId: null, treatmentRecordId: recordId, appointmentId: null, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 6500, vatRate: 0 }] } as never);
 
   // fester Tag: Preisstand 01.07.2026, Pauschale 10 € (vor dem 01.01.2027)
   beforeAll(async () => {
@@ -28,6 +33,8 @@ type Position = { position?: string; label: string; units: number };
     cop = await import("./copayments");
     gb = await import("./gkv-billing");
     dbm = await import("@/db");
+    rec = await import("./records");
+    links = await import("./record-prescription");
     today = (await import("@/lib/format")).berlinDateIso();
   });
   afterAll(async () => {
@@ -304,6 +311,72 @@ type Position = { position?: string; label: string; units: number };
       if ("error" in rest) throw new Error(rest.error);
       await cop.refundCopaymentReceipt(w.auth, { invoiceId: rest.id, patientId: w.patient, method: "transfer", registerReceiptNo: null, reason: "Falsch gebucht" } as never);
       expect(await state()).toBe("20,38 € (noch 10,38 € offen)");
+    });
+  });
+
+  describe("Doku ohne Verordnung", () => {
+    const doc = (w: Awaited<ReturnType<typeof world>>, o: Record<string, unknown>) =>
+      dbm.withOrg(w.org, (tx) => rec.insertTreatmentRecord(tx, { org: w.org, userId: w.user, role: "owner" as never }, { patientId: w.patient, findings: "Hyperkeratose", servicesText: "Komplexbehandlung", ...o } as never));
+
+    it("Behandlungsdatum vor Ausstellungsdatum: Server lehnt mit Grund ab, statt ohne Verordnung zu speichern", async () => {
+      const w = await world();
+      const id = await w.vo({ issuedAt: addDaysIso(today, -5) });
+      await expect(doc(w, { prescriptionId: id, treatedOn: addDaysIso(today, -6) })).rejects.toThrow(/vor dem Ausstellungsdatum/);
+      expect(await w.q("select 1 from treatment_records")).toHaveLength(0);
+    });
+
+    it("nachträglich zuordnen: zählt überall, Eintrag und Hash unverändert, einmalig, protokolliert ohne Begründung", async () => {
+      const w = await world();
+      const id = await w.vo({ units: 2, days: [-40], issuedAt: addDaysIso(today, -50) });
+      const { id: recordId } = await doc(w, { treatedOn: addDaysIso(today, -5) });
+      const before = (await w.q("select * from treatment_records where id = $1", [recordId]))[0];
+      const link = (o: Record<string, unknown> = {}) => links.linkRecordToPrescription(w.auth, { recordId, patientId: w.patient, prescriptionId: id, note: "Verordnung vergessen", ...o });
+      expect(await link({ note: "x" })).toMatchObject({ error: expect.stringMatching(/begründen/) });
+      expect(await link()).toEqual({ ok: true });
+      expect((await w.q("select * from treatment_records where id = $1", [recordId]))[0]).toEqual(before);
+      const vo = await w.listed(id);
+      expect(vo).toMatchObject({ status: "completed", dates: [addDaysIso(today, -40), addDaysIso(today, -5)], signatures: { total: 2, missing: 1 } });
+      expect(JSON.stringify(await w.lastAudit(recordId, "record.prescription_link"))).not.toMatch(/vergessen/);
+      expect(await link()).toMatchObject({ error: expect.stringMatching(/schon auf eine Verordnung/) });
+      await expect(w.q("update record_prescription_links set note = 'anders'")).rejects.toThrow();
+      await expect(w.q("delete from record_prescription_links")).rejects.toThrow();
+      // Unterschrift nachholen und abrechnen: 2 × 51,92 €
+      const sig = await import("./signatures");
+      expect(await sig.addSignature(w.auth, { recordId, patientId: w.patient, paperSigned: "on" } as never)).not.toHaveProperty("error");
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      expect((await w.row(id)).remedy_cost_cents).toBe(10384);
+      // private Rechnung zur zugeordneten Behandlung: Rückfrage wie bei jeder Verordnungsbehandlung
+      await expect(invoice(w, recordId)).rejects.toThrow(/Krankenkasse bezahlt/);
+    });
+
+    it("privat abgerechnet: keine Zuordnung, erst nach Storno des Belegs", async () => {
+      const w = await world();
+      const id = await w.vo({ issuedAt: addDaysIso(today, -20) });
+      const { id: recordId } = await doc(w, { treatedOn: addDaysIso(today, -5) });
+      const inv = (await invoice(w, recordId)) as { id: string };
+      const link = () => links.linkRecordToPrescription(w.auth, { recordId, patientId: w.patient, prescriptionId: id, note: "Verordnung vergessen" });
+      expect(await link()).toMatchObject({ error: expect.stringMatching(/privaten Beleg.*stornieren/) });
+      expect(await w.q("select 1 from record_prescription_links")).toHaveLength(0);
+      expect((await w.row(id)).status).toBe("open");
+      await w.q("update invoices set status = 'cancelled' where id = $1", [inv.id]);
+      expect(await link()).toEqual({ ok: true });
+      expect((await w.row(id)).status).toBe("active");
+    });
+
+    it("nicht möglich: vor Ausstellung, andere Person, abrechnungsreif (auch an der App vorbei)", async () => {
+      const w = await world();
+      const { id: recordId } = await doc(w, { treatedOn: addDaysIso(today, -10) });
+      const late = await w.vo({ issuedAt: addDaysIso(today, -5) });
+      const link = (prescriptionId: string, patientId = w.patient) => links.linkRecordToPrescription(w.auth, { recordId, patientId, prescriptionId, note: "Verordnung vergessen" });
+      expect(await link(late)).toMatchObject({ error: expect.stringMatching(/vor dem Ausstellungsdatum/) });
+      const other = await fx.patient(w.org, { lastName: "Andere", firstName: "Person" });
+      expect(await link(late, other)).toMatchObject({ error: expect.stringMatching(/nicht gefunden/) });
+      const ready = await w.vo({ units: 2, days: [-40, -5], issuedAt: addDaysIso(today, -50), status: "completed" });
+      expect(await w.to(ready, "billing_ready")).toEqual({ ok: true });
+      expect(await link(ready)).toHaveProperty("error");
+      await expect(w.q("insert into record_prescription_links (organization_id, record_id, patient_id, prescription_id, note, created_by) values ($1,$2,$3,$4,'direkt',$5)", [w.org, recordId, w.patient, ready, w.user])).rejects.toThrow(/keine Behandlung mehr/);
+      const options = await dbm.withOrg(w.org, (tx) => links.linkablePrescriptions(tx, w.org, w.patient, addDaysIso(today, -10)));
+      expect(options).toEqual([expect.objectContaining({ id: late, reason: expect.stringMatching(/vor dem Ausstellungsdatum/) })]);
     });
   });
 });

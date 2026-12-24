@@ -8,7 +8,8 @@ import type { FootPoint } from "@/db/schema";
 import { FootFindings } from "@/components/foot3d";
 import { appointmentChoice, type DokuAppointment, type OriginAppointment } from "@/lib/doku-appointment";
 import { serializeFootPoints } from "@/lib/foot3d";
-import { bookableOn, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
+import { dateDe } from "@/lib/format";
+import { bookability, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
 import { BACKDATE_MAX_DAYS } from "@/lib/treatment-date";
 import { Badge, Button, Card, Checkbox, Field, FormActions, FormError, Input, Select, Textarea, cx } from "@/components/ui";
 import { SignatureField } from "@/components/signature-field";
@@ -54,7 +55,7 @@ export function DokuForm({
   services: Service[];
   activeBrace: { id: string; side: string; toe: number; braceType: string | null; stage: string | null } | null;
   voiceEnabled: boolean;
-  /** Verordnungen mit freien Einheiten; welche am gewählten Behandlungstag buchbar ist, entscheidet bookableOn */
+  /** Verordnungen mit freien Einheiten; welche am gewählten Behandlungstag buchbar ist, entscheidet bookability */
   prescriptions?: BackdatablePrescription[];
   defaultPrescriptionId?: string | null;
   /** Vorbelegung „Name der unterschreibenden Person“ (Leistungsnachweis) */
@@ -115,7 +116,12 @@ export function DokuForm({
   const [prescriptionId, setPrescriptionId] = useState(defaultPrescriptionId ?? "");
   // Auswahl, Warnung und Frequenzhinweis mit dem Stand am gewählten Behandlungstag (nicht: heute)
   const today = treatedOn.max;
-  const bookable = prescriptions.flatMap((p) => bookableOn(p, treatedOnValue || today, today) ?? []);
+  const checked = prescriptions.map((p) => ({ vo: p, day: bookability(p, treatedOnValue || today, today) }));
+  const bookable = checked.flatMap((c) => ("reason" in c.day ? [] : [c.day]));
+  // gewählt, aber an diesem Tag nicht buchbar: Auswahl stehen lassen, Grund nennen, nicht speichern (sonst fehlte sie still)
+  const blocked = checked.flatMap((c) => ("reason" in c.day ? [{ id: c.vo.id, label: `${c.vo.diagnosisGroup} vom ${dateDe(c.vo.issuedAt)}`, reason: c.day.reason }] : []));
+  const blockedVo = blocked.find((b) => b.id === prescriptionId);
+  const voRef = useRef<HTMLSelectElement>(null);
   const selectedVo = bookable.find((p) => p.id === prescriptionId);
   // Terminbezug: Ursprungstermin bleibt vorbelegt, dazu Termine am gewählten Tag; die eigene Wahl gilt nur für den Tag, an dem sie getroffen wurde
   const [picker, setPicker] = useState<{ day: string; id: string } | null>(null);
@@ -133,6 +139,12 @@ export function DokuForm({
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const submit = keepValues(action);
   function onSubmit(e: FormEvent<HTMLFormElement>) {
+    if (blockedVo) {
+      e.preventDefault();
+      voRef.current?.scrollIntoView({ block: "center" });
+      voRef.current?.focus({ preventScroll: true });
+      return;
+    }
     if (!confirmRef.current?.checked) {
       e.preventDefault();
       setConfirmError("Bitte bestätige, dass du die Angaben geprüft hast.");
@@ -222,18 +234,24 @@ export function DokuForm({
           ) : null}
         </Card>
 
-      {bookable.length ? (
+      {bookable.length || blockedVo ? (
         <Card>
           <h2 className="mb-3 font-display text-lg font-semibold">Verordnung</h2>
           <Field label="Behandlung auf Verordnung buchen" hint="Mit dem Speichern wird eine Einheit der Verordnung gezählt.">
-            <Select name="prescriptionId" value={selectedVo ? prescriptionId : ""} onChange={(e) => {
+            <Select ref={voRef} name="prescriptionId" value={selectedVo || blockedVo ? prescriptionId : ""} aria-invalid={blockedVo ? true : undefined} aria-describedby={blockedVo ? "vo-blocked" : undefined} onChange={(e) => {
                 setPrescriptionId(e.target.value);
                 setStaleState(state);
               }}>
               <option value="">– ohne Verordnung (Selbstzahler) –</option>
               {bookable.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              {blockedVo ? <option value={blockedVo.id}>{blockedVo.label} · an diesem Tag nicht möglich</option> : null}
             </Select>
           </Field>
+          {blockedVo ? (
+            <p id="vo-blocked" role="alert" className="mt-3 rounded-xl bg-accent-soft p-3 text-sm font-medium text-accent-soft-text">
+              {blockedVo.reason} So lässt sich die Doku nicht speichern. Bitte das Behandlungsdatum prüfen, eine andere Verordnung wählen oder ausdrücklich „ohne Verordnung“.
+            </p>
+          ) : null}
           {selectedVo ? (
             <p className={cx("mt-3 rounded-xl p-3 text-sm font-medium", selectedVo.warning ? "bg-warn-soft text-warn-soft-text" : "bg-primary-soft text-primary-soft-text")}>
               Nach dieser Behandlung noch {selectedVo.remaining - 1} Einheit(en) offen.{selectedVo.warning ? ` ${selectedVo.warning}` : ""}

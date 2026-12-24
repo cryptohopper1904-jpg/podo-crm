@@ -18,7 +18,9 @@ import { backdatedLabel } from "@/lib/treatment-date";
 import { billingFromSource } from "@/server/appointment-billing";
 import { staleReceiptsFor } from "@/server/stale-receipts";
 import { copaymentOverpaidHint } from "@/server/copayments";
+import { linkablePrescriptions, recordLink } from "@/server/record-prescription";
 import { addAddendumAction } from "../actions";
+import { LinkPrescription } from "./link-prescription";
 
 export const metadata = { title: "Behandlungseintrag" };
 
@@ -44,7 +46,10 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
     const overpaid = sp.gespeichert && r.r.prescriptionId && feature(auth.organization, "copayment") ? await copaymentOverpaidHint(tx, org, r.r.prescriptionId) : null;
     // gültiger Beleg zum Termin mit anderem Leistungsdatum als dem dokumentierten Behandlungstag
     const stale = auth.can("invoices.read") ? await staleReceiptsFor(tx, org, recordId) : [];
-    return { ...r, p, add, photos, unlinked, overpaid, stale };
+    // nachträgliche Zuordnung zu einer Verordnung: vorhandene anzeigen, sonst anbieten
+    const link = r.r.prescriptionId ? null : await recordLink(tx, org, recordId);
+    const linkable = !r.r.prescriptionId && !link && feature(auth.organization, "verordnungen") && auth.can("medical.write") ? await linkablePrescriptions(tx, org, id, berlinDateIso(r.r.treatedAt)) : [];
+    return { ...r, p, add, photos, unlinked, overpaid, stale, link, linkable };
   });
   if (!data) notFound();
   await audit({ organizationId: org, userId: auth.user.id, action: "record.read", entity: "treatment_record", entityId: recordId });
@@ -53,7 +58,7 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
   const rows: [string, string | null][] = [
     ["Nagelspange", st.braceAction && st.braceAction !== "none" ? `${BRACE_ACTION_LABEL[st.braceAction] ?? st.braceAction}${st.braceChange ? ` – Wechsel: ${st.braceChange}` : ""}` : null],
     ["Durchgeführte Behandlung", r.servicesText],
-    ["Verordnung", r.prescriptionId && feature(auth.organization, "verordnungen") ? "Einheit auf GKV-Verordnung gebucht" : null],
+    ["Verordnung", r.prescriptionId && feature(auth.organization, "verordnungen") ? "Einheit auf GKV-Verordnung gebucht" : data.link ? `Nachträglich zugeordnet: Verordnung vom ${dateDe(data.link.issuedAt)} – am ${dateDe(data.link.createdAt)} durch ${data.link.by ?? "–"}. Grund: ${data.link.note}${data.link.frequencyDeviation?.note ? ` · Frequenzabweichung: ${data.link.frequencyDeviation.note}` : ""}` : null],
     ["Befund", r.findings],
     ["Reaktion / Besonderheiten", r.reaction],
     ["Material", r.material],
@@ -143,6 +148,7 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
           ) : null}
         </dl>
       </Card>
+      {data.linkable.length ? <LinkPrescription recordId={recordId} patientId={id} options={data.linkable} /> : null}
       {data.photos.length ? (
         <Card className="mt-6">
           <h2 className="mb-3 font-display text-lg font-semibold">Fotos</h2>

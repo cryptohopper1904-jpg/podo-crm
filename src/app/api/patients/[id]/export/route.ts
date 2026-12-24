@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { withOrg } from "@/db";
-import { anamneses, appointments, consents, invoiceLines, invoices, media, patients, payments, recordAddenda, treatmentRecords } from "@/db/schema";
+import { anamneses, appointments, consents, invoiceLines, invoices, media, patients, payments, recordAddenda, recordPrescriptionLinks, treatmentRecords } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { downloadAllowed, SUPPORT_DOWNLOAD_DENIED } from "@/lib/auth/access";
 import { getAuth } from "@/lib/auth/session";
@@ -30,7 +30,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/patients/[i
       anamnesen: await tx.select().from(anamneses).where(w(anamneses)),
       termine: await tx.select().from(appointments).where(w(appointments)),
       behandlungen: await mapSequential(
-        recs, async (r) => ({ ...r, nachtraege: await tx.select().from(recordAddenda).where(and(eq(recordAddenda.organizationId, org), eq(recordAddenda.recordId, r.id))) })),
+        recs, async (r) => ({ ...r, nachtraege: await tx.select().from(recordAddenda).where(and(eq(recordAddenda.organizationId, org), eq(recordAddenda.recordId, r.id))), verordnungZugeordnet: (await tx.select().from(recordPrescriptionLinks).where(and(eq(recordPrescriptionLinks.organizationId, org), eq(recordPrescriptionLinks.recordId, r.id))))[0] ?? null })),
       medien: (await tx.select().from(media).where(w(media))).map((m) => ({ ...m, storageKey: undefined })),
       ...(canInvoices ? {} : { hinweis: "Rechnungen und Zahlungen sind nicht enthalten (fehlende Berechtigung). Für eine vollständige Auskunft den Export durch eine Person mit Rechnungsrecht erstellen lassen." }),
       rechnungen: await mapSequential(

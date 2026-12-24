@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm"
 import { z } from "zod";
 import { withOrg, type Tx } from "@/db";
 import { billingBatches, media, organizations, patients, prescriptionCorrections, prescriptions, services, treatmentRecords } from "@/db/schema";
+import { recordOnPrescription, recordPrescriptionId } from "@/server/record-prescription-sql";
 import { audit } from "@/lib/audit";
 import { assertCan } from "./authz";
 import { gkvGuard } from "@/lib/features";
@@ -135,9 +136,9 @@ async function usageFor(tx: Tx, org: string, ids: string[]) {
   const map = new Map<string, string[]>();
   if (!ids.length) return map;
   const rows = await tx
-    .select({ prescriptionId: treatmentRecords.prescriptionId, treatedAt: treatmentRecords.treatedAt })
+    .select({ prescriptionId: recordPrescriptionId, treatedAt: treatmentRecords.treatedAt })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.prescriptionId, ids)))
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription(ids)))
     .orderBy(asc(treatmentRecords.treatedAt));
   for (const r of rows) {
     if (!r.prescriptionId) continue;
@@ -424,7 +425,7 @@ export async function bookablePrescriptions(tx: Tx, org: string, patientId: stri
  * Für das Doku-Formular: laufende und automatisch abgelaufene Verordnungen mit freien Einheiten. Welche davon am gewählten
  * Behandlungstag gültig waren, entscheidet bookableOn (src/lib/rules/prescription-bookable.ts). Rein lesend.
  */
-export async function backdatablePrescriptions(tx: Tx, org: string, patientId: string): Promise<BackdatablePrescription[]> {
+export async function backdatablePrescriptions(tx: Tx, org: string, patientId: string, /** auch mitliefern, wenn nicht mehr buchbar (am Termin gewählt) – das Formular nennt dann den Grund */ alsoId?: string | null): Promise<BackdatablePrescription[]> {
   const rows = await tx
     .select()
     .from(prescriptions)
@@ -432,7 +433,7 @@ export async function backdatablePrescriptions(tx: Tx, org: string, patientId: s
       and(
         eq(prescriptions.organizationId, org),
         eq(prescriptions.patientId, patientId),
-        or(inArray(prescriptions.status, ["open", "active"]), and(eq(prescriptions.status, "expired"), inArray(prescriptions.expiredReason, ["start_missed", "interrupted"]))),
+        or(inArray(prescriptions.status, ["open", "active"]), and(eq(prescriptions.status, "expired"), inArray(prescriptions.expiredReason, ["start_missed", "interrupted"])), ...(alsoId ? [eq(prescriptions.id, alsoId)] : [])),
       ),
     )
     .orderBy(asc(prescriptions.issuedAt), asc(prescriptions.createdAt));
@@ -454,7 +455,7 @@ export async function backdatablePrescriptions(tx: Tx, org: string, patientId: s
       startedOn: startedElsewhereOn(r.importData),
       dates: usage.get(r.id) ?? [],
     }))
-    .filter((r) => r.dates.length < r.units);
+    .filter((r) => r.dates.length < r.units || r.id === alsoId);
 }
 
 /** Übersicht aller laufenden Verordnungen der Praxis (Ampel). */

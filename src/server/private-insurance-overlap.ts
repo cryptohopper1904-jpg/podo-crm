@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, gte, inArray, isNull, lt, ne, notInArray, or, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db";
 import { appointments, invoiceLines, invoices, patients, prescriptions, treatmentRecords } from "@/db/schema";
+import { recordOnPrescription } from "@/server/record-prescription-sql";
 import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinToUtc, dateDe, fullName } from "@/lib/format";
 import { INVOICE_KIND_LABEL } from "@/lib/invoice-labels";
@@ -70,9 +71,9 @@ export type PrivateDocument = { /** „Verordnung:Beleg“ */ key: string; presc
  * Gültige private Belege zu den Behandlungen dieser Verordnungen (bzw. freie Behandlungspositionen am selben Tag oder im
  * Leistungszeitraum) – je Verordnung und Beleg ein Eintrag, weil eine Sammelrechnung mehrere Verordnungen betreffen kann.
  */
-export async function privateDocumentsFor(tx: Tx, org: string, prescriptionIds: string[]): Promise<PrivateDocument[]> {
+export async function privateDocumentsFor(tx: Tx, org: string, prescriptionIds: string[], /** nur Belege zu dieser Behandlung */ onlyRecordId?: string): Promise<PrivateDocument[]> {
   const recs = prescriptionIds.length
-    ? await tx.select({ id: treatmentRecords.id }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.prescriptionId, prescriptionIds)))
+    ? await tx.select({ id: treatmentRecords.id }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription(prescriptionIds), onlyRecordId ? eq(treatmentRecords.id, onlyRecordId) : undefined))
     : [];
   if (!recs.length) return [];
   const { own, others } = await loadDayUnits(tx, org, { recordIds: recs.map((r) => r.id), appointmentIds: [] });
@@ -148,6 +149,9 @@ export async function privateDocumentsFor(tx: Tx, org: string, prescriptionIds: 
 /** Ohne Recht, Rechnungen zu lesen (Azubis): kein Beleg, keine Nummer, kein Tag – bestätigen müssen Berechtigte */
 export const PRIVATE_DOCUMENTS_NEUTRAL =
   "Noch nicht abrechnungsreif: Vor der Abrechnung mit der Krankenkasse ist noch etwas zu prüfen. Bitte eine Person mit Zugriff auf Rechnungen „abrechnungsreif“ setzen lassen.";
+
+export const PRIVATE_DOCUMENTS_NEUTRAL_LINK =
+  "Die Behandlung lässt sich noch nicht zuordnen: Vorher ist bei der Abrechnung etwas zu prüfen. Bitte eine Person mit Zugriff auf Rechnungen zuordnen lassen.";
 
 export function privateDocumentsQuestion(docs: PrivateDocument[]): string {
   const list = docs.slice(0, 5).map((d) => `${d.label} ${d.number ?? ""} (Behandlung vom ${dateDe(d.day)})`).join(", ");

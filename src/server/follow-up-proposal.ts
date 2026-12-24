@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { appointments, appointmentServices, patients, prescriptions, services, treatmentRecords } from "@/db/schema";
+import { recordPrescriptionId } from "@/server/record-prescription-sql";
 import type { AuthContext } from "@/lib/auth/session";
 import { berlinParts, toHhmm } from "@/lib/calendar-grid";
 import { feature } from "@/lib/features";
@@ -38,7 +39,7 @@ export async function followUpProposal(auth: Auth, patientId: string, recordId: 
   const org = auth.organization.id;
   return withOrg(org, async (tx) => {
     const [r] = await tx
-      .select({ treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId })
+      .select({ treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: recordPrescriptionId })
       .from(treatmentRecords)
       .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.id, recordId), eq(treatmentRecords.patientId, patientId)));
     if (!r) return null;

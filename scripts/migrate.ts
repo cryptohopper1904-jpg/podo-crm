@@ -93,6 +93,8 @@ async function main() {
     await pool.query(`revoke update, delete on document_archive, payment_receipts, invoice_credits from ${appRole}`);
     // Unterschriften je Behandlung (Migration 0064, GKV-Leistungsnachweis) sind append-only: kein UPDATE/DELETE
     await pool.query(`revoke update, delete on treatment_signatures from ${appRole}`);
+    // Nachträgliche Zuordnung Behandlung → Verordnung (Migration 0079) ist append-only
+    await pool.query(`revoke update, delete on record_prescription_links from ${appRole}`);
     // Therapieberichte nie löschen, Vermerke „Folgeverordnung angefordert“ append-only (Migration 0065) – gelöscht wird
     // nur mit der Person über podo_delete_patient (SECURITY DEFINER, Eigentümer)
     await pool.query(`revoke delete on therapy_reports from ${appRole}`);
