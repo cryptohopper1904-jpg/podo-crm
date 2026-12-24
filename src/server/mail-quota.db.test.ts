@@ -81,6 +81,30 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(sent).toBe(20);
   });
 
+  const counted = async (org: string) => ((await f.asOrg(org, (c) => c.query("select coalesce(sum(sent), 0)::int n from mail_relay_counters"))).rows[0] as { n: number }).n;
+
+  it("Grenze je Empfänger: gleichzeitig abgelehnte Erinnerungen verbrauchen weder Tages- noch Stundenkontingent", async () => {
+    const { org } = await trialOrg(true);
+    const same = await Promise.allSettled(Array.from({ length: 30 }, () => reminder(org, "gleich")));
+    const ok = same.filter((x) => x.status === "fulfilled").length;
+    expect(ok).toBe(mail.REMINDERS_PER_RECIPIENT);
+    expect(await counted(org)).toBe(ok);
+    // Stundengrenze: genau die übrigen Mails gehen noch
+    const rest = mail.MAIL_RATE_PER_HOUR - ok;
+    const more = await Promise.allSettled(Array.from({ length: Math.min(rest, 40) }, (_, i) => reminder(org, i)));
+    expect(more.every((x) => x.status === "fulfilled")).toBe(true);
+    expect(mail._hourlyCount(org)).toBe(ok + more.length);
+  });
+
+  it("Tageskontingent erreicht: Stundengrenze und Grenze je Empfänger werden zurückgegeben", async () => {
+    const { org, owner } = await trialOrg(false);
+    for (let i = 0; i < 20; i++) await reminder(org, i);
+    for (let i = 0; i < mail.REMINDERS_PER_RECIPIENT + 2; i++) await expect(reminder(org, "x")).rejects.toMatchObject({ code: "RELAY_LIMIT" });
+    expect(mail._hourlyCount(org)).toBe(20);
+    await f.pool.query("update users set email_verified_at = now() where id = $1", [owner]);
+    await expect(reminder(org, "x")).resolves.toMatchObject({ mock: false });
+  });
+
   it("Tabelle ist je Praxis abgeschottet (RLS FORCE)", async () => {
     const t = (await f.pool.query("select relrowsecurity, relforcerowsecurity from pg_class where relname = 'mail_relay_counters'")).rows[0];
     expect(t).toEqual({ relrowsecurity: true, relforcerowsecurity: true });

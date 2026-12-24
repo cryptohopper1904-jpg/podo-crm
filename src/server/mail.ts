@@ -96,6 +96,8 @@ export class MailRecipientLimitError extends MailSendError {
   }
 }
 
+/** nur für Tests: belegte Plätze der Stundengrenze */
+export const _hourlyCount = (org: string) => limiter.stored(org);
 /** nur für Tests */
 export const _resetMailRateLimit = () => {
   limiter.reset();
@@ -186,17 +188,31 @@ export type MailContext = {
   entityId?: string;
 };
 
-/** Tageskontingent auf dem Plattform-Server belegen (dauerhaft gezählt); wirft, wenn es erreicht ist (dann wird nichts gezählt) */
-async function takeRelay(org: string, quota: MailQuota, to?: string): Promise<void> {
-  if (quota !== "appointment_reminder") {
-    if (!(await takeDailyQuota(org, "default", MAIL_RELAY_TRIAL_PER_DAY))) throw new MailRelayLimitError();
-    return;
+/**
+ * Kontingente für genau eine Mail belegen: Stundengrenze der Praxis, auf dem Plattform-Server (`relay`) dazu Grenze je
+ * Empfänger (nur Erinnerungen) und Tageskontingent (dauerhaft gezählt). Lehnt eine Grenze ab, zählt keine: Die beiden im
+ * Arbeitsspeicher werden zusammen ohne Unterbrechung geprüft und belegt und bei erreichtem Tageskontingent zurückgegeben.
+ */
+async function takeLimits(org: string, relay: boolean, quota: MailQuota, to?: string): Promise<void> {
+  const reminder = relay && quota === "appointment_reminder";
+  const recipient = reminder ? `${org}:${(to ?? "").trim().toLowerCase()}` : null;
+  const verified = reminder ? await ownerAddressVerified(org) : true;
+  // ab hier bis zum Tageskontingent kein await – parallele Mails können sich nicht dazwischenschieben
+  if (limiter.exceeded(org)) throw new MailRateLimitError();
+  if (recipient && !reminderRecipientLimiter.take(recipient)) throw new MailRecipientLimitError();
+  limiter.take(org);
+  if (!relay) return;
+  const max = !reminder ? MAIL_RELAY_TRIAL_PER_DAY : verified ? MAIL_RELAY_TRIAL_REMINDERS_PER_DAY : MAIL_RELAY_UNVERIFIED_REMINDERS_PER_DAY;
+  let taken = false;
+  try {
+    taken = await takeDailyQuota(org, reminder ? quota : "default", max);
+  } finally {
+    if (!taken) {
+      limiter.giveBack(org);
+      if (recipient) reminderRecipientLimiter.giveBack(recipient);
+    }
   }
-  const recipient = `${org}:${(to ?? "").trim().toLowerCase()}`;
-  if (reminderRecipientLimiter.exceeded(recipient)) throw new MailRecipientLimitError();
-  const verified = await ownerAddressVerified(org);
-  if (!(await takeDailyQuota(org, quota, verified ? MAIL_RELAY_TRIAL_REMINDERS_PER_DAY : MAIL_RELAY_UNVERIFIED_REMINDERS_PER_DAY))) throw new MailRelayLimitError(quota, !verified);
-  if (!reminderRecipientLimiter.take(recipient)) throw new MailRecipientLimitError();
+  if (!taken) throw reminder ? new MailRelayLimitError(quota, !verified) : new MailRelayLimitError();
 }
 
 /**
@@ -225,10 +241,7 @@ export async function prepareMail(org: string, ctx: MailContext, opts: { branded
   try {
     const r = await mailPortWithPractice(org);
     port = r.port;
-    // Stundengrenze (ggf. inzwischen durch parallele Mails erreicht) vor der Tagesgrenze, erst dann zählen
-    if (limiter.exceeded(org)) throw new MailRateLimitError();
-    if (!port.isMock && port.source === "platform" && relayRestricted(r.practice)) await takeRelay(org, ctx.quota ?? "default", opts.to);
-    if (!limiter.take(org)) throw new MailRateLimitError();
+    await takeLimits(org, !port.isMock && port.source === "platform" && relayRestricted(r.practice), ctx.quota ?? "default", opts.to);
   } catch (e) {
     throw await fail(e instanceof MailNotConfiguredError || e instanceof MailSendError ? e : toMailError(e));
   }
