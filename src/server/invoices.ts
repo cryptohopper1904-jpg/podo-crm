@@ -60,6 +60,8 @@ import { discardStored } from "@/lib/storage";
 import { isPrivateOnly } from "@/lib/features";
 import { loadDayUnits, sameDayDocuments, sameDayGroups, unitId, type DayUnit } from "./same-day-billing";
 import { insuranceTreatmentsFor, insuranceQuestion } from "./private-insurance-overlap";
+import { isoDateField } from "@/lib/form-fields";
+import { publicMessage } from "@/lib/public-error";
 
 export class InvoiceError extends Error {}
 
@@ -105,7 +107,7 @@ export { stornoReceiptNumbers } from "./partial-vat";
 /** leer → null; Zeilenumbrüche vereinheitlichen (Textarea sendet \r\n, im PDF sonst „?“; Länge zählt wie im Formular) */
 const emptyToNull = (v: unknown) => (typeof v === "string" ? (v.trim() === "" ? null : v.replace(/\r\n?/g, "\n")) : v);
 const optUuid = z.preprocess(emptyToNull, z.uuid().nullable().optional());
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
+const isoDate = isoDateField();
 
 export const lineInput = z.object({
   serviceId: optUuid,
@@ -2064,7 +2066,7 @@ export async function pushInvoiceToAccounting(auth: AuthContext, invoiceId: stri
     if (taxHint) message += ` ${taxHint}`;
   } catch (e) {
     ok = false;
-    message = e instanceof Error ? `Übertragung fehlgeschlagen: ${e.message}` : "Übertragung fehlgeschlagen.";
+    message = `Übertragung fehlgeschlagen: ${publicMessage(e, "bitte später erneut versuchen.")}`;
   }
 
   await withOrg(org, async (tx) => {

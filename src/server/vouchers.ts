@@ -8,8 +8,9 @@ import { audit } from "@/lib/audit";
 import { berlinDateIso } from "@/lib/format";
 import { defaultVoucherValidUntil, voucherBalance } from "@/lib/invoice-math";
 import { nextNumber } from "@/lib/numbering";
+import { isoDateField } from "@/lib/form-fields";
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
+const isoDate = isoDateField();
 
 export const voucherInput = z
   .object({

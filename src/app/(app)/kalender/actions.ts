@@ -24,27 +24,18 @@ import type { OfferPreview } from "@/lib/waitlist";
 import { previewFreedSlot } from "@/server/waitlist";
 import { durationFromServices } from "@/lib/appointment-duration";
 import { feature } from "@/lib/features";
+import { fieldErrorsOf, isoDateField, timeField } from "@/lib/form-fields";
 
 /** `fieldErrors`: Meldung je Feldname – das Formular zeigt sie am Feld (aria-invalid, aria-describedby), zusätzlich zur Sammelmeldung */
 export type ApptFormState = { error?: string; conflict?: boolean; fieldErrors?: Record<string, string> } | undefined;
-
-/** erste Meldung je Feld aus den zod-Fehlern */
-function fieldErrorsOf(issues: readonly { path: PropertyKey[]; message: string }[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const i of issues) {
-    const k = typeof i.path[0] === "string" ? i.path[0] : null;
-    if (k && !(k in out)) out[k] = i.message;
-  }
-  return out;
-}
 
 // Meldungen auf Deutsch: das Formular prüft nicht im Browser (noValidate – dessen Blasen sind in der Systemsprache,
 // verschwinden wieder und erscheinen auf dem Handy oft außerhalb des Sichtfelds), sondern hier.
 const schema = z.object({
   patientId: z.uuid("Bitte eine Patient:in aus der Liste wählen.").optional(),
   title: z.string().trim().max(200, "Titel höchstens 200 Zeichen.").optional(),
-  date: z.string({ error: "Bitte ein Datum angeben." }).regex(/^\d{4}-\d{2}-\d{2}$/, "Bitte ein Datum angeben."),
-  time: z.string({ error: "Bitte eine Uhrzeit angeben." }).regex(/^\d{2}:\d{2}$/, "Bitte eine Uhrzeit angeben."),
+  date: isoDateField("Bitte ein gültiges Datum angeben."),
+  time: timeField("Bitte eine Uhrzeit angeben."),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten.").max(480, "Dauer höchstens 480 Minuten.").optional(),
   therapistId: z.uuid("Bitte eine Behandler:in wählen.").optional(),
   source: z.enum(["manual", "doctolib", "online", "phone", "whatsapp", "email", "voice_agent"], { error: "Bitte eine Quelle wählen." }).default("phone"),
@@ -63,7 +54,7 @@ async function createFromForm(form: FormData): Promise<{ ok: false; state: NonNu
   const fail = (state: NonNullable<ApptFormState>) => ({ ok: false as const, state });
   const serviceIds = form.getAll("serviceId").map(String).filter(Boolean);
   const parsed = schema.safeParse(Object.fromEntries([...form.entries()].filter(([k, v]) => v !== "" && k !== "serviceId")));
-  if (!parsed.success) return fail({ error: parsed.error.issues[0]?.message, fieldErrors: fieldErrorsOf(parsed.error.issues) });
+  if (!parsed.success) return fail({ error: parsed.error.issues[0]?.message, fieldErrors: fieldErrorsOf(parsed.error) });
   const d = parsed.data;
   if (!d.patientId && !d.title) {
     const error = "Bitte eine Patient:in wählen (Termin ohne Patient:in: unter „Weitere Optionen“ einen Titel angeben).";
@@ -126,7 +117,7 @@ export async function createAppointmentInDialogAction(_: DialogApptState, form: 
 
 export type QuickPatientDuplicate = { id: string; number: number; firstName: string | null; lastName: string; archived: boolean };
 export type QuickPatientState =
-  | { error?: string; duplicates?: QuickPatientDuplicate[]; patient?: { id: string; number: number; firstName: string | null; lastName: string } }
+  | { error?: string; fieldErrors?: Record<string, string>; duplicates?: QuickPatientDuplicate[]; patient?: { id: string; number: number; firstName: string | null; lastName: string } }
   | undefined;
 
 /**
@@ -143,7 +134,7 @@ export async function quickCreatePatientAction(_: QuickPatientState, form: FormD
   const requestId = pick("requestId");
   if (!CREATE_REQUEST_ID.test(requestId)) return { error: "Formular abgelaufen – bitte neu öffnen." };
   const parsed = patientInput.safeParse({ firstName: pick("firstName"), lastName: pick("lastName"), phoneMobile: pick("phoneMobile"), email: pick("email"), birthDate: parseBirthDate(pick("birthDate")) });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen.", fieldErrors: fieldErrorsOf(parsed.error) };
   const values = toPatientValues(parsed.data);
   // Wiederholung einer schon erfolgreichen Anfrage: dieselbe Person zurück (nicht als „Dublette“ von sich selbst melden)
   const prev = await patientCreatedByRequest(org, auth.user.id, requestId);
@@ -222,7 +213,7 @@ export type RescheduleState = { error?: string; conflict?: boolean; ok?: string 
 
 const rescheduleSchema = z.object({
   id: z.uuid("Termin nicht gefunden."),
-  date: z.string({ error: "Datum fehlt" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Datum fehlt"),
+  date: isoDateField("Datum fehlt"),
   time: z.string({ error: "Uhrzeit fehlt" }).regex(/^\d{2}:\d{2}$/, "Uhrzeit fehlt"),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten").max(480, "Dauer höchstens 480 Minuten"),
   therapistId: z.uuid("Bitte Behandler:in wählen"),
@@ -261,7 +252,7 @@ export async function moveAppointmentAction(input: MoveInput): Promise<MoveResul
 
 const modeSchema = z.object({
   mode: z.enum(["simple", "full"]),
-  datum: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  datum: isoDateField().optional(),
   ansicht: z.enum(["tag", "woche", "monat"]).optional(),
 });
 
@@ -283,7 +274,7 @@ export async function setCalendarModeAction(form: FormData) {
 
 const optionsNavSchema = z.object({
   mode: z.enum(["simple", "full"]),
-  datum: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  datum: isoDateField().optional(),
   ansicht: z.enum(["tag", "woche", "monat"]).optional(),
   modus: z.enum(["einfach", "voll"]).optional(),
 });

@@ -52,8 +52,15 @@ export async function saveStartLocationAction(_: FahrtenState, form: FormData): 
   }
 }
 
-export async function removeStartLocationAction(form: FormData): Promise<void> {
+export async function removeStartLocationAction(_: FahrtenState, form: FormData): Promise<FahrtenState> {
   const auth = await requireAuth("settings.manage");
-  await deactivateStartLocation(auth, String(form.get("id") ?? ""));
+  try {
+    await deactivateStartLocation(auth, String(form.get("id") ?? ""));
+  } catch (e) {
+    // z. B. schon in einem anderen Fenster entfernt
+    if (e instanceof TripError) return { error: e.message };
+    throw e;
+  }
   revalidatePath(PATH);
+  return { ok: "Startort entfernt." };
 }

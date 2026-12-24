@@ -1,5 +1,10 @@
 import type { Instrumentation } from "next";
 
+/** Beim Serverstart: deutsche Standardmeldungen für Formularprüfungen (gelten prozessweit). */
+export async function register() {
+  await import("./lib/zod-de");
+}
+
 /**
  * Server-Fehler: immer als strukturierte JSON-Logzeile (ohne Personendaten), optional zusätzlich an
  * Sentry (SENTRY_DSN) bzw. einen generischen Webhook (ERROR_WEBHOOK_URL). Gefiltert wird in

@@ -15,6 +15,7 @@ import { setBillingMode } from "@/server/features";
 import { isViewLevel } from "@/lib/view-level";
 import { saveViewLevel } from "@/server/view-level";
 import { saveOpeningHoursAction } from "../einstellungen/actions";
+import { optEmail, optZip } from "@/lib/form-fields";
 
 export type WelcomeState = { error?: string; ok?: string } | undefined;
 
@@ -44,7 +45,7 @@ export async function savePracticeStepAction(_: WelcomeState, form: FormData): P
   const d = z
     .object({
       name: z.string().trim().min(2, "Bitte den Praxisnamen angeben.").max(200),
-      street: opt, zip: opt, city: opt, phone: opt, email: opt, taxNumber: opt,
+      street: opt, zip: optZip, city: opt, phone: opt, email: optEmail, taxNumber: opt,
       state: z.string().length(2),
       smallBusiness: z.string().optional(),
       billingMode: z.string().optional(),

@@ -9,6 +9,7 @@ import { audit } from "@/lib/audit";
 import { PRODUCT_CATEGORIES } from "@/lib/catalog";
 import { berlinDateIso } from "@/lib/format";
 import { CORRECTION_KINDS, correctionQuantity, reorderGroups, stockLimitError, type ReorderSource } from "@/lib/stock";
+import { isoDateField } from "@/lib/form-fields";
 
 /**
  * Produkte (Verkaufsware) und kleine Warenwirtschaft.
@@ -21,7 +22,7 @@ export class ProductError extends Error {}
 const emptyToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
 const optText = (max: number) => z.preprocess(emptyToNull, z.string().trim().max(max).nullable().optional());
 const optUuid = z.preprocess(emptyToNull, z.uuid().nullable().optional());
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
+const isoDate = isoDateField();
 
 export const productInput = z.object({
   name: z.string().trim().min(2, "Name fehlt").max(200),

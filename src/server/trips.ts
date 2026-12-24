@@ -103,7 +103,8 @@ export async function deactivateStartLocation(auth: AuthContext, id: string) {
   assertCan(auth, "settings.manage");
   const org = auth.organization.id;
   if (!isUuid(id)) throw new TripError("Startort nicht gefunden.");
-  await withOrg(org, (tx) => tx.update(tripStartLocations).set({ active: false, isDefault: false, updatedAt: new Date() }).where(and(eq(tripStartLocations.organizationId, org), eq(tripStartLocations.id, id))));
+  const rows = await withOrg(org, (tx) => tx.update(tripStartLocations).set({ active: false, isDefault: false, updatedAt: new Date() }).where(and(eq(tripStartLocations.organizationId, org), eq(tripStartLocations.id, id), eq(tripStartLocations.active, true))).returning({ id: tripStartLocations.id }));
+  if (!rows.length) throw new TripError("Startort nicht gefunden.");
   await audit({ organizationId: org, userId: auth.user.id, action: "trips.start_location.remove", entity: "trip_start_location", entityId: id });
 }
 

@@ -4,12 +4,14 @@ import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/auth/session";
 import { parseMoney } from "@/lib/format";
 import { deleteFixedCost, fixedCostInput, saveFixedCost, setMaterialCost } from "@/server/finance";
+import { UUID } from "@/server/patient-route";
 
 export type FinanceFormState = { error?: string; success?: string } | undefined;
 
 export async function saveFixedCostAction(_: FinanceFormState, form: FormData): Promise<FinanceFormState> {
   const auth = await requireAuth("settings.manage");
   const id = String(form.get("id") ?? "") || null;
+  if (id && !UUID.test(id)) return { error: "Eintrag nicht gefunden." };
   const parsed = fixedCostInput.safeParse({
     category: form.get("category"),
     amountCents: parseMoney(String(form.get("amount") ?? "")) ?? 0,
@@ -28,7 +30,7 @@ export async function saveFixedCostAction(_: FinanceFormState, form: FormData): 
 export async function deleteFixedCostAction(form: FormData) {
   const auth = await requireAuth("settings.manage");
   const id = String(form.get("id") ?? "");
-  if (id) await deleteFixedCost(auth, id);
+  if (UUID.test(id)) await deleteFixedCost(auth, id);
   revalidatePath("/auswertung");
 }
 

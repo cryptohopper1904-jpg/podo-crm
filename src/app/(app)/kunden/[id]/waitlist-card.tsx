@@ -2,12 +2,13 @@ import Link from "next/link";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { services } from "@/db/schema";
-import { Button, Card, CardTitle, Input } from "@/components/ui";
+import { Card, CardTitle, Input } from "@/components/ui";
 import type { AuthContext } from "@/lib/auth/session";
 import { dateDe } from "@/lib/format";
 import { DAYPART_LABEL, DAYPARTS } from "@/lib/waitlist";
 import { listWaitlist } from "@/server/waitlist";
 import { addWaitlistAction, resolveWaitlistAction } from "./waitlist-actions";
+import { ActionForm } from "@/components/action-form";
 
 const WD = ["Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 
@@ -51,7 +52,7 @@ export async function WaitlistCard({ auth, patientId }: { auth: AuthContext; pat
       )}
       <details>
         <summary className="touch-target cursor-pointer text-sm font-semibold text-primary">Auf die Warteliste setzen</summary>
-        <form action={addWaitlistAction} className="mt-3 flex flex-col gap-3 text-sm">
+        <ActionForm key={entries.length} action={addWaitlistAction} submit="Eintragen" variant="secondary" className="mt-3 flex flex-col gap-3 text-sm">
           <input type="hidden" name="patientId" value={patientId} />
           <fieldset className="flex flex-wrap gap-x-3 gap-y-1">
             <legend className="mb-1 font-semibold">Leistung (leer = egal)</legend>
@@ -72,9 +73,8 @@ export async function WaitlistCard({ auth, patientId }: { auth: AuthContext; pat
             ))}
           </fieldset>
           <Input name="note" maxLength={500} placeholder="Notiz (optional, keine Diagnosen)" aria-label="Notiz" />
-          <Button type="submit" variant="secondary">Eintragen</Button>
           <p className="text-xs text-muted">Angebote gehen nur mit Erinnerungs-Einwilligung (E-Mail/SMS/WhatsApp) raus, sonst als Anruf-Vorschlag in den Posteingang.</p>
-        </form>
+        </ActionForm>
       </details>
     </Card>
   );

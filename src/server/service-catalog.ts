@@ -338,6 +338,9 @@ export async function saveService(auth: AuthContext, input: unknown): Promise<Sa
   const d = parsed.data;
   const priceCents = parseMoney(d.price);
   if (priceCents === null) return { error: "Preis ungültig" };
+  // unter 0 nie: der Preis steht öffentlich (Online-Buchung, Website) und Rechnungspositionen lassen ihn nicht zu
+  if (priceCents < 0) return { error: "Der Preis darf nicht unter 0 € liegen." };
+  if (priceCents > 10_000_000) return { error: "Der Preis ist zu hoch (höchstens 100.000 €)." };
   const base = {
     name: d.name,
     priceCents,

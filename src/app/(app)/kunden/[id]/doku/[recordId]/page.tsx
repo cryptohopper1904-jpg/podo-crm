@@ -19,6 +19,7 @@ import { billingFromSource } from "@/server/appointment-billing";
 import { staleReceiptsFor } from "@/server/stale-receipts";
 import { copaymentOverpaidHint } from "@/server/copayments";
 import { addAddendumAction } from "../actions";
+import { ActionForm } from "@/components/action-form";
 
 export const metadata = { title: "Behandlungseintrag" };
 
@@ -205,18 +206,20 @@ export default async function RecordPage(props: PageProps<"/kunden/[id]/doku/[re
           </ol>
         )}
         {auth.can("medical.write") ? (
-          <form action={addAddendumAction} className="flex flex-col gap-3">
+          <ActionForm
+            // nach dem Speichern neu aufbauen: leeres Feld statt noch einmal derselbe Text
+            key={data.add.length}
+            action={addAddendumAction}
+            submit="Nachtrag speichern"
+            variant="secondary"
+            className="flex flex-col gap-3"
+            extra={needsCountersign && (auth.role === "owner" || auth.role === "therapist") && r.authorId !== auth.user.id ? <Button type="submit" name="kind" value="countersign">Gegenzeichnen</Button> : null}
+          >
             <input type="hidden" name="recordId" value={recordId} />
             <input type="hidden" name="patientId" value={id} />
             <label className="sr-only" htmlFor="addendum">Nachtrag</label>
             <Textarea id="addendum" name="text" required minLength={3} placeholder="Ergänzung oder Korrektur (der ursprüngliche Eintrag bleibt sichtbar)" />
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" variant="secondary">Nachtrag speichern</Button>
-              {needsCountersign && (auth.role === "owner" || auth.role === "therapist") && r.authorId !== auth.user.id ? (
-                <Button type="submit" name="kind" value="countersign">Gegenzeichnen</Button>
-              ) : null}
-            </div>
-          </form>
+          </ActionForm>
         ) : null}
       </Card>
     </div>

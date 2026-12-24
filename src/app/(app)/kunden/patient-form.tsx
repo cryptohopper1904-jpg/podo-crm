@@ -40,8 +40,8 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
   const kassenFields = (
     <>
       <Field label={privateOnly ? "Krankenkasse (optional)" : "Krankenkasse"}><Input name="insurerName" defaultValue={patient?.insurerName ?? ""} /></Field>
-      <Field label={privateOnly ? "Versichertennummer (optional)" : "Versichertennummer"} hint="KVNR: 1 Buchstabe + 9 Ziffern"><Input name="insuranceNumber" defaultValue={patient?.insuranceNumber ?? ""} maxLength={20} autoCapitalize="characters" /></Field>
-      <Field label="IK der Krankenkasse" hint="9 Ziffern (Kostenträgerkennung)"><Input name="insurerIk" defaultValue={patient?.insurerIk ?? ""} inputMode="numeric" maxLength={11} /></Field>
+      <Field label={privateOnly ? "Versichertennummer (optional)" : "Versichertennummer"} hint="KVNR: 1 Buchstabe + 9 Ziffern" error={state?.fieldErrors?.insuranceNumber}><Input name="insuranceNumber" defaultValue={patient?.insuranceNumber ?? ""} maxLength={20} autoCapitalize="characters" /></Field>
+      <Field label="IK der Krankenkasse" hint="9 Ziffern (Kostenträgerkennung)" error={state?.fieldErrors?.insurerIk}><Input name="insurerIk" defaultValue={patient?.insurerIk ?? ""} inputMode="numeric" maxLength={11} /></Field>
       <Field label="Versichertenstatus">
         <Select name="insuredStatus" defaultValue={patient?.insuredStatus ?? ""}>
           <option value="">–</option>
@@ -84,13 +84,13 @@ export function PatientForm({ patient, privateOnly = false }: { patient?: P; pri
           <Field label="Nachname *" id="patient-lastName" error={lastNameError}>
             <Input name="lastName" aria-required="true" defaultValue={patient?.lastName ?? ""} autoComplete="off" onChange={(e) => lastNameError && e.target.value.trim() && setLastNameError(null)} />
           </Field>
-          <Field label="Geburtsdatum" hint="TT.MM.JJJJ"><Input name="birthDate" defaultValue={toDe(patient?.birthDate)} placeholder="01.02.1950" inputMode="numeric" /></Field>
+          <Field label="Geburtsdatum" hint="TT.MM.JJJJ" error={state?.fieldErrors?.birthDate}><Input name="birthDate" defaultValue={toDe(patient?.birthDate)} placeholder="01.02.1950" inputMode="numeric" /></Field>
           <Field label="Straße" className="sm:col-span-2"><AddressAutocomplete name="street" defaultValue={patient?.street ?? ""} placeholder="z. B. Friedrich-Herder-Str. 12" /></Field>
           <Field label="PLZ"><ZipInput name="zip" defaultValue={patient?.zip ?? ""} /></Field>
           <Field label="Ort"><Input name="city" defaultValue={patient?.city ?? ""} /></Field>
           <Field label="Mobil"><Input name="phoneMobile" type="tel" defaultValue={patient?.phoneMobile ?? ""} /></Field>
           <Field label="Festnetz"><Input name="phoneLandline" type="tel" defaultValue={patient?.phoneLandline ?? ""} /></Field>
-          <Field label="E-Mail"><Input name="email" type="email" defaultValue={patient?.email ?? ""} /></Field>
+          <Field label="E-Mail" error={state?.fieldErrors?.email}><Input name="email" type="email" defaultValue={patient?.email ?? ""} /></Field>
           <Field label="Bevorzugter Kanal">
             <Select name="preferredChannel" defaultValue={patient?.preferredChannel ?? "none"}>
               <option value="none">keine Angabe</option>

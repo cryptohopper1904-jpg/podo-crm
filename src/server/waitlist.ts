@@ -558,14 +558,17 @@ export async function listWaitlist(auth: AuthContext, patientId?: string) {
   });
 }
 
+/** erwartbarer Grund, warum jemand nicht auf die Warteliste kann (Meldung für die Oberfläche) */
+export class WaitlistError extends Error {}
+
 export async function addWaitlistEntry(auth: AuthContext, patientId: string, wishes: Partial<WaitlistWishes>) {
   assertCan(auth, "appointments.write");
   const org = auth.organization.id;
-  if (!z.uuid().safeParse(patientId).success) throw new Error("Person nicht gefunden.");
+  if (!z.uuid().safeParse(patientId).success) throw new WaitlistError("Person nicht gefunden.");
   const id = await withOrg(org, async (tx) => {
     const [p] = await tx.select({ id: patients.id, extra: patients.extra }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, patientId), isNull(patients.archivedAt)));
-    if (!p) throw new Error("Person nicht gefunden.");
-    if (isDeceased(p.extra)) throw new Error("Die Patient:in ist als verstorben markiert.");
+    if (!p) throw new WaitlistError("Person nicht gefunden.");
+    if (isDeceased(p.extra)) throw new WaitlistError("Die Patient:in ist als verstorben markiert.");
     const w = normalizeWishes(wishes);
     const [row] = await tx
       .insert(waitlist)

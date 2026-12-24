@@ -20,16 +20,30 @@ import { patientStatus } from "@/lib/patient-status";
 import { deceasedInfo, isDeceased } from "@/lib/patient-deceased";
 import { sequential } from "@/lib/seq";
 import { queryTokens } from "@/lib/patient-search";
+import { berlinDateIso } from "@/lib/format";
+import { isValidIsoDate } from "@/lib/iso-date";
 
 const emptyToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
 const optText = z.preprocess(emptyToNull, z.string().trim().max(500).nullable().optional());
+
+/** Geburtsdatum: echter Kalendertag ab 1900, nicht in der Zukunft – sonst scheitert erst die Datenbank bzw. das Alter wird negativ */
+const birthDateField = z.string().superRefine((v, ctx) => {
+  const message = !/^\d{4}-\d{2}-\d{2}$/.test(v)
+    ? "Geburtsdatum bitte als TT.MM.JJJJ eingeben."
+    : !isValidIsoDate(v, { minYear: 1900, maxYear: 9999 })
+      ? "Dieses Datum gibt es nicht – bitte das Geburtsdatum prüfen (TT.MM.JJJJ, ab 1900)."
+      : v > berlinDateIso()
+        ? "Das Geburtsdatum liegt in der Zukunft."
+        : null;
+  if (message) ctx.addIssue({ code: "custom", message });
+});
 
 export const patientInput = z.object({
   salutation: optText,
   title: optText,
   lastName: z.string().trim().min(1, "Nachname fehlt").max(120),
   firstName: optText,
-  birthDate: z.preprocess(emptyToNull, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Geburtsdatum als TT.MM.JJJJ").nullable().optional()),
+  birthDate: z.preprocess(emptyToNull, birthDateField.nullable().optional()),
   street: optText,
   zip: optText,
   city: optText,

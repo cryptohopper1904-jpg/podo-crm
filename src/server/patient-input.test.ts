@@ -17,3 +17,21 @@ describe("patientInput – Versichertennummer", () => {
     expect(patientInput.safeParse({ lastName: "Muster", insuranceType: "pkv", insuranceNumber: "x".repeat(400) }).success).toBe(true);
   });
 });
+
+describe("patientInput – Geburtsdatum", () => {
+  const birth = (birthDate: string) => patientInput.safeParse({ lastName: "Muster", birthDate });
+  it.each([
+    ["1960-02-31", /Dieses Datum gibt es nicht/],
+    ["2099-01-01", /in der Zukunft/],
+    ["1850-01-01", /Dieses Datum gibt es nicht|vor 1900/],
+    ["irgendwann", /TT\.MM\.JJJJ/],
+  ])("%s wird mit Meldung am Feld abgelehnt", (v, re) => {
+    const r = birth(v);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]).toMatchObject({ path: ["birthDate"], message: expect.stringMatching(re) });
+  });
+  it("echter Tag und leeres Feld gehen durch", () => {
+    expect(birth("1960-02-29").success).toBe(true);
+    expect(birth("").success).toBe(true);
+  });
+});

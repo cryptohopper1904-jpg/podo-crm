@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
 import { MAX_BUNDLE_BYTES } from "@/lib/everordnung/parse";
 import { importEverordnung, previewEverordnung, type EverordnungPreview } from "@/server/everordnung";
+import { isoDateField } from "@/lib/form-fields";
 
 export type PreviewState = { error?: string; preview?: EverordnungPreview; bundle?: string } | undefined;
 export type ImportState = { error?: string } | undefined;
@@ -36,8 +37,8 @@ const choiceSchema = z.object({
   patientNumber: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number().int().positive().optional()),
   diagnosisGroup: z.string().max(5).optional(),
   units: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number().int().min(1).max(99).optional()),
-  issuedAt: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
-  startedOn: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
+  issuedAt: z.preprocess((v) => (v === "" || v === null ? undefined : v), isoDateField().optional()),
+  startedOn: z.preprocess((v) => (v === "" || v === null ? undefined : v), isoDateField().optional()),
 });
 
 export async function importEverordnungAction(_: ImportState, form: FormData): Promise<ImportState> {

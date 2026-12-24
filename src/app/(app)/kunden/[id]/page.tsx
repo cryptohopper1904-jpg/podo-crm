@@ -20,6 +20,7 @@ import { DeceasedCard } from "./deceased-card";
 import { deceasedStatus } from "@/server/patient-deceased";
 import { DECEASED_LABEL } from "@/lib/patient-deceased";
 import { backHref } from "@/lib/back-link";
+import { ActionForm } from "@/components/action-form";
 
 export const metadata = { title: "Patientenakte" };
 
@@ -305,14 +306,11 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
                     <span className="min-w-0 flex-[1_1_10rem]">{label}</span>
                     {c ? <Badge tone={c.granted ? "primary" : "neutral"}>{c.granted ? `ja · ${dateDe(c.recordedAt)}` : "nein"}</Badge> : <Badge>offen</Badge>}
                     {auth.can("patients.write") ? (
-                      <form action={recordConsentAction}>
+                      <ActionForm action={recordConsentAction} submit={c?.granted ? "widerrufen" : "erteilt"} variant="ghost" className="text-sm">
                         <input type="hidden" name="patientId" value={p.id} />
                         <input type="hidden" name="type" value={type} />
                         <input type="hidden" name="granted" value={c?.granted ? "0" : "1"} />
-                        <button className="inline-flex h-11 items-center rounded-lg px-2.5 text-sm font-semibold text-primary hover:bg-surface-2" type="submit">
-                          {c?.granted ? "widerrufen" : "erteilt"}
-                        </button>
-                      </form>
+                      </ActionForm>
                     ) : null}
                   </li>
                 );

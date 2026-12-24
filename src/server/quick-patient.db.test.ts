@@ -63,9 +63,9 @@ const token = () => `test-token-${Date.now().toString(36)}-${(seq++).toString().
 
   it("prüft Eingaben (Nachname, E-Mail, Geburtsdatum, Formular-Token)", async () => {
     const { org } = await setup();
-    expect(await actions.quickCreatePatientAction(undefined, fd({ firstName: "Nur", requestId: token() }))).toEqual({ error: "Nachname fehlt" });
-    expect(await actions.quickCreatePatientAction(undefined, fd({ lastName: "Mail", email: "kein-at", requestId: token() }))).toEqual({ error: "E-Mail ungültig" });
-    expect(await actions.quickCreatePatientAction(undefined, fd({ lastName: "Geb", birthDate: "31.2.", requestId: token() }))).toEqual({ error: "Geburtsdatum als TT.MM.JJJJ" });
+    expect(await actions.quickCreatePatientAction(undefined, fd({ firstName: "Nur", requestId: token() }))).toMatchObject({ error: "Nachname fehlt", fieldErrors: { lastName: "Nachname fehlt" } });
+    expect(await actions.quickCreatePatientAction(undefined, fd({ lastName: "Mail", email: "kein-at", requestId: token() }))).toMatchObject({ error: "E-Mail ungültig" });
+    expect(await actions.quickCreatePatientAction(undefined, fd({ lastName: "Geb", birthDate: "31.2.", requestId: token() }))).toMatchObject({ error: "Geburtsdatum bitte als TT.MM.JJJJ eingeben." });
     expect(await actions.quickCreatePatientAction(undefined, fd({ lastName: "Token" }))).toMatchObject({ error: expect.stringMatching(/Formular/) });
     expect(await actions.quickCreatePatientAction(undefined, fd({ lastName: "Token", requestId: "kurz" }))).toMatchObject({ error: expect.stringMatching(/Formular/) });
     expect(await patientsOf(org)).toHaveLength(0);

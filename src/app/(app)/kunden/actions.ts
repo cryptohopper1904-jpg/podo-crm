@@ -14,15 +14,19 @@ import { deletePatient, erasePatientContact, PatientDeletionError } from "@/serv
 import { findDuplicates, insertPatient, parseBirthDate, patientInput, toPatientValues } from "@/server/patients";
 import { markPatientDeceased, undoPatientDeceased } from "@/server/patient-deceased";
 import { offerFreedSlotSafe } from "@/server/waitlist";
+import { UUID } from "@/server/patient-route";
+import { fieldErrorsOf } from "@/lib/form-fields";
 
-export type PatientFormState = { error?: string; duplicates?: { id: string; number: number; name: string }[] } | undefined;
+export type PatientFormState = { error?: string; /** Meldung je Feld (Anzeige direkt am Feld) */ fieldErrors?: Record<string, string>; duplicates?: { id: string; number: number; name: string }[] } | undefined;
+
+const NOT_FOUND = "Patient:in nicht gefunden.";
 
 export async function savePatientAction(_: PatientFormState, form: FormData): Promise<PatientFormState> {
   const auth = await requireAuth("patients.write");
   const raw = Object.fromEntries(form);
   raw.birthDate = parseBirthDate(form.get("birthDate"));
   const parsed = patientInput.safeParse(raw);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen.", fieldErrors: fieldErrorsOf(parsed.error) };
   const id = String(form.get("id") ?? "") || null;
   const org = auth.organization.id;
   const values = toPatientValues(parsed.data);
@@ -39,9 +43,12 @@ export async function savePatientAction(_: PatientFormState, form: FormData): Pr
 
   let savedId = id;
   if (id) {
-    await withOrg(org, (tx) =>
-      tx.update(patients).set({ ...values, updatedAt: new Date() }).where(and(eq(patients.organizationId, org), eq(patients.id, id))),
-    );
+    const updated = UUID.test(id)
+      ? await withOrg(org, (tx) =>
+          tx.update(patients).set({ ...values, updatedAt: new Date() }).where(and(eq(patients.organizationId, org), eq(patients.id, id))).returning({ id: patients.id }),
+        )
+      : [];
+    if (!updated.length) return { error: NOT_FOUND };
     await audit({ organizationId: org, userId: auth.user.id, action: "patient.update", entity: "patient", entityId: id });
   } else {
     // Patientennummern lückenlos und ohne Kollision vergeben (gleiche Sperre wie Import/Buchung) – siehe insertPatient
@@ -54,18 +61,17 @@ export async function savePatientAction(_: PatientFormState, form: FormData): Pr
   redirect(`/kunden/${savedId}`);
 }
 
-export async function recordConsentAction(form: FormData) {
+export async function recordConsentAction(_: DeletionState, form: FormData): Promise<DeletionState> {
   const auth = await requireAuth("patients.write");
   const org = auth.organization.id;
   const patientId = String(form.get("patientId"));
   const type = String(form.get("type"));
   const granted = form.get("granted") === "1";
   const res = await recordConsent(org, { patientId, type, granted, via: String(form.get("via") ?? "praxis"), recordedBy: auth.user.id });
-  // Das Formular der Akte sendet immer die eigene Patient:in und eine bekannte Art – alles andere ist kein normaler
-  // Bedienfall (z. B. manipulierte Anfrage) und landet bei der Fehlerseite statt still zu scheitern.
-  if (!res.ok) throw new Error(res.error);
+  if (!res.ok) return { error: res.error };
   await audit({ organizationId: org, userId: auth.user.id, action: "consent.record", entity: "patient", entityId: patientId, meta: { type, granted } });
   revalidatePath(`/kunden/${patientId}`);
+  return undefined;
 }
 
 export async function archivePatientAction(form: FormData): Promise<DeletionState> {
@@ -84,10 +90,11 @@ export type DeletionState = { error?: string; ok?: string } | undefined;
 export async function deletePatientAction(_: DeletionState, form: FormData): Promise<DeletionState> {
   const auth = await requireAuth("users.manage");
   const id = String(form.get("id") ?? "");
+  if (!UUID.test(id)) return { error: NOT_FOUND };
   const [p] = await withOrg(auth.organization.id, (tx) =>
     tx.select({ number: patients.number }).from(patients).where(and(eq(patients.organizationId, auth.organization.id), eq(patients.id, id))),
   );
-  if (!p) return { error: "Patient:in nicht gefunden." };
+  if (!p) return { error: NOT_FOUND };
   if (String(form.get("confirm") ?? "").trim().replace(/^#/, "") !== String(p.number)) return { error: `Zur Bestätigung bitte die Patientennummer ${p.number} eintragen.` };
   try {
     await deletePatient(auth, id);
@@ -103,6 +110,7 @@ export async function deletePatientAction(_: DeletionState, form: FormData): Pro
 export async function erasePatientContactAction(_: DeletionState, form: FormData): Promise<DeletionState> {
   const auth = await requireAuth("users.manage");
   const id = String(form.get("id") ?? "");
+  if (!UUID.test(id)) return { error: NOT_FOUND };
   if (form.get("confirm") !== "on") return { error: "Bitte bestätigen." };
   try {
     const r = await erasePatientContact(auth, id);

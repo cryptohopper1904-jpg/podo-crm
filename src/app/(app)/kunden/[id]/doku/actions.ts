@@ -163,25 +163,31 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
   redirect(`/kunden/${d.patientId}/doku/${recordId.id}?gespeichert=1${recordId.appointmentNotLinked ? `&ohneTermin=${recordId.appointmentNotLinked.id}` : ""}`);
 }
 
-export async function addAddendumAction(form: FormData) {
+export type AddendumState = { error?: string; ok?: string } | undefined;
+
+/** Nachtrag bzw. Gegenzeichnung zu einem Eintrag */
+export async function addAddendumAction(_: AddendumState, form: FormData): Promise<AddendumState> {
   const auth = await requireAuth("medical.write");
   const org = auth.organization.id;
-  const recordId = z.string().uuid().parse(form.get("recordId"));
-  const patientId = z.string().uuid().parse(form.get("patientId"));
-  const body = z.string().trim().min(3).max(5000).parse(form.get("text"));
+  const ids = z.object({ recordId: z.uuid(), patientId: z.uuid() }).safeParse({ recordId: form.get("recordId"), patientId: form.get("patientId") });
+  if (!ids.success) return { error: "Eintrag nicht gefunden." };
+  const { recordId, patientId } = ids.data;
+  const text = z.string().trim().min(3, "Bitte einen Text mit mindestens 3 Zeichen eingeben.").max(5000, "Text zu lang (höchstens 5.000 Zeichen).").safeParse(form.get("text") ?? "");
+  if (!text.success) return { error: text.error.issues[0]?.message };
+  const body = text.data;
   const kind = form.get("kind") === "countersign" ? "countersign" : "addendum";
-  await withOrg(org, async (tx) => {
+  const problem = await withOrg(org, async (tx): Promise<string | null> => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"add:" + recordId}))`);
     const [rec] = await tx
       .select({ hash: treatmentRecords.hash, authorId: treatmentRecords.authorId, countersignRequired: treatmentRecords.countersignRequired })
       .from(treatmentRecords)
       .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.id, recordId), eq(treatmentRecords.patientId, patientId)));
-    if (!rec) throw new Error("Eintrag nicht gefunden");
+    if (!rec) return "Eintrag nicht gefunden.";
     if (kind === "countersign") {
       // Gegenzeichnung nur durch Inhaber:in/Podolog:in, nicht durch die Autorin/den Autor selbst
-      if (!(auth.role === "owner" || auth.role === "therapist")) throw new Error("Keine Berechtigung zur Gegenzeichnung.");
-      if (rec.authorId === auth.user.id) throw new Error("Eigene Einträge können nicht gegengezeichnet werden.");
-      if (!rec.countersignRequired) throw new Error("Dieser Eintrag braucht keine Gegenzeichnung.");
+      if (!(auth.role === "owner" || auth.role === "therapist")) return "Keine Berechtigung zur Gegenzeichnung.";
+      if (rec.authorId === auth.user.id) return "Eigene Einträge können nicht gegengezeichnet werden.";
+      if (!rec.countersignRequired) return "Dieser Eintrag braucht keine Gegenzeichnung.";
     }
     const [prev] = await tx.select({ hash: recordAddenda.hash }).from(recordAddenda).where(and(eq(recordAddenda.organizationId, org), eq(recordAddenda.recordId, recordId))).orderBy(desc(recordAddenda.createdAt)).limit(1);
     const prevHash = prev?.hash ?? rec.hash;
@@ -189,7 +195,10 @@ export async function addAddendumAction(form: FormData) {
     // gehasht wird exakt der gespeicherte Zeitstempel → später reproduzierbar
     const content = { recordId, authorId: auth.user.id, kind, text: body, at: createdAt.toISOString() };
     await tx.insert(recordAddenda).values({ organizationId: org, recordId, authorId: auth.user.id, kind, text: body, createdAt, prevHash, hash: chainHash(prevHash, content) });
+    return null;
   });
+  if (problem) return { error: problem };
   await audit({ organizationId: org, userId: auth.user.id, action: `record.${kind}`, entity: "treatment_record", entityId: recordId });
   revalidatePath(`/kunden/${patientId}/doku/${recordId}`);
+  return { ok: kind === "countersign" ? "Gegengezeichnet." : "Nachtrag gespeichert." };
 }

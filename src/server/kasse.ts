@@ -51,6 +51,7 @@ import { writeCsv } from "@/integrations/csv";
 import { neutralizeCsvCell } from "@/lib/csv-safe";
 import { log } from "@/lib/log";
 import { chainHash } from "@/lib/records";
+import { isoDateField } from "@/lib/form-fields";
 
 export class KasseError extends Error {}
 /** Soll-Bestand zu einem Buchungstag; `openingCents` null = erster Abschluss (Anfangsbestand kommt aus dem Formular) */
@@ -65,7 +66,7 @@ export { verifyClosingRows };
 
 export const NO_TSE_NOTE = "ohne TSE – nur zulässig, wenn keine elektronische Kasse im Sinne der KassenSichV";
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum ungültig");
+const isoDate = isoDateField();
 /**
  * Freitexte landen unveränderbar im Z-Bon und im DSFinV-K-Export (CSV): kein führendes =, +, -, @ (Formel-Injection
  * beim Öffnen in Tabellenkalkulationen) und keine Steuerzeichen.

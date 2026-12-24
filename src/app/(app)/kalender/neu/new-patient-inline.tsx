@@ -135,10 +135,10 @@ export function NewPatientInline({
         <Field label="Telefon (mobil)">
           <Input ref={phone} type="tel" inputMode="tel" value={v.phoneMobile} onChange={set("phoneMobile")} autoComplete="off" />
         </Field>
-        <Field label="Geburtsdatum (optional)">
+        <Field label="Geburtsdatum (optional)" error={state?.fieldErrors?.birthDate}>
           <Input type="date" value={v.birthDate} onChange={set("birthDate")} clearable placeholder="optional" />
         </Field>
-        <Field label="E-Mail (optional)" className="sm:col-span-2">
+        <Field label="E-Mail (optional)" className="sm:col-span-2" error={state?.fieldErrors?.email}>
           <Input type="email" inputMode="email" value={v.email} onChange={set("email")} autoComplete="off" />
         </Field>
       </div>
