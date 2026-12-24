@@ -273,14 +273,23 @@ export async function nextPatientNumber(org: string) {
   });
 }
 
-/** Mögliche Dubletten: gleicher Name+Geburtsdatum oder gleiche E-Mail/Mobilnummer – auch archivierte (`archived`). */
+/**
+ * Mögliche Dubletten: gleicher Name+Geburtsdatum oder gleiche E-Mail/Mobilnummer – auch archivierte (`archived`).
+ * Fehlt auf einer Seite das Geburtsdatum, genügt gleicher Vor- und Nachname (Hinweis, Anlegen bleibt möglich).
+ */
 export async function findDuplicates(org: string, d: { lastName: string; firstName?: string | null; birthDate?: string | null; email?: string | null; phoneMobile?: string | null }, excludeId?: string) {
   return withOrg(org, async (tx) => {
     const conds = [];
     if (d.birthDate) conds.push(and(ilike(patients.lastName, d.lastName), eq(patients.birthDate, d.birthDate)));
+    conds.push(
+      and(
+        sql`lower(btrim(${patients.lastName})) = lower(btrim(${d.lastName}))`,
+        sql`lower(btrim(coalesce(${patients.firstName}, ''))) = lower(btrim(${d.firstName ?? ""}))`,
+        d.birthDate ? isNull(patients.birthDate) : undefined,
+      ),
+    );
     if (d.email) conds.push(ilike(patients.email, d.email));
     if (d.phoneMobile) conds.push(eq(patients.phoneMobile, d.phoneMobile));
-    if (!conds.length) return [];
     const rows = await tx
       .select({ id: patients.id, number: patients.number, lastName: patients.lastName, firstName: patients.firstName, archivedAt: patients.archivedAt })
       .from(patients)

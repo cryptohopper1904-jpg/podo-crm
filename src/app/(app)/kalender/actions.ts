@@ -11,7 +11,8 @@ import { audit } from "@/lib/audit";
 import { hasOwnCalendar } from "@/lib/auth/permissions";
 import { requireAuth } from "@/lib/auth/session";
 import { berlinToUtc } from "@/lib/format";
-import { conflictMessage, createInternalAppointments, moveAppointment, rescheduleAppointment, type MoveInput } from "@/server/appointments";
+import { isValidIsoDate } from "@/lib/iso-date";
+import { conflictMessage, createInternalAppointments, moveAppointment, rescheduleAppointment, STALE_APPOINTMENT_MSG, type MoveInput } from "@/server/appointments";
 import { canSetCalendarSlot, saveCalendarMode, saveCalendarOptions, saveCalendarSlot } from "@/server/calendar-board";
 import { calendarBackTarget, isSlotStep, type SlotStep } from "@/lib/calendar-grid";
 import { DECEASED_BLOCKED_MSG } from "@/lib/patient-deceased";
@@ -28,6 +29,10 @@ import { feature } from "@/lib/features";
 /** `fieldErrors`: Meldung je Feldname – das Formular zeigt sie am Feld (aria-invalid, aria-describedby), zusätzlich zur Sammelmeldung */
 export type ApptFormState = { error?: string; conflict?: boolean; fieldErrors?: Record<string, string> } | undefined;
 
+/** Datum/Uhrzeit, die es gibt: „30.02.“ würde sonst still zum 02.03., „25:70“ zu einer anderen Uhrzeit am Folgetag */
+const apptDate = (missing: string) => z.string({ error: missing }).min(1, missing).refine((v) => isValidIsoDate(v), "Dieses Datum gibt es nicht. Bitte prüfen.");
+const apptTime = (missing: string) => z.string({ error: missing }).regex(/^([01]\d|2[0-3]):[0-5]\d$/, missing);
+
 /** erste Meldung je Feld aus den zod-Fehlern */
 function fieldErrorsOf(issues: readonly { path: PropertyKey[]; message: string }[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -43,8 +48,8 @@ function fieldErrorsOf(issues: readonly { path: PropertyKey[]; message: string }
 const schema = z.object({
   patientId: z.uuid("Bitte eine Patient:in aus der Liste wählen.").optional(),
   title: z.string().trim().max(200, "Titel höchstens 200 Zeichen.").optional(),
-  date: z.string({ error: "Bitte ein Datum angeben." }).regex(/^\d{4}-\d{2}-\d{2}$/, "Bitte ein Datum angeben."),
-  time: z.string({ error: "Bitte eine Uhrzeit angeben." }).regex(/^\d{2}:\d{2}$/, "Bitte eine Uhrzeit angeben."),
+  date: apptDate("Bitte ein Datum angeben."),
+  time: apptTime("Bitte eine Uhrzeit angeben."),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten.").max(480, "Dauer höchstens 480 Minuten.").optional(),
   therapistId: z.uuid("Bitte eine Behandler:in wählen.").optional(),
   source: z.enum(["manual", "doctolib", "online", "phone", "whatsapp", "email", "voice_agent"], { error: "Bitte eine Quelle wählen." }).default("phone"),
@@ -223,11 +228,15 @@ export type RescheduleState = { error?: string; conflict?: boolean; ok?: string 
 
 const rescheduleSchema = z.object({
   id: z.uuid("Termin nicht gefunden."),
-  date: z.string({ error: "Datum fehlt" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Datum fehlt"),
-  time: z.string({ error: "Uhrzeit fehlt" }).regex(/^\d{2}:\d{2}$/, "Uhrzeit fehlt"),
+  date: apptDate("Datum fehlt"),
+  time: apptTime("Uhrzeit fehlt"),
   durationMin: z.coerce.number({ error: "Dauer bitte als Zahl (Minuten) angeben." }).int("Dauer bitte in ganzen Minuten.").min(5, "Dauer mindestens 5 Minuten").max(480, "Dauer höchstens 480 Minuten"),
   therapistId: z.uuid("Bitte Behandler:in wählen"),
   allowConflict: z.literal("1").optional(),
+  // Stand beim Öffnen des Formulars: hat inzwischen jemand anders verschoben, gewinnt nicht still das letzte Fenster
+  expectedStartsAt: z.iso.datetime(STALE_APPOINTMENT_MSG),
+  expectedDurationMin: z.coerce.number({ error: STALE_APPOINTMENT_MSG }).int(STALE_APPOINTMENT_MSG),
+  expectedTherapistId: z.uuid(STALE_APPOINTMENT_MSG).optional(),
 });
 
 /** Termin verschieben (nur in PodoHero geführte Termine – Doctolib/Kalender-Abo werden in der Quelle geändert). */
@@ -236,7 +245,7 @@ export async function rescheduleAppointmentAction(_: RescheduleState, form: Form
   const parsed = rescheduleSchema.safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => v !== "")));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Eingaben prüfen." };
   const d = parsed.data;
-  const res = await rescheduleAppointment(auth, d.id, { startsAt: berlinToUtc(d.date, d.time), durationMin: d.durationMin, therapistId: d.therapistId, allowConflict: !!d.allowConflict });
+  const res = await rescheduleAppointment(auth, d.id, { startsAt: berlinToUtc(d.date, d.time), durationMin: d.durationMin, therapistId: d.therapistId, allowConflict: !!d.allowConflict, expected: { startsAt: new Date(d.expectedStartsAt), durationMin: d.expectedDurationMin, therapistId: d.expectedTherapistId ?? null } });
   if (!res.ok) return { error: res.error, conflict: res.conflict };
   revalidatePath("/kalender");
   revalidatePath("/heute");

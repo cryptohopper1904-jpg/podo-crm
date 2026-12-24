@@ -188,6 +188,7 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
             <RescheduleForm
               id={a.id}
               team={team.map((t) => ({ id: t.id, name: t.name }))}
+              current={{ startsAt: a.startsAt.toISOString(), durationMin: durationMinutes(a.startsAt, a.endsAt), therapistId: a.therapistId }}
               defaults={{ date, time: timeDe(a.startsAt), durationMin: durationMinutes(a.startsAt, a.endsAt), therapistId: [a.therapistId, auth.user.id].find((id) => team.some((t) => t.id === id)) ?? team[0]?.id ?? "" }}
             />
           )}

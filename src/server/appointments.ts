@@ -177,6 +177,8 @@ export async function createInternalAppointments(
   // Dauer serverseitig prüfen (wie beim Verschieben); Konflikt-, Sperrzeiten-Prüfung und endsAt nutzen dieselbe Dauer
   if (!isValidDurationMin(input.durationMin)) return { ok: false, error: DURATION_RANGE_ERROR };
   const durationMin = input.durationMin;
+  const rangeError = appointmentRangeError(input.occurrences, now);
+  if (rangeError) return { ok: false, error: rangeError };
   return withOrg(org, async (tx) => {
     await lockBooking(tx, org);
     if (!(await isCalendarMember(tx, org, input.therapistId))) return { ok: false as const, error: "Bitte eine Behandler:in (Inhaber:in oder Podolog:in) wählen." };
@@ -306,8 +308,14 @@ export type RescheduleInput = {
   expected?: { startsAt: Date; durationMin: number; therapistId: string | null };
 };
 
-/** Zulässiger Zeitraum für Termine beim Verschieben (heute ±5 Jahre) – fängt Tippfehler wie 2052 statt 2025 ab */
-export const RESCHEDULE_YEARS = 5;
+/** Zulässiger Zeitraum für Termine beim Anlegen und Verschieben (heute ±5 Jahre) – fängt Tippfehler wie 2052 statt 2025 ab */
+export const APPOINTMENT_YEARS = 5;
+function appointmentRangeError(starts: Date[], now: Date): string | null {
+  const lo = new Date(now), hi = new Date(now);
+  lo.setUTCFullYear(lo.getUTCFullYear() - APPOINTMENT_YEARS);
+  hi.setUTCFullYear(hi.getUTCFullYear() + APPOINTMENT_YEARS);
+  return starts.some((s) => !(s >= lo && s <= hi)) ? `Datum muss innerhalb von ${APPOINTMENT_YEARS} Jahren vor oder nach heute liegen.` : null;
+}
 export const STALE_APPOINTMENT_MSG = "Termin wurde zwischenzeitlich geändert – bitte neu laden.";
 export type RescheduleResult = { ok: true } | { ok: false; conflict?: true; error: string };
 
@@ -323,10 +331,8 @@ export async function rescheduleAppointment(auth: AuthContext, id: string, input
   if (Number.isNaN(input.startsAt.getTime())) return { ok: false, error: "Datum/Uhrzeit ungültig." };
   if (!isValidDurationMin(input.durationMin)) return { ok: false, error: DURATION_RANGE_ERROR };
   const now = new Date();
-  const lo = new Date(now), hi = new Date(now);
-  lo.setUTCFullYear(lo.getUTCFullYear() - RESCHEDULE_YEARS);
-  hi.setUTCFullYear(hi.getUTCFullYear() + RESCHEDULE_YEARS);
-  if (input.startsAt < lo || input.startsAt > hi) return { ok: false, error: `Datum muss innerhalb von ${RESCHEDULE_YEARS} Jahren vor oder nach heute liegen.` };
+  const rangeError = appointmentRangeError([input.startsAt], now);
+  if (rangeError) return { ok: false, error: rangeError };
   const end = new Date(input.startsAt.getTime() + input.durationMin * 60_000);
   const result = await withOrg(org, async (tx): Promise<RescheduleResult & { before?: { startsAt: Date; endsAt: Date; therapistId: string | null } }> => {
     await lockBooking(tx, org);
