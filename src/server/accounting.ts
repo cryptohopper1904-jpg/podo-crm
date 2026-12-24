@@ -1,5 +1,6 @@
 import "server-only";
-import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { withOrg, type Tx } from "@/db";
 import { integrationConnections, invoiceLines, invoices, payments, syncLog, vouchers } from "@/db/schema";
 import { IntegrationHttpError } from "@/integrations/errors";
@@ -9,13 +10,14 @@ import type { AccountingVoucherInput } from "@/integrations/types";
 import { audit } from "@/lib/audit";
 import { assertCan } from "@/lib/auth/assert";
 import type { AuthContext } from "@/lib/auth/session";
-import { berlinDateIso, dateDe, dateTimeDe } from "@/lib/format";
+import { berlinDateIso, dateDe, dateTimeDe, money } from "@/lib/format";
 import { accountingRemark } from "@/lib/invoice-labels";
 import { computeTotals, remainingVatGroups, vatPortion } from "@/lib/invoice-math";
 import { readInvoiceSnapshot } from "@/lib/invoice-snapshot";
 import { accountingServiceDate, monthSpanTaxHint } from "@/lib/invoice-view";
 import { InvoiceError } from "./invoices";
 import { stornoReceiptNumbers } from "./partial-vat";
+import { openVoucherShares } from "./voucher-refund";
 
 type Invoice = typeof invoices.$inferSelect;
 type Group = { rate: number; grossCents: number };
@@ -58,13 +60,23 @@ const linesOf = (tx: Tx, org: string, ids: string[]) =>
  * Mit verkauften Einzweckgutscheinen bezahlte Beträge je Steuersatz: Umsatz und USt stehen schon im Beleg des
  * Gutscheinverkaufs (§ 3 Abs. 14 UStG) und dürfen mit der Rechnung nicht noch einmal in die Buchhaltung.
  */
-async function singleVoucherGroups(tx: Tx, org: string, invoiceId: string): Promise<Group[]> {
+async function singleVoucherGroups(tx: Tx, org: string, inv: Pick<Invoice, "id" | "externalSyncedAt">) {
+  const sale = alias(invoices, "sale");
   const rows = await tx
-    .select({ amountCents: payments.amountCents, vatParts: payments.vatParts, vatRate: vouchers.vatRate })
+    .select({ amountCents: payments.amountCents, vatParts: payments.vatParts, vatRate: vouchers.vatRate, paidAt: payments.paidAt, sale: { number: sale.number, syncedAt: sale.externalSyncedAt } })
     .from(payments)
     .innerJoin(vouchers, eq(vouchers.id, payments.voucherId))
-    .where(and(eq(payments.organizationId, org), eq(payments.invoiceId, invoiceId), eq(vouchers.purpose, "single"), isNotNull(vouchers.soldInvoiceId)));
-  return rows.flatMap((r) => r.vatParts?.map((v) => ({ rate: v.rate, grossCents: v.grossCents })) ?? [{ rate: r.vatRate ?? 0, grossCents: r.amountCents }]);
+    .innerJoin(sale, eq(sale.id, vouchers.soldInvoiceId))
+    .where(and(eq(payments.organizationId, org), eq(payments.invoiceId, inv.id), eq(vouchers.purpose, "single")));
+  // nach der Übertragung eingelöst: war im übertragenen Betrag noch enthalten
+  const at = inv.externalSyncedAt;
+  const groupsOf = (list: typeof rows): Group[] => list.flatMap((r) => r.vatParts?.map((v) => ({ rate: v.rate, grossCents: v.grossCents })) ?? [{ rate: r.vatRate ?? 0, grossCents: r.amountCents }]);
+  return {
+    groups: groupsOf(rows.filter((r) => !at || r.paidAt <= at)),
+    lateCents: rows.filter((r) => at && r.paidAt > at).reduce((s, r) => s + r.amountCents, 0),
+    /** Verkaufsbelege, die (noch) nicht in der Buchhaltung stehen – dann fehlt dort dieser Umsatz */
+    missingSales: [...new Set(rows.filter((r) => !r.sale.syncedAt).map((r) => r.sale.number ?? "–"))],
+  };
 }
 
 /** Beträge je Steuersatz auf Warenverkauf und Dienstleistung verteilen; die Summe je Satz bleibt genau erhalten */
@@ -145,22 +157,26 @@ async function prepare(tx: Tx, org: string, invoiceId: string) {
   if (receiptLines.length && afterReceipts.some((g) => Math.sign(g.grossCents) !== sign)) {
     throw new InvoiceError("Die angerechneten Quittungen passen nicht zu den Steuersätzen der Sammelrechnung – bitte manuell buchen.");
   }
-  const voucherGroups = await singleVoucherGroups(tx, org, inv.id);
+  // Storno: Maßgeblich ist, was vom stornierten Beleg übertragen wurde – nicht, wie die Erstattung gebucht ist
+  const vouchersUsed = await singleVoucherGroups(tx, org, original ?? inv);
+  const voucherGroups = vouchersUsed.groups.map((g) => ({ rate: g.rate, grossCents: g.grossCents * sign }));
   const groups = remainingVatGroups(afterReceipts, voucherGroups);
   if (voucherGroups.length && groups.some((g) => Math.sign(g.grossCents) !== sign)) {
     throw new InvoiceError("Die eingelösten Einzweckgutscheine passen nicht zu den Steuersätzen des Belegs – bitte manuell buchen.");
   }
 
-  // Storno nur gegen einen Beleg, der drüben steht – sonst fehlte dort Umsatz, den es nie gab. Ausnahme: Vom Original
-  // war nichts zu übertragen (vollständig durch Quittungen bzw. Einzweckgutscheine gedeckt).
+  if (original) {
+    const open = (await openVoucherShares(tx, org, inv.id, original.id)).filter((v) => v.singleRate !== null);
+    if (open.length) {
+      throw new InvoiceError(`Bitte zuerst die Erstattung auf ${open.map((v) => `Gutschein ${v.code} (${money(v.cents)})`).join(", ")} buchen – vorher lässt sich dieses Storno nicht übertragen.`);
+    }
+  }
+  // Storno nur gegen einen Beleg, der drüben steht – sonst fehlte dort Umsatz, den es nie gab. War vom Original nichts zu
+  // übertragen (vollständig durch Quittungen bzw. Einzweckgutscheine gedeckt), sind auch hier die Gruppen leer.
   if (original && groups.length) {
     const st = accountingStateOf(original);
-    const originalRest = remainingVatGroups(
-      afterReceipts.map((g) => ({ rate: g.rate, grossCents: -g.grossCents })),
-      await singleVoucherGroups(tx, org, original.id),
-    );
     if (st === "sending" || st === "unknown") throw new InvoiceError(`Ob der stornierte Beleg ${original.number} in lexoffice angekommen ist, ist noch unklar. Bitte zuerst dort klären.`);
-    if (st === "none" && originalRest.length) {
+    if (st === "none") {
       throw new InvoiceError(`Der stornierte Beleg ${original.number} wurde nicht an lexoffice übertragen – dann gehört auch das Storno nicht dorthin. Sollen beide in die Buchhaltung, bitte zuerst ${original.number} übertragen.`);
     }
   }
@@ -176,7 +192,7 @@ async function prepare(tx: Tx, org: string, invoiceId: string) {
     .select()
     .from(integrationConnections)
     .where(and(eq(integrationConnections.organizationId, org), eq(integrationConnections.provider, "lexoffice")));
-  return { inv, original, groups, storno, conn: conn ?? null, withReceipts: receiptLines.length > 0, voucherLines: splitGoods(groups, lines, receiptLines, sign) };
+  return { inv, original, groups, storno, conn: conn ?? null, withReceipts: receiptLines.length > 0, missingSales: original ? [] : vouchersUsed.missingSales, lateCents: original ? vouchersUsed.lateCents : 0, voucherLines: splitGoods(groups, lines, receiptLines, sign) };
 }
 
 /**
@@ -211,9 +227,12 @@ export async function pushInvoiceToAccounting(auth: AuthContext, invoiceId: stri
   });
   const { inv, original, groups, adapter } = prep;
   const number = inv.number!;
+  const saleHint = prep.missingSales.length
+    ? ` Achtung: Der Verkauf des eingelösten Einzweckgutscheins (${prep.missingSales.join(", ")}) steht noch nicht in lexoffice – dort fehlt sonst dieser Umsatz mit seiner Umsatzsteuer. Bitte auch den Verkaufsbeleg übertragen.`
+    : "";
   const note = (ok: boolean, message: string) => ({ organizationId: org, provider: "lexoffice" as const, direction: "push" as const, entity: "invoice", entityId: inv.id, ok, message: `${number}: ${message}`.slice(0, 500) });
   if (!adapter) {
-    const message = "Vollständig durch Quittungen oder Einzweckgutscheine bezahlt (deren Belege werden einzeln übertragen) – nichts zu übertragen.";
+    const message = "Vollständig durch Quittungen oder Einzweckgutscheine bezahlt (deren Belege werden einzeln übertragen) – nichts zu übertragen." + saleHint;
     await withOrg(org, (tx) => tx.insert(syncLog).values(note(true, message)));
     await audit({ organizationId: org, userId: auth.user.id, action: "invoice.push_accounting", entity: "invoice", entityId: invoiceId, meta: { number, ok: true, skipped: "covered" } });
     return { ok: true, message };
@@ -245,6 +264,8 @@ export async function pushInvoiceToAccounting(auth: AuthContext, invoiceId: stri
     message = adapter.isMock ? "Schnittstelle im Testmodus – es wurde nichts an lexoffice gesendet." : "Beleg an lexoffice übertragen.";
     const taxHint = monthSpanTaxHint(inv, groups);
     if (taxHint) message += ` ${taxHint}`;
+    message += saleHint;
+    if (prep.lateCents) message += ` Darin sind ${money(prep.lateCents)}, die erst nach der Übertragung mit Einzweckgutschein bezahlt wurden. Hast du den Umsatz in lexoffice deshalb schon gemindert, bitte diese Minderung dort zurücknehmen.`;
     if (prep.storno) message += ` Der Beleg ist storniert – bitte jetzt auch das Storno ${prep.storno} übertragen, sonst bleibt der Umsatz in lexoffice stehen.`;
   } catch (e) {
     ok = false;
@@ -285,12 +306,13 @@ export async function resolveAccounting(auth: AuthContext, invoiceId: string, fo
   return found ? "Als übertragen vermerkt." : "Freigegeben – du kannst den Beleg jetzt erneut senden.";
 }
 
-export type AccountingCheck = { id: string; number: string | null; reason: "unknown" | "storno" | "deposit" | "voucher"; date: string | null; cents: number; vatCents: number; ref: string | null };
+export type AccountingCheck = { id: string; number: string | null; reason: "unknown" | "storno" | "deposit" | "voucher" | "voucher_sale"; date: string | null; cents: number; vatCents: number; ref: string | null };
 
 /**
  * Was in der Buchhaltung sonst unbemerkt fehlt oder doppelt steht: unklare Übertragungen, Stornos zu übertragenen
  * Belegen, nie angerechnete Anzahlungen (sie gehen nur mit der späteren Rechnung nach lexoffice, ihre USt entsteht aber
- * schon mit der Zahlung, § 13 Abs. 1 Nr. 1 a S. 4 UStG) und Einzweckgutscheine, die nach der Übertragung eingelöst wurden.
+ * schon mit der Zahlung, § 13 Abs. 1 Nr. 1 a S. 4 UStG), Einzweckgutscheine, die nach der Übertragung eingelöst wurden, und
+ * eingelöste Einzweckgutscheine, deren Verkaufsbeleg nie übertragen wurde.
  */
 export async function accountingChecks(auth: AuthContext): Promise<AccountingCheck[]> {
   assertCan(auth, "invoices.read");
@@ -321,12 +343,37 @@ export async function accountingChecks(auth: AuthContext): Promise<AccountingChe
       .from(payments)
       .innerJoin(invoices, eq(invoices.id, payments.invoiceId))
       .innerJoin(vouchers, eq(vouchers.id, payments.voucherId))
-      .where(and(own, eq(payments.organizationId, org), eq(vouchers.purpose, "single"), isNotNull(vouchers.soldInvoiceId), sql`${payments.paidAt} > ${invoices.externalSyncedAt}`))
+      // storniert: Das Storno nimmt den ganzen übertragenen Betrag zurück – dann ist nichts mehr zu mindern
+      .where(and(own, eq(payments.organizationId, org), sql`${payments.amountCents} > 0`, ne(invoices.status, "cancelled"), eq(vouchers.purpose, "single"), isNotNull(vouchers.soldInvoiceId), sql`${payments.paidAt} > ${invoices.externalSyncedAt}`))
       .groupBy(invoices.id, invoices.number, invoices.issuedAt)
+      .orderBy(asc(invoices.issuedAt));
+    // Der eingelöste Betrag wurde von der Rechnung abgezogen, der Verkauf fehlt aber drüben. Rechnungen, die ganz mit
+    // Gutschein bezahlt sind, werden nie übertragen – sie zählen mit, sobald die Praxis überhaupt überträgt.
+    const redeemedOn = alias(invoices, "redeemed_on");
+    const sales = await tx
+      .select({ ...cols, ref: sql<string>`min(${redeemedOn.number})` })
+      .from(invoices)
+      .innerJoin(vouchers, eq(vouchers.soldInvoiceId, invoices.id))
+      .innerJoin(payments, eq(payments.voucherId, vouchers.id))
+      .innerJoin(redeemedOn, eq(redeemedOn.id, payments.invoiceId))
+      .where(
+        and(
+          own,
+          eq(vouchers.purpose, "single"),
+          isNull(invoices.externalSyncedAt),
+          isNull(invoices.accountingState),
+          eq(payments.organizationId, org),
+          sql`${payments.amountCents} > 0`,
+          ne(redeemedOn.status, "cancelled"),
+          sql`(${redeemedOn.externalSyncedAt} is not null or (${payments.amountCents} >= ${redeemedOn.totalCents} and exists (select 1 from invoices s where s.organization_id = ${org} and s.external_synced_at is not null)))`,
+        ),
+      )
+      .groupBy(invoices.id)
       .orderBy(asc(invoices.issuedAt));
     return [
       ...unknown.map((r) => ({ ...r, reason: "unknown" as const, ref: null })),
       ...storno.map((r) => ({ ...r, reason: "storno" as const })),
+      ...sales.map((r) => ({ ...r, reason: "voucher_sale" as const })),
       ...redeemed.map((r) => ({ ...r, vatCents: 0, reason: "voucher" as const })),
       ...deposits.map((r) => ({ ...r, reason: "deposit" as const, ref: null })),
     ];

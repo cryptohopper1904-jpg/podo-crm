@@ -230,9 +230,14 @@ Quelle: `src/server/accounting.ts` (Übergabe, Klärung, Prüfliste) und `src/in
 - **Nie doppelt:** Vor dem Senden steht am Beleg `accounting_state = sending`. Eine Ablehnung (HTTP 4xx) gibt ihn wieder
   frei. Bei Zeitüberschreitung, HTTP 5xx, Abbruch oder Neustart ist der Ausgang **unklar**: Es wird nichts still erneut
   gesendet; die Praxis sieht in lexoffice nach und gibt am Beleg an, ob er dort vorhanden ist.
-- **Storno** nur, wenn der stornierte Beleg übertragen ist. Umgekehrt erinnert die Prüfliste an fehlende Stornos.
+- **Storno** nur, wenn der stornierte Beleg übertragen ist, und genau in der übertragenen Höhe. Wurde mit einem
+  Einzweckgutschein bezahlt, ist das Storno bis zur Erstattung auf den Gutschein gesperrt. Umgekehrt erinnert die
+  Prüfliste an fehlende Stornos.
 - **Gutscheine:** Einzweck – der Verkaufsbeleg wird übertragen, eingelöste Beträge werden von der Rechnung abgezogen.
+  Fehlt der Verkaufsbeleg in lexoffice, stehen Hinweise in der Meldung und in der Prüfliste.
   Mehrzweck – der Verkauf ist kein Umsatz und wird nicht übertragen.
+- **Erstattung:** Mit Gutschein Bezahltes geht nach einem Storno nur auf denselben Gutschein zurück, nie bar, per Karte
+  oder Überweisung (`src/server/voucher-refund.ts`). Verschenkte und ältere Gutscheine stellen nur Inhaber:innen aus.
 - **Anzahlungen** gehen nur mit der Rechnung mit, auf die sie angerechnet werden. Nicht angerechnete aus früheren Monaten
   stehen unter *Rechnungen → Buchhaltung prüfen* mit ihrer USt.
 - **Buchungskategorien** (developers.lexware.io, „List of CategoryIds“): Dienstleistungen, Warenverkäufe für verkaufte

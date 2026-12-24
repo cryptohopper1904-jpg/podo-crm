@@ -6,7 +6,8 @@ import type { AccountingCheck } from "@/server/accounting";
 const GROUPS: { reason: AccountingCheck["reason"]; title: string; text: string }[] = [
   { reason: "unknown", title: "Übertragung unklar", text: "Bitte in lexoffice nachsehen und am Beleg angeben, ob er dort vorhanden ist." },
   { reason: "storno", title: "Storno fehlt in lexoffice", text: "Der stornierte Beleg wurde übertragen, das Storno noch nicht – der Umsatz steht dort noch." },
-  { reason: "voucher", title: "Gutschein nach der Übertragung eingelöst", text: "Umsatz und USt stehen schon im Gutscheinverkauf und jetzt zusätzlich in der Rechnung. Bitte in lexoffice um den eingelösten Betrag mindern." },
+  { reason: "voucher_sale", title: "Gutscheinverkauf fehlt in lexoffice", text: "Der Einzweckgutschein ist eingelöst und von der Rechnung schon abgezogen. Umsatz und USt stehen im Verkaufsbeleg – bitte ihn auch übertragen." },
+  { reason: "voucher", title: "Gutschein nach der Übertragung eingelöst", text: "Umsatz und USt stehen schon im Gutscheinverkauf und zusätzlich in der übertragenen Rechnung. Bitte die Rechnung in lexoffice um den genannten Betrag mindern." },
   { reason: "deposit", title: "Anzahlung nicht angerechnet", text: "Sie geht erst mit der Rechnung in die Buchhaltung, auf die sie angerechnet wird. Die USt gehört aber in den Monat der Zahlung – bitte anrechnen, stornieren oder von Hand buchen." },
 ];
 

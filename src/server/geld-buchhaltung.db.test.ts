@@ -141,6 +141,58 @@ describe.skipIf(!TEST_DB)("Übergabe an die Buchhaltung (DB, Attrappe)", () => {
     expect(await a.reasons()).toEqual([["voucher", i.id]]);
   });
 
+  const sellSingle = (a: Awaited<ReturnType<typeof setup>>) =>
+    vou.createVoucher(a.auth, { origin: "sold", amountCents: 2380, validUntil: addDaysIso(berlinDateIso(), 300), purpose: "single", serviceText: "Pflege", vatRate: 19, method: "cash" } as never);
+
+  it("Einzweckgutschein eingelöst, Verkauf nie übertragen: Hinweis in der Meldung und auf der Prüfliste", async () => {
+    const a = await setup();
+    const v = await sellSingle(a);
+    const i = await a.invoice([[2380, 19], [5000, 0]], [{ method: "voucher", amountCents: 2380, voucherCode: v.code }]);
+    expect(await a.reasons()).toEqual([]); // noch nichts übertragen, nichts zu prüfen
+    expect(await push(a, i.id)).toMatchObject({ ok: true, message: expect.stringMatching(new RegExp(`Verkauf des eingelösten.*${v.saleNumber}.*auch den Verkaufsbeleg übertragen`)) });
+    expect(lex.calls[0].body.totalGrossAmount).toBe(50);
+    expect(await a.reasons()).toEqual([["voucher_sale", v.soldInvoiceId]]);
+    // ganz mit Gutschein bezahlt: nichts zu übertragen, der Verkauf fehlt trotzdem
+    const w = await sellSingle(a);
+    const full = await a.invoice([[2380, 19]], [{ method: "voucher", amountCents: 2380, voucherCode: w.code }]);
+    expect((await push(a, full.id)).message).toMatch(/nichts zu übertragen.*Verkaufsbeleg übertragen/);
+    expect((await a.reasons()).map((r) => r[1]).sort()).toEqual([v.soldInvoiceId, w.soldInvoiceId].sort());
+    for (const s of [v, w]) await push(a, s.soldInvoiceId!);
+    expect(await a.reasons()).toEqual([]);
+    expect(lex.calls.reduce((s, x) => s + Math.round(Number(x.body.totalGrossAmount) * 100), 0)).toBe(5000 + 2 * 2380);
+  });
+
+  it("Storno eines mit Einzweckgutschein bezahlten Belegs: erst nach der Erstattung, und nur was vom Original drüben steht", async () => {
+    const a = await setup();
+    const v = await sellSingle(a);
+    const refund = (id: string, list: object[]) => inv.addPayments(a.auth, id, list as never);
+    // voll mit Gutschein bezahlt: Das Original wurde nie übertragen, also auch das Storno nicht
+    const full = await a.invoice([[2380, 19]], [{ method: "voucher", amountCents: 2380, voucherCode: v.code }]);
+    const c1 = await inv.cancelInvoice(a.auth, full.id, "Test");
+    await expect(push(a, c1.id)).rejects.toThrow(/zuerst die Erstattung auf Gutschein .*23,80/);
+    await refund(c1.id, [{ method: "voucher", amountCents: -2380, voucherCode: v.code }]);
+    expect(await push(a, c1.id)).toMatchObject({ ok: true, message: expect.stringMatching(/nichts zu übertragen/) });
+    expect(lex.calls).toHaveLength(0);
+    // teilweise mit Gutschein: übertragen wurde nur der Rest – genau der geht zurück
+    const part = await a.invoice([[2380, 19], [5000, 0]], [{ method: "voucher", amountCents: 2380, voucherCode: v.code }]);
+    await push(a, part.id);
+    const c2 = await inv.cancelInvoice(a.auth, part.id, "Test");
+    await expect(push(a, c2.id)).rejects.toThrow(/zuerst die Erstattung/);
+    await refund(c2.id, [{ method: "voucher", amountCents: -2380, voucherCode: v.code }]);
+    await push(a, c2.id);
+    expect(lex.calls.map((x) => [x.body.totalGrossAmount, x.body.totalTaxAmount])).toEqual([[50, 0], [-50, 0]]);
+    // erst nach der Übertragung eingelöst: Drüben steht der volle Betrag, also geht er auch voll zurück
+    const late = await a.invoice([[2380, 19]]);
+    await push(a, late.id);
+    await refund(late.id, [{ method: "voucher", amountCents: 2380, voucherCode: v.code }]);
+    expect((await a.reasons()).filter((r) => r[0] === "voucher")).toEqual([["voucher", late.id]]);
+    const c3 = await inv.cancelInvoice(a.auth, late.id, "Test");
+    await refund(c3.id, [{ method: "voucher", amountCents: -2380, voucherCode: v.code }]);
+    expect(await push(a, c3.id)).toMatchObject({ ok: true, message: expect.stringMatching(/23,80.*nach der Übertragung/) });
+    expect(lex.calls.slice(2).map((x) => x.body.totalGrossAmount)).toEqual([23.8, -23.8]);
+    expect((await a.reasons()).filter((r) => r[0] === "voucher")).toEqual([]);
+  });
+
   it("nie angerechnete Anzahlung aus einem früheren Monat wird mit ihrer USt gezeigt", async () => {
     const a = await setup();
     const id = await f.asOrg(a.org, async (c) => {
