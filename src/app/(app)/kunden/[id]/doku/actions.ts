@@ -7,12 +7,15 @@ import { z } from "zod";
 import { withOrg } from "@/db";
 import { braceEpisodes, media, recordAddenda, treatmentRecords, type FootPoint } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { readPrivateAck } from "@/lib/private-ack";
 import { requireAuth } from "@/lib/auth/session";
 import { gkvGuard } from "@/lib/features";
 import { parseFootPoints } from "@/lib/foot3d-schema";
 import { chainHash, formInputHash } from "@/lib/records";
 import { BRACE_RULES_VERSION, braceEndProblem, checkBracePhotos, type BraceAction } from "@/lib/rules/brace";
 import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain, recordAuditMeta, savedAttempt, type SavedTreatment } from "@/server/records";
+import type { ConfirmDocument } from "@/components/private-documents-confirm";
+import { linkRecordToPrescription } from "@/server/record-prescription";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, prepareSignature, signatureFields, type PendingSignatureFiles } from "@/server/signatures";
 import { berlinDateIso } from "@/lib/format";
 import { isIsoDay } from "@/lib/treatment-date";
@@ -87,7 +90,7 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
     recordId = await withOrg(org, async (tx) => {
       await lockPatientChain(tx, d.patientId);
       if (d.recordId) {
-        const before = await savedAttempt(tx, ctx, { recordId: d.recordId, patientId: d.patientId, inputHash });
+        const before = await savedAttempt(tx, ctx, { recordId: d.recordId, patientId: d.patientId, inputHash, prescriptionId: d.prescriptionId });
         if (before) return before;
       }
       const refError = await checkTreatmentRefs(tx, ctx, { patientId: d.patientId, appointmentId: d.appointmentId, prescriptionId: d.prescriptionId, treatedOn: d.treatedOn });
@@ -212,4 +215,20 @@ export async function addAddendumAction(_: AddendumState, form: FormData): Promi
   await audit({ organizationId: org, userId: auth.user.id, action: `record.${kind}`, entity: "treatment_record", entityId: recordId });
   revalidatePath(`/kunden/${patientId}/doku/${recordId}`);
   return { ok: kind === "countersign" ? "Gegengezeichnet." : "Nachtrag gespeichert." };
+}
+
+export type LinkState = { error?: string; deviationText?: string | null; confirm?: ConfirmDocument[] } | undefined;
+
+/** Behandlung ohne Verordnung nachträglich zuordnen (src/server/record-prescription.ts) */
+export async function linkPrescriptionAction(_: LinkState, form: FormData): Promise<LinkState> {
+  const auth = await requireAuth("medical.write");
+  const text = (k: string) => String(form.get(k) ?? "");
+  const ack = readPrivateAck(form);
+  if ("error" in ack) return { error: ack.error };
+  const input = { recordId: text("recordId"), patientId: text("patientId"), prescriptionId: text("prescriptionId"), note: text("note"), frequencyDeviationNote: text("frequencyDeviationNote") || null, privateAck: ack.keys };
+  const res = await linkRecordToPrescription(auth, input);
+  if ("error" in res) return { error: res.error, deviationText: res.deviationText, confirm: res.confirm };
+  revalidatePath(`/kunden/${input.patientId}/verordnungen`);
+  revalidatePath(`/kunden/${input.patientId}/doku/${input.recordId}`);
+  return undefined;
 }

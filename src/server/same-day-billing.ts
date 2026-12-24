@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, gte, inArray, isNull, lt, ne, notInArray, or, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db";
 import { appointments, invoiceLines, invoices, treatmentRecords } from "@/db/schema";
+import { recordPrescriptionId } from "@/server/record-prescription-sql";
 import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinDateIso, berlinToUtc } from "@/lib/format";
 
@@ -37,7 +38,7 @@ export type SameDayDocument = { id: string; number: string | null; kind: string;
 
 /** Leistungen zu den angegebenen Dokus/Terminen (`own`) und alle weiteren derselben Personen an denselben Tagen (`others`) */
 export async function loadDayUnits(tx: Tx, org: string, input: { recordIds: string[]; appointmentIds: string[] }): Promise<{ own: DayUnit[]; others: DayUnit[] }> {
-  const recCols = { id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId };
+  const recCols = { id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: recordPrescriptionId };
   const recsWhere = (cond: SQL | undefined) => tx.select(recCols).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), cond));
   const apptsWhere = (cond: SQL | undefined) =>
     tx.select({ id: appointments.id, patientId: appointments.patientId, startsAt: appointments.startsAt, prescriptionId: appointments.prescriptionId, status: appointments.status }).from(appointments).where(and(eq(appointments.organizationId, org), cond));

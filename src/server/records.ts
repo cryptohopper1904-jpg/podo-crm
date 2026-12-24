@@ -4,11 +4,13 @@ import { and, asc, count, desc, eq, gte, inArray, lt, notExists, sql } from "dri
 import { alias } from "drizzle-orm/pg-core";
 import { withOrg, type Tx } from "@/db";
 import { appointments, organizations, patients, prescriptions, treatmentRecords, type FootPoint } from "@/db/schema";
+import { recordOnPrescription } from "@/server/record-prescription-sql";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import type { Role } from "@/lib/auth/permissions";
 import { chainHash, treatmentContent } from "@/lib/records";
 import { assertCan } from "./authz";
+import { recordPrescriptionId } from "./record-prescription-sql";
 import { gkvGuard } from "@/lib/features";
 import {
   FREQUENCY_NOTE_MIN,
@@ -28,6 +30,7 @@ import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinDateIso, berlinToUtc, dateDe, timeDe } from "@/lib/format";
 import { appointmentLinkable, backdatedInfo, earliestTreatmentDay, resolveTreatedAt } from "@/lib/treatment-date";
 import { startedElsewhereOn } from "@/lib/rules/treatment-start";
+import { runningAgainAmounts } from "./copayments";
 import { invoicedAppointmentIdsInTx } from "./appointment-invoiced";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, type PendingSignatureFiles, type PreparedSignature } from "./signatures";
 
@@ -208,7 +211,7 @@ export async function prescriptionGate(
   const recs = await tx
     .select({ treatedAt: treatmentRecords.treatedAt })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, input.prescriptionId)));
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([input.prescriptionId])));
   if (input.date < vo.issuedAt) {
     return { error: `Das Behandlungsdatum liegt vor dem Ausstellungsdatum der Verordnung (${vo.issuedAt.split("-").reverse().join(".")}).` };
   }
@@ -254,8 +257,32 @@ export async function unitsUsed(tx: Tx, org: string, prescriptionId: string): Pr
   const [r] = await tx
     .select({ n: count() })
     .from(treatmentRecords)
-    .where(and(eq(treatmentRecords.organizationId, org), eq(treatmentRecords.prescriptionId, prescriptionId)));
+    .where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([prescriptionId])));
   return Number(r?.n ?? 0);
+}
+
+/** Status nach einer neu gebuchten Einheit fortschreiben (open → active → completed); true = abgelaufene Verordnung läuft weiter */
+export async function countPrescriptionUnit(tx: Tx, org: string, prescriptionId: string): Promise<boolean> {
+  const [vo] = await tx
+    .select()
+    .from(prescriptions)
+    .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId)));
+  const used = await unitsUsed(tx, org, prescriptionId);
+  // „Frist überschritten“ kommt hier nur beim Nachtragen an (checkTreatmentRefs, prescriptionGate): Die Behandlung war
+  // rechtzeitig, der Ablauf beruhte auf der fehlenden Erfassung → Verordnung läuft weiter
+  const resumed = vo.status === "expired";
+  const next = statusAfterUnit(resumed ? "active" : (vo.status as PrescriptionStatus), used, vo.units);
+  if (next !== vo.status || vo.priceSnapshot) {
+    // Preisstand aus „Erbrachtes abrechnen“ gilt nicht mehr, sobald eine Behandlung dazukommt
+    let amounts = {};
+    if (vo.priceSnapshot) {
+      const [p] = await tx.select({ birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions }).from(patients).where(and(eq(patients.organizationId, org), eq(patients.id, vo.patientId)));
+      const treated = await tx.select({ at: treatmentRecords.treatedAt }).from(treatmentRecords).where(and(eq(treatmentRecords.organizationId, org), recordOnPrescription([prescriptionId]))).orderBy(asc(treatmentRecords.treatedAt));
+      amounts = runningAgainAmounts(vo, p, treated.map((t) => berlinDateIso(t.at)), next);
+    }
+    await tx.update(prescriptions).set({ status: next, ...(resumed ? { expiredReason: null } : {}), ...amounts }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, prescriptionId)));
+  }
+  return resumed;
 }
 
 /**
@@ -263,14 +290,15 @@ export async function unitsUsed(tx: Tx, org: string, prescriptionId: string): Pr
  * null = noch nicht gespeichert. Wurde seither etwas geändert, Fehlertext statt stillem Verwerfen – der Eintrag selbst ist
  * unveränderbar. Vorher lockPatientChain aufrufen.
  */
-export async function savedAttempt(tx: Tx, ctx: RecordCtx, d: { recordId: string; patientId: string; inputHash: string }): Promise<{ existing: string } | { error: string } | null> {
+export async function savedAttempt(tx: Tx, ctx: RecordCtx, d: { recordId: string; patientId: string; inputHash: string; prescriptionId?: string | null }): Promise<{ existing: string } | { error: string } | null> {
   const [r] = await tx
-    .select({ id: treatmentRecords.id, structured: treatmentRecords.structured })
+    .select({ id: treatmentRecords.id, structured: treatmentRecords.structured, prescriptionId: recordPrescriptionId })
     .from(treatmentRecords)
     .where(and(eq(treatmentRecords.organizationId, ctx.org), eq(treatmentRecords.id, d.recordId), eq(treatmentRecords.patientId, d.patientId), eq(treatmentRecords.authorId, ctx.userId)));
   if (!r) return null;
   if (r.structured.inputHash === d.inputHash) return { existing: r.id };
-  return { error: "Diese Doku wurde beim ersten Versuch schon gespeichert – ohne deine späteren Änderungen. Bitte öffne den Eintrag in der Akte (neuer Tab) und trage die Änderungen dort als Nachtrag ein." };
+  const link = d.prescriptionId && !r.prescriptionId ? " Die Verordnung ist noch nicht zugeordnet: Das holst du dort unter „Vergessen? Behandlung nachträglich einer Verordnung zuordnen“ nach." : "";
+  return { error: `Diese Doku wurde beim ersten Versuch schon gespeichert – ohne deine späteren Änderungen. Bitte öffne den Eintrag in der Akte (neuer Tab) und trage die Änderungen dort als Nachtrag ein.${link}` };
 }
 
 /**
@@ -401,18 +429,7 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
   }
   let prescriptionResumed = false;
   if (input.prescriptionId) {
-    const [vo] = await tx
-      .select({ status: prescriptions.status, units: prescriptions.units })
-      .from(prescriptions)
-      .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId)));
-    const used = await unitsUsed(tx, org, input.prescriptionId);
-    // „Frist überschritten“ kommt hier nur beim Nachtragen an (checkTreatmentRefs, prescriptionGate): Die Behandlung war
-    // rechtzeitig, der Ablauf beruhte auf der fehlenden Erfassung → Verordnung läuft weiter
-    prescriptionResumed = vo.status === "expired";
-    const next = statusAfterUnit(prescriptionResumed ? "active" : (vo.status as PrescriptionStatus), used, vo.units);
-    if (next !== vo.status) {
-      await tx.update(prescriptions).set({ status: next, ...(prescriptionResumed ? { expiredReason: null } : {}) }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, input.prescriptionId)));
-    }
+    prescriptionResumed = await countPrescriptionUnit(tx, org, input.prescriptionId);
   }
   return { id: rec.id, treatedOn: resolved.date, backdated: !!backdated, appointmentNotLinked, prescriptionResumed };
 }

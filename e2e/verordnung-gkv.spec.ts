@@ -1,7 +1,7 @@
 /**
  * GKV-Grundlagen (docs/GKV.md): Verordnungsformular mit Pflichtangaben nach Anlage 3 (Prüfziffer-Hinweis LANR,
  * fehlender Arztstempel → Fehler „Behandlung darf nicht beginnen“) und Termin auf eine Verordnung mit Warnung
- * (Termin nach dem spätesten Behandlungsbeginn). Erfundene Daten, Person „VOtest…“ wird je Lauf neu angelegt.
+ * (Termin nach dem spätesten Behandlungsbeginn), dazu der Ablauf nach der ersten Behandlung. Erfundene Daten, Person „VOtest…“ wird je Lauf neu angelegt.
  */
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { Pool } from "pg";
@@ -96,5 +96,69 @@ test("Termin auf Verordnung: Auswahl vorgeschlagen, Warnung nach Beginnfrist, Zu
   const rows = await demoSql<{ prescription_id: string | null }>("select a.prescription_id from appointments a where a.organization_id = $org and a.patient_id = $2", [patientId]);
   expect(rows).toHaveLength(1);
   expect(rows[0].prescription_id).not.toBeNull();
+  await context.close();
+});
+
+test("Ablauf: Verordnung passt nicht zum Tag, nachträglich zuordnen, Angaben berichtigen, Storno mit Rückweg", async ({ browser }) => {
+  // eigene Person: mit Doku lässt sie sich nicht mehr löschen (Aufbewahrung)
+  const [{ id }] = await demoSql<{ id: string }>(
+    `insert into patients (organization_id, number, last_name, first_name, birth_date, insurance_type, insurer_name, insurer_ik, insurance_number, insured_status)
+     values ($org, (select coalesce(max(number), 0) + 1 from patients where organization_id = $org), $2, 'Erika', '1950-03-01', 'gkv', 'Beispiel-BKK', '109911114', 'A000500015', '1') returning id`,
+    [`VOablauf${Date.now().toString(36)}`],
+  );
+  const issued = addDays(berlinToday(), -3);
+  const [vo] = await demoSql<{ id: string }>(
+    `insert into prescriptions (organization_id, patient_id, issued_at, start_by, diagnosis_group, icd10, units, positions, insurer_ik, insurance_number, insured_status, doctor_lanr, doctor_signed, leitsymptomatik, frequency_per_week, rules_version)
+     values ($org, $2, $3, $4, 'DF', 'E11.74', 6, '[{"position":"78020","label":"groß","units":6}]', '109911115', 'A000500015', '1', '123456601', true, 'c', '1x alle 4-6 Wochen', 'podo-2026-11-anlage3-2025-06') returning id`,
+    [id, issued, addDays(issued, 28)],
+  );
+  const context = await browser.newContext({ storageState, locale: "de-DE", timezoneId: "Europe/Berlin" });
+  const page = await context.newPage();
+  await page.goto(`/kunden/${id}/doku/neu`);
+  const select = page.getByLabel("Behandlung auf Verordnung buchen");
+  await select.selectOption(vo.id);
+  await page.getByLabel("Behandlungsdatum").fill(addDays(issued, -1));
+  await expect(page.getByText(/vor dem Ausstellungsdatum der Verordnung/)).toBeVisible();
+  await expect(select).toHaveValue(vo.id);
+  await page.locator("textarea[name=findings]").fill("Hyperkeratose");
+  await page.locator("input[name=confirm]").check();
+  const save = page.locator("form", { has: select }).locator("button[type=submit]").last();
+  await save.click();
+  await expect(select).toBeFocused();
+  expect(await demoSql("select 1 from treatment_records where organization_id = $org and patient_id = $2", [id])).toHaveLength(0);
+
+  // bewusst ohne Verordnung speichern, dann zuordnen
+  await page.getByLabel("Behandlungsdatum").fill(addDays(issued, 1));
+  await select.selectOption("");
+  await save.click();
+  await page.waitForURL(/gespeichert=1/);
+  await page.getByText("Vergessen? Behandlung nachträglich einer Verordnung zuordnen").click();
+  await page.getByLabel("Begründung").fill("Verordnung vergessen");
+  await page.getByRole("button", { name: "Verordnung zuordnen" }).click();
+  await expect(page.getByText(/Nachträglich zugeordnet: Verordnung vom/)).toBeVisible();
+
+  // falsches IK der Kasse berichtigen
+  await page.goto(`/kunden/${id}/verordnungen`);
+  await page.getByRole("link", { name: "Angaben berichtigen …" }).click();
+  const form = page.locator("form", { has: page.getByText("Warum wird berichtigt?") });
+  await form.getByLabel("IK der Krankenkasse").fill("109911114");
+  await form.getByLabel("Begründung").fill("IK falsch abgetippt");
+  await form.getByLabel("Wer hat geändert?").selectOption("typo");
+  await form.locator("button[type=submit]").last().click();
+  await page.waitForURL(/gespeichert=/);
+  await expect(page.getByText(/IK falsch abgetippt/)).toBeVisible();
+
+  // Storno: Rückfrage, Begründung, Rückweg
+  await page.getByRole("button", { name: "Stornieren …" }).click();
+  await expect(page.getByText("Verordnung wirklich stornieren?")).toBeVisible();
+  await page.getByLabel("Begründung des Stornos").fill("Doppelt erfasst");
+  await page.getByLabel(/nicht über diese Verordnung abgerechnet/).check();
+  await page.getByRole("button", { name: "Ja, stornieren" }).click();
+  await page.getByRole("button", { name: /Versehentlich storniert/ }).click();
+  await page.getByLabel("Begründung für die Rücknahme des Stornos").fill("War doch richtig");
+  await page.getByRole("button", { name: "Storno zurücknehmen" }).click();
+  await expect(page.getByText(/War doch richtig/)).toBeVisible();
+  const [row] = await demoSql<{ status: string; insurer_ik: string }>("select status, insurer_ik from prescriptions where organization_id = $org and id = $2", [vo.id]);
+  expect(row).toEqual({ status: "active", insurer_ik: "109911114" });
   await context.close();
 });

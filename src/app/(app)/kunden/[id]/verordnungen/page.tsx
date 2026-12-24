@@ -12,12 +12,13 @@ import { DIAGNOSIS_GROUPS, RULES_VERSION, STATUS_LABEL, copaymentOverpaid, hasAn
 import { ocrStatus } from "@/server/ocr";
 import { externalRegisterEnabled } from "@/server/kasse";
 import { PAYMENT_METHOD_LABEL } from "@/lib/invoice-labels";
-import { overpaidText } from "@/server/copayments";
-import { COPAYMENT_METHODS, listPatientPrescriptions } from "@/server/prescriptions";
+import { DISTRIBUTION_OPEN, overpaidText } from "@/server/copayments";
+import { COPAYMENT_METHODS, listPatientPrescriptions, prescriptionCorrectable } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
+import { HISTORY_LABEL, changedValueText } from "@/lib/rules/prescription-history";
 import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
-import { copaymentCollectedLabel, copaymentFormVisible } from "@/lib/rules/copayment";
+import { copaymentCollectedLabel, copaymentFormVisible, legacyCopayment, legacyEndedText } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
 import { CopaymentLegacyReset, CopaymentReceiptForm, CopaymentRefundForm, CopaymentRestForm, CopaymentStartForm } from "./copayment-form";
 import { PrescriptionForm, type PrescriptionInitial } from "./prescription-form";
@@ -52,7 +53,8 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
       )
     : [];
   const ocrInfo = showForm ? await ocrStatus(auth) : null;
-  const editing = editId ? data.prescriptions.find((p) => p.id === editId && ((p.status === "open" && p.dates.length === 0) || p.status === "correction_needed")) : undefined;
+  const editing = editId ? data.prescriptions.find((p) => p.id === editId && ((p.status === "open" && p.dates.length === 0) || p.status === "correction_needed" || prescriptionCorrectable(p, p.dates.length))) : undefined;
+  const correcting = !!editing && prescriptionCorrectable(editing, editing.dates.length);
   const initial: PrescriptionInitial = editing
     ? {
         id: editing.id,
@@ -145,12 +147,13 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
       {showForm ? (
         <section className="mb-8">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-xl font-semibold">{editing ? "Verordnung bearbeiten" : "Neue Verordnung"}</h2>
+            <h2 className="font-display text-xl font-semibold">{correcting ? "Angaben berichtigen" : editing ? "Verordnung bearbeiten" : "Neue Verordnung"}</h2>
             <Link href={`/kunden/${id}/verordnungen`} className="touch-target text-sm font-semibold text-primary">Abbrechen</Link>
           </div>
           <PrescriptionForm
             patientId={id}
             initial={initial}
+            correction={correcting}
             catalog={catalog.filter((c): c is { position: string; label: string } => !!c.position)}
             ocrInfo={ocrInfo ?? undefined}
             patient={{ name: [data.patient.firstName, data.patient.lastName].filter(Boolean).join(" "), birthDate: data.patient.birthDate, insuranceNumber: data.patient.insuranceNumber, insurerName: data.patient.insurerName }}
@@ -170,6 +173,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
             // auch mit altem Preisstand: „abrechnungsreif“ verlangt den Beginn nach demselben Maßstab
             const startUnclear = vo.copaymentDue.startUnclear || treatmentStartUnclear(vo, vo.dates, berlinDateIso());
             const collected = copaymentCollectedLabel(vo.copaymentCollectedCents, vo.copaymentLegacyCents);
+            const endedNote = legacyEndedText(legacyCopayment(vo), vo.copaymentDue);
             // Kreuz „zuzahlungsfrei“ einer Übernahme gilt nur, solange keine Bescheinigung hinterlegt ist – sonst zählt der
             // Befreiungsstand am tatsächlichen Beginn (abgerechnete Übernahme mit unbekanntem Beginn)
             const crossExempt = vo.copaymentExempt && !current && !(vo.copaymentDue.startAtReceipt && data.patient.copaymentExemptions?.length);
@@ -218,16 +222,18 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                         vo.copaymentDue.openCents === 0 ? null : collected ? <Badge tone="primary">{collected} (Betrag manuell)</Badge> : <Badge tone="warn">offen – Betrag manuell eingeben</Badge>
                       ) : !crossExempt && (vo.copaymentDue.expectedCents ?? 0) > 0 ? (
                         vo.copaymentDue.openCents === 0 ? (
-                          <Badge tone="primary">{collected ?? "nichts offen"}</Badge>
+                          <Badge tone="primary">{collected ?? (vo.copaymentDue.distributionOpen ? "noch nicht bestätigt" : "nichts offen")}</Badge>
                         ) : collected ? (
                           <Badge tone="warn">{collected} · offen {money(vo.copaymentDue.openCents)}</Badge>
                         ) : <Badge tone="warn">offen</Badge>
                       ) : null}
+                      {vo.copaymentDue.distributionOpen && !vo.copaymentDue.manual ? <span className="w-full text-xs font-medium text-warn-soft-text">{DISTRIBUTION_OPEN}</span> : null}
                       {overpaidText(vo.copaymentDue) ? <span className="w-full text-xs font-medium text-warn-soft-text">{overpaidText(vo.copaymentDue)}</span> : null}
                       {vo.exemptionHint ? <span className="w-full text-xs font-medium text-warn-soft-text">{vo.exemptionHint}</span> : null}
                       {vo.treatmentStart?.on ? <span className="w-full text-xs text-muted">Erste Behandlung im bisherigen Programm: {dateDe(vo.treatmentStart.on)}</span> : null}
-                      {legacy(vo) ? <span className="text-xs text-muted">Vermerk aus der Zeit vor der Zuzahlungsquittung – gilt als erhalten, wurde nie in der Kasse gebucht (Nacherfassung mit der Steuerberatung klären).</span> : null}
-                      {legacy(vo) && copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents) ? <span className="text-xs font-medium text-warn-soft-text">{copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents)}</span> : null}
+                      {legacy(vo) ? <span className="text-xs text-muted">Vermerk aus der Zeit vor der Zuzahlungsquittung – {endedNote ? "" : "gilt als erhalten, "}wurde nie in der Kasse gebucht (Nacherfassung mit der Steuerberatung klären).</span> : null}
+                      {endedNote ? <span className="w-full text-xs font-medium text-warn-soft-text">{endedNote}</span> : null}
+                      {legacy(vo) && !endedNote && copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents) ? <span className="text-xs font-medium text-warn-soft-text">{copaymentOverpaid(vo.copaymentPaidCents, vo.copaymentCents)}</span> : null}
                       {vo.copaymentReceipts.length ? (
                         <ul className="flex w-full flex-col gap-1 text-xs" aria-label="Zuzahlungsquittungen">
                           {vo.copaymentReceipts.map((r) => (
@@ -290,7 +296,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                 ) : null}
                 {vo.status === "expired" ? (
                   <p className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm font-medium text-danger-soft-text">
-                    Frist überschritten{vo.expiredReason === "start_missed" ? " – Behandlungsbeginn verpasst" : vo.expiredReason === "interrupted" ? " – mehr als 12 Wochen Unterbrechung" : ""}. Die Verordnung bleibt zur Nachvollziehbarkeit gespeichert.
+                    Frist überschritten{vo.expiredReason === "start_missed" ? " – Behandlungsbeginn verpasst" : vo.expiredReason === "interrupted" ? " – mehr als 12 Wochen Unterbrechung" : ""}. {vo.dates.length ? "Weitere Behandlungen sind nicht möglich; die erbrachten kannst du mit „Erbrachtes abrechnen“ abrechnen." : "Die Verordnung bleibt zur Nachvollziehbarkeit gespeichert."}
                   </p>
                 ) : null}
                 {vo.followUp ? (
@@ -329,12 +335,29 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                   </ul>
                 ) : null}
                 {vo.reopenNote ? <p className="mt-3 text-sm"><span className="text-muted">Wiederaufgenommen{vo.reopenedAt ? ` am ${dateDe(vo.reopenedAt)}` : ""}:</span> {vo.reopenNote}</p> : null}
+                {vo.history.length ? (
+                  <ul className="mt-3 flex flex-col gap-1 text-sm" aria-label="Vermerke">
+                    {vo.history.map((h) => (
+                      <li key={h.id}>
+                        <span className="text-muted">{HISTORY_LABEL[h.kind]} am {dateDe(h.at)} ({h.by}){h.note ? ":" : ""}</span> {h.note}
+                        {h.doctorChangedOn ? ` · ärztlich geändert am ${dateDe(h.doctorChangedOn)}` : h.typo ? " · Tippfehler in PodoHero, auf der Verordnung steht es richtig" : ""}
+                        {h.values.map((v) => (
+                          <span key={v.key} className="block pl-3">
+                            {v.label}: {v.key === "scanMediaId" ? (
+                              <>{v.old ? <a href={`/api/media/${v.old}`} target="_blank" rel="noreferrer" className="font-semibold text-primary">bisheriges Foto</a> : "bisher kein Foto"} → neues Foto</>
+                            ) : <><span className="text-muted">bisher</span> {changedValueText(v.old)} <span className="text-muted">→ jetzt</span> {changedValueText(v.new)}</>}
+                          </span>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 {vo.interruptionNote ? <p className="mt-3 text-sm"><span className="text-muted">Abbruch-/Unterbrechungsvermerk:</span> {vo.interruptionNote}</p> : null}
                 {vo.dates.length ? <p className="mt-3 text-xs text-muted">Behandlungstage: {vo.dates.map((d) => dateDe(d)).join(", ")}</p> : null}
                 {canWrite ? (
                   <div className="mt-4 flex flex-wrap items-start gap-3 border-t border-border pt-4">
                     <StatusControls id={vo.id} patientId={id} status={vo.status as PrescriptionStatus} unitsUsed={ev.unitsUsed} units={vo.units} openCorrection={vo.corrections.some((c) => !c.resolvedAt)} />
-                    {(vo.status === "open" && vo.dates.length === 0) || vo.status === "correction_needed" ? <LinkButton href={`/kunden/${id}/verordnungen?bearbeiten=${vo.id}`} variant="ghost" className="text-sm">Bearbeiten</LinkButton> : null}
+                    {(vo.status === "open" && vo.dates.length === 0) || vo.status === "correction_needed" ? <LinkButton href={`/kunden/${id}/verordnungen?bearbeiten=${vo.id}`} variant="ghost" className="text-sm">Bearbeiten</LinkButton> : prescriptionCorrectable(vo, vo.dates.length) ? <LinkButton href={`/kunden/${id}/verordnungen?bearbeiten=${vo.id}`} variant="ghost" className="text-sm">Angaben berichtigen …</LinkButton> : null}
                   </div>
                 ) : null}
               </Card>

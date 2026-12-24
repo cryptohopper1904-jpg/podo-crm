@@ -240,6 +240,27 @@ const CASES: Case[] = [
       ],
     ],
   })),
+  // Nachträgliche Zuordnung Behandlung → Verordnung (0079)
+  ...(["record_id", "patient_id", "prescription_id"] as const).map((col) => ({
+    table: "record_prescription_links",
+    col,
+    ...(col === "record_id" ? { key: "openRecord" } : {}),
+    target: { record_id: "treatment_records", patient_id: "patients", prescription_id: "prescriptions" }[col],
+    insert: (w: World, ref: string): [string, unknown[]] => [
+      "insert into record_prescription_links (organization_id, record_id, patient_id, prescription_id, note, created_by) values ($1,$2,$3,$4,'vergessen',$5)",
+      [w.org, col === "record_id" ? ref : w.openRecord, col === "patient_id" ? ref : w.patient, col === "prescription_id" ? ref : w.prescription, w.user],
+    ],
+  })),
+  // Änderungsvermerk der Verordnung (0079)
+  ...(["prescription_id", "patient_id"] as const).map((col) => ({
+    table: "prescription_changes",
+    col,
+    target: { prescription_id: "prescriptions", patient_id: "patients" }[col],
+    insert: (w: World, ref: string): [string, unknown[]] => [
+      "insert into prescription_changes (organization_id, prescription_id, patient_id, kind, note, created_by) values ($1,$2,$3,'cancel','doppelt erfasst',$4)",
+      [w.org, col === "prescription_id" ? ref : w.prescription, col === "patient_id" ? ref : w.patient, w.user],
+    ],
+  })),
   // Unterschrift je Behandlung (GKV Paket B)
   ...(["record_id", "patient_id", "prescription_id"] as const).map((col) => ({
     table: "treatment_signatures",
@@ -379,6 +400,8 @@ async function pgCode(p: Promise<unknown>): Promise<{ code?: string; message: st
         "insert into treatment_records (organization_id, patient_id, author_id, treated_at, hash, prescription_id) values ($1,$2,$3, now(), md5(random()::text), $4) returning id",
         [org, patient, user, prescription],
       );
+      // ohne Verordnung gespeicherte Behandlung (nachträgliche Zuordnung, 0079)
+      const openRecord = await id("insert into treatment_records (organization_id, patient_id, author_id, treated_at, hash, prev_hash) values ($1,$2,$3, now(), md5(random()::text), md5(random()::text)) returning id", [org, patient, user]);
       const brace = await id("insert into brace_episodes (organization_id, patient_id, side, toe, started_at) values ($1,$2,'left',1,'2026-01-05') returning id", [org, patient]);
       const voucher = await id(
         "insert into vouchers (organization_id, code, issued_at, valid_until, amount_cents) values ($1, md5(random()::text), '2026-01-05', '2030-01-05', 5000) returning id",
@@ -411,7 +434,7 @@ async function pgCode(p: Promise<unknown>): Promise<{ code?: string; message: st
         "insert into billing_batch_payouts (organization_id, billing_batch_id, amount_cents, paid_at, source, source_sha256, storage_key, created_by) values ($1,$2,100,'2026-02-01','import',md5(random()::text) || md5(random()::text),$3,$4) returning id",
         [org, batch, `${org}/2026/02/r.bin`, user],
       );
-      return { org, user, patient, location, service, contact, appointment, invoice, prescription, record, brace, voucher, device, feed, batch, billed, deduction, payout, importPayout };
+      return { org, user, patient, location, service, contact, appointment, invoice, prescription, record, openRecord, brace, voucher, device, feed, batch, billed, deduction, payout, importPayout };
     });
   }
   /** Einfügen im Praxis-Kontext und immer zurückrollen (keine Nebenwirkungen wie eindeutige aktive Links) – Fehler oder null */

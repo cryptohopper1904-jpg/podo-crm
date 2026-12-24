@@ -25,6 +25,7 @@ import {
   type DeductionStatus,
 } from "@/lib/rules/gkv-billing";
 import { assertCan } from "./authz";
+import { addPrescriptionChange } from "./prescription-changes";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const realDate = (v: string) => ISO_DATE.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
@@ -89,6 +90,17 @@ export async function saveBillingDetails(auth: AuthContext, d: BillingDetailsInp
       .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id)));
     // im Korrekturstatus: geänderte Feldnamen (ohne Werte) ins Audit
     const changedFields = before ? changedPrescriptionFields(before, await prescriptionJson(tx, org, d.id)) : undefined;
+    // schon einmal bestätigt und geändert: alter und neuer Wert bleiben nachvollziehbar (prescription_changes, nicht im Audit)
+    const values = ([
+      ["prescriptionKind", "Verordnungsart", vo.kind, d.prescriptionKind],
+      ["prescriptionSpecial", "Verordnungsbesonderheit", vo.special, d.prescriptionSpecial],
+      ["approvalRef", "Genehmigungskennzeichen", vo.approvalRef, d.approvalRef],
+      ["approvalDate", "Datum der Genehmigung", vo.approvalDate, d.approvalDate],
+    ] as const).flatMap(([key, label, old, next]) => ((old ?? null) === (next ?? null) ? [] : [{ key, label, old: old ?? null, new: next ?? null }]));
+    if (vo.kind && values.length) {
+      const reason = (await correctionsFor(tx, org, [d.id])).get(d.id)?.find((c) => !c.resolvedAt)?.reason ?? null;
+      await addPrescriptionChange(tx, { org, userId: auth.user.id }, { prescriptionId: d.id, patientId: d.patientId, kind: "billing_details", note: reason, values });
+    }
     return { ok: true as const, changed, firstConfirmation: !vo.kind, status: vo.status, changedFields };
   });
   if ("error" in res) return { error: res.error ?? "Fehler" };

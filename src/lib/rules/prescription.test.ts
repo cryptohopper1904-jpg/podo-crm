@@ -16,6 +16,9 @@ import {
   copaymentCents,
   evaluatePrescription,
   frequencyWarnings,
+  frequencyGap,
+  frequencyUnclear,
+  unitsAboveMax,
   maxGapDays,
   remedyCostCents,
   startDeadline,
@@ -50,6 +53,32 @@ describe("Frequenz", () => {
     expect(maxGapDays("14-tägig")).toBe(14);
     expect(maxGapDays("nach Bedarf")).toBeNull();
     expect(maxGapDays(null)).toBeNull();
+  });
+
+  it.each([
+    ["6-wöchentlich", 42, 42], ["6 wöchentlich", 42, 42], ["sechs-wöchentlich", 42, 42], ["4-6 wöchentlich", 28, 42], ["4-6-wöchentlich", 28, 42], ["4–6 Wochen", 28, 42],
+    ["alle 4 - 6 Wo.", 28, 42], ["alle vier Wochen", 28, 28], ["1 x alle 4 bis 6 Wochen", 28, 42], ["1x in 6 Wochen", 42, 42], ["jede 2. Woche", 14, 14], ["alle 14 Tage", 14, 14],
+    ["1x monatlich", 28, 31], ["monatlich", 28, 31], ["1x pro Monat", 28, 31], ["einmal im Monat", 28, 31], ["alle 2 Monate", 56, 62], ["2x monatlich", 14, 16],
+    ["2x wöchentlich", 3, 4], ["zweimal pro Woche", 3, 4], ["1-2x wöchentlich", 3, 7], ["1x wöchentlich", 7, 7], ["2x/Woche", 3, 4], ["1x alle 4-6 Wochen", 28, 42],
+  ])("„%s“ → %i bis %i Tage", (text, min, max) => {
+    expect(frequencyGap(text)).toEqual({ min, max });
+    expect(frequencyUnclear(text)).toBeNull();
+  });
+
+  it("nicht verstandene Angaben: keine Rechnung, sondern „bitte selbst prüfen“", () => {
+    for (const text of ["2 wöchentlich", "1-2 wöchentlich", "vierteljährlich", "4-6 Wochen, bei Bedarf früher", "0x pro Woche", "siehe Rückseite"]) {
+      expect(frequencyGap(text), text).toBeNull();
+      expect(frequencyUnclear(text), text).toMatch(/bitte selbst prüfen/);
+    }
+    for (const text of ["nach Bedarf", "bei Bedarf", "", null]) expect(frequencyUnclear(text)).toBeNull();
+    expect(planningWarnings({ group: "DF", frequency: "vierteljährlich", urgent: false, issuedAt: "2026-11-01", units: 6, treatmentDates: ["2026-11-05"], plannedDates: [], newDates: ["2026-11-12"] })).toEqual([expect.stringMatching(/bitte selbst prüfen/)]);
+    // UI1/UI2: Frequenz ist nur eine Empfehlung
+    expect(planningWarnings({ group: "UI1", frequency: "vierteljährlich", urgent: false, issuedAt: "2026-11-01", units: 6, treatmentDates: ["2026-11-05"], plannedDates: [], newDates: ["2026-11-12"] })).toEqual([]);
+  });
+
+  it("„6-wöchentlich“: 42 Tage Abstand sind keine Abweichung", () => {
+    expect(frequencyDeviation({ group: "DF", frequency: "6-wöchentlich", lastDate: "2026-11-02", date: "2026-12-14" })).toBeNull();
+    expect(frequencyDeviation({ group: "DF", frequency: "4-6 Wochen", lastDate: "2026-11-02", date: "2026-12-14" })).toBeNull();
   });
 
   it("warnt bei zu großen Abständen (mit Toleranz)", () => {
@@ -107,6 +136,11 @@ describe("Status", () => {
     expect(canTransition("billed", "open").ok).toBe(false);
     expect(canTransition("open", "billing_ready").ok).toBe(false);
     expect(canTransition("cancelled", "active").ok).toBe(false);
+    expect(canTransition("cancelled", "active", { unitsUsed: 2, units: 6, interruptionNote: "versehentlich storniert" }).ok).toBe(true);
+    expect(canTransition("cancelled", "open", { unitsUsed: 2, units: 6, interruptionNote: "versehentlich storniert" }).ok).toBe(false);
+    expect(canTransition("cancelled", "billing_ready", { unitsUsed: 2, units: 6, interruptionNote: "versehentlich storniert" }).ok).toBe(false);
+    expect(canTransition("expired", "billing_ready", { unitsUsed: 2, units: 6 }).ok).toBe(true);
+    expect(canTransition("expired", "billing_ready", { unitsUsed: 0, units: 6 }).ok).toBe(false);
   });
   it("vorzeitige Abrechnung nur mit Begründung", () => {
     expect(canTransition("active", "billing_ready", { unitsUsed: 3, units: 6 }).ok).toBe(false);
@@ -221,6 +255,13 @@ describe("Paket A: Fristen, Frequenz, Zuzahlung je Tag, Anlage 3", () => {
     expect(icdMatchesGroup("UI2", "L60.1")).toBe("wrong");
     expect(icdMatchesGroup("NF", "G60.0")).toBe("ok");
   });
+  it("UI1/UI2 nur mit Klartext-Diagnose: Hinweis auf L60.0, keine Sperre", () => {
+    const base = { issuedAt: "2026-11-01", units: 4, diagnosisText: "Eingewachsener Nagel", positions: [], remedy: "Nagelspange", homeVisit: false };
+    const icd = (group: string, icd10?: string) => anlage3Findings({ ...base, diagnosisGroup: group, icd10 }).filter((x) => x.code.startsWith("icd"));
+    for (const g of ["UI1", "UI2"]) expect(icd(g)).toEqual([expect.objectContaining({ code: "icd_missing", level: "warning", message: expect.stringContaining("L60.0") })]);
+    expect(icd("UI1", "L60.0")).toEqual([]);
+    expect(icd("DF")).toEqual([]);
+  });
   it("Anlage 3: vollständige Verordnung ohne Befunde, fehlende Pflichtangaben je Stufe", () => {
     const ok = {
       diagnosisGroup: "DF", issuedAt: "2026-11-01", units: 6, icd10: "E11.74", leitsymptomatik: "c", frequency: "1x alle 4-6 Wochen",
@@ -241,12 +282,19 @@ describe("Paket A: Fristen, Frequenz, Zuzahlung je Tag, Anlage 3", () => {
     expect(levels({ insurerIk: "109911115" })).toEqual({ insurer_ik_check: "billing" });
     expect(levels({ icd10: "E11.9" })).toEqual({ icd_group: "warning" });
     expect(levels({ leitsymptomatik: "" })).toEqual({ leitsymptomatik_missing: "warning" });
+    expect(levels({ frequency: "vierteljährlich" })).toEqual({ frequency_unclear: "warning" });
     expect(levels({ frequency: "" })).toEqual({ frequency_missing: "warning" });
     expect(levels({ practiceIk: "" })).toEqual({ practice_ik_missing: "billing" });
     expect(levels({ positions: [{ position: "79933", label: "HB", units: 6 }] })).toEqual({ home_visit: "billing" });
     expect(levels({ diagnosisGroup: "UI1", icd10: "L60.1", positions: [{ position: "78610", label: "Spange", units: 6 }] })).toEqual({ icd_group: "billing" });
     expect(levels({ positions: [{ position: "78610", label: "Spange", units: 6 }] })).toEqual({ position_group: "billing" });
     expect(levels({ units: 8 })).toEqual({ units_max: "warning" });
+    // Verordnungsart 04 (langfristiger Heilmittelbedarf): Höchstmenge gilt nicht; sonst neutral, ohne „abrechenbar sind höchstens“
+    expect(anlage3Findings({ ...ok, units: 8, prescriptionKind: "04" })).toEqual([]);
+    expect(anlage3Findings({ ...ok, units: 8, prescriptionKind: "03" })[0].message).toMatch(/Höchstmenge je Verordnung für DF ist 6\. Bitte .* klären/);
+    expect(unitsAboveMax({ diagnosisGroup: "DF", prescriptionKind: "03" }, 10)).toEqual({ units: 10, max: 6 });
+    expect(unitsAboveMax({ diagnosisGroup: "DF", prescriptionKind: "03" }, 6)).toBeNull();
+    expect(unitsAboveMax({ diagnosisGroup: "DF", prescriptionKind: "04" }, 10)).toBeNull();
     expect(levels({ doctorSigned: null })).toEqual({});
     expect(blocksStart(anlage3Findings({ ...ok, doctorSigned: false }))).toBe(true);
     expect(blocksBilling(anlage3Findings({ ...ok, practiceIk: "" }))).toBe(true);

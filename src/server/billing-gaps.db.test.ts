@@ -721,6 +721,35 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
       expect(await copay.correctCopaymentStart(w.auth, { ...input, startedOn: "2026-12-20" })).toEqual({ error: expect.stringMatching(/storniert/) });
     });
 
+    describe("Leistungen je Tag nicht bestätigt bzw. storniert", () => {
+      const undecided = async () => {
+        const w = await world();
+        in2027();
+        const vo = await w.vo({ issuedAt: "2026-12-10", status: "billing_ready", rules: "import-tinana", units: 6 });
+        await treatedAt(w, vo, "2027-01-15");
+        await w.q("update patients set copayment_exemptions = $2 where id = $1", [w.patient, JSON.stringify([{ id: "e1", validFrom: "2027-01-01", validTo: "2027-12-31" }])]);
+        const input = { prescriptionId: vo, patientId: w.patient, startedOn: "2026-12-15" };
+        expect(await copay.createCopaymentReceipt(w.auth, { ...input, amountCents: 500, method: "transfer" })).toMatchObject({ amountCents: 500 });
+        // eindeutige Verteilung: Rest wird genannt
+        expect(copay.copaymentDue({ ...(await w.due(vo)) }, { birthDate: "1950-03-01", copaymentExemptions: [{ id: "e1", validFrom: "2027-01-01", validTo: "2027-12-31" }] } as never, ["2027-01-15"], (await w.due(vo)).copaymentReceipts)).toMatchObject({ distributionOpen: false, restIfLater: { cents: 500 } });
+        await w.q("update prescriptions set positions = $2 where id = $1", [vo, JSON.stringify([{ position: "78010", label: "klein", units: 3 }, { position: "78020", label: "groß", units: 3 }])]);
+        return { w, vo, input };
+      };
+
+      it("nicht bestätigt: nichts offen, überzahlt oder „käme dazu“; Beginn nicht berichtigbar", async () => {
+        const { w, vo, input } = await undecided();
+        expect((await w.due(vo)).copaymentDue).toMatchObject({ distributionOpen: true, openCents: 0, overpaidCents: 0, restIfLater: null });
+        expect(await copay.correctCopaymentStart(w.auth, { ...input, startedOn: "2026-12-20" })).toEqual({ error: copay.DISTRIBUTION_OPEN });
+      });
+
+      it("storniert: 0 € fällig, alles zu erstatten, kein „käme dazu“; Beginn nicht berichtigbar", async () => {
+        const { w, vo, input } = await undecided();
+        await w.q("update prescriptions set status = 'cancelled' where id = $1", [vo]);
+        expect((await w.due(vo)).copaymentDue).toMatchObject({ expectedCents: 0, openCents: 0, overpaidCents: 500, restIfLater: null });
+        expect(await copay.correctCopaymentStart(w.auth, { ...input, startedOn: "2026-12-20" })).toEqual({ error: expect.stringMatching(/storniert/) });
+      });
+    });
+
     it("nur für abgerechnete Übernahmen, nur mit Recht auf Rechnungen und in der eigenen Praxis", async () => {
       const a = await setup();
       const active = await a.w.vo({ issuedAt: "2026-12-10", status: "active", rules: "import-tinana" });

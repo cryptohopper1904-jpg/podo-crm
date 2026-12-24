@@ -61,9 +61,12 @@ export function PrescriptionForm({
   catalog,
   ocrInfo = { available: false, mock: false, reason: null },
   patient,
+  correction = false,
 }: {
   patientId: string;
   initial: PrescriptionInitial;
+  /** schon behandelt: Angaben nur mit Begründung berichtigen */
+  correction?: boolean;
   /** Leistungen mit GKV-Positionsnummer aus dem Leistungskatalog */
   catalog: { position: string; label: string }[];
   ocrInfo?: OcrAvailability;
@@ -92,6 +95,7 @@ export function PrescriptionForm({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const rule = DIAGNOSIS_GROUPS[group];
+  const [basis, setBasis] = useState("");
   const f: OcrFields = ocr?.suggestion.fields ?? {};
 
   async function runOcr() {
@@ -411,6 +415,24 @@ export function PrescriptionForm({
       <input type="hidden" name="positions" value={JSON.stringify(positions)} />
       <input type="hidden" name="scanMediaId" value={scanId ?? ""} />
       <FormError message={state?.error} />
+
+      {correction ? (
+        <Card>
+          <h3 className="mb-1 font-display text-lg font-semibold">Warum wird berichtigt?</h3>
+          <p className="mb-3 text-sm text-muted">Auf diese Verordnung wurde schon behandelt. Änderungen werden mit Datum und Namen vermerkt, die Zuzahlung wird neu berechnet.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Begründung"><Input name="correctionNote" required minLength={5} maxLength={500} placeholder="z. B. IK der Kasse falsch abgetippt" /></Field>
+            <Field label="Wer hat geändert?" hint="Kasse, Versichertennummer, Arzt-Nr., Ausstellungsdatum, Diagnose, Heilmittel, Einheiten und Unterschrift darf auf der Verordnung nur die Ärztin/der Arzt ändern.">
+              <Select name="correctionBasis" value={basis} onChange={(e) => setBasis(e.target.value)}>
+                <option value="">Andere Angaben (durch die Praxis)</option>
+                <option value="typo">Auf der Verordnung steht es richtig, nur hier war es falsch</option>
+                <option value="doctor">Auf der Verordnung ärztlich geändert</option>
+              </Select>
+            </Field>
+            {basis === "doctor" ? <Field label="Ärztlich geändert am" hint="Datum neben der Unterschrift"><Input type="date" name="doctorChangedOn" required /></Field> : null}
+          </div>
+        </Card>
+      ) : null}
 
       {ocr ? (
         <>

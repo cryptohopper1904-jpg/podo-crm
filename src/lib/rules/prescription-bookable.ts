@@ -4,7 +4,7 @@
  * (src/server/records.ts); hier geht es um Auswahl und Hinweise im Formular.
  */
 import { dateDe } from "@/lib/format";
-import { evaluatePrescription, expiredButBackdatable, frequencyDeviation, frequencyDeviationText } from "./prescription";
+import { evaluatePrescription, expiredButBackdatable, frequencyDeviation, frequencyDeviationText, INTERRUPTION_WEEKS, STATUS_LABEL, type PrescriptionStatus } from "./prescription";
 
 export type BackdatablePrescription = {
   id: string;
@@ -37,15 +37,21 @@ export function statusForDay(status: string, treatedBefore: boolean, back: { dat
   return expiredButBackdatable(status, back) ? (treatedBefore ? "active" : "open") : status;
 }
 
-/** Lässt sich am Tag `date` eine Einheit buchen? null = an diesem Tag nicht (noch nicht ausgestellt, abgelaufen, keine Einheit frei). */
+/** Lässt sich am Tag `date` eine Einheit buchen? null = an diesem Tag nicht (Grund: bookability). */
 export function bookableOn(vo: BackdatablePrescription, date: string, today: string): BookableOnDay | null {
-  if (date < vo.issuedAt) return null;
+  const b = bookability(vo, date, today);
+  return "reason" in b ? null : b;
+}
+
+/** Buchbar am Tag `date` – oder der Grund, warum nicht (noch nicht ausgestellt, keine Einheit frei, Status, Frist) */
+export function bookability(vo: BackdatablePrescription, date: string, today: string): BookableOnDay | { reason: string } {
+  if (date < vo.issuedAt) return { reason: `Das Behandlungsdatum liegt vor dem Ausstellungsdatum der Verordnung (${dateDe(vo.issuedAt)}).` };
   const remaining = vo.units - vo.dates.length;
-  if (remaining <= 0) return null;
+  if (remaining <= 0) return { reason: vo.units === 1 ? "Die verordnete Einheit ist schon erbracht." : `Alle ${vo.units} Einheiten dieser Verordnung sind schon erbracht.` };
   // Stand am Behandlungstag: spätere, schon dokumentierte Behandlungen zählen nicht als „letzte Behandlung“
   const dates = vo.dates.filter((d) => d <= date).sort();
   const status = statusForDay(vo.status, dates.length > 0, { date, today, expiredReason: vo.expiredReason });
-  if (status !== "open" && status !== "active") return null;
+  if (status !== "open" && status !== "active") return { reason: `Auf die Verordnung kann nicht mehr gebucht werden (Stand: ${STATUS_LABEL[status as PrescriptionStatus] ?? status}).` };
   const ev = evaluatePrescription({
     issuedAt: vo.issuedAt,
     urgent: vo.urgent,
@@ -60,7 +66,8 @@ export function bookableOn(vo: BackdatablePrescription, date: string, today: str
     importedOn: vo.importedOn,
     startedOn: vo.startedOn && vo.startedOn <= date ? vo.startedOn : null,
   });
-  if (ev.expiry) return null;
+  if (ev.expiry === "start_missed") return { reason: `Frist überschritten: Die Behandlung hätte bis ${dateDe(ev.startBy)} beginnen müssen.` };
+  if (ev.expiry) return { reason: `Frist überschritten: Am ${dateDe(date)} waren seit der letzten Behandlung mehr als ${INTERRUPTION_WEEKS} Wochen vergangen.` };
   const deviation = frequencyDeviation({ group: vo.diagnosisGroup, frequency: vo.frequency, lastDate: dates.at(-1), date });
   return { id: vo.id, label: prescriptionLabel(vo, remaining), remaining, warning: ev.messages[0] ?? null, deviationText: deviation ? frequencyDeviationText(deviation) : null };
 }

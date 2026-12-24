@@ -19,6 +19,7 @@ import { logSync } from "./integrations";
 import { mailMessagingPort } from "./mail";
 import { InvoiceError, loadInvoiceBundle, type InvoiceBundle } from "./invoices";
 import { billingCheck, loadServiceSource } from "./appointment-billing";
+import { recordPrescriptionId } from "./record-prescription-sql";
 import { billableServices } from "@/lib/documented-services";
 import { isPrivateOnly } from "@/lib/features";
 import { IMPORTED_INVOICE_LOCKED } from "@/lib/invoice-labels";
@@ -285,7 +286,7 @@ export async function collectiveSuggestion(auth: AuthContext, billingContactId: 
     if (!residents.length) return { contact, lines: [] as CollectiveSuggestionLine[], skipped: 0, insured: 0, check: { fromAppointment: 0, otherText: 0 }, records: 0 };
     const byId = new Map(residents.map((r) => [r.id, r]));
     const recs = await tx
-      .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: treatmentRecords.prescriptionId, servicesText: treatmentRecords.servicesText })
+      .select({ id: treatmentRecords.id, patientId: treatmentRecords.patientId, treatedAt: treatmentRecords.treatedAt, appointmentId: treatmentRecords.appointmentId, prescriptionId: recordPrescriptionId, servicesText: treatmentRecords.servicesText })
       .from(treatmentRecords)
       .where(and(eq(treatmentRecords.organizationId, org), inArray(treatmentRecords.patientId, [...byId.keys()]), gte(treatmentRecords.treatedAt, from), lt(treatmentRecords.treatedAt, to)))
       .orderBy(asc(treatmentRecords.treatedAt));
