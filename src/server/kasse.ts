@@ -189,6 +189,7 @@ async function loadItems(tx: Tx, org: string, filter: ItemsFilter) {
     paidAt: r.p.paidAt,
     invoiceNumber: r.invoiceNumber,
     vatGroups: vatByInvoice.get(r.p.invoiceId) ?? [],
+    vatParts: r.p.vatParts,
     voucher: r.voucherCode ? { code: r.voucherCode, purpose: r.voucherPurpose ?? "multi" } : null,
     soldVoucher: soldFor(r.p.invoiceId),
     deposit: r.invoiceKind === "deposit" || r.cancelsKind === "deposit",

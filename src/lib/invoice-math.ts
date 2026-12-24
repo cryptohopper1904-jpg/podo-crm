@@ -65,6 +65,55 @@ export function remainingVatGroups(
     .map(([rate, grossCents]) => ({ rate, grossCents }));
 }
 
+/** Anteil einer Zahlung je Steuersatz (payments.vat_parts) */
+export type VatPart = { rate: number; grossCents: number; vatCents: number };
+
+/** Summe je Steuersatz (Sätze ohne Betrag und ohne Steuer fallen weg) */
+export function sumVatParts(...lists: (readonly VatPart[])[]): VatPart[] {
+  const byRate = new Map<number, VatPart>();
+  for (const p of lists.flat()) {
+    const e = byRate.get(p.rate) ?? { rate: p.rate, grossCents: 0, vatCents: 0 };
+    e.grossCents += p.grossCents;
+    e.vatCents += p.vatCents;
+    byRate.set(p.rate, e);
+  }
+  return [...byRate.values()].filter((p) => p.grossCents !== 0 || p.vatCents !== 0).sort((a, b) => a.rate - b.rate);
+}
+
+export const negateVatParts = (parts: readonly VatPart[]): VatPart[] => parts.map((p) => ({ rate: p.rate, grossCents: 0 - p.grossCents, vatCents: 0 - p.vatCents }));
+
+/**
+ * Teilt eine Zahlung auf den noch offenen Rest je Steuersatz auf (Brutto und USt). Die Zahlung, die den Rest ausgleicht,
+ * bekommt genau den Rest – so ergeben alle Teilzahlungen zusammen auf den Cent die USt des Belegs. `null`, wenn der Rest
+ * dafür nicht taugt (kein Rest, gemischte Vorzeichen oder Zahlung höher als der Rest).
+ */
+export function splitPayment(amountCents: number, rest: readonly VatPart[]): VatPart[] | null {
+  const open = rest.filter((g) => g.grossCents !== 0);
+  const total = open.reduce((s, g) => s + g.grossCents, 0);
+  const sign = Math.sign(amountCents);
+  if (!sign || !open.length || open.some((g) => Math.sign(g.grossCents) !== sign) || Math.abs(amountCents) > Math.abs(total)) return null;
+  const gross = open.map((g) => sign * Math.floor((Math.abs(amountCents) * Math.abs(g.grossCents)) / Math.abs(total)));
+  // Rundungscents auf die Sätze mit dem größten abgeschnittenen Rest – nie über den Rest des Satzes hinaus
+  let missing = Math.abs(amountCents) - gross.reduce((s, g) => s + Math.abs(g), 0);
+  const order = open
+    .map((g, i) => ({ i, cut: (Math.abs(amountCents) * Math.abs(g.grossCents)) % Math.abs(total) }))
+    .sort((a, b) => b.cut - a.cut || a.i - b.i);
+  for (const { i } of order) {
+    if (!missing) break;
+    if (Math.abs(gross[i]) < Math.abs(open[i].grossCents)) {
+      gross[i] += sign;
+      missing--;
+    }
+  }
+  return open
+    .map((g, i) => ({
+      rate: g.rate,
+      grossCents: gross[i],
+      vatCents: gross[i] === g.grossCents ? g.vatCents : roundHalfAwayFromZero((g.vatCents * gross[i]) / g.grossCents),
+    }))
+    .filter((g) => g.grossCents !== 0);
+}
+
 /**
  * Steuersatz einer Position:
  * - Kleinunternehmer (§ 19 UStG) → immer 0 %.

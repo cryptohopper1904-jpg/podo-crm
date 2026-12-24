@@ -28,7 +28,7 @@ import { getAdapter } from "@/integrations/registry";
 import { fiscalRef } from "@/integrations/tse";
 import { isRegisterMethod, PRAXISKASSE_REF_PREFIX, PRAXISKASSE_BON_RE, usesExternalRegister } from "@/lib/kasse/model";
 import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, type SignedPayment } from "./fiscal";
-import { payableVatGroups, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE, stornoReceiptNumbers } from "./partial-vat";
+import { openVatParts, takePayment, STORNO_DEPOSITS_NOTE, STORNO_RECEIPTS_NOTE, stornoReceiptNumbers } from "./partial-vat";
 import { depositAllowed } from "@/lib/deposit-rules";
 import { berlinDateIso, dateDe } from "@/lib/format";
 import { accountingServiceDate, monthSpanTaxHint, serviceDays, serviceRange } from "@/lib/invoice-view";
@@ -45,6 +45,7 @@ import {
   remainingVatGroups,
   statusFromPayments,
   validatePayments,
+  type VatPart,
   vatPortion,
   voucherBalance,
 } from "@/lib/invoice-math";
@@ -261,9 +262,9 @@ export async function reportInvoiceArchivePending(org: string, r: { id: string; 
  * TSE Pflicht. Die vollständige Signatur landet in fiscal_transactions; bei Bar zusätzlich die Kurzreferenz in
  * payments.external_ref (Anzeige/Altbestand).
  */
-async function signPayment(inv: { id: string; number?: string | null }, method: string, amountCents: number, vatGroups: { rate: number; grossCents: number }[]) {
+async function signPayment(inv: { id: string; number?: string | null }, method: string, amountCents: number, vatParts: VatPart[]) {
   try {
-    return await signRegisterPayment({ reference: inv.number ?? inv.id, method, amountCents, vatGroups });
+    return await signRegisterPayment({ reference: inv.number ?? inv.id, method, amountCents, vatParts });
   } catch (e) {
     if (e instanceof FiscalSignError) throw new InvoiceError(e.message);
     throw e;
@@ -281,7 +282,6 @@ export async function applyPayments(
   inv: { id: string; totalCents: number; paidCents: number; number?: string | null },
   list: PaymentInput[],
   today: string,
-  vatGroups: { rate: number; grossCents: number }[] = [],
 ) {
   if (!list.length) return { paidCents: inv.paidCents, status: statusFromPayments(inv.totalCents, inv.paidCents), paymentIds: [] as string[] };
   const err = validatePayments(inv.totalCents - inv.paidCents, list.map((p) => p.amountCents));
@@ -294,6 +294,9 @@ export async function applyPayments(
   // Umschalten nimmt FOR UPDATE): so entsteht nie eine PodoHero-Zahlung nach der Umschalt-Prüfung.
   const [orgRow] = await tx.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, org)).for("share");
   const external = usesExternalRegister(orgRow?.settings);
+  // offener Rest je Steuersatz (ohne angerechnete Teilbelege und frühere Zahlungen); jede Zahlung bekommt ihren Anteil
+  // fest zugeordnet – dieselben Werte stehen in TSE, Z-Bon und DSFinV-K
+  const open = await openVatParts(tx, org, inv.id);
   for (const p of list) {
     // Kennzeichnung je Zahlung: nur Kassenvorgänge (Bar/Karte/Gutschein) wandern in die Praxiskasse; vom Client nie setzbar
     const register = external && isRegisterMethod(p.method) ? ("external" as const) : ("podohero" as const);
@@ -338,9 +341,10 @@ export async function applyPayments(
       if (externalRef) throw new InvoiceError("Bitte entweder eine Referenz oder die Bon-Nr. der Praxiskasse angeben.");
       externalRef = `${PRAXISKASSE_REF_PREFIX}${receiptNo}`;
     }
+    const vatParts = takePayment(open, p.amountCents);
     let signed: SignedPayment | null = null;
     if (needsSignature(p.method) && register === "podohero") {
-      signed = await signPayment(inv, p.method, p.amountCents, vatGroups);
+      signed = await signPayment(inv, p.method, p.amountCents, vatParts);
       if (p.method === "cash") externalRef = fiscalRef(signed.signature);
     }
     const [row] = await tx
@@ -354,6 +358,7 @@ export async function applyPayments(
         voucherId,
         externalRef,
         register,
+        vatParts,
         createdBy: userId,
       })
       .returning({ id: payments.id });
@@ -1179,7 +1184,7 @@ export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
     const receiptCents = partials.receipts.reduce((s, d) => s + d.totalCents, 0);
 
     // 5) Zahlungen (Mischzahlung möglich)
-    const { paymentIds: _paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, { id: draft.id, number, totalCents: totals.totalCents, paidCents: creditedCents }, input.payments, today, payGroups);
+    const { paymentIds: _paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, { id: draft.id, number, totalCents: totals.totalCents, paidCents: creditedCents }, input.payments, today);
     void _paymentIds;
     const productLines = lines.filter((l) => l.productId).length;
     const productsInTreatment = lines.filter((l) => l.inTreatment).length;
@@ -1345,7 +1350,6 @@ export async function createDeposit(auth: AuthContext, input: DepositInput) {
       { id: draft.id, number, totalCents: totals.totalCents, paidCents: 0 },
       [{ method: input.method, amountCents: totals.totalCents, voucherCode: null, externalRef: null, registerReceiptNo: input.registerReceiptNo ?? null }],
       today,
-      totals.groups,
     );
     void _paymentIds;
     const archived = await archiveIssued(tx, org, draft.id, auth.user.id, pending);
@@ -1375,9 +1379,7 @@ export async function addPayments(auth: AuthContext, invoiceId: string, list: Pa
       .for("update");
     if (!inv) throw new InvoiceError("Rechnung nicht gefunden.");
     if (inv.status !== "issued" && inv.status !== "partially_paid") throw new InvoiceError("Für diese Rechnung kann keine Zahlung erfasst werden.");
-    // bei angerechneten Quittungen/Anzahlungen nur der Rest je Steuersatz (siehe payableVatGroups)
-    const groups = (await payableVatGroups(tx, org, [inv.id])).get(inv.id) ?? [];
-    const { paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, inv, list, berlinDateIso(), groups);
+    const { paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, inv, list, berlinDateIso());
     // Kassenbeleg über den Zahlungseingang (§ 146a Abs. 2 AO) je Bar-/Karten-/Gutscheinzahlung, mit TSE-Angaben:
     // Nummer und Angaben in dieser Transaktion, das PDF danach (Ablagefehler verhindern die Buchung nicht)
     // Savepoint: ein Fehler beim Anlegen des Belegs rollt die eben TSE-signierten Zahlungen nicht zurück (sonst

@@ -1,9 +1,10 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/db";
-import { invoiceLines, invoices } from "@/db/schema";
+import { invoiceLines, invoices, payments } from "@/db/schema";
+import { allocateByVat } from "@/integrations/tse/types";
 import { INTERNAL_NOTE_PREFIX } from "@/lib/invoice-labels";
-import { computeTotals, remainingVatGroups } from "@/lib/invoice-math";
+import { computeTotals, negateVatParts, remainingVatGroups, splitPayment, sumVatParts, type VatPart, vatPortion } from "@/lib/invoice-math";
 
 /**
  * Steuersätze für Zahlungen auf eine (Sammel-)Rechnung mit angerechneten Teilrechnungen (Anzahlungen/Quittungen).
@@ -108,4 +109,68 @@ export async function payableVatGroups(tx: Tx, org: string, invoiceIds: string[]
     if (rest.length && rest.every((g) => Math.sign(g.grossCents) === sign)) out.set(id, rest);
   }
   return out;
+}
+
+// ───────────────────────── Aufteilung einzelner Zahlungen ─────────────────────────
+
+type BookedPayment = { invoiceId: string; amountCents: number; vatParts: VatPart[] | null };
+
+/** Aufteilung ohne festgeschriebene Angaben (Bestand vor Migration 0077): anteilig wie in Kasse und TSE bisher */
+export const legacyVatParts = (amountCents: number, groups: readonly Group[]): VatPart[] =>
+  allocateByVat(amountCents, [...groups])
+    .filter((a) => a.grossCents !== 0)
+    .map((a) => ({ rate: a.vatRate, grossCents: a.grossCents, vatCents: vatPortion(a.grossCents, a.vatRate) }));
+
+const partsOf = (p: BookedPayment, groups: readonly Group[]) => p.vatParts ?? legacyVatParts(p.amountCents, groups);
+
+/** USt je Satz der auf die Rechnung angerechneten Teilbelege (dort schon mit ihrer eigenen USt gebucht) */
+async function creditedVat(tx: Tx, org: string, invoiceId: string): Promise<VatPart[]> {
+  const rows = await tx
+    .select({ invoiceId: invoiceLines.invoiceId, totalCents: invoiceLines.totalCents, vatRate: invoiceLines.vatRate })
+    .from(invoiceLines)
+    .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
+    .where(and(eq(invoiceLines.organizationId, org), eq(invoices.collectiveInvoiceId, invoiceId), inArray(invoices.kind, ["deposit", "receipt"])));
+  return sumVatParts(...[...new Set(rows.map((r) => r.invoiceId))].map((id) => computeTotals(rows.filter((r) => r.invoiceId === id)).groups));
+}
+
+/**
+ * Noch offener Betrag eines Belegs je Steuersatz samt USt – Grundlage für die nächste Zahlung (`takePayment`).
+ *
+ * - Rechnung/Quittung: eigene Positionen abzüglich angerechneter Teilbelege und bereits gebuchter Zahlungen.
+ * - Stornorechnung: genau das, was auf den stornierten Beleg gezahlt wurde (umgekehrtes Vorzeichen), abzüglich bereits
+ *   gebuchter Erstattungen. So heben sich Zahlung und Erstattung auch in der USt auf den Cent auf.
+ */
+export async function openVatParts(tx: Tx, org: string, invoiceId: string): Promise<{ rest: VatPart[]; groups: Group[] }> {
+  const groups = (await payableVatGroups(tx, org, [invoiceId])).get(invoiceId) ?? [];
+  const [head] = await tx
+    .select({ kind: invoices.kind, cancels: invoices.cancelsInvoiceId, totalCents: invoices.totalCents, paidCents: invoices.paidCents })
+    .from(invoices)
+    .where(and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId)));
+  const ids = [invoiceId, ...(head?.kind === "credit_note" && head.cancels ? [head.cancels] : [])];
+  const booked = await tx
+    .select({ invoiceId: payments.invoiceId, amountCents: payments.amountCents, vatParts: payments.vatParts })
+    .from(payments)
+    .where(and(eq(payments.organizationId, org), inArray(payments.invoiceId, ids)));
+  const own = booked.filter((b) => b.invoiceId === invoiceId);
+  const done = negateVatParts(sumVatParts(...own.map((b) => partsOf(b, groups))));
+  if (head?.kind === "credit_note" && head.cancels) {
+    const origGroups = (await payableVatGroups(tx, org, [head.cancels])).get(head.cancels) ?? [];
+    const received = booked.filter((b) => b.invoiceId === head.cancels);
+    const rest = sumVatParts(negateVatParts(sumVatParts(...received.map((b) => partsOf(b, origGroups)))), done);
+    // Bestand ohne einzelne Zahlungszeilen (Import): die Erstattung passt nicht zu den Zahlungen → wie bisher anteilig
+    if (rest.reduce((s, g) => s + g.grossCents, 0) === head.totalCents - head.paidCents) return { rest, groups };
+    return { rest: [], groups };
+  }
+  const lines = await tx
+    .select({ totalCents: invoiceLines.totalCents, vatRate: invoiceLines.vatRate })
+    .from(invoiceLines)
+    .where(and(eq(invoiceLines.organizationId, org), eq(invoiceLines.invoiceId, invoiceId)));
+  return { rest: sumVatParts(computeTotals(lines).groups, negateVatParts(await creditedVat(tx, org, invoiceId)), done), groups };
+}
+
+/** Teilt die nächste Zahlung auf den offenen Rest auf und zieht sie davon ab (mehrere Zahlungen nacheinander). */
+export function takePayment(open: { rest: VatPart[]; groups: Group[] }, amountCents: number): VatPart[] {
+  const parts = splitPayment(amountCents, open.rest) ?? legacyVatParts(amountCents, open.groups);
+  open.rest = sumVatParts(open.rest, negateVatParts(parts));
+  return parts;
 }

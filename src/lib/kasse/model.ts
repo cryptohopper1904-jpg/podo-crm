@@ -27,6 +27,8 @@ export type KassePayment = {
   invoiceNumber: string | null;
   /** Beträge der Rechnung je Steuersatz (für die anteilige Aufteilung) */
   vatGroups: { rate: number; grossCents: number }[];
+  /** beim Buchen festgeschriebene Aufteilung (payments.vat_parts); fehlt bei Bestand → anteilig aus vatGroups */
+  vatParts?: { rate: number; grossCents: number; vatCents: number }[] | null;
   /** Zahlung mit Gutschein (Einlösung) */
   voucher: { code: string; purpose: string } | null;
   /** die Rechnung ist ein Gutscheinverkauf */
@@ -134,9 +136,9 @@ export type Bon = {
   note: string | null;
 };
 
-const line = (pos: number, text: string, gvTyp: GvTyp, key: number, grossCents: number, voucherCode: string | null = null): BonLine => {
+const line = (pos: number, text: string, gvTyp: GvTyp, key: number, grossCents: number, voucherCode: string | null = null, fixedVatCents?: number): BonLine => {
   const rate = UST_KEY_RATE[key] ?? 0;
-  const vatCents = rate ? vatPortion(grossCents, rate) : 0;
+  const vatCents = rate ? (fixedVatCents ?? vatPortion(grossCents, rate)) : 0;
   return { pos, text, gvTyp, ustKey: key, rate, grossCents, netCents: grossCents - vatCents, vatCents, voucherCode };
 };
 
@@ -155,14 +157,16 @@ export function parseTseRef(ref: string | null): BonTse | null {
 
 function paymentLines(p: KassePayment): BonLine[] {
   const ref = p.invoiceNumber ? ` ${p.invoiceNumber}` : "";
-  const parts = allocateByVat(p.amountCents, p.vatGroups).filter((a) => a.grossCents !== 0);
-  const split = parts.length ? parts : [{ vatRate: 0 as const, grossCents: p.amountCents }];
+  const parts: { vatRate: number; grossCents: number; vatCents?: number }[] = p.vatParts?.length
+    ? p.vatParts.map((a) => ({ vatRate: a.rate, grossCents: a.grossCents, vatCents: a.vatCents }))
+    : allocateByVat(p.amountCents, p.vatGroups).filter((a) => a.grossCents !== 0);
+  const split = parts.length ? parts : [{ vatRate: 0, grossCents: p.amountCents }];
   const out: BonLine[] = [];
   if (p.soldVoucher) {
     // Gutscheinverkauf: Mehrzweck = nicht steuerbar (USt erst bei Einlösung), Einzweck = USt beim Verkauf
     // TODO DSFinV-K prüfen: Einzweckgutschein-Verkauf mit dem Steuersatz der Rechnung
     if (p.soldVoucher.purpose === "single") {
-      for (const a of split) out.push(line(out.length + 1, `Einzweckgutschein ${p.soldVoucher.code}`, "EinzweckgutscheinKauf", ustKey(a.vatRate), a.grossCents, p.soldVoucher.code));
+      for (const a of split) out.push(line(out.length + 1, `Einzweckgutschein ${p.soldVoucher.code}`, "EinzweckgutscheinKauf", ustKey(a.vatRate), a.grossCents, p.soldVoucher.code, a.vatCents));
     } else {
       out.push(line(1, `Mehrzweckgutschein ${p.soldVoucher.code}`, "MehrzweckgutscheinKauf", 5, p.amountCents, p.soldVoucher.code));
     }
@@ -172,15 +176,15 @@ function paymentLines(p: KassePayment): BonLine[] {
     // Anzahlung: Umsatzsteuer entsteht mit Zahlungseingang (§ 13 Abs. 1 Nr. 1 a S. 4 UStG); die spätere Sammelrechnung
     // rechnet sie an und ist kein weiterer Kassenvorgang.
     // TODO DSFinV-K prüfen: „AnzahlungAufloesung“, falls die Schlussrechnung an der Kasse bezahlt wird
-    for (const a of split) out.push(line(out.length + 1, `Anzahlung${ref} (${a.vatRate} % USt)`, "AnzahlungEinstellung", ustKey(a.vatRate), a.grossCents));
+    for (const a of split) out.push(line(out.length + 1, `Anzahlung${ref} (${a.vatRate} % USt)`, "AnzahlungEinstellung", ustKey(a.vatRate), a.grossCents, null, a.vatCents));
     return out;
   }
-  for (const a of split) out.push(line(out.length + 1, `Zahlung zu Rechnung${ref} (${a.vatRate} % USt)`, "Umsatz", ustKey(a.vatRate), a.grossCents));
+  for (const a of split) out.push(line(out.length + 1, `Zahlung zu Rechnung${ref} (${a.vatRate} % USt)`, "Umsatz", ustKey(a.vatRate), a.grossCents, null, a.vatCents));
   if (p.method === "voucher" && p.voucher) {
     // Einlösung = negative Position, gleicht den Umsatz aus (kein Zahlungsmittel)
     // TODO DSFinV-K prüfen: Einzweckgutschein-Einlösung mit gespiegeltem Steuersatz, Mehrzweck mit Schlüssel 5
     if (p.voucher.purpose === "single") {
-      for (const a of split) out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "EinzweckgutscheinEinloesung", ustKey(a.vatRate), -a.grossCents, p.voucher.code));
+      for (const a of split) out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "EinzweckgutscheinEinloesung", ustKey(a.vatRate), -a.grossCents, p.voucher.code, a.vatCents === undefined ? undefined : -a.vatCents));
     } else {
       out.push(line(out.length + 1, `Einlösung Gutschein ${p.voucher.code}`, "MehrzweckgutscheinEinloesung", 5, -p.amountCents, p.voucher.code));
     }

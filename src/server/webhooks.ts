@@ -12,7 +12,7 @@ import { archivePaymentReceipts, recordPaymentReceipts, reportReceiptRecordFailu
 import { adapterFor, logSync } from "./integrations";
 import { log } from "@/lib/log";
 import { matchPatientByAddress } from "./messages";
-import { payableVatGroups } from "./partial-vat";
+import { openVatParts, takePayment } from "./partial-vat";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: string | null | undefined): v is string => !!v && UUID.test(v);
@@ -310,11 +310,11 @@ export async function recordProviderPayment(organizationId: string, input: Provi
     // sie muss zusätzlich in der Praxiskasse erfasst werden (Posteingang-Meldung unten).
     const [orgRow] = await t.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, organizationId)).for("share");
     const register = usesExternalRegister(orgRow?.settings) && isRegisterMethod(input.method) ? ("external" as const) : ("podohero" as const);
+    // offener Rest je Steuersatz (ohne angerechnete Quittungen/Anzahlungen und frühere Zahlungen)
+    const vatParts = takePayment(await openVatParts(t, organizationId, inv.id), input.amountCents);
     if (needsSignature(input.method) && register === "podohero") {
-      // bei angerechneten Quittungen/Anzahlungen nur der Rest je Steuersatz (siehe payableVatGroups)
-      const vatGroups = (await payableVatGroups(t, organizationId, [inv.id])).get(inv.id) ?? [];
       try {
-        signed = await signRegisterPayment({ reference: inv.number ?? inv.id, method: input.method, amountCents: input.amountCents, vatGroups });
+        signed = await signRegisterPayment({ reference: inv.number ?? inv.id, method: input.method, amountCents: input.amountCents, vatParts });
       } catch (e) {
         if (!(e instanceof FiscalSignError)) throw e;
         signFailed = true;
@@ -331,6 +331,7 @@ export async function recordProviderPayment(organizationId: string, input: Provi
         paidAt: input.paidAt ?? new Date(),
         externalRef: input.externalRef,
         register,
+        vatParts,
       })
       .returning({ id: payments.id });
     if (signed) await storeSignature(t, organizationId, signed);

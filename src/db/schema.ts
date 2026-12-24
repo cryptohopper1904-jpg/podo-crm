@@ -68,7 +68,7 @@ export const appointmentSourceEnum = pgEnum("appointment_source", [
  * copayment = Zuzahlungsquittung zu einer GKV-Verordnung (§ 32 Abs. 2 / § 61 SGB V, invoices.prescription_id) –
  * sofort ausgestellt und bezahlt, Zahlung über denselben Kassen-/TSE-Weg wie jede Quittung (Migration 0064).
  */
-export const invoiceKindEnum = pgEnum("invoice_kind", ["invoice", "receipt", "collective", "credit_note", "no_show_fee", "deposit", "copayment"]);
+export const invoiceKindEnum = pgEnum("invoice_kind", ["invoice", "receipt", "collective", "credit_note", "no_show_fee", "deposit", "copayment", "voucher_sale"]);
 export const invoiceStatusEnum = pgEnum("invoice_status", [
   "draft",
   "issued",
@@ -1344,6 +1344,9 @@ export const invoices = pgTable(
     source: text("source").notNull().default("crm"),
     externalRef: text("external_ref"),
     externalSyncedAt: timestamp("external_synced_at", { withTimezone: true }),
+    /** Übertragung an die Buchhaltung: sending = läuft, unknown = Ausgang unklar (nie still erneut senden) – Migration 0077 */
+    accountingState: text("accounting_state").$type<"sending" | "unknown">(),
+    accountingStartedAt: timestamp("accounting_started_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     sentTo: text("sent_to"),
     paymentLinkUrl: text("payment_link_url"),
@@ -1671,10 +1674,17 @@ export const vouchers = pgTable(
     /** bereits vor dem Import eingelöster Betrag (Altdaten) */
     openingRedeemedCents: integer("opening_redeemed_cents").notNull().default(0),
     note: text("note"),
-    soldInvoiceId: uuid("sold_invoice_id"),
+    /** Verkaufsbeleg (kind = voucher_sale); nur bei origin „sold“ (Migration 0077) */
+    soldInvoiceId: uuid("sold_invoice_id").references(() => invoices.id, { onDelete: "restrict" }),
+    /** sold = in PodoHero verkauft · gift = verschenkt · legacy = Altbestand, Verkauf nicht in PodoHero gebucht */
+    origin: text("origin").$type<"sold" | "gift" | "legacy">().notNull().default("legacy"),
+    /** Einzweckgutschein: Steuersatz der Leistung (USt schon beim Verkauf); NULL bei Mehrzweck und Altbestand */
+    vatRate: integer("vat_rate"),
+    /** Verkauf storniert – nicht mehr einlösbar */
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("vouchers_org_code").on(t.organizationId, t.code), uniqueIndex("vouchers_org_id").on(t.organizationId, t.id)],
+  (t) => [index("vouchers_sold_invoice").on(t.organizationId, t.soldInvoiceId).where(sql`${t.soldInvoiceId} is not null`), uniqueIndex("vouchers_org_code").on(t.organizationId, t.code), uniqueIndex("vouchers_org_id").on(t.organizationId, t.id)],
 );
 
 export const payments = pgTable("payments", {
@@ -1700,6 +1710,8 @@ export const payments = pgTable("payments", {
    * ausschließlich der Server beim Buchen anhand der Praxis-Einstellung; danach unveränderlich (DB-Trigger).
    */
   register: text("register").$type<"podohero" | "external">().notNull().default("podohero"),
+  /** Aufteilung je Steuersatz, beim Buchen festgeschrieben (Cent-Rest in der letzten Teilzahlung); NULL = Bestand (Migration 0077) */
+  vatParts: jsonb("vat_parts").$type<{ rate: number; grossCents: number; vatCents: number }[]>(),
 }, (t) => [
   index("payments_org_closing").on(t.organizationId, t.cashClosingId, t.paidAt),
   index("payments_org_paid").on(t.organizationId, t.paidAt),

@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Tx } from "@/db";
 import { fiscalTransactions } from "@/db/schema";
-import { allocateByVat, getFiscalPort, type FiscalSignature } from "@/integrations/tse";
+import { getFiscalPort, type FiscalSignature, type FiscalVatRate } from "@/integrations/tse";
 import { isRegisterMethod } from "@/lib/kasse/model";
 import { log } from "@/lib/log";
 
@@ -23,7 +23,8 @@ export async function signRegisterPayment(input: {
   reference: string;
   method: string;
   amountCents: number;
-  vatGroups: { rate: number; grossCents: number }[];
+  /** Aufteilung der Zahlung je Steuersatz – dieselbe wie in payments.vat_parts (Kasse, Z-Bon, DSFinV-K) */
+  vatParts: { rate: number; grossCents: number }[];
 }): Promise<SignedPayment> {
   try {
     const port = getFiscalPort();
@@ -31,7 +32,7 @@ export async function signRegisterPayment(input: {
     const signature = await port.finishTransaction({
       transactionId,
       reference: input.reference,
-      amounts: allocateByVat(input.amountCents, input.vatGroups),
+      amounts: input.vatParts.map((g) => ({ vatRate: (g.rate === 7 || g.rate === 19 ? g.rate : 0) as FiscalVatRate, grossCents: g.grossCents })),
       paymentType: input.method === "cash" ? "cash" : "non_cash",
       paymentCents: input.amountCents,
     });
