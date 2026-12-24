@@ -13,7 +13,7 @@ import { ocrStatus } from "@/server/ocr";
 import { externalRegisterEnabled } from "@/server/kasse";
 import { PAYMENT_METHOD_LABEL } from "@/lib/invoice-labels";
 import { DISTRIBUTION_OPEN, overpaidText } from "@/server/copayments";
-import { COPAYMENT_METHODS, listPatientPrescriptions } from "@/server/prescriptions";
+import { COPAYMENT_METHODS, listPatientPrescriptions, prescriptionCorrectable } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
 import { HISTORY_LABEL } from "@/lib/rules/prescription-history";
@@ -53,7 +53,8 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
       )
     : [];
   const ocrInfo = showForm ? await ocrStatus(auth) : null;
-  const editing = editId ? data.prescriptions.find((p) => p.id === editId && ((p.status === "open" && p.dates.length === 0) || p.status === "correction_needed")) : undefined;
+  const editing = editId ? data.prescriptions.find((p) => p.id === editId && ((p.status === "open" && p.dates.length === 0) || p.status === "correction_needed" || prescriptionCorrectable(p, p.dates.length))) : undefined;
+  const correcting = !!editing && prescriptionCorrectable(editing, editing.dates.length);
   const initial: PrescriptionInitial = editing
     ? {
         id: editing.id,
@@ -146,12 +147,13 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
       {showForm ? (
         <section className="mb-8">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-xl font-semibold">{editing ? "Verordnung bearbeiten" : "Neue Verordnung"}</h2>
+            <h2 className="font-display text-xl font-semibold">{correcting ? "Angaben berichtigen" : editing ? "Verordnung bearbeiten" : "Neue Verordnung"}</h2>
             <Link href={`/kunden/${id}/verordnungen`} className="touch-target text-sm font-semibold text-primary">Abbrechen</Link>
           </div>
           <PrescriptionForm
             patientId={id}
             initial={initial}
+            correction={correcting}
             catalog={catalog.filter((c): c is { position: string; label: string } => !!c.position)}
             ocrInfo={ocrInfo ?? undefined}
             patient={{ name: [data.patient.firstName, data.patient.lastName].filter(Boolean).join(" "), birthDate: data.patient.birthDate, insuranceNumber: data.patient.insuranceNumber, insurerName: data.patient.insurerName }}
@@ -341,7 +343,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                 {canWrite ? (
                   <div className="mt-4 flex flex-wrap items-start gap-3 border-t border-border pt-4">
                     <StatusControls id={vo.id} patientId={id} status={vo.status as PrescriptionStatus} unitsUsed={ev.unitsUsed} units={vo.units} openCorrection={vo.corrections.some((c) => !c.resolvedAt)} />
-                    {(vo.status === "open" && vo.dates.length === 0) || vo.status === "correction_needed" ? <LinkButton href={`/kunden/${id}/verordnungen?bearbeiten=${vo.id}`} variant="ghost" className="text-sm">Bearbeiten</LinkButton> : null}
+                    {(vo.status === "open" && vo.dates.length === 0) || vo.status === "correction_needed" ? <LinkButton href={`/kunden/${id}/verordnungen?bearbeiten=${vo.id}`} variant="ghost" className="text-sm">Bearbeiten</LinkButton> : prescriptionCorrectable(vo, vo.dates.length) ? <LinkButton href={`/kunden/${id}/verordnungen?bearbeiten=${vo.id}`} variant="ghost" className="text-sm">Angaben berichtigen …</LinkButton> : null}
                   </div>
                 ) : null}
               </Card>

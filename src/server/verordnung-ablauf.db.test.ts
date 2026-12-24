@@ -235,4 +235,58 @@ type Position = { position?: string; label: string; units: number };
       expect(await w.to(none, "billing_ready")).toMatchObject({ error: expect.stringMatching(/Ohne erbrachte Einheit/) });
     });
   });
+
+  describe("Angaben nach der ersten Behandlung berichtigen", () => {
+    const base = { units: 2, days: [-40, -5], issuedAt: "2026-10-26", status: "completed" };
+
+    it("falsches Kassen-IK: war Sackgasse, jetzt mit Begründung änderbar und danach abrechnungsreif", async () => {
+      const w = await world();
+      const wrong = { ...base, insurerIk: "109911115" };
+      const id = await w.vo(wrong);
+      expect(await w.to(id, "billing_ready")).toMatchObject({ error: expect.stringMatching(/Noch nicht abrechnungsreif/) });
+      const fix = (o: Record<string, unknown>) => presc.savePrescription(w.auth, w.input({ id, units: 2, issuedAt: base.issuedAt, ...o }));
+      expect(await fix({})).toMatchObject({ error: expect.stringMatching(/begründen/) });
+      expect(await fix({ correctionNote: "IK falsch abgetippt" })).toMatchObject({ error: expect.stringMatching(/IK der Krankenkasse: Das darf .* nur die Ärztin/) });
+      expect(await fix({ correctionNote: "IK falsch abgetippt", correctionBasis: "doctor", doctorChangedOn: addDaysIso(today, 1) })).toMatchObject({ error: expect.stringMatching(/zwischen Ausstellung und heute/) });
+      expect(await fix({ correctionNote: "IK falsch abgetippt", correctionBasis: "typo" })).toMatchObject({ id });
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      expect((await w.listed(id)).history).toEqual([expect.objectContaining({ kind: "correction", by: "Anna Test", note: "IK falsch abgetippt", fields: ["IK der Krankenkasse"], typo: true })]);
+      // Protokoll: Feldnamen, weder Werte noch Begründung
+      const log = await w.lastAudit(id, "prescription.update");
+      expect(log).toMatchObject({ correction: true, changedFields: ["insurerIk"], typo: true });
+      expect(JSON.stringify(log)).not.toMatch(/abgetippt|1099111/);
+      // abrechnungsreif bzw. abgerechnet: gesperrt
+      expect(await fix({ correctionNote: "Noch einmal", icd10: "E11.75", correctionBasis: "typo" })).toMatchObject({ error: expect.stringMatching(/zurücknehmen/) });
+      await presc.createBillingBatch(w.auth, [id], { partner: "manual" });
+      expect(await fix({ correctionNote: "Noch einmal", icd10: "E11.75", correctionBasis: "typo" })).toMatchObject({ error: expect.stringMatching(/nicht mehr änderbar/) });
+    });
+
+    it("Position 78020 → 78010 ärztlich geändert: Preisstand entfällt, quittierte 20,38 € sind 3,16 € zu viel", async () => {
+      const w = await world();
+      const id = await w.vo(base);
+      expect(await w.to(id, "billing_ready")).toEqual({ ok: true });
+      expect(await w.receipt(id)).toMatchObject({ amountCents: 2038 });
+      await w.to(id, "completed");
+      const on = addDaysIso(today, -2);
+      const res = await presc.savePrescription(w.auth, w.input({ id, units: 2, issuedAt: base.issuedAt, positions: [{ position: "78010", label: "klein", units: 2 }], correctionNote: "Ärztin hat geändert", correctionBasis: "doctor", doctorChangedOn: on }));
+      // 2 × 3,61 € + 10 € = 17,22 €
+      expect(res).toMatchObject({ warnings: expect.arrayContaining([expect.stringMatching(/Überzahlt: 3,16/)]) });
+      expect(await w.row(id)).toMatchObject({ price_snapshot: null, remedy_cost_cents: null, copayment_cents: 1722, status: "completed" });
+      expect(await w.lastAudit(id, "prescription.update")).toMatchObject({ doctorChangedOn: on, previousSnapshot: { copaymentCents: 2038 } });
+      expect((await w.listed(id)).copaymentDue).toMatchObject({ expectedCents: 1722, overpaidCents: 316 });
+    });
+
+    it("Einheiten: nicht unter erbrachte; mehr Einheiten → läuft weiter; ohne Behandlung bleibt es beim normalen Bearbeiten", async () => {
+      const w = await world();
+      const id = await w.vo(base);
+      const fix = (units: number) => presc.savePrescription(w.auth, w.input({ id, units, issuedAt: base.issuedAt, correctionNote: "Einheiten falsch", correctionBasis: "typo" }));
+      expect(await fix(1)).toMatchObject({ error: expect.stringMatching(/schon 2 Einheiten/) });
+      expect(await fix(6)).toMatchObject({ id });
+      expect((await w.row(id)).status).toBe("active");
+      expect(await fix(2)).toMatchObject({ id });
+      expect((await w.row(id)).status).toBe("completed");
+      const open = await w.vo({ issuedAt: addDaysIso(today, -5) });
+      expect(await presc.savePrescription(w.auth, w.input({ id: open, issuedAt: addDaysIso(today, -5), icd10: "E11.75" }))).toMatchObject({ id: open });
+    });
+  });
 });

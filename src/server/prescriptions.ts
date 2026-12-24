@@ -9,7 +9,7 @@ import { gkvGuard } from "@/lib/features";
 import { neutralizeCsvRows } from "@/lib/csv-safe";
 import { parseImportData } from "@/integrations/ocr/schema";
 import type { AuthContext } from "@/lib/auth/session";
-import { berlinDateIso, dateDe } from "@/lib/format";
+import { berlinDateIso, dateDe, money } from "@/lib/format";
 import {
   DIAGNOSIS_GROUP_CODES,
   DIAGNOSIS_GROUPS,
@@ -40,6 +40,7 @@ import {
   type PriceSnapshot,
 } from "@/lib/rules/prescription";
 import { prescriptionLabel, type BackdatablePrescription } from "@/lib/rules/prescription-bookable";
+import { correctionDiff, correctionProblem } from "@/lib/rules/prescription-correction";
 import { keepHistory, prescriptionHistory, withHistory } from "@/lib/rules/prescription-history";
 import { isImportedPrescription, startedElsewhereOn, treatmentStart, treatmentStartAllowed, treatmentStartEditable, treatmentStartProblem, treatmentStartUnclear, withImportOrigin, withTreatmentStart, TREATMENT_START_UNCLEAR, type TreatmentStart } from "@/lib/rules/treatment-start";
 import { DISTRIBUTION_QUESTION, distributionProblem, distributionQuestion, type DistributionLine, type DistributionQuestion } from "@/lib/rules/position-days";
@@ -97,6 +98,10 @@ export const prescriptionInput = z.object({
   /** Vorbelegung beim Öffnen des Formulars: unverändert → gespeicherte Angabe bleibt (z. B. inzwischen anders eingetragen) */
   startedOnWas: z.preprocess(emptyToUndef, z.string().max(10).optional()),
   therapyReportRequested: checkbox,
+  /** nur bei Korrektur nach der ersten Behandlung (correctionInput) */
+  correctionNote: optText(500),
+  correctionBasis: optText(10),
+  doctorChangedOn: optText(10),
   scanMediaId: z.preprocess(emptyToUndef, z.string().uuid().optional()),
   /** „ocr“ nur zusammen mit gültiger importData (Vorschlag + Sicherheit, nie Bilddaten) */
   source: z.preprocess(emptyToUndef, z.enum(["paper", "ocr"]).default("paper")),
@@ -112,7 +117,17 @@ export const prescriptionInput = z.object({
     z.array(z.object({ position: z.string().trim().max(20).optional(), label: z.string().trim().max(200), units: z.coerce.number().int() })).max(10, "Höchstens 10 Positionen."),
   ),
 });
+/** Felder für eine Korrektur nach der ersten Behandlung (prescription-correction.ts) */
+const correctionInput = z.object({
+  correctionNote: optText(500),
+  correctionBasis: z.preprocess(emptyToUndef, z.enum(["doctor", "typo"]).optional()),
+  doctorChangedOn: optText(10),
+});
 export type PrescriptionInput = z.infer<typeof prescriptionInput>;
+
+/** Nach der ersten Behandlung lassen sich Angaben mit Begründung berichtigen, solange nicht abrechnungsreif/abgerechnet */
+const CORRECTABLE: readonly string[] = ["active", "completed", "expired"];
+export const prescriptionCorrectable = (vo: { status: string }, unitsUsed: number) => unitsUsed > 0 && CORRECTABLE.includes(vo.status);
 
 /** Behandlungstage je Verordnung (Berliner Datum), aufsteigend */
 async function usageFor(tx: Tx, org: string, ids: string[]) {
@@ -498,7 +513,7 @@ export async function savePrescription(
   if (d.source === "ocr" && !ocr) return { error: "Die ausgelesenen Daten sind ungültig – bitte erneut auslesen oder manuell erfassen." };
   if (ocr && !d.scanMediaId) return { error: "Zur Auslesung gehört das Foto der Verordnung." };
 
-  const run = async (tx: Tx): Promise<{ error: string } | { id: string; warnings: string[]; created: boolean; correction?: boolean; changedFields?: string[]; start?: { from: TreatmentStart | null; to: TreatmentStart | null } }> => {
+  const run = async (tx: Tx): Promise<{ error: string } | { id: string; warnings: string[]; created: boolean; correction?: boolean; changedFields?: string[]; previousSnapshot?: unknown; correctionBasis?: { doctorChangedOn?: string; typo?: boolean }; start?: { from: TreatmentStart | null; to: TreatmentStart | null } }> => {
     const [p] = await tx
       .select({ id: patients.id, birthDate: patients.birthDate, copaymentExemptions: patients.copaymentExemptions })
       .from(patients)
@@ -595,7 +610,7 @@ export async function savePrescription(
     for (const f of findings) warnings.push(`${f.level === "warning" ? "Hinweis" : f.level === "start" ? "Fehler (Behandlung darf nicht beginnen)" : "Fehler (vor Abrechnung korrigieren)"}: ${f.message}`);
     if (d.id) {
       const [old] = await tx
-        .select({ status: prescriptions.status, rulesVersion: prescriptions.rulesVersion, copaymentCents: prescriptions.copaymentCents })
+        .select()
         .from(prescriptions)
         .where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id), eq(prescriptions.patientId, d.patientId)))
         .for("update");
@@ -611,7 +626,43 @@ export async function savePrescription(
         const changedFields = changedPrescriptionFields(before, await prescriptionJson(tx, org, d.id));
         return { id: d.id, warnings, created: false, correction: true, changedFields, start };
       }
-      if (old.status !== "open" || used > 0) return { error: "Nach der ersten Behandlung ist die Verordnung nicht mehr änderbar." };
+      if (old.status === "billing_ready") return { error: "Bitte zuerst „Abrechnungsreif zurücknehmen“, dann die Angaben berichtigen." };
+      if (prescriptionCorrectable(old, used)) {
+        const reason = correctionInput.safeParse(d);
+        if (!reason.success) return { error: reason.error.issues[0]?.message ?? "Eingaben prüfen." };
+        const { correctionNote: note, correctionBasis: basis, doctorChangedOn } = reason.data;
+        const diff = correctionDiff(old, values);
+        const problem = correctionProblem(diff, { note, basis, doctorChangedOn }, { issuedAt: d.issuedAt, today });
+        if (problem) return { error: problem };
+        if (d.units < used) return { error: `Es sind schon ${used} Einheiten erbracht – weniger verordnete Einheiten sind nicht möglich.` };
+        const dates = (await usageFor(tx, org, [d.id])).get(d.id) ?? [];
+        if (d.issuedAt > dates[0]) return { error: `Das Ausstellungsdatum liegt nach der ersten Behandlung (${dateDe(dates[0])}).` };
+        if (diff.keys.some((k) => k === "issuedAt" || k === "urgent") && !startedOn && dates[0] > values.startBy) warnings.push(`Die erste Behandlung (${dateDe(dates[0])}) liegt nach dem spätesten Beginn (${dateDe(values.startBy)}) – bitte prüfen.`);
+        if (basis === "doctor" && diff.keys.includes("insurerIk")) warnings.push("Die Krankenkasse darf auf der Verordnung nicht handschriftlich geändert werden (Anlage 3 Ziff. 5 Buchst. a). Bitte prüfen, ob eine neue Verordnung nötig ist.");
+        const doctorField = diff.doctor.length ? (basis === "doctor" ? { doctorChangedOn } : { typo: true }) : {};
+        // Einheiten geändert: voll erbracht → abgeschlossen; wieder Einheiten frei (ohne Abbruchvermerk) → läuft weiter
+        const status = old.status === "active" && used >= d.units ? "completed" : old.status === "completed" && !old.interruptionNote && used < d.units ? "active" : old.status;
+        // Preisstand gilt nach geänderten Positionen/Einheiten nicht mehr – neu bei „abrechnungsreif“
+        const next = {
+          ...values,
+          rulesVersion: old.rulesVersion,
+          doctorSigned: diff.keys.includes("doctorSigned") ? values.doctorSigned : old.doctorSigned,
+          status,
+          importData: withHistory(values.importData, { at: new Date().toISOString(), by: auth.user.name, kind: "correction", note: note!, fields: diff.labels, ...doctorField }),
+          ...(diff.price ? { priceSnapshot: null, remedyCostCents: null } : {}),
+        };
+        const receipts = (await copaymentReceiptsFor(tx, org, [d.id])).get(d.id);
+        const row = { ...old, ...next };
+        const due = copaymentDue(row, p, dates, receipts);
+        const copaymentCents = due.expectedCents ?? old.copaymentCents;
+        await tx.update(prescriptions).set({ ...next, copaymentCents }).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id)));
+        const received = collectedCents(receipts);
+        const over = overpaidText(due);
+        if (over) warnings.push(over);
+        else if (received > 0 && (due.openCents ?? 0) > 0) warnings.push(`Zuzahlung neu berechnet: quittiert sind ${money(received)}, offen sind noch ${money(due.openCents)}.`);
+        return { id: d.id, warnings, created: false, correction: true, changedFields: diff.keys, correctionBasis: doctorField, ...(diff.price && old.priceSnapshot ? { previousSnapshot: old.priceSnapshot } : {}), start };
+      }
+      if (old.status !== "open" || used > 0) return { error: "Die Verordnung ist in diesem Stand nicht mehr änderbar." };
       await tx.update(prescriptions).set(values).where(and(eq(prescriptions.organizationId, org), eq(prescriptions.id, d.id)));
       if (flatChangeNote) warnings.push(`Hinweis: ${flatChangeNote}`);
       return { id: d.id, warnings, created: false, start };
@@ -626,7 +677,7 @@ export async function savePrescription(
   const result = opts.tx ? await run(opts.tx) : await withOrg(org, run);
   if ("error" in result) return { error: result.error };
   const writeAudit = () =>
-    audit({ organizationId: org, userId: auth.user.id, action: result.created ? "prescription.create" : "prescription.update", entity: "prescription", entityId: result.id, meta: { patientId: d.patientId, rulesVersion: RULES_VERSION, source: ocr ? "ocr" : undefined, edited: ocr?.edited, correction: result.correction || undefined, changedFields: result.changedFields, ...(result.start ? { treatmentStart: result.start } : {}) } });
+    audit({ organizationId: org, userId: auth.user.id, action: result.created ? "prescription.create" : "prescription.update", entity: "prescription", entityId: result.id, meta: { patientId: d.patientId, rulesVersion: RULES_VERSION, source: ocr ? "ocr" : undefined, edited: ocr?.edited, correction: result.correction || undefined, changedFields: result.changedFields, ...result.correctionBasis, ...(result.previousSnapshot ? { previousSnapshot: result.previousSnapshot } : {}), ...(result.start ? { treatmentStart: result.start } : {}) } });
   if (opts.tx) return { id: result.id, warnings: result.warnings, afterCommit: writeAudit };
   await writeAudit();
   return { id: result.id, warnings: result.warnings };
