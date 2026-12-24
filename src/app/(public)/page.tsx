@@ -95,10 +95,11 @@ const STATUS: { title: string; items: string[] }[] = [
       "Verordnungsprüfung und Export fürs Abrechnungszentrum",
       "Rechnungen, Sammelrechnungen, Gutscheine",
       "Hygiene, Gerätebuch, Pflegeheim und Touren",
+      "E-Mails über das eigene Praxis-Postfach",
       "Übernahme aus Pododesk, Tinana, Excel und Doctolib",
     ],
   },
-  { title: "Mit eigenem Anbietervertrag (Testmodus)", items: ["Kartenzahlung über SumUp", "SMS, WhatsApp, E-Mail-Versand", "Belege an lexoffice", "Sprachbericht und KI-Antwortvorschläge"] },
+  { title: "Mit eigenem Anbietervertrag (Testmodus)", items: ["Kartenzahlung über SumUp", "SMS und WhatsApp", "Belege an lexoffice", "Sprachbericht und KI-Antwortvorschläge"] },
   { title: "In Vorbereitung", items: ["Direktabrechnung nach § 302 SGB V", "TSE für die Kasse", "KI-Telefonassistent"] },
 ];
 

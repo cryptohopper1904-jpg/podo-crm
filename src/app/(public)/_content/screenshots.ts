@@ -2,7 +2,7 @@
  * Echte Screenshots aus PodoHero (public/screenshots, WebP). Aufgenommen mit ERFUNDENEN Demodaten
  * (Personen, Adressen, Praxis „Podologie Muster“ in „Musterstadt“, E-Mails @example.org, Krankenkasse „Beispiel-BKK“,
  * keine echten Fotos). Alle Bilder sind Ausschnitte: nur beschnitten, nichts verändert. Zu jedem Bild gehört
- * `<name>-dunkel.webp` mit gleichen Maßen und gleichem Ausschnitt (geprüft in seo.test.ts).
+ * `<name>-dunkel.webp` mit gleichen Maßen (geprüft in seo.test.ts) und gleichem Ausschnitt (Sichtprüfung).
  * Neu erzeugen: lokale Demo-Datenbank + Playwright, siehe Commit-Beschreibung.
  */
 export type Screenshot = {

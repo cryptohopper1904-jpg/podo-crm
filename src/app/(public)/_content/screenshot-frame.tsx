@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image, { getImageProps } from "next/image";
 import { cx } from "@/components/ui";
 import type { Screenshot } from "./screenshots";
 
@@ -45,6 +45,18 @@ export function ScreenshotFrame({
 }
 
 /**
+ * Hauptbild einer Seite vorab laden – nur die Fassung zur Systemeinstellung. Lazy-Bilder startet der Browser sonst erst nach
+ * dem Layout (auf dem Handy über eine Sekunde später). Weicht das gewählte Theme vom System ab, lädt ein Bild zusätzlich.
+ */
+export function PreloadShot({ shot, sizes, media }: { shot: Screenshot; sizes: string; media?: string }) {
+  return (["src", "darkSrc"] as const).map((theme) => {
+    const { props } = getImageProps({ src: shot[theme], alt: "", width: shot.width, height: shot.height, sizes });
+    const scheme = `(prefers-color-scheme: ${theme === "darkSrc" ? "dark" : "light"})`;
+    return <link key={theme} rel="preload" as="image" href={props.src} imageSrcSet={props.srcSet} imageSizes={sizes} fetchPriority="high" media={media ? `${scheme} and ${media}` : scheme} />;
+  });
+}
+
+/**
  * Nur das Bild (ohne Rahmen), hell/dunkel umschaltend – z. B. für Karten. decorative: leeres alt (Text steht daneben,
  * z. B. im Link). Beide Fassungen sind immer lazy, auch bei `high`: Mit loading="eager" lüde der Browser auch die
  * ausgeblendete Fassung (das Theme steht erst per Skript in data-theme fest, <picture media> kann es nicht wissen).
@@ -55,6 +67,7 @@ export function ShotImage({ shot, sizes, className = "w-full", decorative = fals
   );
   return (
     <>
+      {high ? <PreloadShot shot={shot} sizes={sizes} /> : null}
       {img(shot.src, "block dark:hidden")}
       {img(shot.darkSrc, "hidden dark:block")}
     </>
