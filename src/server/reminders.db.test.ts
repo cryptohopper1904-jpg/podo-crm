@@ -250,6 +250,30 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect((await mod.reminderLogFor(org)).filter((l) => l.log.kind === "reminder_24h")).toHaveLength(2);
   });
 
+  it("umgeordneter Termin: die neue Person bekommt eine eigene Erinnerung, niemand eine doppelte", async () => {
+    const settings = { reminders: { r24: true } };
+    const org = await f.org({ settings });
+    const a = await f.patient(org, { phoneMobile: "+49 170 4444446" });
+    const b = await f.patient(org, { phoneMobile: "+49 170 4444447" });
+    await f.consent(org, a, "sms_reminders");
+    await f.consent(org, b, "sms_reminders");
+    const start = new Date(Date.now() + 24 * 3600_000);
+    const id = await f.asOrg(org, async (c) => (await c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at, status) values ($1,$2,$3,$4,'planned') returning id", [org, a, start, new Date(start.getTime() + 30 * 60_000)])).rows[0].id as string);
+    const o = { id: org, name: "Testpraxis Fuß", phone: null, settings };
+    const run = () => mod.runRemindersForOrg(o, new Date(), { getPort: async () => port() });
+    const assign = (p: string) => f.asOrg(org, (c) => c.query("update appointments set patient_id = $2 where id = $1", [id, p]));
+    expect(await run()).toMatchObject({ sent: 1 });
+    // Schlüssel ohne Umordnen unverändert (bereits Versandtes vor dem Update zählt weiter)
+    expect((await mod.reminderLogFor(org))[0].log.dedupeKey).toBe(`r24:${id}:${berlinDateIso(start)}`);
+    await assign(b);
+    expect(await run()).toMatchObject({ sent: 1 });
+    expect(sent.at(-1)?.to).toBe("+49 170 4444447");
+    expect(await run()).toMatchObject({ sent: 0, duplicates: 1 });
+    // zurück zur ersten Person: sie hat ihre Erinnerung schon
+    await assign(a);
+    expect(await run()).toMatchObject({ sent: 0, duplicates: 1 });
+  });
+
   it("Übergang: Erinnerung mit altem Schlüssel (ohne Tag) aus den letzten Stunden zählt weiter als gesendet (L-4)", async () => {
     const settings = { reminders: { r24: true } };
     const org = await f.org({ settings });

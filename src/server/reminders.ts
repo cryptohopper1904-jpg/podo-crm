@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, exists, gt, gte, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, inArray, isNull, lt, max, ne, or, sql } from "drizzle-orm";
 import { db, withOrg, type Tx } from "@/db";
 import { appointments, braceEpisodes, consents, messages, organizations, patients, reminderLog, treatmentRecords } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -75,6 +75,14 @@ export async function loadReminderCandidates(tx: Tx, org: string, settings: Remi
         .from(reminderLog)
         .where(and(eq(reminderLog.organizationId, org), retryable, inArray(reminderLog.appointmentId, late)));
       c.retryable = new Set(keys.map((k) => k.key));
+    }
+    if (rows.length) {
+      const others = await tx
+        .select({ key: reminderLog.dedupeKey })
+        .from(reminderLog)
+        .innerJoin(appointments, eq(appointments.id, reminderLog.appointmentId))
+        .where(and(eq(reminderLog.organizationId, org), eq(reminderLog.kind, "reminder_24h"), inArray(reminderLog.appointmentId, rows.map((r) => r.id)), ne(reminderLog.patientId, appointments.patientId)));
+      c.otherPerson = new Set(others.map((k) => k.key));
     }
     for (const r of rows) {
       if (!r.patientId) continue;

@@ -119,6 +119,11 @@ export function recallText(practice: Practice, firstName: string | null) {
  * ändert sich nur die Uhrzeit am selben Tag, bleibt es bei der einen Erinnerung (Logik-Review L-4).
  */
 export const r24Key = (appointmentId: string, startsAt: Date) => `r24:${appointmentId}:${berlinDateIso(startsAt)}`;
+/**
+ * Umgeordneter Termin: Gibt es für diesen Tag schon eine Erinnerung an die vorherige Person, bekommt die neue einen
+ * eigenen Schlüssel. Alle anderen Termine behalten r24Key – bereits Versandtes geht also nie doppelt raus.
+ */
+export const r24ReassignedKey = (appointmentId: string, startsAt: Date, patientId: string) => `${r24Key(appointmentId, startsAt)}:${patientId}`;
 /** Schlüssel bis zur Umstellung (ohne Tag) – nur noch zum Erkennen kurz zuvor versendeter Erinnerungen (claimReminder) */
 export const r24LegacyKey = (appointmentId: string) => `r24:${appointmentId}`;
 
@@ -132,6 +137,8 @@ export type ReminderCandidates = {
   consents: Map<string, Set<string>>;
   /** Termine (planned/confirmed) mit Patient */
   appointments: { id: string; patientId: string; startsAt: Date; status: string }[];
+  /** Schlüssel (r24Key), unter denen schon die vorherige Person eines umgeordneten Termins steht */
+  otherPerson?: Set<string>;
   /** Schlüssel (r24Key) angefangener Terminerinnerungen mit Restversuchen (Tageslimit oder Fehlversuch) */
   retryable?: Set<string>;
   /** letzte erledigte Behandlung je Patient (nur Datum) */
@@ -178,10 +185,11 @@ export function planReminders(c: ReminderCandidates): PlanResult {
     for (const a of c.appointments) {
       if (a.status !== "planned" && a.status !== "confirmed") continue;
       const h = (a.startsAt.getTime() - now) / 3600_000;
-      const key = r24Key(a.id, a.startsAt);
+      const base = r24Key(a.id, a.startsAt);
+      const key = c.otherPerson?.has(base) ? r24ReassignedKey(a.id, a.startsAt, a.patientId) : base;
       // außerhalb des normalen Fensters nur Angefangenes mit Restversuchen (Tageslimit oder Fehlversuch)
       const late = h < R24_WINDOW.fromHours;
-      if (h > R24_WINDOW.toHours || (late && (h < R24_DEFERRED_MIN_HOURS || !c.retryable?.has(key)))) continue;
+      if (h > R24_WINDOW.toHours || (late && (h < R24_DEFERRED_MIN_HOURS || !(c.retryable?.has(key) || c.retryable?.has(base))))) continue;
       push({ kind: "reminder_24h", dedupeKey: key, patientId: a.patientId, appointmentId: a.id, ...reminder24hText(c.practice, a.startsAt, late) });
     }
   }
