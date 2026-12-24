@@ -50,7 +50,7 @@ const INTEGRATIONS: { name: string; state: "real" | "test" | "planned"; note: st
   { name: "lexoffice (Belege)", state: "real", note: "Anbindung implementiert; aktiv erst mit Ihrem API-Schlüssel, bis dahin Testmodus" },
   { name: "SumUp (Kartenterminal, Zahlungslink)", state: "real", note: "Anbindung implementiert; aktiv erst mit Ihrem SumUp-Zugang, bis dahin Testmodus" },
   { name: "Doctolib", state: "test", note: "CSV-Import und Auswertung von Bestätigungsmails; keine Live-Schnittstelle" },
-  { name: "E-Mail-Versand", state: "test", note: "vorbereitet, Versand über einen Mailserver noch einzurichten" },
+  { name: "E-Mail-Versand", state: "real", note: "Anbindung implementiert; aktiv erst mit Ihrem eigenen Praxis-Postfach (SMTP), bis dahin Testmodus" },
   { name: "SMS, WhatsApp", state: "test", note: "Testmodus; nur Organisatorisches, nur mit Einwilligung" },
   { name: "Google-Bewertungen", state: "test", note: "Testmodus bis zur API-Freigabe" },
   { name: "Sprachbericht (Transkription, KI)", state: "test", note: "standardmäßig aus; Sie wählen den Anbieter selbst und bestätigen AVV und Geheimhaltung" },
