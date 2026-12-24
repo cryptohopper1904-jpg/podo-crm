@@ -59,7 +59,6 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
         kind,
         patientId: patient,
         billingContactId: null,
-        issuedAt: today,
         dueDays: 14,
         therapeuticConfirmed: true,
         notes: null,

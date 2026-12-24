@@ -150,9 +150,9 @@ export const invoiceInput = z.object({
   kind: z.enum(CREATABLE_KINDS),
   patientId: optUuid,
   billingContactId: optUuid,
-  issuedAt: isoDate,
   /**
-   * Leistungsdatum (§ 14 Abs. 4 Nr. 6 UStG) für Positionen ohne Termin-/Doku-Bezug; leer → Rechnungsdatum.
+   * Leistungsdatum (§ 14 Abs. 4 Nr. 6 UStG) für Positionen ohne Termin-/Doku-Bezug; leer → Rechnungsdatum. Darf in der
+   * Vergangenheit liegen; das Rechnungsdatum selbst ist kein Eingabefeld (immer heute, siehe createInvoice).
    * Bei verknüpften Terminen/Behandlungen ignoriert – deren Datum gilt.
    */
   serviceDate: z.preprocess((v) => (v === "" || v === null ? undefined : v), isoDate.optional()),
@@ -758,11 +758,13 @@ async function creditPartials(tx: Tx, org: string, invoiceId: string, partials: 
  * Legt eine Rechnung an und stellt sie sofort aus (GoBD: Entwurf → Positionen → Nummer + Summen
  * in derselben Transaktion; danach sind Nummer/Beträge per DB-Trigger unveränderbar).
  */
-export async function createInvoice(auth: AuthContext, input: InvoiceInput) {
+export async function createInvoice(auth: AuthContext, raw: InvoiceInput) {
   assertCan(auth, "invoices.write");
   const org = auth.organization.id;
   const today = berlinDateIso();
-  if (input.issuedAt > today) throw new InvoiceError("Das Rechnungsdatum darf nicht in der Zukunft liegen.");
+  // Ausstellungsdatum (§ 14 Abs. 4 Nr. 3 UStG) ist immer der heutige Tag: keine rückdatierten Belege in schon
+  // abgeschlossenen Tagen, Monaten oder Jahren und keine Lücke zwischen Belegdatum und Zahlung.
+  const input = { ...raw, issuedAt: today };
   if ((input.serviceDate && input.serviceDate > today) || (input.serviceDateTo && input.serviceDateTo > today)) {
     throw new InvoiceError("Das Leistungsdatum darf nicht in der Zukunft liegen – für eine Vorauszahlung bitte eine Anzahlung ausstellen.");
   }

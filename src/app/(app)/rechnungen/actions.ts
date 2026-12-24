@@ -54,7 +54,6 @@ export async function createInvoiceAction(_: InvoiceFormState, form: FormData): 
     kind: form.get("kind"),
     patientId: form.get("patientId"),
     billingContactId: form.get("billingContactId"),
-    issuedAt: form.get("issuedAt"),
     serviceDate: form.get("serviceDate"),
     serviceDateTo: form.get("serviceDateTo"),
     dueDays: form.get("dueDays") || undefined,

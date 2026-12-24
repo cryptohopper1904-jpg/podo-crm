@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { dateDe } from "@/lib/format";
 import { accountingServiceDate, invoiceHeading, invoiceService } from "@/lib/invoice-view";
-import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
+import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
 
 (TEST_DB ? describe : describe.skip)("Leistungsdatum auf Belegen (DB)", () => {
   const f = fixtures(TEST_DB!);
@@ -14,7 +14,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     ({ organization: { id: org, name: "Testpraxis Fuß", smallBusiness: false }, user: { id: user, name: "Test" }, can: () => true }) as never;
   const line = (patch: Record<string, unknown> = {}) => ({ serviceId: null, description: "Podologische Komplexbehandlung", quantity: 1, factor: 1, unitPriceCents: 6500, vatRate: 0, ...patch });
   const base = (patientId: string, patch: Record<string, unknown> = {}) =>
-    ({ kind: "invoice", patientId, billingContactId: null, issuedAt: "2026-11-13", dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], lines: [line()], ...patch }) as never;
+    ({ kind: "invoice", patientId, billingContactId: null, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [], lines: [line()], ...patch }) as never;
   const bundle = (org: string, id: string) => withOrg(org, (tx) => invoices.loadInvoiceBundle(tx, org, id)).then((b) => b!);
   const heading = (b: Awaited<ReturnType<typeof bundle>>) => invoiceHeading(b.invoice, invoiceService(b), dateDe);
   const appointment = (org: string, patient: string, at: string) =>
@@ -38,12 +38,17 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const auth = authFor(org, await f.user(org));
     const patient = await f.patient(org);
 
-    const b1 = await bundle(org, (await invoices.createInvoice(auth, base(patient))).id);
-    expect(b1.invoice).toMatchObject({ serviceDate: "2026-11-13", serviceDateTo: null, serviceDateFixed: true });
+    const b1 = await bundle(org, (await onDay("2026-11-13", () => invoices.createInvoice(auth, base(patient)))).id);
+    expect(b1.invoice).toMatchObject({ issuedAt: "2026-11-13", serviceDate: "2026-11-13", serviceDateTo: null, serviceDateFixed: true });
     expect(heading(b1)).toEqual({ heading: "Rechnung", serviceDateNote: "Leistungsdatum: 13.11.2026" });
 
     const rec = await invoices.createInvoice(auth, base(patient, { kind: "receipt", serviceDate: "2026-11-10", payments: [{ method: "cash", amountCents: 6500, voucherCode: null, externalRef: null }] }));
     expect(heading(await bundle(org, rec.id))).toEqual({ heading: "Quittung", serviceDateNote: "Leistungsdatum: 10.11.2026" });
+
+    // ein mitgeschicktes Rechnungsdatum zählt nicht: Belege werden nie rückdatiert, Nummernkreis = heutiges Jahr
+    const back = await bundle(org, (await invoices.createInvoice(auth, base(patient, { issuedAt: "2024-03-01", serviceDate: "2024-03-01" }))).id);
+    expect(back.invoice).toMatchObject({ issuedAt: berlinDateIso(), serviceDate: "2024-03-01" });
+    expect(back.invoice.number).toContain(berlinDateIso().slice(0, 4));
 
     await expect(invoices.createInvoice(auth, base(patient, { serviceDate: "2999-01-01" }))).rejects.toThrow(/Leistungsdatum darf nicht in der Zukunft/);
   });
@@ -145,16 +150,16 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const patient = await f.patient(org);
     const year = Number(berlinDateIso().slice(0, 4)) - 1;
     const cash = (cents: number) => [{ method: "cash", amountCents: cents, voucherCode: null, externalRef: null }];
-    const r1 = await invoices.createInvoice(auth, base(patient, { kind: "receipt", issuedAt: `${year}-02-10`, payments: cash(6500) }));
+    const r1 = await onDay(`${year}-02-10`, () => invoices.createInvoice(auth, base(patient, { kind: "receipt", payments: cash(6500) })));
     // Quittung am 20.03. für eine Behandlung am 18.03. (Leistungsdatum ausdrücklich)
-    const r2 = await invoices.createInvoice(auth, base(patient, { kind: "receipt", issuedAt: `${year}-03-20`, serviceDate: `${year}-03-18`, payments: cash(6500) }));
+    const r2 = await onDay(`${year}-03-20`, () => invoices.createInvoice(auth, base(patient, { kind: "receipt", serviceDate: `${year}-03-18`, payments: cash(6500) })));
 
     // Positionsdatum der offenen Quittungen = festgeschriebenes Leistungsdatum
     const open = await withOrg(org, (tx) => invoices.openReceiptsFor(tx, org, patient, year));
     expect(open.map((r) => r.lines[0].serviceDate)).toEqual([`${year}-02-10`, `${year}-03-18`]);
 
     const fromReceipts = [line({ fromReceipt: true }), line({ fromReceipt: true })];
-    const sr = await invoices.createInvoice(auth, base(patient, { kind: "collective", issuedAt: berlinDateIso(), collectiveYear: year, receiptIds: [r1.id, r2.id], lines: fromReceipts }));
+    const sr = await invoices.createInvoice(auth, base(patient, { kind: "collective", collectiveYear: year, receiptIds: [r1.id, r2.id], lines: fromReceipts }));
     const b = await bundle(org, sr.id);
     expect(b.invoice).toMatchObject({ serviceDate: `${year}-02-10`, serviceDateTo: `${year}-03-18` });
     expect(heading(b).serviceDateNote).toBe(`Leistungszeitraum: 10.02.${year} bis 18.03.${year}`);
@@ -164,7 +169,6 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     await invoices.cancelInvoice(auth, sr.id, "neu");
     const sr2 = await invoices.createInvoice(auth, base(patient, {
       kind: "collective",
-      issuedAt: berlinDateIso(),
       collectiveYear: year,
       receiptIds: [r1.id, r2.id],
       serviceDate: `${year}-05-02`,
@@ -176,7 +180,6 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     await invoices.cancelInvoice(auth, sr2.id, "neu");
     const sr3 = await invoices.createInvoice(auth, base(patient, {
       kind: "collective",
-      issuedAt: berlinDateIso(),
       collectiveYear: year,
       receiptIds: [r1.id, r2.id],
       serviceDate: `${year}-06-30`,
@@ -195,7 +198,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const today = berlinDateIso();
     const shift = (days: number) => berlinDateIso(new Date(Date.now() - days * 86_400_000));
     const doc = (serviceDate: string, extra: Record<string, unknown> = {}) =>
-      invoices.createInvoice(auth, base(patient, { issuedAt: today, serviceDate, lines: [line({ serviceId: service })], ...extra }));
+      invoices.createInvoice(auth, base(patient, { serviceDate, lines: [line({ serviceId: service })], ...extra }));
     const first = await doc(shift(7));
     // heute ausgestellt, Leistung wieder letzte Woche → erkannt, Meldung nennt das Leistungsdatum
     const err = await doc(shift(7)).catch((e) => e);
@@ -205,7 +208,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     // gleiches Rechnungsdatum, anderer Leistungstag → kein Hinweis
     await expect(doc(shift(1))).resolves.toMatchObject({ number: expect.any(String) });
     // Ausfallhonorar ist kein Kandidat (keine Leistung)
-    const fee = await invoices.createInvoice(auth, base(patient, { kind: "no_show_fee", issuedAt: today, serviceDate: shift(3), lines: [line({ serviceId: service })] }));
+    const fee = await invoices.createInvoice(auth, base(patient, { kind: "no_show_fee", serviceDate: shift(3), lines: [line({ serviceId: service })] }));
     expect(fee.number).toBeTruthy();
     await expect(doc(shift(3))).resolves.toMatchObject({ duplicateOf: null });
   });

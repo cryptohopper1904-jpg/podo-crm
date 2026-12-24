@@ -127,7 +127,6 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
       kind: "receipt",
       patientId: patient,
       billingContactId: null,
-      issuedAt: berlinDay(0),
       dueDays: 14,
       therapeuticConfirmed: true,
       notes: null,
@@ -423,7 +422,7 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
       expect(next).toMatchObject({ therapistId: u, time: "10:00", suggestion: { date: "2027-02-10" } });
       // nach dem Quittieren: nichts mehr offen, in keinem der beiden Jahre
       const q = await invoices.createInvoice(auth, {
-        kind: "receipt", patientId: p, billingContactId: null, issuedAt: "2027-01-04", dueDays: 14, therapeuticConfirmed: true, notes: null,
+        kind: "receipt", patientId: p, billingContactId: null, dueDays: 14, therapeuticConfirmed: true, notes: null,
         lines: [{ serviceId: null, treatmentRecordId: rec.id, appointmentId: a, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 4500, vatRate: 0 }],
         payments: [{ method: "cash", amountCents: 4500, voucherCode: null, externalRef: null }],
       });
@@ -441,7 +440,7 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
       });
       const a = await appt(p, new Date("2027-01-02T09:00:00Z"), "done");
       await invoices.createInvoice(service(), {
-        kind: "receipt", patientId: p, billingContactId: null, issuedAt: "2027-01-04", dueDays: 14, therapeuticConfirmed: true, notes: null,
+        kind: "receipt", patientId: p, billingContactId: null, dueDays: 14, therapeuticConfirmed: true, notes: null,
         lines: [{ serviceId: null, treatmentRecordId: null, appointmentId: a, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 4500, vatRate: 0 }],
         payments: [{ method: "cash", amountCents: 4500, voucherCode: null, externalRef: null }],
       });

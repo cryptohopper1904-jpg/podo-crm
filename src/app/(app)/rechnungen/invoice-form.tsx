@@ -169,7 +169,6 @@ export function InvoiceForm({
     const cents = preset.lines.reduce((s, l) => s + lineTotalCents(l.unitPriceCents ?? 0, l.quantity, 1), 0);
     return cents > 0 ? [newPaymentRow(cents)] : [];
   });
-  const [issuedAt, setIssuedAt] = useState(today);
   /** Leistungsdatum ohne Termin-/Doku-Bezug; null = folgt dem Rechnungsdatum, bis es geändert wird */
   const [serviceDate, setServiceDate] = useState<string | null>(preset?.serviceDate ?? null);
   /** Sammelrechnung ohne Termin-Bezug: Ende des Leistungszeitraums (optional) */
@@ -236,7 +235,7 @@ export function InvoiceForm({
   const creditedReceiptCents = creditedReceipts.reduce((s, r) => s + r.totalCents, 0);
   /** Leistungstage der übernommenen Quittungen → Vorbelegung des Leistungszeitraums (Sammelrechnung) */
   const receiptDays = creditedReceipts.flatMap((r) => r.lines.map((l) => l.serviceDate ?? r.issuedAt)).filter((d): d is string => !!d).sort();
-  const { from: serviceValue, to: serviceToValue, receiptHint } = serviceDateDefaults({ kind, issuedAt, serviceDate, serviceDateTo, receiptDays, dateDe });
+  const { from: serviceValue, to: serviceToValue, receiptHint } = serviceDateDefaults({ kind, issuedAt: today, serviceDate, serviceDateTo, receiptDays, dateDe });
   const serviceLabel = kind === "no_show_fee" ? "Termin am" : kind === "collective" ? "Leistung von" : "Leistungsdatum";
   const creditedCents = credited.reduce((s, d) => s + d.totalCents, 0) + creditedReceiptCents;
   const hasPartials = patientDeposits.length > 0 || patientReceipts.length > 0;
@@ -527,8 +526,9 @@ export function InvoiceForm({
               ))}
             </Select>
           </Field>
-          <Field label="Datum">
-            <Input type="date" name="issuedAt" value={issuedAt} onChange={(e) => setIssuedAt(e.target.value)} max={today} required />
+          {/* immer heute (setzt der Server) – eine frühere Leistung gehört ins Leistungsdatum */}
+          <Field label="Rechnungsdatum" hint="immer heute – der Tag der Behandlung steht im Leistungsdatum">
+            <Input value={dateDe(today)} readOnly disabled />
           </Field>
           {/* § 14 Abs. 4 Nr. 6 UStG: Zeitpunkt der Leistung. Verknüpfte Termine liefern ihn selbst; Positionen ohne Bezug
               brauchen ein Datum – der Beleg nennt beim Ausstellen den Zeitraum aus beidem (festgeschrieben). */}

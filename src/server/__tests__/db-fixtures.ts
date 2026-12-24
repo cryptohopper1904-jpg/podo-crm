@@ -214,3 +214,16 @@ export function fixtures(url: string) {
     },
   };
 }
+
+/**
+ * Führt `fn` so aus, als wäre es an diesem Kalendertag 12 Uhr (nur `Date` der App, die Datenbank-Uhr bleibt). Nötig für
+ * Belege früherer Tage: Das Ausstellungsdatum setzt immer der Server auf heute.
+ */
+export async function onDay<T>(iso: string, fn: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${iso}T11:00:00Z`) });
+  try {
+    return await fn();
+  } finally {
+    vi.useRealTimers();
+  }
+}
