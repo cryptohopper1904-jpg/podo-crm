@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, lt, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { withOrg, type Tx } from "@/db";
-import { appointments, organizations, patients, prescriptions, treatmentRecords, treatmentSignatures, type FootPoint } from "@/db/schema";
+import { appointments, organizations, patients, prescriptions, treatmentRecords, type FootPoint } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import type { AuthContext } from "@/lib/auth/session";
 import type { Role } from "@/lib/auth/permissions";
@@ -263,26 +263,13 @@ export async function unitsUsed(tx: Tx, org: string, prescriptionId: string): Pr
  * null = noch nicht gespeichert. Wurde seither etwas geändert, Fehlertext statt stillem Verwerfen – der Eintrag selbst ist
  * unveränderbar. Vorher lockPatientChain aufrufen.
  */
-export async function savedAttempt(
-  tx: Tx,
-  ctx: RecordCtx,
-  d: Pick<NewTreatment, "patientId" | "findings" | "servicesText" | "material" | "sterileBatchCode" | "reaction" | "recommendation" | "prescriptionId" | "treatedOn"> & { recordId: string; footPoints: FootPoint[]; mediaIds: string[]; braceAction: string; signed: boolean },
-): Promise<{ existing: string } | { error: string } | null> {
+export async function savedAttempt(tx: Tx, ctx: RecordCtx, d: { recordId: string; patientId: string; inputHash: string }): Promise<{ existing: string } | { error: string } | null> {
   const [r] = await tx
-    .select()
+    .select({ id: treatmentRecords.id, structured: treatmentRecords.structured })
     .from(treatmentRecords)
     .where(and(eq(treatmentRecords.organizationId, ctx.org), eq(treatmentRecords.id, d.recordId), eq(treatmentRecords.patientId, d.patientId), eq(treatmentRecords.authorId, ctx.userId)));
   if (!r) return null;
-  const [sig] = d.signed ? await tx.select({ id: treatmentSignatures.id }).from(treatmentSignatures).where(and(eq(treatmentSignatures.organizationId, ctx.org), eq(treatmentSignatures.recordId, r.id))) : [];
-  const points = (list: FootPoint[]) => JSON.stringify(list.map((p) => JSON.stringify(Object.entries(p).sort(([a], [b]) => (a < b ? -1 : 1)))).sort());
-  const same =
-    (["findings", "servicesText", "material", "sterileBatchCode", "reaction", "recommendation", "prescriptionId"] as const).every((k) => (d[k] ?? null) === r[k]) &&
-    (!d.treatedOn || d.treatedOn === berlinDateIso(r.treatedAt)) &&
-    points(d.footPoints) === points(r.footPoints) &&
-    [...d.mediaIds].sort().join() === [...((r.structured.mediaIds as string[] | undefined) ?? [])].sort().join() &&
-    d.braceAction === (r.structured.braceAction ?? "none") &&
-    (!d.signed || !!sig);
-  if (same) return { existing: r.id };
+  if (r.structured.inputHash === d.inputHash) return { existing: r.id };
   return { error: "Diese Doku wurde beim ersten Versuch schon gespeichert – ohne deine späteren Änderungen. Bitte öffne den Eintrag in der Akte (neuer Tab) und trage die Änderungen dort als Nachtrag ein." };
 }
 

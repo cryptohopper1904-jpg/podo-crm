@@ -32,10 +32,12 @@ const PURPOSES: Record<string, string> = {
 };
 
 /** Ausgang unklar: der Eintrag trägt eine feste Kennung (recordId), ein zweites Speichern legt ihn nicht doppelt an */
-const save = withConnection<DokuFormState>(
+const saveOrKeep = withConnection<DokuFormState>(
   saveTreatmentAction,
   "Die Verbindung ist abgebrochen – unklar, ob schon gespeichert wurde. Deine Eingaben stehen noch hier. Speichere bitte noch einmal: Ein doppelter Eintrag entsteht dabei nicht.",
 );
+/** Stand die Begründung der Frequenzabweichung im Formular, bleibt das Feld nach einem Verbindungsabbruch stehen */
+const save = async (s: DokuFormState, f: FormData): Promise<DokuFormState> => saveOrKeep(f.has("frequencyDeviationNote") ? s : undefined, f);
 
 /** Zufalls-Kennung; `crypto.randomUUID` fehlt ohne https (Praxis-Netz) */
 function newRecordId() {

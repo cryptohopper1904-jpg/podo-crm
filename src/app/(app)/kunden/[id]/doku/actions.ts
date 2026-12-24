@@ -10,7 +10,7 @@ import { audit } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth/session";
 import { gkvGuard } from "@/lib/features";
 import { parseFootPoints } from "@/lib/foot3d-schema";
-import { chainHash } from "@/lib/records";
+import { chainHash, formInputHash } from "@/lib/records";
 import { BRACE_RULES_VERSION, braceEndProblem, checkBracePhotos, type BraceAction } from "@/lib/rules/brace";
 import { RecordInputError, checkTreatmentRefs, insertTreatmentRecord, lockPatientChain, recordAuditMeta, savedAttempt, type SavedTreatment } from "@/server/records";
 import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature, prepareSignature, signatureFields, type PendingSignatureFiles } from "@/server/signatures";
@@ -61,6 +61,7 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
     const blocked = gkvGuard(auth.organization, "verordnungen");
     if (blocked) return blocked;
   }
+  const inputHash = formInputHash(form, ["recordId", "confirm"]);
   let footPoints: FootPoint[] = [];
   let mediaIds: string[] = [];
   try {
@@ -86,7 +87,7 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
     recordId = await withOrg(org, async (tx) => {
       await lockPatientChain(tx, d.patientId);
       if (d.recordId) {
-        const before = await savedAttempt(tx, ctx, { ...d, recordId: d.recordId, footPoints, mediaIds, signed: !!signature });
+        const before = await savedAttempt(tx, ctx, { recordId: d.recordId, patientId: d.patientId, inputHash });
         if (before) return before;
       }
       const refError = await checkTreatmentRefs(tx, ctx, { patientId: d.patientId, appointmentId: d.appointmentId, prescriptionId: d.prescriptionId, treatedOn: d.treatedOn });
@@ -142,6 +143,7 @@ export async function saveTreatmentAction(_: DokuFormState, form: FormData): Pro
           braceRulesVersion: BRACE_RULES_VERSION,
           braceEpisodeId,
           mediaIds: photos.map((x) => x.id),
+          ...(d.recordId ? { inputHash } : {}),
         },
         missingPhotoReason: brace.missing ? d.missingPhotoReason : null,
         aiAssisted: d.aiAssisted === "1",

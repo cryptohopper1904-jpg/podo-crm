@@ -18,6 +18,20 @@ export function chainHash(prevHash: string | null, content: Record<string, unkno
   return createHash("sha256").update(`${prevHash ?? "GENESIS"}|${canonical(content)}`).digest("hex");
 }
 
+/**
+ * Fingerabdruck aller Eingaben eines Formulars (jedes Feld, auch künftige; leere Felder zählen nicht, Reihenfolge egal).
+ * Er steht nur im Eintrag selbst (structured.inputHash), nie im Protokoll, und zeigt beim erneuten Absenden, ob sich etwas
+ * geändert hat. `skip`: Felder ohne Inhalt für den Eintrag.
+ */
+export function formInputHash(form: Iterable<[string, unknown]>, skip: readonly string[] = []): string {
+  const fields = [...form]
+    .filter(([k]) => !k.startsWith("$ACTION") && !skip.includes(k))
+    .map(([k, v]) => `${k}=${typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim() : canonical(v)}`)
+    .filter((f) => f.indexOf("=") !== f.length - 1)
+    .sort();
+  return createHash("sha256").update(canonical(fields)).digest("hex");
+}
+
 export function verifyChain(entries: { prevHash: string | null; hash: string; content: Record<string, unknown> }[]): number {
   // Gibt den Index des ersten ungültigen Eintrags zurück, -1 wenn alles stimmt
   let prev: string | null = null;

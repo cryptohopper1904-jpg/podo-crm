@@ -245,6 +245,7 @@ test("Verbindung weg beim Speichern: Eingaben bleiben, zweites Speichern legt ni
   const other = await p.asOrg(async (c) => (await c.query("insert into patients (organization_id, number, first_name, last_name) values ($1,3,'Olga','Beispiel') returning id", [p.org])).rows[0].id as string);
   const url = `/kunden/${other}/doku/neu`;
   const saved = () => p.asOrg(async (c) => (await c.query("select findings from treatment_records where patient_id = $1", [other])).rows.map((r) => r.findings));
+  await p.asOrg((c) => c.query("insert into appointments (organization_id, patient_id, therapist_id, starts_at, ends_at, status, source, title) values ($1,$2,$3,now() - interval '1 minute',now() + interval '1 minute','planned','manual','Behandlung')", [p.org, other, p.user]));
   await page.goto(`/kunden/${other}`);
   await page.goto(url);
   await closeDialog(page);
@@ -278,6 +279,15 @@ test("Verbindung weg beim Speichern: Eingaben bleiben, zweites Speichern legt ni
   await save.click();
   await expect(alert.filter({ hasText: "ohne deine späteren Änderungen" }).first()).toBeVisible();
   await findings.fill("E2E Funkloch");
+  // auch ein geänderter Termin zählt
+  const appt = page.getByLabel("Termin", { exact: true });
+  const chosen = await appt.inputValue();
+  expect(chosen).not.toBe("");
+  await appt.selectOption("");
+  await save.click();
+  await expect(alert.filter({ hasText: "ohne deine späteren Änderungen" }).first()).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${url}$`));
+  await appt.selectOption(chosen);
   await save.click();
   await expect(page).toHaveURL(/doku\/[0-9a-f-]{36}\?gespeichert=1/);
   expect(await saved()).toEqual(["E2E Funkloch"]);

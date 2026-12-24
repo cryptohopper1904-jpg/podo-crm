@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
 import { NOTHING_SAVED, SAVE_UNCLEAR, submitLock, withConnection } from "./forms";
 import { issueBlockedReason } from "./invoice-blocked";
+import { formInputHash } from "./records";
 import { appointmentCount, newMessagesHint, todayFocus } from "./today-focus";
 import { formSignature, onlyHashChanged, replacesPage } from "./unsaved";
 
@@ -98,11 +99,33 @@ describe("Verbindungsabbruch beim Speichern", () => {
     expect(await fail(new TypeError("Failed to fetch"))(undefined, new FormData())).toEqual({ error: NOTHING_SAVED });
     vi.unstubAllGlobals();
   });
+  it("Rückfragen aus dem letzten Stand bleiben, die alte Erfolgsmeldung nicht", async () => {
+    const run = withConnection<{ error?: string; ok?: string; conflict?: boolean } | undefined>(async () => { throw new TypeError("Failed to fetch"); });
+    expect(await run({ ok: "Gespeichert.", conflict: true }, new FormData())).toEqual({ error: SAVE_UNCLEAR, conflict: true });
+  });
   it("Weiterleitungen, Anwendungs- und Programmfehler gehen unverändert durch", async () => {
     for (const e of [Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/x;303;" }), Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" }), new TypeError("x is not a function"), new Error("Keine Berechtigung")]) {
       await expect(fail(e)(undefined, new FormData())).rejects.toBe(e);
     }
   });
+});
+
+describe("formInputHash: erneutes Absenden der Doku erkennt jede Änderung", () => {
+  const base: Record<string, string> = {
+    recordId: "k1", confirm: "on", patientId: "p", appointmentId: "t1", treatedOn: "2026-12-24", prescriptionId: "v1", frequencyDeviationNote: "Absprache", findings: "Zeile 1\r\nZeile 2", servicesText: "PK",
+    material: "M", reaction: "R", recommendation: "E", sterileBatchCode: "C1", footPoints: "[]", mediaIds: "[]", serviceIds: "[]", missingPhotoReason: "Kamera", aiAssisted: "0", braceAction: "set", braceEpisodeId: "s1",
+    braceSide: "left", braceToe: "1", braceStage: "2", braceType: "3TO", braceChange: "Wechsel", signatureData: "bild", signerName: "Name", signerRole: "self", paperSigned: "1", spaeterNeu: "x",
+  };
+  const hash = (over: Record<string, string> = {}) => formInputHash(Object.entries({ ...base, ...over }), ["recordId", "confirm"]);
+  it("gleich bei Reihenfolge, Zeilenenden, leeren Feldern und Kennung", () => {
+    expect(formInputHash(Object.entries(base).reverse(), ["recordId", "confirm"])).toBe(hash());
+    expect(hash({ findings: " Zeile 1\nZeile 2 ", leer: "", $ACTION_ID_1: "", recordId: "k2" })).toBe(hash());
+  });
+  it.each(Object.keys(base).filter((k) => k !== "recordId" && k !== "confirm"))("Änderung an „%s“", (k) => {
+    expect(hash({ [k]: `${base[k]}9` })).not.toBe(hash());
+    expect(hash({ [k]: "" })).not.toBe(hash());
+  });
+  it("„ohne Termin“ statt Termin", () => expect(hash({ appointmentId: "", withoutAppointment: "1" })).not.toBe(hash()));
 });
 
 describe("onlyHashChanged", () => {
