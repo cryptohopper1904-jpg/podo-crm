@@ -7,9 +7,9 @@
  * Aufgenommen sind nur Anbieter, deren Website Podologie ausdrücklich als Zielgruppe nennt.
  * Vor jeder Änderung die Quellen erneut aufrufen und STAND anpassen.
  */
-export const COMPARISON_STAND = "November 2026";
+export const COMPARISON_STAND = "Dezember 2026";
 /** Tag des Abrufs der Herstellerseiten */
-export const COMPARISON_RETRIEVED = "13.11.2026";
+export const COMPARISON_RETRIEVED = "24.12.2026";
 
 export type Source = { label: string; url: string };
 
@@ -44,7 +44,8 @@ export const PODO = {
   footDoc: "Fußschema 2D und 3D-Fußmodell, Fotos direkt aus der Kamera (verschlüsselt)",
   booking: "eigene Online-Buchung; Patientenportal zum Buchen, Verschieben, Absagen (ab Tarif Praxis)",
   gkv: "Verordnungen mit Prüfung und Fristen-Ampel; Export im neutralen Format zur Weitergabe an ein Abrechnungszentrum (Format vorab mit dem Zentrum klären, keine feste Partneranbindung; Gebühren des Abrechnungszentrums kommen hinzu); Direktabrechnung in Vorbereitung",
-  ti: "KIM-Postfach vorbereitet; Echtbetrieb mit eigenen TI-Komponenten (SMC-B, Konnektor, KIM-Anbieter)",
+  check: "Prüfung nach Anlage 3 des Podologie-Vertrags: Pflichtangaben, Fristen, Höchstmengen, Frequenz und Positionsnummern; Fristen-Ampel und Restzählung der Einheiten",
+  ti: "KIM-Postfach vorbereitet, noch nicht mit einer echten TI-Umgebung getestet; Echtbetrieb mit eigenen TI-Komponenten (SMC-B, Konnektor, KIM-Anbieter); eVerordnung nur als Datei importierbar, kein Abruf aus der TI",
   invoices: "Rechnung, Quittung, Sammelrechnung, Gutscheine, Abfrage zur Steuerbefreiung nach § 4 Nr. 14 UStG",
   kasse: "Kassenbuch, Zählprotokoll, Z-Bon, DSFinV-K-Export; ohne TSE – die Anbindung (fiskaly) ist in Vorbereitung, bis dahin nicht als elektronische Kasse für Bareinnahmen einsetzen",
   hygiene: "Sterilgut-Chargen mit Freigabe und Rückverfolgung, Gerätebuch, Tages-Checkliste",
@@ -57,21 +58,22 @@ export const COMPETITORS: Competitor[] = [
   {
     slug: "pododesk",
     name: "pododesk",
-    vendor: "pododesk",
+    vendor: "HELLMUT RUCK GmbH",
     summary: "Laut Herstellerwebsite eine spezialisierte Praxissoftware für Podolog:innen und medizinische Fußpfleger:innen, nutzbar im Browser.",
     sources: [
       { label: "pododesk.de – Startseite", url: "https://pododesk.de/" },
       { label: "pododesk.de – Planmodelle", url: "https://pododesk.de/planmodelle/" },
       { label: "pododesk.de – Funktionen", url: "https://pododesk.de/funktionen/" },
+      { label: "pododesk.de – Telematikinfrastruktur", url: "https://pododesk.de/telematikinfrastruktur/" },
     ],
     rows: [
       { topic: "Zielgruppe", podo: PODO.audience, vendor: "Podolog:innen und medizinische Fußpfleger:innen", source: 0 },
       { topic: "Nutzung", podo: PODO.deployment, vendor: "im Browser ohne Installation; genannt werden iOS, macOS und Windows", source: 0 },
       { topic: "Serverstandort", podo: PODO.hosting, vendor: "Serverstandorte in der EU", source: 0 },
       { topic: "Fußdokumentation", podo: PODO.footDoc, vendor: "3D-Fuß-Dokumentation mit 98 Koordinatenpunkten, Fotos je Punkt", source: 0 },
-      { topic: "Online-Termine", podo: PODO.booking, vendor: "Online-Terminbuchung: Patient:innen können „Termine rund um die Uhr online anfragen“; die Funktion „verbindet Ihren pododesk-Praxiskalender direkt mit einer Online-Buchung“", source: [0, 2] },
-      { topic: "Kassenabrechnung (GKV)", podo: PODO.gkv, vendor: "Kassenabrechnung mit HVO-Check; „Pro Abrechnung fällt lediglich eine geringe Gebühr (ab 0,95 %) an.“ Krankenkassen-Schnittstelle ab Plan „small“ enthalten", source: [0, 1] },
-      { topic: "Telematikinfrastruktur / KIM", podo: PODO.ti, vendor: "TI-Anbindung über pododesk buchbar; genannt werden ePA, eRezept und KIM", source: 0 },
+      { topic: "Online-Termine", podo: PODO.booking, vendor: "Online-Terminbuchung: Patient:innen fragen freie Termine für private Behandlungen online an; Heilmittelverordnungen werden laut Hersteller weiter persönlich terminiert", source: [0, 2] },
+      { topic: "Kassenabrechnung (GKV)", podo: PODO.gkv, vendor: "digitale Kassenabrechnung mit Verordnungsprüfung (HVO-Check), Verordnung per Foto erfassen; „Pro Abrechnung fällt lediglich eine geringe Gebühr (ab 0,95 %) an.“ Krankenkassen-Schnittstelle ab Plan „small“ enthalten", source: [0, 1, 2] },
+      { topic: "Telematikinfrastruktur / KIM", podo: PODO.ti, vendor: "TI-Vertrag und Kartenterminal über pododesk bestellbar, Anschluss über ein TI-Gateway; KIM-Nachrichten direkt aus der Software; ePA und eRezept werden als TI-Themen genannt", source: [0, 2, 3] },
       { topic: "Private Rechnungen", podo: PODO.invoices, vendor: "Rechnungsstellung; Anbindung an externe Buchhaltung (z. B. sevdesk)", source: 0 },
       { topic: "Kasse", podo: PODO.kasse, vendor: "Kassenbuch und Kassenbericht inkl. Zählprotokoll; TSE nicht angegeben", source: 2 },
       { topic: "Hygiene", podo: PODO.hygiene, vendor: "Chargennummer der Sterilisation in der Behandlungsdoku; eigenes Hygienemodul nicht angegeben", source: 2 },
@@ -85,7 +87,7 @@ export const COMPETITORS: Competitor[] = [
     ],
     podoDifferent: [
       "Behandlungsalltag am iPad: Fotos direkt aus der Kamera, Fußschema in 2D oder 3D, unveränderbare Einträge mit Nachträgen.",
-      "Selbstzahler und Patientenbindung: Patientenportal, Warteliste, Erinnerungen, Gutscheine, eigene Praxis-Website.",
+      "Selbstzahler und Patientenbindung: Patientenportal (ab Tarif Praxis), Warteliste, Erinnerungen, Gutscheine, eigene Praxis-Website.",
       "Praxisbetrieb: Hygiene mit Sterilgut-Chargen und Gerätebuch, Pflegeheim-Modus mit Sammelrechnung, Touren und Kassenbuch (TSE-Anbindung in Vorbereitung).",
       "GKV-Abrechnung über ein Abrechnungszentrum (Export im neutralen Format, keine feste Partneranbindung) – Direktabrechnung erst in Vorbereitung.",
     ],
@@ -93,7 +95,7 @@ export const COMPETITORS: Competitor[] = [
   {
     slug: "tinana",
     name: "tinana",
-    vendor: "tinana",
+    vendor: "tinana GmbH",
     summary: "Laut Herstellerwebsite eine cloudbasierte Praxissoftware für Heilmittelpraxen – Physiotherapie, Ergotherapie, Logopädie und Podologie – mit eigener Seite für Podologie.",
     sources: [
       { label: "tinana.de – Startseite", url: "https://www.tinana.de/" },
@@ -103,18 +105,18 @@ export const COMPETITORS: Competitor[] = [
     rows: [
       { topic: "Zielgruppe", podo: PODO.audience, vendor: "Heilmittelpraxen: Physiotherapie, Ergotherapie, Logopädie, Podologie", source: 0 },
       { topic: "Nutzung", podo: PODO.deployment, vendor: "„100% Cloudbasiert“; mobile Ansicht für das Tablet am Behandlungsstuhl", source: [0, 1] },
-      { topic: "Serverstandort", podo: PODO.hosting, vendor: "„Made & hosted in Germany“", source: 0 },
-      { topic: "Dokumentation", podo: PODO.footDoc, vendor: "Befund, Wundverlauf, Maßnahmen; Vorlagen für DFS-Kontrollen; Fotodokumentation des Wundverlaufs", source: 1 },
-      { topic: "Verordnungsprüfung", podo: "Fristen-Ampel (Behandlungsbeginn, Fristen), verbrauchte Einheiten, Zuzahlung", vendor: "prüft Diagnosegruppe, Heilmittel, Menge und Frequenz sowie Fristen", source: 1 },
-      { topic: "Kassenabrechnung (GKV)", podo: PODO.gkv, vendor: "Abrechnung nach § 302 SGB V direkt mit den Krankenkassen, „ohne Rechenzentrum, ohne prozentuale Gebühren“", source: 1 },
-      { topic: "Telematikinfrastruktur / KIM", podo: PODO.ti, vendor: "KIM-Postfach und Verzeichnisdienst in der Software; TI-Anschluss über einen TI-Anbieter", source: 0 },
-      { topic: "KI-Funktionen", podo: "Sprachbericht und Verordnung per Foto (Testmodus, Felder werden bestätigt)", vendor: "Therapieberichte mit KI", source: 0 },
-      { topic: "Kasse", podo: PODO.kasse, vendor: "integriertes Kassensystem für Verkäufe an der Theke „mit Steuersatz & Beleg“; TSE nicht angegeben", source: 1 },
+      { topic: "Serverstandort", podo: PODO.hosting, vendor: "Server in Deutschland, ISO-27001-Rechenzentren", source: 1 },
+      { topic: "Dokumentation", podo: PODO.footDoc, vendor: "Befund, Wundverlauf, Maßnahmen und Empfehlungen; eigene Textbausteine und Fragebögen (z. B. für die DFS-Kontrolle); Fotos als Dokument in der Akte", source: 1 },
+      { topic: "Verordnungsprüfung", podo: PODO.check, vendor: "prüft Diagnosegruppe, Heilmittel, Menge und Frequenz automatisch; Fristen für Behandlungsbeginn (28 bzw. 14 Tage) und Unterbrechung (mehr als 84 Tage); Papierrezepte per Scan oder Smartphone-Foto", source: [0, 1] },
+      { topic: "Kassenabrechnung (GKV)", podo: PODO.gkv, vendor: "Abrechnung nach § 302 SGB V direkt mit den Krankenkassen, „ohne Rechenzentrum, ohne prozentuale Gebühren“; wahlweise über ein Abrechnungszentrum", source: 1 },
+      { topic: "Telematikinfrastruktur / KIM", podo: PODO.ti, vendor: "KIM-Postfach und Verzeichnisdienst in der Software, angebunden über ein TI-Gateway ohne Konnektor in der Praxis; Gateway-Zugang und Kartenterminal über tinana oder einen TI-Anbieter; elektronische Heilmittelverordnung noch nicht enthalten", source: [0, 1, 2] },
+      { topic: "KI-Funktionen", podo: "Sprachbericht und Verordnung per Foto (Testmodus, Felder werden bestätigt)", vendor: "Therapieberichte auf Wunsch per KI vorausgefüllt; Rezept-Scan per Smartphone-Foto; Spracheingabe für die Doku", source: [0, 1] },
+      { topic: "Kasse", podo: PODO.kasse, vendor: "Verkauf über die Kasse „mit Steuersatz & Beleg“; „Tagesabschluss & Kassenbuch sind inklusive.“; TSE nicht angegeben", source: [1, 2] },
       { topic: "Hygiene", podo: PODO.hygiene, vendor: null },
-      { topic: "Pflegeheime / Hausbesuche", podo: PODO.carehome, vendor: null },
-      { topic: "Online-Buchung", podo: PODO.booking, vendor: "integrierte Online-Buchung rund um die Uhr laut Anbieter", source: 1 },
+      { topic: "Pflegeheime / Hausbesuche", podo: PODO.carehome, vendor: "Hausbesuche im Kalender; Pflegeheim-Funktionen nicht angegeben", source: 2 },
+      { topic: "Online-Buchung", podo: PODO.booking, vendor: "Online-Buchung rund um die Uhr über eine eigene Buchungsseite oder über Doctolib", source: 1 },
       { topic: "Patientenportal", podo: "Termine, offene Rechnungen als PDF, Gutscheine (ab Tarif Praxis)", vendor: null },
-      { topic: "Test / kostenloser Einstieg", podo: `${PODO.trial}; ${PODO.free}`, vendor: "14 Tage kostenlos testen, ohne Kreditkarte; Kündigungsfrist laut Anbieter-FAQ", source: 2 },
+      { topic: "Test / kostenloser Einstieg", podo: `${PODO.trial}; ${PODO.free}`, vendor: "14 Tage kostenlos testen, ohne Kreditkarte; danach monatliches Abo, kündbar mit vier Wochen Frist zum Ende des nächsten Abrechnungsmonats", source: 2 },
     ],
     strengths: [
       "Laut Herstellerwebsite: GKV-Abrechnung nach § 302 SGB V direkt mit den Krankenkassen.",
@@ -123,7 +125,7 @@ export const COMPETITORS: Competitor[] = [
     podoDifferent: [
       "Ausschließlich für Podologie gebaut: Fußschema in 2D und 3D, Nagelspangen-Episoden mit Pflichtfoto-Assistent, Risiko-Hinweise aus den erfassten Risikofaktoren.",
       "Pflegeheim-Modus, Tourenplanung mit Fahrtenbuch-Hilfe und Hygiene mit Sterilgut-Rückverfolgung sind eingebaut.",
-      "Selbstzahler-Funktionen: Gutscheine, Patientenportal, Praxis-Website.",
+      "Selbstzahler-Funktionen: Gutscheine, Patientenportal und Praxis-Website (Portal ab Tarif Praxis, Website im Tarif Starter als Zusatzmodul).",
       "GKV-Abrechnung über ein Abrechnungszentrum (Export im neutralen Format, keine feste Partneranbindung) – Direktabrechnung erst in Vorbereitung.",
     ],
   },
@@ -142,8 +144,8 @@ export const COMPETITORS: Competitor[] = [
       { topic: "Serverstandort", podo: PODO.hosting, vendor: null },
       { topic: "Termine", podo: "Tages- und Wochenansicht, Serientermine, Hausbesuche, Warteliste", vendor: "automatische Terminplanung", source: 0 },
       { topic: "Dokumentation", podo: PODO.footDoc, vendor: "strukturierte Dokumentation, unterstützt durch KI; Therapieberichte mit KI-Assistent", source: 0 },
-      { topic: "Abrechnung", podo: PODO.gkv, vendor: "digitale Abrechnung mit allen Kostenträgern, automatische Verordnungsprüfung", source: 0 },
-      { topic: "Telematikinfrastruktur", podo: PODO.ti, vendor: "Anbindung über buchnerTI", source: 1 },
+      { topic: "Abrechnung", podo: PODO.gkv, vendor: "digitale Abrechnung mit allen Kostenträgern, wahlweise weiter über ein Abrechnungszentrum; Scan und automatische Prüfung der Verordnung", source: 0 },
+      { topic: "Telematikinfrastruktur", podo: PODO.ti, vendor: "buchnerTI kann angebunden werden, z. B. für den Versand von Therapieberichten", source: [0, 1] },
       { topic: "Online-Buchung / Patientenportal", podo: PODO.booking, vendor: null },
       { topic: "Kasse", podo: PODO.kasse, vendor: null },
       { topic: "Hygiene", podo: PODO.hygiene, vendor: null },
@@ -157,7 +159,7 @@ export const COMPETITORS: Competitor[] = [
     podoDifferent: [
       "Ausschließlich für Podologie gebaut – mit Fußschema in 2D und 3D und Fotos direkt am iPad.",
       "Kostenloser Tarif (eingeschränkter Funktionsumfang) und 30 Tage Testphase ohne Zahlungsdaten (Testzugang derzeit auf Anfrage).",
-      "Patientenportal, Online-Buchung, Praxis-Website, Hygiene, Pflegeheim-Modus und Kassenbuch (TSE-Anbindung in Vorbereitung) sind eingebaut.",
+      "Patientenportal (ab Tarif Praxis), Online-Buchung, Praxis-Website, Hygiene, Pflegeheim-Modus und Kassenbuch (TSE-Anbindung in Vorbereitung) sind eingebaut.",
       "GKV-Abrechnung über ein Abrechnungszentrum (Export im neutralen Format, keine feste Partneranbindung) – Direktabrechnung erst in Vorbereitung.",
     ],
   },

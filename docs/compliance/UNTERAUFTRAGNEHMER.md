@@ -1,5 +1,9 @@
 # Unterauftragnehmer / AVV-Kette
 
+> Interne Arbeitsliste. Veröffentlicht wird `docs/legal/UNTERAUFTRAGNEHMER.md` (Website: `/unterauftragnehmer`).
+> TODO (Betreiber): Anbieter des Plattform-Versands (`SMTP_URL` in `deploy/.env`) mit Sitz, Standort und AVV dort eintragen,
+> BEVOR Praxis- oder Vertriebs-E-Mails darüber versendet werden (Datenschutzerklärung Abschnitt 6a/7 verweist auf die Liste).
+
 | Dienst | Zweck | Standort | AVV | Hinweis |
 |---|---|---|---|---|
 | Hoster (eigener Server) | Betrieb | DE | **abschließen** | § 203-Verpflichtung |

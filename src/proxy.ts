@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readSessionToken } from "@/lib/auth/cookie";
+import { isProtectedRoot, NOT_FOUND_PATH } from "@/lib/auth/protected-roots";
 
 /**
  * Optimistische Prüfung: ohne Session-Cookie direkt zum Login.
@@ -13,7 +14,7 @@ const PUBLIC = ["/login", "/login/passwort-vergessen", "/login/passwort-neu", "/
   // Aktionsseite für Vertriebskampagnen (/aktion/[code]): nur Angebot gültiger Codes, neutral bei ungültigen, gedrosselt
   "/aktion",
   // öffentliche Website/Rechtstexte (src/app/(public)) – u. a. aus der Registrierung verlinkt
-  "/agb", "/avv", "/datenschutz", "/impressum", "/preise", "/funktionen", "/sicherheit", "/unterauftragnehmer",
+  "/agb", "/avv", "/datenschutz", "/impressum", "/preise", "/funktionen", "/sicherheit", "/tom", "/unterauftragnehmer",
   // Vergleich, Wechsel-Ratgeber und Wissensbereich (statisch, ohne Praxisdaten)
   "/vergleich", "/wechseln", "/wissen", "/was-ist-neu",
   // Kontaktformular der Website: Anfrage wird Lead im Vertriebstool; Honeypot, Mindest-Ausfüllzeit, Drosselung je IP
@@ -31,6 +32,17 @@ function next(request: NextRequest) {
   return NextResponse.next({ request: { headers: h } });
 }
 
+/** 404 für unbekannte Adressen ohne Sitzung: feste Adresse ohne Seite, Kopfdaten ohne die angefragte Adresse */
+function notFound(request: NextRequest) {
+  const url = request.nextUrl.clone();
+  url.pathname = NOT_FOUND_PATH;
+  url.search = "";
+  const h = new Headers(request.headers);
+  h.set("x-podo-method", request.method);
+  h.set("x-podo-path", NOT_FOUND_PATH);
+  return NextResponse.rewrite(url, { request: { headers: h } });
+}
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (pathname === "/" || PUBLIC.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
@@ -38,6 +50,10 @@ export function proxy(request: NextRequest) {
   }
   // Produktion: nur __Host-podo_session; Entwicklung: podo_session (siehe src/lib/auth/cookie.ts)
   if (!readSessionToken(request.cookies)) {
+    // Unbekannte Adresse: 404 statt Anmeldung. Ausgeliefert wird immer die feste, nicht vorhandene Adresse, nie die
+    // angefragte – fehlt ein neuer App-Pfad in der Liste, erscheint dort also 404 und nie sein Inhalt. Nur zum Lesen
+    // (GET/HEAD); alles andere (Formulare, Server Actions) geht wie bisher zur Anmeldung.
+    if ((request.method === "GET" || request.method === "HEAD") && !isProtectedRoot(pathname)) return notFound(request);
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
