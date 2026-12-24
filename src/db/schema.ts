@@ -1298,7 +1298,7 @@ export const prescriptionChanges = pgTable(
     patientId: uuid("patient_id")
       .notNull()
       .references(() => patients.id, { onDelete: "cascade" }),
-    /** correction | billing_details | cancel | restore */
+    /** correction | billing_details | cancel | restore | reopen (0081) */
     kind: text("kind").notNull(),
     note: text("note"),
     values: jsonb("values").$type<{ key: string; label: string; old: unknown; new: unknown }[]>().notNull().default([]),

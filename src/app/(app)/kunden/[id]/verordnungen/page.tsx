@@ -16,7 +16,7 @@ import { DISTRIBUTION_OPEN, overpaidText } from "@/server/copayments";
 import { COPAYMENT_METHODS, listPatientPrescriptions, prescriptionCorrectable } from "@/server/prescriptions";
 import { INSURED_STATUS, kvnrProblem } from "@/lib/rules/gkv-ids";
 import type { PriceSnapshot } from "@/lib/rules/prescription";
-import { HISTORY_LABEL, changedValueText } from "@/lib/rules/prescription-history";
+import { HISTORY_LABEL, changedValueText, legacyReopen } from "@/lib/rules/prescription-history";
 import { TREATMENT_START_UNCLEAR, askTreatmentStart, treatmentStartEditable, treatmentStartUnclear } from "@/lib/rules/treatment-start";
 import { copaymentCollectedLabel, copaymentFormVisible, legacyCopayment, legacyEndedText } from "@/lib/rules/copayment";
 import { ExemptionsCard } from "./exemptions-card";
@@ -172,6 +172,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
             const current = hasAnlage3Fields(vo.rulesVersion);
             // auch mit altem Preisstand: „abrechnungsreif“ verlangt den Beginn nach demselben Maßstab
             const startUnclear = vo.copaymentDue.startUnclear || treatmentStartUnclear(vo, vo.dates, berlinDateIso());
+            const reopened = legacyReopen(vo);
             const collected = copaymentCollectedLabel(vo.copaymentCollectedCents, vo.copaymentLegacyCents);
             const endedNote = legacyEndedText(legacyCopayment(vo), vo.copaymentDue);
             // Kreuz „zuzahlungsfrei“ einer Übernahme gilt nur, solange keine Bescheinigung hinterlegt ist – sonst zählt der
@@ -334,7 +335,7 @@ export default async function PatientPrescriptionsPage(props: PageProps<"/kunden
                     {ev.messages.map((m) => <li key={m} className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-soft-text">{m}</li>)}
                   </ul>
                 ) : null}
-                {vo.reopenNote ? <p className="mt-3 text-sm"><span className="text-muted">Wiederaufgenommen{vo.reopenedAt ? ` am ${dateDe(vo.reopenedAt)}` : ""}:</span> {vo.reopenNote}</p> : null}
+                {reopened ? <p className="mt-3 text-sm"><span className="text-muted">{reopened.on ? `Wiederaufgenommen am ${dateDe(reopened.on)}` : "Früher wiederaufgenommen"}:</span> {reopened.note}</p> : null}
                 {vo.history.length ? (
                   <ul className="mt-3 flex flex-col gap-1 text-sm" aria-label="Vermerke">
                     {vo.history.map((h) => (
