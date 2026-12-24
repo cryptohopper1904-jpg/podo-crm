@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { emailVerifications, users } from "@/db/schema";
 import { MailNotConfiguredError, type MailPort } from "@/integrations/mail/mail";
@@ -25,13 +25,13 @@ import { platformMailPort } from "./mail";
 export const EMAIL_VERIFY_PATH = "/login/email-bestaetigen";
 export const VERIFY_TTL_MS = 30 * 60_000;
 
-const userLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 3 });
+/** Grenzen je Konto, gezählt an den Zeilen in email_verifications (übersteht Neustarts); link-retention.ts löscht erst danach */
+export const VERIFY_PER_HOUR = 3;
+export const VERIFY_PER_DAY = 6;
+const HOUR = 60 * 60_000;
 const ipLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 10 });
 /** nur für Tests */
-export const _resetEmailVerificationLimits = () => {
-  userLimiter.reset();
-  ipLimiter.reset();
-};
+export const _resetEmailVerificationLimits = () => ipLimiter.reset();
 
 const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
 
@@ -63,15 +63,24 @@ export async function sendEmailVerification(
   }
   // Testmodus auf einem echten Server: es ginge nichts raus – ehrlich sagen statt „verschickt“
   if (mail.isMock && process.env.NODE_ENV === "production") return { status: "unconfigured" };
-  // beide Zähler immer erhöhen
-  const byIp = ipLimiter.limited(meta.key);
-  const byUser = userLimiter.limited(userId);
-  if (byIp || byUser) return { status: "limited" };
+  if (ipLimiter.limited(meta.key)) return { status: "limited" };
   const token = randomBytes(32).toString("base64url");
-  await db.transaction(async (tx) => {
+  const refused = await db.transaction(async (tx): Promise<SendStatus | null> => {
+    // Zeilensperre am Konto: gleichzeitige Anforderungen laufen nacheinander und sehen die Zeilen der vorigen
+    const [locked] = await tx.select({ verifiedAt: users.emailVerifiedAt, startPassword: users.mustChangePassword }).from(users).where(eq(users.id, userId)).for("update");
+    if (!locked) return "failed";
+    if (locked.verifiedAt) return "verified";
+    if (locked.startPassword) return "start_password";
+    const [n] = await tx
+      .select({ day: count(), hour: sql<number>`count(*) filter (where ${emailVerifications.createdAt} > ${new Date(now.getTime() - HOUR).toISOString()}::timestamptz)`.mapWith(Number) })
+      .from(emailVerifications)
+      .where(and(eq(emailVerifications.userId, userId), gt(emailVerifications.createdAt, new Date(now.getTime() - 24 * HOUR))));
+    if (n.hour >= VERIFY_PER_HOUR || n.day >= VERIFY_PER_DAY) return "limited";
     await tx.update(emailVerifications).set({ usedAt: now }).where(and(eq(emailVerifications.userId, userId), isNull(emailVerifications.usedAt)));
-    await tx.insert(emailVerifications).values({ userId, tokenHash: sha256(token), expiresAt: new Date(now.getTime() + VERIFY_TTL_MS), createdIp: meta.ip?.slice(0, 64) ?? null });
+    await tx.insert(emailVerifications).values({ userId, tokenHash: sha256(token), expiresAt: new Date(now.getTime() + VERIFY_TTL_MS), createdIp: meta.ip?.slice(0, 64) ?? null, createdAt: now });
+    return null;
   });
+  if (refused) return { status: refused };
   try {
     await mail.send({
       to: user.email,
@@ -98,7 +107,7 @@ export async function sendEmailVerification(
 /** Link einlösen: nur für das angemeldete Konto, zu dem er gehört. false = ungültig, abgelaufen, verbraucht oder fremd. */
 export async function confirmEmail(token: string, userId: string, now = new Date()): Promise<boolean> {
   if (!token || token.length > 200) return false;
-  const ok = await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [user] = await tx.select({ startPassword: users.mustChangePassword }).from(users).where(eq(users.id, userId)).for("update");
     if (!user || user.startPassword) return false;
     // atomar verbrauchen; ein fremdes Token wird dabei weder verbraucht noch verraten
@@ -109,10 +118,9 @@ export async function confirmEmail(token: string, userId: string, now = new Date
       .returning({ id: emailVerifications.id });
     if (!r) return false;
     await tx.update(users).set({ emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` }).where(eq(users.id, userId));
+    await audit({ userId, action: "email.verified" }, tx);
     return true;
   });
-  if (ok) await audit({ userId, action: "email.verified" });
-  return ok;
 }
 
 /** Plattform-Admin (mit 2FA) bestätigt eine Adresse von Hand, nachdem er die Person auf anderem Weg geprüft hat. */

@@ -2,9 +2,12 @@
 --
 -- 1) users.email_verified_at: Wer eine Einladung einer Praxis annimmt, muss nachgewiesen haben, dass ihm die eingeladene
 --    Adresse gehört (sonst könnte jemand mit einem selbst registrierten Konto auf eine fremde Adresse deren Einladungen
---    übernehmen). NULL = nicht bestätigt. Alle Konten, die es beim Anlegen der Spalte schon gibt, gelten als bestätigt
---    (bisher gab es keine Selbstregistrierung) – außer Konten mit dem Startpasswort einer Praxis: Für deren eigene
---    Einladung ist keine Bestätigung nötig (invite_auto). Nur beim Anlegen der Spalte, nicht bei erneutem Einspielen.
+--    übernehmen). NULL = nicht bestätigt. Von den schon vorhandenen Konten gelten nur die mit Nachweis als bestätigt: Passwort
+--    über den Link aus der E-Mail gesetzt (Protokoll password.reset) oder Plattform-Admin (vom Betreiber angelegt). Alle
+--    übrigen hat womöglich eine Praxis oder jemand selbst auf eine fremde Adresse angelegt. Sie melden sich weiter wie
+--    gewohnt an und behalten ihre Praxen; nur für NEUE Einladungen bestätigen sie einmal. Die Einladung der Praxis, die
+--    das Konto angelegt hat (invite_auto), braucht keine Bestätigung. Nur beim Anlegen der Spalte, nicht bei erneutem
+--    Einspielen. Ohne Leserecht auf das Protokoll (RLS, Rolle ohne BYPASSRLS) bleibt nur mehr unbestätigt.
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -12,7 +15,9 @@ BEGIN
      WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'email_verified_at'
   ) THEN
     ALTER TABLE public.users ADD COLUMN email_verified_at timestamptz;
-    UPDATE public.users SET email_verified_at = now() WHERE NOT must_change_password;
+    UPDATE public.users u SET email_verified_at = now()
+     WHERE NOT u.must_change_password
+       AND (u.is_platform_admin OR EXISTS (SELECT 1 FROM public.audit_log a WHERE a.user_id = u.id AND a.action = 'password.reset'));
   END IF;
 END $$;
 --> statement-breakpoint
