@@ -7,7 +7,7 @@ import { parseReminderSettings } from "@/lib/reminders";
 import { mailSettingsFor } from "./mail";
 
 /**
- * Automatische Erinnerungen sind eingeschaltet oder jemand wartet auf ein Wartelisten-Angebot, E-Mails können aber nicht raus (kein eigenes E-Mail-Konto verbunden und
+ * Automatische Erinnerungen sind eingeschaltet oder jemand wartet auf ein Wartelisten-Angebot, E-Mails können aber nicht raus (E-Mail-Schnittstelle im Testmodus oder kein eigenes E-Mail-Konto verbunden und
  * Plattform-Server für Patientenmails gesperrt, PATIENT_MAIL_VIA_PLATFORM). Der Lauf passiert im Hintergrund – ohne diesen
  * Hinweis bliebe das Ausbleiben bis zum Blick ins Protokoll unbemerkt. Nur für Personen, die es beheben dürfen.
  */
@@ -16,7 +16,9 @@ export async function remindersWithoutMail(auth: AuthContext): Promise<boolean> 
   const [o] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, auth.organization.id));
   const s = parseReminderSettings((o?.settings as Record<string, unknown> | undefined)?.reminders);
   if (!s.r24 && !s.recall && !s.braceCheck && !(await waitlistInUse(auth.organization.id))) return false;
-  return (await mailSettingsFor(auth.organization.id)).kind === "unconfigured";
+  const mail = await mailSettingsFor(auth.organization.id);
+  // Schnittstelle der Praxis im Testmodus: es geht ebenso nichts raus (INTEGRATIONS_MODE=mock meldet dagegen „env_mock“)
+  return mail.kind === "unconfigured" || (mail.kind === "mock" && mail.reason === "connection_mock");
 }
 
 /** offene Einträge, die eine Nachricht bekommen können (Alteinträge ohne festgehaltenen Wunsch zählen mit) */

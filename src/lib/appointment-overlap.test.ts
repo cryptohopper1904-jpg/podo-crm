@@ -20,6 +20,17 @@ describe("Überschneidungen mit Kalender-Abo-Terminen", () => {
     ]);
     expect([...ids].sort()).toEqual(["feed1", "own1"]);
   });
+  it("Online-/Telefon-Termin ohne Behandler:in gegen Abo-Termin wird gemeldet, Abo-Termin ohne Behandler:in nicht", () => {
+    const ids = feedOverlapIds([
+      row("feed1", t(8), t(9), "u1", true),
+      row("online", t(8, 30), t(9, 30), null, false),
+      row("feedOhne", t(10), t(11), null, true),
+      row("own", t(10), t(11), "u2", false),
+      row("ohne1", t(12), t(13), null, false),
+      row("ohne2", t(12), t(13), null, false),
+    ]);
+    expect([...ids].sort()).toEqual(["feed1", "online"]);
+  });
 });
 
 describe("Health: kalender_abo", () => {

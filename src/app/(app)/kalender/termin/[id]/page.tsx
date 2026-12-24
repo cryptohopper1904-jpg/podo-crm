@@ -8,15 +8,20 @@ import { requireAuth } from "@/lib/auth/session";
 import { downloadAllowed } from "@/lib/auth/access";
 import { isUpcomingAppointment } from "@/lib/appointment-slip";
 import { durationMinutes } from "@/lib/appointment-edit";
+import { appointmentNotes, confirmTellText, needsConfirmation, UNCONFIRMED_SOURCES } from "@/lib/appointment-confirm";
 import { depositAllowed } from "@/lib/deposit-rules";
 import { berlinDateIso, dateDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE, RECEIPT_COLLECTIVE_HINT } from "@/lib/invoice-labels";
 import { billingFromSource } from "@/server/appointment-billing";
+import { confirmContact } from "@/server/calendar-status";
 import { getAppointment, therapists } from "@/server/appointments";
 import { RescheduleForm } from "./reschedule-form";
 import { backHref } from "@/lib/back-link";
 
 export const metadata = { title: "Termin" };
+
+const ACTION_CLS =
+  "inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-[15px] font-semibold whitespace-nowrap text-text hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50";
 
 /** Weitere Elternseiten eines Termins neben dem Kalender (Terminzeilen auf „Heute“ und „Behandlung“) */
 const TERM_PARENTS = ["/heute", "/doku"] as const;
@@ -45,14 +50,23 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
   const canEdit = auth.can("appointments.write");
   const open = a.status !== "cancelled" && a.status !== "done";
   const showDoc = auth.can("medical.write") && !!patient && open;
-  const assign = canEdit && !!data.feed && !patient && a.status !== "cancelled";
+  const assign = canEdit && !auth.readOnly && !patient && a.status !== "cancelled";
+  // falsche Person: umordnen, solange der Termin offen und nicht abgerechnet ist (Doku/Entwurf prüft der Server)
+  const reassign = canEdit && !auth.readOnly && !!patient && open && data.lock?.reason !== "billed";
+  const confirm = canEdit && !auth.readOnly && !!patient && needsConfirmation(a);
+  // Bestätigen verschickt nichts: auf der Seite steht, wie die Praxis selbst Bescheid geben kann
+  const tell =
+    canEdit && !!patient && UNCONFIRMED_SOURCES.includes(a.source) && (a.status === "planned" || a.status === "confirmed") && isUpcomingAppointment(a)
+      ? confirmTellText(await confirmContact(auth, a.id))
+      : null;
+  const notes = appointmentNotes(a, !!patient);
   const showDrive = canEdit && !!patient && a.homeVisit && open;
   const showStatus = canEdit && open && !auth.readOnly;
   const showCancel = showStatus && !data.feed && a.source !== "doctolib" && a.source !== "extern";
   // übernommene Termine (Quelle „import“) wurden in der bisherigen Software abgerechnet (S1)
   const receiptFirst = a.source !== "import" && !!billing?.patient && a.status === "done" && !billing.billedBy.length && !openDeposit && !depositOk;
   const name = patient ? fullName(patient) : (a.title ?? "Termin");
-  const hasActions = showDoc || assign || showDrive || showStatus || receiptFirst;
+  const hasActions = showDoc || assign || reassign || showDrive || showStatus || receiptFirst;
   // Terminzettel/Kalenderdatei für die Patient:in: nur kommende, nicht abgesagte Termine (ohne Leistung, src/lib/appointment-slip.ts)
   const showSlip = !!patient && auth.can("patients.read") && isUpcomingAppointment(a);
 
@@ -102,6 +116,7 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
               <UserPlus size={18} aria-hidden /> Patient:in zuordnen
             </LinkButton>
           ) : null}
+          {confirm ? <StatusButtons id={a.id} label={`${timeDe(a.startsAt)} ${name}`} confirm className={ACTION_CLS} /> : null}
           {showDrive ? (
             <LinkButton variant="secondary" href={`/touren/losfahren?termin=${a.id}`}>
               Losfahren
@@ -113,10 +128,19 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
               label={`${timeDe(a.startsAt)} ${name}`}
               noShow
               cancel={showCancel}
-              className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-[15px] font-semibold whitespace-nowrap text-text hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
+              className={ACTION_CLS}
             />
           ) : null}
+          {reassign ? <LinkButton variant="ghost" href={`/kalender/zuordnen/${a.id}`}>Andere Patient:in zuordnen</LinkButton> : null}
         </nav>
+      ) : null}
+
+      {tell ? (
+        <p className="mb-6 text-sm text-muted">
+          {a.status === "planned" ? "Nach dem Bestätigen: " : ""}
+          {tell.text}
+          {tell.link ? <>{" "}<a className="touch-target font-semibold text-primary underline" href={tell.link.href}>{tell.link.label}</a></> : null}
+        </p>
       ) : null}
 
       <Card className="mb-6">
@@ -139,10 +163,10 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
               <dd className="mt-1">Kalender-Abo „{data.feed.label}“</dd>
             </div>
           ) : null}
-          {a.notes ? (
+          {notes ? (
             <div className="sm:col-span-2">
               <dt className="text-xs font-semibold uppercase tracking-wide text-muted">Notiz</dt>
-              <dd className="mt-1 whitespace-pre-wrap">{a.notes}</dd>
+              <dd className="mt-1 whitespace-pre-wrap">{notes}</dd>
             </div>
           ) : null}
         </dl>
@@ -178,6 +202,7 @@ export default async function AppointmentPage(props: PageProps<"/kalender/termin
             <RescheduleForm
               id={a.id}
               team={team.map((t) => ({ id: t.id, name: t.name }))}
+              current={{ startsAt: a.startsAt.toISOString(), durationMin: durationMinutes(a.startsAt, a.endsAt), therapistId: a.therapistId }}
               defaults={{ date, time: timeDe(a.startsAt), durationMin: durationMinutes(a.startsAt, a.endsAt), therapistId: [a.therapistId, auth.user.id].find((id) => team.some((t) => t.id === id)) ?? team[0]?.id ?? "" }}
             />
           )}

@@ -1,12 +1,10 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
 import { withOrg, type Tx } from "@/db";
-import { patients } from "@/db/schema";
-import type { requireAuth } from "@/lib/auth/session";
+import type { AuthContext } from "@/lib/auth/session";
 import { berlinDateIso } from "@/lib/format";
-import { sequential } from "@/lib/seq";
 import { therapists } from "@/server/appointments";
 import { canCreateBlocks } from "@/server/calendar-blocks";
+import { patientForSelect } from "@/server/patient-search";
 import { servicesByUsage } from "@/server/service-catalog";
 import { feature } from "@/lib/features";
 
@@ -21,18 +19,18 @@ export async function loadAppointmentServices(org: string, tx: Tx): Promise<NewA
   return (await servicesByUsage(org, tx)).map((s) => ({ id: s.id, code: s.code, name: s.name, durationMin: s.durationMin }));
 }
 
-/** Daten für „Neuer Termin“ (Seite /kalender/neu und Fenster im Kalender) */
-export async function newAppointmentData(auth: Awaited<ReturnType<typeof requireAuth>>) {
+/**
+ * Daten für „Neuer Termin“ (Seite /kalender/neu und Fenster im Kalender). Patient:innen werden im Formular gesucht
+ * (Serversuche, src/components/patient-select.tsx); hier nur die schon feststehende Person (`patientId`, aus der Akte).
+ */
+export async function newAppointmentData(auth: AuthContext, patientId?: string | null) {
   const org = auth.organization.id;
-  const [pts, svc] = await withOrg(org, (tx) =>
-    sequential(
-      () => tx.select({ id: patients.id, number: patients.number, firstName: patients.firstName, lastName: patients.lastName }).from(patients).where(and(eq(patients.organizationId, org), isNull(patients.archivedAt))).orderBy(asc(patients.lastName)).limit(2000),
-      () => loadAppointmentServices(org, tx),
-    ),
-  );
+  const svc = await withOrg(org, (tx) => loadAppointmentServices(org, tx));
+  const patient = await patientForSelect(auth, patientId);
   const team = (await therapists(auth)).map((t) => ({ id: t.id, name: t.name }));
   return {
-    patients: pts,
+    /** vorausgewählte Person (sonst null) */
+    patient,
     services: svc,
     team,
     todayIso: berlinDateIso(),

@@ -7,16 +7,19 @@ import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, INVOICE_STATUS_TONE } from "@
 import { berlinDateIso, dateDe, money } from "@/lib/format";
 import { listInvoices, type InvoiceFilter } from "@/server/invoices";
 import { returnPath, withReturn } from "@/lib/back-link";
+import { sealSearch, searchFromParams } from "@/server/search-token";
 
 export const metadata = { title: "Rechnungen" };
 
 export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
   const auth = await requireAuth("invoices.read");
   const sp = await props.searchParams;
-  const q = typeof sp.q === "string" ? sp.q : "";
+  const q = searchFromParams(auth, sp);
+  // in Links steht der Suchtext nur verschlüsselt (Namen nie in Adresse/Protokollen)
+  const s = q ? sealSearch(auth, q) : "";
   const filter: InvoiceFilter = sp.filter === "paid" ? "paid" : sp.filter === "all" ? "all" : "open";
   const { rows, totals } = await listInvoices(auth, { filter, q });
-  const from = returnPath("/rechnungen", { q, filter: filter === "open" ? "" : filter }); // Rücksprung aus der Rechnung
+  const from = returnPath("/rechnungen", { s, filter: filter === "open" ? "" : filter }); // Rücksprung aus der Rechnung
   const today = berlinDateIso();
   const filters: { key: InvoiceFilter; label: string }[] = [
     { key: "open", label: "Offen" },
@@ -47,7 +50,8 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
         <Stat label="Zahlungseingänge" value={money(totals.paidCents)} tone="primary" sub="abzgl. Erstattungen" />
         <Stat label="Offen" value={money(totals.openCents)} tone={totals.openCents > 0 ? "accent" : "neutral"} />
       </div>
-      <form className="mb-4 flex flex-wrap items-center gap-2">
+      <form role="search" method="post" action="/api/suche" className="mb-4 flex flex-wrap items-center gap-2">
+        <input type="hidden" name="ziel" value="rechnungen" />
         <input type="hidden" name="filter" value={filter} />
         <div className="min-w-0 flex-[1_1_14rem] sm:max-w-md">
           <SearchInput name="q" defaultValue={q} label="Rechnungen suchen" placeholder="Rechnungsnummer oder Name" />
@@ -55,7 +59,7 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
         <Button type="submit" variant="secondary" className="sr-only focus:not-sr-only">Suchen</Button>
         <SegmentedControl
           label="Status"
-          items={filters.map((f) => ({ href: { pathname: "/rechnungen", query: { ...(q ? { q } : {}), filter: f.key } }, label: f.label, active: filter === f.key }))}
+          items={filters.map((f) => ({ href: { pathname: "/rechnungen", query: { ...(s ? { s } : {}), filter: f.key } }, label: f.label, active: filter === f.key }))}
         />
       </form>
       {rows.length === 0 ? (
@@ -64,7 +68,7 @@ export default async function InvoicesPage(props: PageProps<"/rechnungen">) {
           action={
             <>
               {auth.can("invoices.write") ? <LinkButton href="/rechnungen/neu"><Plus size={18} aria-hidden /> Neue Rechnung</LinkButton> : null}
-              {filter !== "all" ? <LinkButton variant="secondary" href={{ pathname: "/rechnungen", query: { ...(q ? { q } : {}), filter: "all" } }}>Alle anzeigen</LinkButton> : null}
+              {filter !== "all" ? <LinkButton variant="secondary" href={{ pathname: "/rechnungen", query: { ...(s ? { s } : {}), filter: "all" } }}>Alle anzeigen</LinkButton> : null}
             </>
           }
         >

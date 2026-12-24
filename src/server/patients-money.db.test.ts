@@ -33,7 +33,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   });
 
   it("Inhaber:in sieht den offenen Betrag in Liste und Akte", async () => {
-    const [row] = (await pts.listPatients(auth("owner"))).filter((r) => r.id === patient);
+    const [row] = (await pts.listPatients(auth("owner"))).rows.filter((r) => r.id === patient);
     expect(row.openCents).toBe(4200);
     const akte = await pts.getPatient(auth("owner"), patient);
     expect(akte?.openCents).toBe(4200);
@@ -43,7 +43,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
   it("Azubi (ohne invoices.read) bekommt keine Beträge und keine Rechnungen", async () => {
     expect(can("trainee", "invoices.read")).toBe(false);
-    const [row] = (await pts.listPatients(auth("trainee"))).filter((r) => r.id === patient);
+    const [row] = (await pts.listPatients(auth("trainee"))).rows.filter((r) => r.id === patient);
     expect(row).toBeDefined();
     expect(row.openCents).toBeNull();
     const akte = await pts.getPatient(auth("trainee"), patient);

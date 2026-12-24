@@ -126,7 +126,7 @@ for (const [label, opts, view] of CASES) {
     await expect(dlg.getByLabel("Nachname")).toHaveValue(last);
     await dlg.getByLabel("Telefon (mobil)").fill(`0151 ${Date.now().toString().slice(-7)}`);
     await dlg.getByRole("button", { name: "Anlegen und auswählen" }).click();
-    await expect(dlg.getByText(new RegExp(`${last}, Erfunda`))).toBeVisible();
+    await expect(dlg.getByRole("group", { name: "Patient:in" })).toContainText(`${last}, Erfunda`);
     await dlg.getByRole("button", { name: "Termin eintragen" }).click();
     await expect(dlg).toBeHidden({ timeout: 15_000 });
     await expect(page.getByText(/Termin angelegt/)).toBeVisible();
@@ -214,6 +214,16 @@ test("Desktop: „Neu anlegen“ als letzte Vorschlagszeile, Dublettenwarnung mi
   await expect(dlg).toBeVisible();
   await box.fill("");
   await box.fill(known);
+  await expect(options.first()).toContainText(known);
+  // Enter auf einem Vorschlag: Auswahl wird angesagt, Fokus auf „ändern“
+  await box.press("Enter");
+  const change = dlg.getByRole("button", { name: /ändern/ });
+  await expect(change).toBeFocused();
+  await expect(dlg.getByRole("status").filter({ hasText: `Ausgewählt: ${known}` })).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(box).toBeFocused();
+  await box.fill(known);
+  await expect(options.first()).toContainText(known);
   await box.press("ArrowDown");
   await box.press("Enter");
   await expect(dlg.getByLabel("Nachname")).toHaveValue(known);
@@ -228,7 +238,7 @@ test("Desktop: „Neu anlegen“ als letzte Vorschlagszeile, Dublettenwarnung mi
   await expect(dlg.getByRole("button", { name: new RegExp(`Dialogtest${s}arch`) })).toHaveCount(0);
   expect(await countPatients(known)).toBe(1);
   await dlg.getByRole("button", { name: "Trotzdem neu anlegen" }).click();
-  await expect(dlg.getByText(new RegExp(`${known}, Erika`))).toBeVisible();
+  await expect(dlg.getByRole("group", { name: "Patient:in" })).toContainText(`${known}, Erika`);
   await expect.poll(() => countPatients(known)).toBe(2);
 
   // neue Person per Mehrfach-Enter – nur Name (ohne Telefon/E-Mail greift keine Dublettenprüfung, die es abfangen
@@ -249,7 +259,7 @@ test("Desktop: „Neu anlegen“ als letzte Vorschlagszeile, Dublettenwarnung mi
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
-  await expect(dlg.getByText(new RegExp(`${fresh}, Erfundine`))).toBeVisible();
+  await expect(dlg.getByRole("group", { name: "Patient:in" })).toContainText(`${fresh}, Erfundine`);
   await page.waitForTimeout(500); // etwaige Nachzügler-Anfragen abwarten
   expect(await countPatients(fresh)).toBe(1);
   // Fenster ohne Termin schließen (Rückfrage, da Patient:in gewählt)
