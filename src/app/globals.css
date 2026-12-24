@@ -33,7 +33,8 @@
   --border-input: #6f8f8b;
   --text: #0f2a2e;
   --muted: #55706f;
-  --primary: #0b7f73;
+  /* auch als Link-Text auf --surface-2 und --primary-soft ≥ 4,5:1 (src/app/kontrast.test.ts) */
+  --primary: #0a796e;
   --primary-hover: #086158;
   --on-primary: #ffffff;
   --primary-soft: #ddf5ef;
@@ -50,7 +51,10 @@
   /* kräftige Warnfarbe für Statuspunkte/-streifen (Hausbesuch, Testmodus) – nie als Textfarbe auf --surface */
   --warn: #b7791f;
   --danger: #c2412a;
-  --ring: #0b7f73;
+  /* Ampel „Achtung“ (traffic-light.tsx): sattes Gelb, Umriss und Zeichen dunkel – nie als Textfarbe */
+  --signal: #f2c94c;
+  --on-signal: #4a3a00;
+  --ring: #0a796e;
   /* 3D-Fuß (src/components/foot3d) */
   --foot-skin: #f4dccb;
   --foot-nail: #fff7f1;
@@ -113,6 +117,8 @@
   --warn-soft-text: #f7ebb5;
   --warn: #f2c94c;
   --danger: #ff8a73;
+  --signal: #f2c94c;
+  --on-signal: #2b2200;
   --ring: #5ee0cd;
   --foot-skin: #d9b7a3;
   --foot-nail: #f6e9e0;
@@ -175,6 +181,9 @@
   --color-warn-soft-text: var(--warn-soft-text);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
+  /* Fehlerfläche: dieselbe Koralle wie Notice/FormError */
+  --color-danger-soft: var(--accent-soft);
+  --color-danger-soft-text: var(--accent-soft-text);
   --color-ring: var(--ring);
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Space Grotesk Variable", "Inter Variable", ui-sans-serif, sans-serif;
@@ -303,6 +312,22 @@ body {
 }
 
 /*
+ * Fokus nie unter der klebenden Aktionsleiste (WCAG 2.4.11): Beim Durchgehen per Tab scrollt der Browser das Feld so
+ * weit, dass unten Platz für die Leiste bleibt (Leiste umgebrochen bis ca. 7 rem hoch). Die Knöpfe in der Leiste selbst
+ * nehmen den Abstand zurück, sonst würde die Seite bei ihnen springen.
+ */
+html:has(.podo-form-actions) {
+  scroll-padding-bottom: calc(var(--podo-sticky-bottom) + 7.5rem);
+}
+.podo-form-actions :is(button, a, input, select) {
+  scroll-margin-bottom: calc(-1 * (var(--podo-sticky-bottom) + 7.5rem));
+}
+/* Formular im Fenster (neuer Termin): dort scrollt das Fenster, nicht die Seite */
+dialog .overflow-y-auto:has([data-form-actions]) {
+  scroll-padding-bottom: 5.5rem;
+}
+
+/*
  * Starke Vergrößerung (400 % ≙ ca. 320 × 256 px): Kopfzeile und untere Leiste kleben nicht mehr, sonst bliebe kaum
  * Platz für den Inhalt (WCAG 1.4.10). Der schwebende „+ Termin“-Knopf des Kalenders entfällt dort (Knopf im Seitenkopf bleibt).
  */
@@ -326,12 +351,55 @@ body {
     --podo-sticky-bottom: 0.75rem;
   }
 }
+/* Niedrige Fenster (200 % und mehr, Handy quer): die Aktionsleiste steht am Formularende, statt Felder zu verdecken */
+@media (max-height: 480px) {
+  .podo-form-actions {
+    position: static;
+  }
+  html:has(.podo-form-actions) {
+    scroll-padding-bottom: 1rem;
+  }
+  .podo-form-actions :is(button, a, input, select) {
+    scroll-margin-bottom: 0;
+  }
+  :root:has(.podo-form-actions) {
+    --podo-toast-bottom: var(--podo-sticky-bottom);
+  }
+}
+
+/*
+ * Windows-Kontrastmodus: Der Browser ersetzt Flächenfarben – die aktive Ansicht bzw. der aktive Menüpunkt wäre nicht mehr
+ * zu erkennen. Aktive Einträge bekommen deshalb die Auswahlfarben des Systems.
+ */
+@media (forced-colors: active) {
+  :is(a, button)[aria-current]:not([aria-current="false"]),
+  button:is([aria-pressed="true"], [aria-checked="true"]),
+  [role="option"][aria-selected="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  :is(a, button)[aria-current]:not([aria-current="false"]) *,
+  button:is([aria-pressed="true"], [aria-checked="true"]) *,
+  [role="option"][aria-selected="true"] * {
+    background-color: transparent;
+    color: HighlightText;
+  }
+}
 
 /* Eingaben mit Einheit/Stepper (ui.tsx Input): Fokusring am ganzen Rahmen statt nur an der inneren Eingabe */
 .podo-affix > input:focus-visible {
   outline: none;
 }
 .podo-affix:has(> input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Datei- und Fotofelder sind selbst unsichtbar – der Fokusring erscheint an der sichtbaren Beschriftung */
+label:has(> input[type="file"]:focus-visible),
+input[type="file"]:focus-visible + label {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }

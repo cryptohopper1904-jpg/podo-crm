@@ -1,6 +1,6 @@
 "use client";
 
-import { keepValues } from "@/lib/forms";
+import { keepValues, withConnection } from "@/lib/forms";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { useActionState, useState, type FormEvent } from "react";
@@ -20,7 +20,7 @@ function toDe(iso?: string | null) {
 
 /** privateOnly: Praxis nur für Privat-/Selbstzahler (src/lib/features.ts) → Kassendaten eingeklappt und optional */
 export function PatientForm({ patient, privateOnly = false }: { patient?: P; privateOnly?: boolean }) {
-  const [state, action, pending] = useActionState(savePatientAction, undefined);
+  const [state, action, pending] = useActionState(withConnection(savePatientAction), undefined);
   const r = patient?.riskFlags ?? {};
   // Pflichtfeld Nachname: Meldung am Feld (statt Browser-Blase in Systemsprache), Fokus dorthin
   const [lastNameError, setLastNameError] = useState<string | null>(null);

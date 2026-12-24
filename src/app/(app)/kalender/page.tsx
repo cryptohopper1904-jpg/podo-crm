@@ -25,6 +25,7 @@ import {
   type SlotStep,
 } from "@/lib/calendar-grid";
 import { berlinDateIso, weekdayLong } from "@/lib/format";
+import { appointmentCount } from "@/lib/today-focus";
 import { holidayOn, STATES, type StateCode } from "@/lib/holidays";
 import { displayFilterSummary, isoWeek, keepOptionParams, parseOptionParams, passesDisplayFilter, visibleWeekDays, withTeamFilter, type CalendarOptions } from "@/lib/calendar-options";
 import { SCHOOL_HOLIDAYS_META, schoolHolidayOn, schoolHolidaysCovered } from "@/lib/school-holidays";
@@ -266,7 +267,7 @@ export default async function CalendarPage(props: PageProps<"/kalender">) {
                 {view === "woche" ? (
                   <div className="mb-2 flex items-center gap-2">
                     <Link href={listHref({ ansicht: "tag", datum: iso })} className="font-display text-lg font-semibold hover:text-primary">{weekdayLong(`${iso}T12:00:00Z`)}</Link>
-                    <span className="text-sm text-muted">{list.filter((r) => r.a.status !== "cancelled").length} Termine</span>
+                    <span className="text-sm text-muted">{appointmentCount(list.filter((r) => r.a.status !== "cancelled").length)}</span>
                   </div>
                 ) : null}
                 {holiday || school || absent.length || (board && options.blocks && board.blocks.some((b) => b.dateIso === iso)) ? (

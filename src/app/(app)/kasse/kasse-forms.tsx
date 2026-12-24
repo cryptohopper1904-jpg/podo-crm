@@ -20,8 +20,8 @@ export function MovementForm() {
       <FormError message={state?.error} revealKey={state} />
       <FormSuccess message={state?.ok} />
       {/* Breite nach Karte (steht auf dem iPad halb breit neben dem Kassenbestand), nicht nach Bildschirm */}
-      <div className="grid items-start gap-4 @sm:grid-cols-2 @2xl:grid-cols-3">
-        <Field label="Art">
+      <div className="grid items-start gap-4 @sm:grid-cols-2 @4xl:grid-cols-3">
+        <Field label="Art" className="@sm:col-span-2 @4xl:col-span-1">
           <Select name="kind" defaultValue="payout">
             {MOVEMENT_KINDS.map((k) => (
               <option key={k} value={k}>{MOVEMENT_LABEL[k]}</option>
@@ -31,7 +31,7 @@ export function MovementForm() {
         <Field label="Betrag (€)" hint="immer positiv – Einlage/Entnahme ergibt sich aus der Art">
           <Input name="amount" inputMode="decimal" placeholder="20,00" required />
         </Field>
-        <Field label="Grund / Beleg *" className="@sm:col-span-2 @2xl:col-span-1" hint="steht unveränderbar im Z-Bon – keine Namen oder Gesundheitsdaten">
+        <Field label="Grund / Beleg *" hint="steht unveränderbar im Z-Bon – keine Namen oder Gesundheitsdaten">
           <Input name="reason" maxLength={300} placeholder="z. B. Briefmarken, Beleg Nr. 12" required />
         </Field>
       </div>

@@ -1,5 +1,6 @@
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, CardTitle, Field, Input } from "@/components/ui";
+import { HashDetails } from "@/components/hash-details";
+import { Badge, Field, Input } from "@/components/ui";
 import type { AuthContext } from "@/lib/auth/session";
 import { mailOverview } from "@/server/mail";
 import { sendTestMailAction } from "./mail-actions";
@@ -10,8 +11,8 @@ export async function MailCard({ auth }: { auth: AuthContext }) {
   const tone = m.kind === "smtp" ? "primary" : m.kind === "mock" ? "info" : "accent";
   const label = m.kind === "smtp" ? (m.source === "org" ? "eigener SMTP" : "Plattform-SMTP") : m.kind === "mock" ? "Testmodus" : "nicht eingerichtet";
   return (
-    <Card>
-      <CardTitle action={<Badge tone={tone}>{label}</Badge>}>E-Mail-Versand</CardTitle>
+    <HashDetails id="e-mail" title="E-Mail-Versand" status={<Badge tone={tone}>{label}</Badge>} defaultOpen={m.kind === "unconfigured"}>
+      <div>
       <p className={`mb-3 text-sm ${m.kind === "unconfigured" ? "text-danger" : ""}`}>{m.description}</p>
       <div className="mb-4 rounded-xl bg-surface-2 p-4 text-sm">
         <p className="font-semibold">Zustellbarkeit: SPF, DKIM, DMARC</p>
@@ -28,6 +29,7 @@ export async function MailCard({ auth }: { auth: AuthContext }) {
           <Input name="to" type="email" autoComplete="email" placeholder={auth.user.email} />
         </Field>
       </ActionForm>
-    </Card>
+      </div>
+    </HashDetails>
   );
 }

@@ -49,16 +49,25 @@ export function MoreMenu({
   useLayoutEffect(() => {
     const el = wrap.current;
     const row = el?.parentElement;
+    const rowId = el?.closest<HTMLElement>("[data-row-id]")?.dataset.rowId;
     return () => {
       // läuft vor dem Entfernen aus dem DOM – hier ist der Fokus noch bekannt
       if (!el?.contains(document.activeElement)) return;
       requestAnimationFrame(() => {
         if (document.activeElement === document.body && row?.isConnected) row.querySelector<HTMLElement>(":is(a, button):not(:disabled)")?.focus();
+        // Zeile steht jetzt an anderer Stelle der Seite („Heute“: nicht mehr der nächste Termin) → dort weiter
+        const moved = document.activeElement === document.body && rowId ? document.querySelector(`[data-row-id="${CSS.escape(rowId)}"]`) : null;
+        (moved?.querySelector<HTMLElement>("[aria-haspopup]") ?? moved?.querySelector<HTMLElement>(":is(a, button):not(:disabled)"))?.focus();
       });
     };
   }, []);
 
-  const items = () => Array.from(wrap.current?.querySelectorAll<HTMLElement>("[data-more-menu] :is(a, button):not(:disabled)") ?? []);
+  // Menü am unteren Bildschirmrand: gerade so weit scrollen, dass alle Einträge zu sehen sind (über der unteren Leiste)
+  useEffect(() => {
+    if (open) wrap.current?.querySelector("[data-more-menu]")?.scrollIntoView({ block: "nearest" });
+  }, [open]);
+
+  const items = () => Array.from(wrap.current?.querySelectorAll<HTMLElement>("[data-more-menu] :is(a, button):not(:disabled)") ?? []).filter((el) => el.getClientRects().length > 0);
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape" && open) {
@@ -116,7 +125,7 @@ export function MoreMenu({
         aria-label={label}
         hidden={!open}
         onClick={onChoose}
-        className={`absolute top-full z-30 mt-1 flex min-w-44 flex-col rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_-8px_color-mix(in_srgb,var(--text)_35%,transparent)] ${align === "right" ? "right-0" : "left-0"}`}
+        className={`absolute top-full z-30 mt-1 scroll-mb-24 lg:scroll-mb-4 flex min-w-44 flex-col rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_-8px_color-mix(in_srgb,var(--text)_35%,transparent)] ${align === "right" ? "right-0" : "left-0"}`}
       >
         {children}
       </div>

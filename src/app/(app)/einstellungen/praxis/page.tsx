@@ -3,12 +3,12 @@ import { eq } from "drizzle-orm";
 import { ActionForm } from "@/components/action-form";
 import { PayeeForm } from "@/components/payee-form";
 import { AddressAutocomplete, ZipInput } from "@/components/address-autocomplete";
-import { Card, Checkbox, Field, Input, Select } from "@/components/ui";
+import { Badge, Card, Checkbox, Field, Input, Select } from "@/components/ui";
 import { db } from "@/db";
 import { organizations } from "@/db/schema";
 import { requireAuth } from "@/lib/auth/session";
 import { STATES } from "@/lib/holidays";
-import { imprintSettings } from "@/lib/imprint";
+import { imprintSettings, missingImprintFields } from "@/lib/imprint";
 import { PRIVATE_ONLY_LABEL, isPrivateOnly, privateOnlyNote } from "@/lib/features";
 import { readDunningSettings } from "@/lib/dunning";
 import { formatIban } from "@/lib/invoice-view";
@@ -43,10 +43,14 @@ export default async function PracticeSettings() {
   const s = o.settings as { materialCostCents?: number };
   const logos = await logoInfo(o.id);
   const doc = readDocumentSettings(o.settings);
+  const logoCount = LOGO_KINDS.filter((k) => logos[k]).length;
+  const imprintMissing = missingImprintFields(o, o.settings).length > 0;
+  const aiReplies = aiReplySettings(o.settings);
   const bookingOn = parseOnlineBookingSettings(o.settings).enabled;
   const publicUrl = (process.env.PUBLIC_URL ?? "").replace(/\/$/, "");
   return (
     <div className="flex flex-col gap-6">
+    {/* Lange Seite: Name und Anschrift offen, alles Weitere eingeklappt mit Stand in der Kopfzeile. Sprungmarken und Fehler klappen auf. */}
     <ImprintWarning org={o} settings={o.settings} />
     <Card>
       <h2 className="mb-4 font-display text-lg font-semibold">Name, Anschrift und Kontakt</h2>
@@ -73,76 +77,81 @@ export default async function PracticeSettings() {
         <Checkbox name="smallBusiness" defaultChecked={o.smallBusiness} disabled={!!auth.support} label="Kleinunternehmer nach § 19 UStG (keine Umsatzsteuer auf Rechnungen)" />
       </ActionForm>
     </Card>
-    <Card id="impressum" className="scroll-mt-24">
-      <h2 className="mb-1 font-display text-lg font-semibold">Impressum (Pflichtangaben)</h2>
-      <p className="mb-4 text-sm text-muted">
-        Für das Impressum der Praxis-Website und der Online-Buchung (§ 5 DDG). Name, Anschrift, E-Mail und Telefon kommen aus den Praxisdaten oben.
-        Ohne diese Angaben und die mit * markierten Felder ist die Online-Buchung gesperrt.
-      </p>
-      <ImprintForm initial={imprintSettings(o.settings)} />
-    </Card>
-    <Card>
-      <h2 className="mb-1 font-display text-lg font-semibold">Logos</h2>
-      <p className="mb-4 text-sm text-muted">Ohne Logo erscheinen Belege und E-Mails wie bisher mit dem Praxisnamen.</p>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {LOGO_KINDS.map((kind) => {
-          const l = logos[kind];
-          return (
-            // Subgrid: Beschreibung · Vorschau · Upload teilen sich die Zeilen beider Spalten → Upload-Felder auf einer Linie
-            <div key={kind} className="flex flex-col gap-3 rounded-xl border border-border p-4 lg:row-span-3 lg:grid lg:grid-rows-subgrid">
-              <p className="text-sm text-muted">{LOGO_HINT[kind]}</p>
-              {l ? (
-                <div className="flex items-center gap-4">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- geschützte API-Route */}
-                  <img src={`/api/praxis/logo/${kind}?v=${l.sha256.slice(0, 12)}`} alt={LOGO_LABEL[kind]} className="h-20 max-w-48 rounded-lg bg-white object-contain p-1" />
-                  <div className="text-[13px] text-muted">
-                    <p>{l.mime === "image/png" ? "PNG" : "JPEG"} · {l.width} × {l.height} px · {Math.ceil(l.sizeBytes / 1024)} KB</p>
-                    <form action={removeLogoAction} className="mt-2">
-                      <input type="hidden" name="kind" value={kind} />
-                      <button type="submit" className="min-h-11 text-sm font-semibold text-danger">Logo entfernen</button>
-                    </form>
-                  </div>
-                </div>
-              ) : (
-                <div className="hidden lg:block" />
-              )}
-              <LogoUpload kind={kind} label={l ? `${LOGO_LABEL[kind]} ersetzen` : LOGO_LABEL[kind]} />
-            </div>
-          );
-        })}
+    <HashDetails id="impressum" title="Impressum (Pflichtangaben)" status={imprintMissing ? <Badge tone="warn">Angaben fehlen</Badge> : <Badge tone="primary">vollständig</Badge>}>
+      <div>
+        <p className="mb-4 text-sm text-muted">
+          Für das Impressum der Praxis-Website und der Online-Buchung (§ 5 DDG). Name, Anschrift, E-Mail und Telefon kommen aus den Praxisdaten oben.
+          Ohne diese Angaben und die mit * markierten Felder ist die Online-Buchung gesperrt.
+        </p>
+        <ImprintForm initial={imprintSettings(o.settings)} />
       </div>
-    </Card>
-    <Card>
-      <h2 className="mb-1 font-display text-lg font-semibold">Bankverbindung & Steuer (Rechnungen)</h2>
-      <p className="mb-4 text-sm text-muted">Erscheint in der Fußzeile jeder Rechnung. Mit gültiger IBAN druckt PodoHero auf offene Rechnungen einen GiroCode zum Bezahlen per Banking-App.</p>
-      <PayeeForm action={saveBankTaxAction} support={!!auth.support}>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Kontoinhaber:in" hint="Leer = rechtlicher Name bzw. Praxisname"><Input name="accountHolder" defaultValue={o.accountHolder ?? ""} maxLength={70} /></Field>
-          <Field label="IBAN"><Input name="iban" defaultValue={o.iban ? formatIban(o.iban) : ""} autoComplete="off" spellCheck={false} /></Field>
-          <Field label="BIC (optional)"><Input name="bic" defaultValue={o.bic ?? ""} autoComplete="off" spellCheck={false} /></Field>
-          <Field label="Bank"><Input name="bankName" defaultValue={o.bankName ?? ""} /></Field>
-          <Field label="Steuernummer"><Input name="taxNumber" defaultValue={o.taxNumber ?? ""} /></Field>
-          <Field label="USt-IdNr. (falls vorhanden)"><Input name="vatId" defaultValue={o.vatId ?? ""} /></Field>
+    </HashDetails>
+    <HashDetails id="logos" title="Logos" hint={logoCount ? `${logoCount} von ${LOGO_KINDS.length} hinterlegt` : "noch keines hinterlegt"}>
+      <div>
+        <p className="mb-4 text-sm text-muted">Ohne Logo erscheinen Belege und E-Mails wie bisher mit dem Praxisnamen.</p>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {LOGO_KINDS.map((kind) => {
+            const l = logos[kind];
+            return (
+              // Subgrid: Beschreibung · Vorschau · Upload teilen sich die Zeilen beider Spalten → Upload-Felder auf einer Linie
+              <div key={kind} className="flex flex-col gap-3 rounded-xl border border-border p-4 lg:row-span-3 lg:grid lg:grid-rows-subgrid">
+                <p className="text-sm text-muted">{LOGO_HINT[kind]}</p>
+                {l ? (
+                  <div className="flex items-center gap-4">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- geschützte API-Route */}
+                    <img src={`/api/praxis/logo/${kind}?v=${l.sha256.slice(0, 12)}`} alt={LOGO_LABEL[kind]} className="h-20 max-w-48 rounded-lg bg-white object-contain p-1" />
+                    <div className="text-[13px] text-muted">
+                      <p>{l.mime === "image/png" ? "PNG" : "JPEG"} · {l.width} × {l.height} px · {Math.ceil(l.sizeBytes / 1024)} KB</p>
+                      <form action={removeLogoAction} className="mt-2">
+                        <input type="hidden" name="kind" value={kind} />
+                        <button type="submit" className="min-h-11 text-sm font-semibold text-danger">Logo entfernen</button>
+                      </form>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="hidden lg:block" />
+                )}
+                <LogoUpload kind={kind} label={l ? `${LOGO_LABEL[kind]} ersetzen` : LOGO_LABEL[kind]} />
+              </div>
+            );
+          })}
         </div>
-      </PayeeForm>
-    </Card>
-    <Card>
-      <h2 className="mb-1 font-display text-lg font-semibold">Belege: Fußzeile & Terminbuchung</h2>
-      <p className="mb-4 text-sm text-muted">Angaben für Rechnungen und Quittungen.</p>
-      <DocumentsForm
-        doc={doc}
-        websiteUrl={practiceWebsite(o.settings)}
-        ownBookingUrl={publicUrl ? `${publicUrl}/buchen/${o.slug}` : null}
-        ownBookingActive={bookingOn}
-      />
-    </Card>
-    <Card id="mahnwesen">
-      <h2 className="mb-1 font-display text-lg font-semibold">Mahnwesen</h2>
-      <p className="mb-4 text-sm text-muted">
-        Stufen für überfällige Privatrechnungen: Zahlungserinnerung, 1. Mahnung, 2. Mahnung (letzte Mahnung). Erstellen und Versand unter Rechnungen → Mahnungen.
-      </p>
-      <DunningForm settings={readDunningSettings(o.settings as Record<string, unknown>)} support={!!auth.support} />
-    </Card>
+      </div>
+    </HashDetails>
+    <HashDetails id="bankverbindung" title="Bankverbindung & Steuer (Rechnungen)" status={o.iban ? <Badge tone="primary">IBAN hinterlegt</Badge> : <Badge tone="warn">IBAN fehlt</Badge>}>
+      <div>
+        <p className="mb-4 text-sm text-muted">Erscheint in der Fußzeile jeder Rechnung. Mit gültiger IBAN druckt PodoHero auf offene Rechnungen einen GiroCode zum Bezahlen per Banking-App.</p>
+        <PayeeForm action={saveBankTaxAction} support={!!auth.support}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Kontoinhaber:in" hint="Leer = rechtlicher Name bzw. Praxisname"><Input name="accountHolder" defaultValue={o.accountHolder ?? ""} maxLength={70} /></Field>
+            <Field label="IBAN"><Input name="iban" defaultValue={o.iban ? formatIban(o.iban) : ""} autoComplete="off" spellCheck={false} /></Field>
+            <Field label="BIC (optional)"><Input name="bic" defaultValue={o.bic ?? ""} autoComplete="off" spellCheck={false} /></Field>
+            <Field label="Bank"><Input name="bankName" defaultValue={o.bankName ?? ""} /></Field>
+            <Field label="Steuernummer"><Input name="taxNumber" defaultValue={o.taxNumber ?? ""} /></Field>
+            <Field label="USt-IdNr. (falls vorhanden)"><Input name="vatId" defaultValue={o.vatId ?? ""} /></Field>
+          </div>
+        </PayeeForm>
+      </div>
+    </HashDetails>
+    <HashDetails id="belege" title="Belege: Fußzeile & Terminbuchung" hint="Texte und Buchungslink auf Rechnungen und Quittungen">
+      <div>
+        <p className="mb-4 text-sm text-muted">Angaben für Rechnungen und Quittungen.</p>
+        <DocumentsForm
+          doc={doc}
+          websiteUrl={practiceWebsite(o.settings)}
+          ownBookingUrl={publicUrl ? `${publicUrl}/buchen/${o.slug}` : null}
+          ownBookingActive={bookingOn}
+        />
+      </div>
+    </HashDetails>
+    <HashDetails id="mahnwesen" title="Mahnwesen" hint="Fristen und Texte für überfällige Rechnungen">
+      <div>
+        <p className="mb-4 text-sm text-muted">
+          Stufen für überfällige Privatrechnungen: Zahlungserinnerung, 1. Mahnung, 2. Mahnung (letzte Mahnung). Erstellen und Versand unter Rechnungen → Mahnungen.
+        </p>
+        <DunningForm settings={readDunningSettings(o.settings as Record<string, unknown>)} support={!!auth.support} />
+      </div>
+    </HashDetails>
     <Card id="online-buchung" className="scroll-mt-24">
       <h2 className="mb-2 font-display text-lg font-semibold">Online-Buchung</h2>
       <p className="mb-3 text-sm text-muted">Eigene Buchungsseite für Selbstzahler-Leistungen (Alternative/Ergänzung zu Doctolib). Eingeschaltet können Patient:innen auf der Buchungsseite und im Patientenportal selbst Termine buchen und Portal-Termine verschieben.</p>
@@ -153,17 +162,18 @@ export default async function PracticeSettings() {
       <a href={`/buchen/${o.slug}`} target="_blank" rel="noreferrer" className="mt-2 inline-block break-all font-semibold text-primary">{(process.env.PUBLIC_URL ?? "")}/buchen/{o.slug}</a>
       <OnlineRequestRetentionNote active={avvAcceptedAtLeast(o.settings, RETENTION_MIN_AVV)} className="mt-3" />
     </Card>
-    <Card id="ki-antworten" className="scroll-mt-24">
-      <h2 className="mb-1 font-display text-lg font-semibold">KI-Antwortvorschläge (Posteingang)</h2>
-      <p className="mb-4 text-sm text-muted">
-        Standard: aus. Eingeschaltet erzeugt ein KI-Dienst auf Knopfdruck Antwortentwürfe für E-Mail, SMS und WhatsApp im Posteingang sowie für
-        Antworten auf Google-Bewertungen. KIM-Nachrichten (Arztbriefe) gehen nie an den KI-Dienst. Der Sprachbericht hat eine eigene Freigabe unter
-        Schnittstellen. Den Dienst selbst richtest du unter{" "}
-        <Link className="font-semibold text-primary underline" href="/einstellungen/schnittstellen">Einstellungen → Schnittstellen</Link> ein.
-      </p>
-      {/* Einschalten nur Inhaber:in (Recht M-88-7), Ausschalten jede Person mit settings.manage */}
-      <AiRepliesForm initial={aiReplySettings(o.settings)} disabled={!!auth.support} canEnable={auth.role === "owner" && !auth.support} />
-    </Card>
+    <HashDetails id="ki-antworten" title="KI-Antwortvorschläge (Posteingang)" status={<Badge>{aiReplies.enabled ? "eingeschaltet" : "aus"}</Badge>}>
+      <div>
+        <p className="mb-4 text-sm text-muted">
+          Standard: aus. Eingeschaltet erzeugt ein KI-Dienst auf Knopfdruck Antwortentwürfe für E-Mail, SMS und WhatsApp im Posteingang sowie für
+          Antworten auf Google-Bewertungen. KIM-Nachrichten (Arztbriefe) gehen nie an den KI-Dienst. Der Sprachbericht hat eine eigene Freigabe unter
+          Schnittstellen. Den Dienst selbst richtest du unter{" "}
+          <Link className="font-semibold text-primary underline" href="/einstellungen/schnittstellen">Einstellungen → Schnittstellen</Link> ein.
+        </p>
+        {/* Einschalten nur Inhaber:in (Recht M-88-7), Ausschalten jede Person mit settings.manage */}
+        <AiRepliesForm initial={aiReplies} disabled={!!auth.support} canEnable={auth.role === "owner" && !auth.support} />
+      </div>
+    </HashDetails>
     <Card>
       <h2 className="mb-2 font-display text-lg font-semibold">Abrechnung</h2>
       <ActionForm action={saveBillingModeAction}>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
+import { TrafficLight } from "@/components/traffic-light";
 import { Badge, Card, CardTitle, Empty, Table } from "@/components/ui";
 import { berlinDateIso } from "@/lib/format";
 import { DEADLINE_FIELDS, DEVICE_KIND_LABELS, deadlineStatus, worstDeadline, type DeviceKind } from "@/lib/hygiene-rules";
@@ -12,10 +13,10 @@ import { DeviceFields } from "./device-fields";
 export const metadata = { title: "Geräte & Gerätebuch" };
 
 const LIGHT = {
-  overdue: { cls: "bg-accent", label: "Frist überfällig" },
-  soon: { cls: "bg-warn-soft ring-2 ring-inset ring-warn-soft-text", label: "Frist in ≤ 30 Tagen" },
-  ok: { cls: "bg-primary", label: "Fristen ok" },
-  none: { cls: "bg-border-strong", label: "keine Fristen" },
+  overdue: { light: "red", label: "Frist überfällig" },
+  soon: { light: "yellow", label: "Frist in ≤ 30 Tagen" },
+  ok: { light: "green", label: "Fristen ok" },
+  none: { light: "gray", label: "keine Fristen" },
 } as const;
 
 export default async function DevicesPage() {
@@ -38,8 +39,7 @@ export default async function DevicesPage() {
               return (
                 <tr key={d.id} className={d.active ? undefined : "text-muted"}>
                   <td>
-                    <span className={`inline-block size-4 rounded-full ${LIGHT[worst].cls}`} aria-hidden />
-                    <span className="sr-only">{LIGHT[worst].label}</span>
+                    <TrafficLight {...LIGHT[worst]} />
                   </td>
                   <td>
                     <Link href={`/hygiene/geraete/${d.id}`} className="font-semibold hover:underline">{d.name}</Link>

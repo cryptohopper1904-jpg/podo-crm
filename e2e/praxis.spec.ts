@@ -494,7 +494,8 @@ test("Abo kündigen und Kündigung zurücknehmen (Testmodus), Hinweis unter Date
 test("Schnittstellen: externer KI-Anbieter nur mit Datenschutz-Bestätigung der Inhaber:in; ungültige Bestätigung → Hinweis auf „Heute“", async () => {
   const llmForm = () => page.locator('form:has(input[name="provider"][value="llm"]):has(select[name="status"])');
   const box = () => llmForm().getByRole("checkbox", { name: /zur Verschwiegenheit nach § 203 Abs\. 4 StGB verpflichtet/ });
-  await page.goto("/einstellungen/schnittstellen");
+  // Abschnitte sind eingeklappt; die Sprungmarke öffnet das KI-Sprachmodell
+  await page.goto("/einstellungen/schnittstellen#llm");
   // Häkchen ist nie vorbelegt
   await expect(box()).not.toBeChecked();
   await llmForm().locator('select[name="status"]').selectOption("connected");
@@ -520,7 +521,7 @@ test("Schnittstellen: externer KI-Anbieter nur mit Datenschutz-Bestätigung der 
   await page.goto("/heute");
   await expect(page.getByText("KI-Funktionen pausiert: Bitte unter Einstellungen → Schnittstellen die Datenschutz-Bestätigung erneuern.")).toBeVisible();
   // zurück auf „aus“ (ohne Häkchen erlaubt, Bestätigung wird entfernt) – danach kein Hinweis mehr
-  await page.goto("/einstellungen/schnittstellen");
+  await page.goto("/einstellungen/schnittstellen#llm");
   await llmForm().locator('select[name="status"]').selectOption("disconnected");
   await llmForm().locator('input[name="config_baseUrl"]').fill("");
   await llmForm().locator('input[name="config_model"]').fill("");

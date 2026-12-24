@@ -39,6 +39,8 @@ import { SignatureError, auditSignature, cleanupSignatureFiles, insertSignature,
 export type RecordCtx = { org: string; userId: string; role: Role };
 
 export type NewTreatment = {
+  /** vom Formular vergebene Kennung (savedAttempt); fehlt sie, vergibt die Datenbank eine */
+  id?: string;
   patientId: string;
   /**
    * Termin, zu dem die Doku gehört. Verknüpft (und auf „erledigt“ gesetzt) wird er, wenn er zur Person gehört, weder
@@ -257,6 +259,21 @@ export async function unitsUsed(tx: Tx, org: string, prescriptionId: string): Pr
 }
 
 /**
+ * Wiederholtes Absenden derselben Doku (Antwort des ersten Versuchs kam nicht an): liefert den schon gespeicherten Eintrag,
+ * null = noch nicht gespeichert. Wurde seither etwas geändert, Fehlertext statt stillem Verwerfen – der Eintrag selbst ist
+ * unveränderbar. Vorher lockPatientChain aufrufen.
+ */
+export async function savedAttempt(tx: Tx, ctx: RecordCtx, d: { recordId: string; patientId: string; inputHash: string }): Promise<{ existing: string } | { error: string } | null> {
+  const [r] = await tx
+    .select({ id: treatmentRecords.id, structured: treatmentRecords.structured })
+    .from(treatmentRecords)
+    .where(and(eq(treatmentRecords.organizationId, ctx.org), eq(treatmentRecords.id, d.recordId), eq(treatmentRecords.patientId, d.patientId), eq(treatmentRecords.authorId, ctx.userId)));
+  if (!r) return null;
+  if (r.structured.inputHash === d.inputHash) return { existing: r.id };
+  return { error: "Diese Doku wurde beim ersten Versuch schon gespeichert – ohne deine späteren Änderungen. Bitte öffne den Eintrag in der Akte (neuer Tab) und trage die Änderungen dort als Nachtrag ein." };
+}
+
+/**
  * Legt den Eintrag an (innerhalb einer withOrg-Transaktion). Wirft RecordInputError bei ungültigen Bezügen.
  * Zählt bei gesetzter Verordnung eine Einheit (Status open → active → completed).
  */
@@ -359,6 +376,7 @@ export async function insertTreatmentRecord(tx: Tx, ctx: RecordCtx, input: NewTr
   const [rec] = await tx
     .insert(treatmentRecords)
     .values({
+      ...(input.id ? { id: input.id } : {}),
       organizationId: org,
       patientId: input.patientId,
       authorId: userId,

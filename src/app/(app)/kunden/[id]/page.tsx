@@ -12,10 +12,15 @@ import { isUpcomingAppointment } from "@/lib/appointment-slip";
 import { canManageTasks } from "@/server/tasks";
 import { feature } from "@/lib/features";
 import { ageYears, dateDe, dateTimeDe, fullName, money, timeDe, weekdayLong } from "@/lib/format";
+import { appointmentCount } from "@/lib/today-focus";
 import { STATUS_LABEL } from "@/lib/patient-status";
 import { CONSENT_LABELS, CONSENT_TEXTS } from "@/lib/consents";
 import { currentConsents, getPatient } from "@/server/patients";
-import { recordConsentAction } from "../actions";
+import { lastFinding } from "@/server/last-finding";
+import { withOrg } from "@/db";
+import { LastFindingCard } from "@/components/last-finding";
+import { CHANNEL_LABEL } from "@/lib/reminders";
+import { ConsentButton } from "./consent-button";
 import { WaitlistCard } from "./waitlist-card";
 import { DeceasedCard } from "./deceased-card";
 import { deceasedStatus } from "@/server/patient-deceased";
@@ -69,6 +74,8 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
   const { patient: p } = data;
   // GKV Paket B: Hinweis „Folgeverordnung anfordern“ (Verordnung beendet/letzte Einheit + Termine oder Dauerpatient:in)
   const followUp = await patientFollowUpHint(auth, id);
+  // Befund und Risiken zuerst – nur mit Leserecht für Behandlungsdaten (sonst null und kein Abschnitt)
+  const last = await withOrg(auth.organization.id, (tx) => lastFinding(auth, tx, id));
   const age = ageYears(p.birthDate);
   const consents = currentConsents(data.consents);
   const address = [p.street, [p.zip, p.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
@@ -169,8 +176,10 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
         </p>
       ) : null}
 
+      {auth.can("medical.read") ? <LastFindingCard patientId={p.id} last={last} risks={p.riskFlags} className="mb-6" /> : null}
+
       <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <Stat label="Behandlungen" value={data.records.length} sub={`${data.appointments.length} Termine gesamt`} tone="primary" />
+        <Stat label="Behandlungen" value={data.records.length} sub={`${appointmentCount(data.appointments.length)} gesamt`} tone="primary" />
         {/* Beträge nur mit Rechnungs-Leserecht (getPatient liefert sonst null) */}
         {data.revenueCents !== null ? <Stat label="Umsatz (bezahlt)" value={money(data.revenueCents)} tone="info" /> : null}
         {data.openCents !== null ? <Stat label="Offener Betrag" value={money(data.openCents)} tone={data.openCents > 0 ? "accent" : "neutral"} /> : null}
@@ -289,7 +298,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
                 </div>
                 <div className="contents">
                   <dt className="text-muted">Bevorzugt</dt>
-                  <dd>{p.preferredChannel === "none" ? "–" : p.preferredChannel}</dd>
+                  <dd>{CHANNEL_LABEL[p.preferredChannel] ?? p.preferredChannel}</dd>
                 </div>
               </dl>
               {p.notes ? <p className="rounded-xl bg-warn-soft p-3 text-sm text-warn-soft-text">{p.notes}</p> : null}
@@ -309,14 +318,7 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
                     </span>
                     {c ? <Badge tone={c.granted ? "primary" : "neutral"}>{c.granted ? `ja · ${dateDe(c.recordedAt)}` : "nein"}</Badge> : <Badge>offen</Badge>}
                     {auth.can("patients.write") ? (
-                      <form action={recordConsentAction}>
-                        <input type="hidden" name="patientId" value={p.id} />
-                        <input type="hidden" name="type" value={type} />
-                        <input type="hidden" name="granted" value={c?.granted ? "0" : "1"} />
-                        <button className="inline-flex h-11 items-center rounded-lg px-2.5 text-sm font-semibold text-primary hover:bg-surface-2" type="submit">
-                          {c?.granted ? "widerrufen" : "erteilt"}
-                        </button>
-                      </form>
+                      <ConsentButton patientId={p.id} type={type} label={label} person={fullName(p)} granted={!!c?.granted} />
                     ) : null}
                   </li>
                 );

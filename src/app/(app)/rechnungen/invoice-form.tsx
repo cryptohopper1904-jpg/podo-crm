@@ -13,6 +13,7 @@ import { findServiceByCode, normalizeServiceCode } from "@/lib/service-code";
 import { PRODUCT_IN_TREATMENT_LABEL, productVatHint, resolveProductVat, type VatRuleLine } from "@/lib/product-vat";
 import { PatientSelect } from "@/components/patient-select";
 import type { PickerPatient } from "@/lib/calendar-patient-search";
+import { issueBlockedReason } from "@/lib/invoice-blocked";
 import { CREATABLE_KINDS, INVOICE_KIND_LABEL, NOTE_SMALL_BUSINESS, RECEIPT_COLLECTIVE_HINT, THERAPEUTIC_LABEL, type CreatableKind } from "@/lib/invoice-labels";
 import { depositCheckHint, depositNotYetCreditable, depositPreselected } from "@/lib/deposit-rules";
 import { euro, isEmptyLine, newLine, receiptMark, syncDepositLines, type Line, type OpenDeposit, type OpenReceipt } from "@/lib/partial-lines";
@@ -463,6 +464,16 @@ export function InvoiceForm({
 
   // Texte unten passend zur oben gewählten Belegart (Rechnung, Quittung, Sammelrechnung, Ausfallhonorar)
   const docLabel = INVOICE_KIND_LABEL[kind];
+  const blocked = issueBlockedReason({
+    ofDoc: kind === "no_show_fee" ? "des Ausfallhonorars" : `der ${docLabel}`,
+    loadingReceiver,
+    alreadyBilled: alreadyBilled.length > 0,
+    totalCents: totals.totalCents,
+    productError: !!productError,
+    needsConfirm: needsConfirm && !confirmed,
+    openAfterDepositsCents: openAfterDeposits,
+    duplicateUnconfirmed: !!state?.duplicate && !confirmDuplicate,
+  });
   const onDoc = kind === "no_show_fee" ? "auf dem Beleg" : `auf der ${docLabel}`;
   return (
     <form onSubmit={keepValues(action)} className="flex flex-col gap-6">
@@ -918,15 +929,12 @@ export function InvoiceForm({
       </Card>
 
       <div className="flex flex-wrap gap-3">
-        <Button
-          type="submit"
-          disabled={
-            pending || loadingReceiver || totals.totalCents <= 0 || openAfterDeposits < 0 || (needsConfirm && !confirmed) || !!productError || alreadyBilled.length > 0 || (!!state?.duplicate && !confirmDuplicate)
-          }
-        >
+        {/* gesperrt bleibt der Knopf erreichbar und nennt den Grund; abgesendet wird nicht (auch nicht per Enter) */}
+        <Button type="submit" disabled={pending} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? "ausstellen-grund" : undefined} onClick={(e) => { if (blocked) e.preventDefault(); }}>
           {pending ? "Wird ausgestellt …" : `${INVOICE_KIND_LABEL[kind]} ausstellen`}
         </Button>
         <Link href="/rechnungen" className="inline-flex h-11 items-center px-4 font-semibold text-muted">Abbrechen</Link>
+        <p id="ausstellen-grund" role="status" className={blocked ? "w-full text-sm font-medium text-warn-soft-text" : "sr-only"}>{blocked ? `Noch nicht möglich: ${blocked}` : ""}</p>
         <p className="w-full text-xs text-muted">Nach dem Ausstellen sind Nummer und Beträge {kind === "no_show_fee" ? "des Belegs" : `der ${docLabel}`} unveränderbar (GoBD). Korrekturen nur per Storno.</p>
       </div>
     </form>

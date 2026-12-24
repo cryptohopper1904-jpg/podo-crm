@@ -56,6 +56,22 @@ type Row = { hash: string; prev_hash: string | null; created_at: Date; findings:
     expectChain(rows);
   });
 
+  it("erneutes Absenden mit derselben Kennung: vorhandener Eintrag, Änderungen werden gemeldet, Fremde sehen nichts", async () => {
+    const p = await f.patient(org);
+    const id = crypto.randomUUID();
+    const again = (inputHash = "h1", who = user) =>
+      dbm.withOrg(org, async (tx) => {
+        await records.lockPatientChain(tx, p);
+        return records.savedAttempt(tx, { ...ctx(), userId: who }, { recordId: id, patientId: p, inputHash });
+      });
+    expect(await again()).toBeNull();
+    await dbm.withOrg(org, (tx) => records.insertTreatmentRecord(tx, ctx(), { id, patientId: p, findings: "A", servicesText: "Behandlung", structured: { inputHash: "h1" } }));
+    expect(await again()).toEqual({ existing: id });
+    expect(await again("h2")).toEqual({ error: expect.stringContaining("schon gespeichert") });
+    expect(await again("h1", await f.user(org))).toBeNull();
+    expect(await byTime(p)).toHaveLength(1);
+  });
+
   it("viele gleichzeitige Einträge: keine Verzweigung, kein Eintrag geht verloren", async () => {
     const p = await f.patient(org);
     await Promise.all(Array.from({ length: 8 }, (_, i) => save(p, `Nr. ${i}`)));

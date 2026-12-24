@@ -3,6 +3,8 @@ import { and, asc, eq } from "drizzle-orm";
 import { withOrg } from "@/db";
 import { appointments, braceEpisodes, integrationConnections, patients, services } from "@/db/schema";
 import { RiskBadges } from "@/components/risk-badges";
+import { LastFindingCard } from "@/components/last-finding";
+import { audit } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth/session";
 import { feature } from "@/lib/features";
 import { berlinDateIso, fullName, timeDe } from "@/lib/format";
@@ -10,6 +12,7 @@ import { appointmentLinkable, earliestTreatmentDay } from "@/lib/treatment-date"
 import { invoicedAppointmentIdsInTx } from "@/server/appointment-invoiced";
 import { backdatablePrescriptions } from "@/server/prescriptions";
 import { undocumentedAppointments } from "@/server/records";
+import { lastFinding } from "@/server/last-finding";
 import { canEditSnippets, listDocSnippets } from "@/server/doc-snippets";
 import { DokuForm } from "../doku-form";
 import { BackLink, pageTitleCls } from "@/components/ui";
@@ -34,9 +37,12 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
       : [];
     const openAppointments = await undocumentedAppointments(tx, org, id);
     const invoiced = appt ? (await invoicedAppointmentIdsInTx(tx, org, [appt.id], { deposits: true })).has(appt.id) : false;
-    return { openAppointments, invoiced, p, svc, brace, voiceEnabled: !!voice && voice.status !== "disconnected", vos, defaultVo: appt?.prescriptionId ?? null, appt: appt ?? null };
+    const last = await lastFinding(auth, tx, id);
+    return { last, openAppointments, invoiced, p, svc, brace, voiceEnabled: !!voice && voice.status !== "disconnected", vos, defaultVo: appt?.prescriptionId ?? null, appt: appt ?? null };
   });
   if (!data) notFound();
+  // der letzte Eintrag wird hier gelesen wie auf seiner eigenen Seite – gleiches Protokoll
+  if (data.last) await audit({ organizationId: org, userId: auth.user.id, action: "record.read", entity: "treatment_record", entityId: data.last.id });
   // Behandlungsdatum: Tag des Termins, wenn er sich verknüpfen lässt. Liegt er länger zurück als nachgetragen werden darf,
   // bleibt das Feld leer (mit Hinweis) – „heute“ wäre ein falsches Behandlungsdatum. Ohne Termin: heute.
   const today = berlinDateIso();
@@ -51,6 +57,7 @@ export default async function NewRecordPage(props: PageProps<"/kunden/[id]/doku/
         <h1 className={pageTitleCls}>{fullName(data.p)}</h1>
         <div className="mt-2"><RiskBadges flags={data.p.riskFlags} /></div>
       </header>
+      {auth.can("medical.read") ? <LastFindingCard patientId={id} last={data.last} risks={data.p.riskFlags} newTab className="mb-6" /> : null}
       <DokuForm
         patientId={id}
         appointment={data.appt ? { id: data.appt.id, day: berlinDateIso(data.appt.startsAt), time: timeDe(data.appt.startsAt), linkable: !!apptDay, invoiced: data.invoiced } : null}
