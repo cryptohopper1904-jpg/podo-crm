@@ -235,17 +235,22 @@ export function accountingServiceDate(
 }
 
 /**
- * Hinweis für die Buchhaltungs-Übergabe: Leistungszeitraum über eine Monatsgrenze mit steuerpflichtigen Anteilen
- * (> 0 % USt) – die Steuer entsteht ggf. je Leistungsmonat. Nur ein Hinweis, die Übergabe läuft trotzdem.
+ * Hinweis für die Buchhaltungs-Übergabe: Leistungszeitraum über eine Monatsgrenze oder Leistung im Vorjahr der Rechnung
+ * (Leistung 29.12., Rechnung 04.01.), jeweils mit steuerpflichtigen Anteilen (> 0 % USt) – die Steuer entsteht ggf. je Leistungsmonat. Nur ein Hinweis, die Übergabe läuft trotzdem.
  */
 export function monthSpanTaxHint(
-  inv: { serviceDate?: string | null; serviceDateTo?: string | null; serviceDateFixed?: boolean | null },
+  inv: { kind?: string; issuedAt?: string | null; serviceDate?: string | null; serviceDateTo?: string | null; serviceDateFixed?: boolean | null },
   groups: { rate: number; grossCents: number }[],
 ): string | null {
-  if (!inv.serviceDateFixed || !inv.serviceDate || !inv.serviceDateTo) return null;
-  if (inv.serviceDate.slice(0, 7) === inv.serviceDateTo.slice(0, 7)) return null;
+  if (!inv.serviceDateFixed || !inv.serviceDate) return null;
   if (!groups.some((g) => g.rate > 0 && g.grossCents !== 0)) return null;
-  return "Hinweis: Leistungszeitraum über Monatsgrenze – Steuer ggf. nach Leistungsmonat aufteilen (Steuerberatung).";
+  const last = inv.serviceDateTo ?? inv.serviceDate;
+  if (inv.serviceDate.slice(0, 7) !== last.slice(0, 7)) return "Hinweis: Leistungszeitraum über Monatsgrenze – Steuer ggf. nach Leistungsmonat aufteilen (Steuerberatung).";
+  // Storno: Maßgeblich ist der Zeitraum des stornierten Belegs, nicht sein späteres Datum
+  if (inv.kind !== "credit_note" && inv.issuedAt && last.slice(0, 4) < inv.issuedAt.slice(0, 4)) {
+    return "Hinweis: Die Leistung liegt im Vorjahr der Rechnung – Steuer ggf. in den Monat der Leistung buchen (Steuerberatung).";
+  }
+  return null;
 }
 
 /** Vorbelegung „Leistungsdatum“/„Leistung bis“ im Rechnungsformular (reine Funktion, siehe invoice-form.tsx) */
