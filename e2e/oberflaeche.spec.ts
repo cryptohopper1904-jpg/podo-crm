@@ -505,3 +505,14 @@ test("Genau ein <main> und eine Hauptüberschrift: Fehlerseite der Website, abge
   }
   await ctx.close();
 });
+
+test("Pflegeheim: Ort bleibt in der schmalen Seitenspalte lesbar", async () => {
+  const id = await p.asOrg(async (c) => (await c.query("insert into billing_contacts (organization_id, kind, name, zip, city) values ($1,'care_home','Haus Linde','12345','Musterstadt') returning id", [p.org])).rows[0].id as string);
+  for (const width of [1240, 820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/pflegeheime/${id}`);
+    const city = page.getByLabel("Ort", { exact: true });
+    await expect(city).toHaveValue("Musterstadt");
+    expect((await city.boundingBox())!.width, `${width} px`).toBeGreaterThan(110);
+  }
+});
