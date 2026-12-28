@@ -1513,9 +1513,10 @@ export async function addPayments(auth: AuthContext, invoiceId: string, list: Pa
     return { ...booked, linkOff, repeated: false };
   });
   if (repeated) return result;
-  if (linkOff) await switchOffCheckout(org, invoiceId);
   if (result.receiptFailed) await reportReceiptRecordFailure(org, { id: invoiceId, number: result.number }, list.reduce((sum, p) => sum + p.amountCents, 0));
   await archivePaymentReceipts(org, result.receipts, auth.user.id);
+  // zuletzt: Beleg und Buchung warten nicht auf SumUp
+  if (linkOff) await switchOffCheckout(org, invoiceId);
   return result;
 }
 

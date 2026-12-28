@@ -124,6 +124,16 @@ describe.skipIf(!TEST_DB)("Zahlungslink nach Storno (DB)", () => {
     expect((await v.ref()).checkout_off_refs).toEqual(["checkout:co-1"]);
   });
 
+  it("409 bei abgelaufenem Link: erledigt, keine Fehlversuche (echter Adapter)", async () => {
+    const w = await world();
+    await w.pending();
+    const { SumupAdapter } = await import("@/integrations/sumup/sumup");
+    const fetch = async (_url: string, init?: RequestInit) =>
+      init?.method === "DELETE" ? new Response("{}", { status: 409 }) : Response.json({ id: "co-1", status: "EXPIRED", amount: 65, currency: "EUR", checkout_reference: w.inv });
+    expect(await w.run(new SumupAdapter({ accessToken: "t", merchantCode: "M", fetch }))).toEqual({ ok: 1, failed: 0 });
+    expect(await w.attempts()).toBe(0);
+  });
+
   it("404: Hinweis auf ein gewechseltes SumUp-Konto", async () => {
     const w = await world();
     await w.pending();

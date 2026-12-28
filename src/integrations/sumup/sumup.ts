@@ -35,6 +35,8 @@ export interface SumupOptions {
   signatureHeader?: string;
   baseUrl?: string;
   fetch?: FetchLike;
+  /** je Anfrage, Standard 15 s */
+  timeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -50,6 +52,8 @@ export function mapSumupStatus(s: string | undefined | null): PaymentTxStatus {
       return "failed";
     case "CANCELLED":
     case "CANCELED":
+    // Zahlungslink abgelaufen oder abgeschaltet
+    case "EXPIRED":
       return "cancelled";
     case "REFUNDED":
     case "CHARGE_BACK":
@@ -87,7 +91,9 @@ export class SumupAdapter implements PaymentPort {
     if (!opts.merchantCode) throw new IntegrationNotConfiguredError("sumup", "merchant_code fehlt", DOCS);
     this.token = opts.accessToken;
     this.merchantCode = opts.merchantCode;
-    this.fetchFn = opts.fetch ?? ((u, i) => fetch(u, i));
+    const send = opts.fetch ?? ((u: string, i?: RequestInit) => fetch(u, i));
+    // Zeitlimit: Hängt SumUp, wartet sonst die Kasse mit. Ein Abbruch ist kein IntegrationHttpError und gilt damit als „keine Antwort“.
+    this.fetchFn = (u, i) => send(u, { ...i, signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000) });
   }
 
   private req<T>(method: string, path: string, body?: unknown, retryOn?: readonly number[]): Promise<T> {
