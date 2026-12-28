@@ -27,7 +27,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/media/[id]"
       "X-Content-Type-Options": "nosniff",
       // Nur Bilder inline; alles andere als Download. Sandbox verhindert Skriptausführung (z. B. in PDFs/SVG).
       "Content-Disposition": m.mime.startsWith("image/") ? "inline" : "attachment",
-      "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'",
+      // Content-Security-Policy (sandbox): next.config.ts, FILE_ROUTES
     },
   });
 }

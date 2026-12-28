@@ -13,8 +13,9 @@ import { platformMailPort } from "./mail";
 /**
  * „Passwort vergessen“:
  * - Antwort immer gleich (keine Konten-Erkennung), Drosselung je IP und je E-Mail-Adresse (je Anschluss und insgesamt).
- * - Token: 32 Zufallsbytes, gespeichert wird nur sha256; 30 Minuten gültig, einmalig. Ein neues Token
- *   entwertet alle offenen Tokens der Person.
+ * - Token: 32 Zufallsbytes, gespeichert wird nur sha256; 30 Minuten gültig, einmalig. Ein eingelöstes
+ *   Token entwertet alle offenen Tokens der Person; ein neu angefordertes nicht – sonst könnte ein Dritter den Link der echten
+ *   Person durch eigene Anfragen ungültig machen.
  * - Neues Passwort: Passwort-Richtlinie, alle Sitzungen beendet, Kontosperre zurückgesetzt, Audit „password.reset“.
  *   2FA bleibt unverändert – beim nächsten Login wird der Code wie immer verlangt.
  * - Versand über den Plattform-SMTP (SMTP_URL). Ohne Versandweg in Produktion: Warnung im Log (ohne Token).
@@ -26,8 +27,9 @@ export const RESET_INVALID = "Der Link ist ungültig, abgelaufen oder wurde bere
 
 const ipLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 10 });
 /**
- * Links je E-Mail-Adresse UND Anschluss. Abgelehnte Anfragen verlängern die Sperre nicht (take): Ein Dritter, der nur die
- * Adresse kennt, sperrt damit sich selbst, nicht die echte Person.
+ * Links je E-Mail-Adresse UND Anschluss. Abgelehnte Anfragen verlängern die Sperre nicht (take): Ein Dritter an einem
+ * Anschluss sperrt damit sich selbst, nicht die echte Person. Mit vier Anschlüssen lässt sich mailboxLimiter noch ausschöpfen –
+ * bis dahin verschickte Links bleiben gültig, die Anmeldung mit Passwort ist nicht betroffen.
  */
 const emailLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 3 });
 /** … und über alle Anschlüsse, damit niemand ein Postfach mit Links überhäuft */
@@ -49,13 +51,10 @@ export function resetLink(token: string, publicUrl = process.env.PUBLIC_URL): st
 
 type Deps = { port?: MailPort; now?: Date };
 
-/** Legt ein neues Token an (alte offene Tokens der Person werden entwertet) und gibt es zurück. */
+/** Legt ein neues Token an und gibt es zurück. */
 async function issueToken(userId: string, ip: string | null, now: Date): Promise<string> {
   const token = randomBytes(32).toString("base64url");
-  await db.transaction(async (tx) => {
-    await tx.update(passwordResets).set({ usedAt: now }).where(and(eq(passwordResets.userId, userId), isNull(passwordResets.usedAt)));
-    await tx.insert(passwordResets).values({ userId, tokenHash: sha256(token), expiresAt: new Date(now.getTime() + RESET_TTL_MS), createdIp: ip?.slice(0, 64) ?? null });
-  });
+  await db.insert(passwordResets).values({ userId, tokenHash: sha256(token), expiresAt: new Date(now.getTime() + RESET_TTL_MS), createdIp: ip?.slice(0, 64) ?? null });
   return token;
 }
 

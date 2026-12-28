@@ -337,10 +337,14 @@ export default async function PatientPage(props: PageProps<"/kunden/[id]">) {
             <CardTitle>Datenschutz</CardTitle>
             <div className="flex flex-col gap-2">
               {/* kurzer Text, darf umbrechen – der lange Knopftext lief auf dem Handy aus dem Bildschirm (Design A1) */}
-              <LinkButton variant="secondary" className="h-auto min-h-11 w-full py-2 whitespace-normal" href={`/api/patients/${p.id}/export`} title="Datenauskunft nach Art. 15 DSGVO als JSON-Datei herunterladen">
+              <LinkButton variant="secondary" className="h-auto min-h-11 w-full py-2 whitespace-normal" href={`/api/patients/${p.id}/export`} title="Datenauszug für die Auskunft nach Art. 15 DSGVO als JSON-Datei herunterladen">
                 <Download size={18} aria-hidden className="shrink-0" /> Datenauskunft (JSON)
               </LinkButton>
-              <p className="-mt-1 text-[13px] leading-5 text-muted">Auskunft nach Art. 15 DSGVO – alle gespeicherten Daten der Person als Datei.</p>
+              <p className="-mt-1 text-[13px] leading-5 text-muted">
+                Grundlage für die Auskunft nach Art. 15 DSGVO: alles, was der Person zugeordnet ist, Fotos und Unterschriften nur als Liste. Bitte vor der Herausgabe prüfen, ob Angaben über andere darin stehen,
+                und Zweck, Empfänger, Speicherdauer und Rechte dazu mitteilen.
+                {auth.can("invoices.read") && auth.can("messages.read") ? null : " Mit deinen Rechten ist die Datei unvollständig – was fehlt, steht darin."}
+              </p>
               <LinkButton variant="secondary" href={`/kunden/${p.id}/akte-drucken`}>Akte drucken / PDF</LinkButton>
               {auth.can("patients.write") && !deceased ? <PortalLinkButton patientId={p.id} /> : null}
             </div>

@@ -73,16 +73,17 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await pr.resetTokenValid(token)).toBe(false);
   });
 
-  it("abgelaufenes Token und entwertete ältere Tokens werden abgelehnt", async () => {
+  it("abgelaufenes Token wird abgelehnt; eine weitere Anfrage lässt den ersten Link gültig, das Einlösen entwertet alle", async () => {
     const a = await account();
     const port = new MockMailAdapter();
     await request(a.email, port);
     const first = tokenFrom(port);
     await request(a.email, port);
     const second = tokenFrom(port);
-    expect(await pr.resetPassword(first, "ein-neues-langes-passwort")).toMatchObject({ ok: false });
+    expect(await pr.resetTokenValid(first)).toBe(true);
     expect(await pr.resetPassword(second, "ein-neues-langes-passwort", new Date(Date.now() + 31 * 60_000))).toMatchObject({ ok: false });
-    expect(await pr.resetPassword(second, "ein-neues-langes-passwort")).toEqual({ ok: true });
+    expect(await pr.resetPassword(first, "ein-neues-langes-passwort")).toEqual({ ok: true });
+    expect(await pr.resetPassword(second, "noch-ein-anderes-passwort")).toEqual({ ok: false, error: pr.RESET_INVALID });
   });
 
   it("Drosselung je E-Mail-Adresse und je IP – Antwort bleibt neutral", async () => {

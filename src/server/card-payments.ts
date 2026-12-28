@@ -14,6 +14,7 @@ import { money } from "@/lib/format";
 import { adapterFor, loadConnection, logSync } from "./integrations";
 import { InvoiceError } from "./invoices";
 import { IMPORTED_INVOICE_LOCKED } from "@/lib/invoice-labels";
+import { isCheckoutLink, markCheckoutOff, switchOffCheckout } from "./checkout-off";
 import { processSumupEvent } from "./webhooks";
 
 /**
@@ -144,11 +145,11 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string,
   return { status: "started" as const, mock: port.isMock, amountCents: open };
 }
 
-export async function createPaymentLink(auth: AuthContext, invoiceId: string) {
+export async function createPaymentLink(auth: AuthContext, invoiceId: string, opts: { port?: PaymentPort } = {}) {
   assertCan(auth, "invoices.write");
   const org = auth.organization.id;
   const { inv, open } = await loadOpenInvoice(org, invoiceId);
-  const { port } = await sumupPort(org);
+  const port = opts.port ?? (await sumupPort(org)).port;
   // SumUp verlangt eindeutige checkout_reference → Rechnungs-ID + Zufallssuffix (Zuordnung über die ersten 36 Zeichen)
   const reference = `${inv.id}.${randomBytes(4).toString("hex")}`;
   let res: Awaited<ReturnType<typeof port.createCheckout>>;
@@ -163,9 +164,19 @@ export async function createPaymentLink(auth: AuthContext, invoiceId: string) {
     await logSync(org, "sumup", { direction: "out", ok: false, message: "Zahlungslink mit unerwarteter Adresse verworfen", entity: "invoice", entityId: inv.id });
     throw new InvoiceError("SumUp hat einen ungültigen Zahlungslink geliefert.");
   }
-  await withOrg(org, (tx) =>
-    tx.update(invoices).set({ paymentLinkUrl: res.url, checkoutRef: `checkout:${res.checkoutId}` }).where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id))),
-  );
+  // Nur eintragen, wenn die Rechnung noch denselben offenen Betrag hat. Sonst (storniert, Zahlung gebucht) den neuen Link
+  // gleich abschalten. Ersetzt er einen älteren, wird der alte abgeschaltet: Es gilt immer nur ein Link je Rechnung.
+  const newRef = `checkout:${res.checkoutId}`;
+  const row = and(eq(invoices.organizationId, org), eq(invoices.id, inv.id));
+  const saved = await withOrg(org, async (tx) => {
+    const [now] = await tx.select({ status: invoices.status, paidCents: invoices.paidCents, checkoutRef: invoices.checkoutRef }).from(invoices).where(row).for("update");
+    const ok = !!now && (now.status === "issued" || now.status === "partially_paid") && now.paidCents === inv.paidCents;
+    if (!ok) await tx.update(invoices).set({ checkoutOffRefs: markCheckoutOff(newRef) }).where(row);
+    else await tx.update(invoices).set({ paymentLinkUrl: res.url, checkoutRef: newRef, checkoutOffRefs: markCheckoutOff(now.checkoutRef) }).where(row);
+    return { ok, off: !ok || isCheckoutLink(now.checkoutRef) };
+  });
+  if (saved.off) await switchOffCheckout(org, inv.id, opts);
+  if (!saved.ok) throw new InvoiceError("Die Rechnung hat sich gerade geändert, zum Beispiel durch eine Zahlung oder einen Storno. Bitte die Seite neu laden.");
   await logSync(org, "sumup", { direction: "out", ok: true, message: `Zahlungslink über ${money(open)} erzeugt${port.isMock ? " (Testmodus)" : ""}`, entity: "invoice", entityId: inv.id });
   await audit({ organizationId: org, userId: auth.user.id, action: "invoice.payment_link", entity: "invoice", entityId: inv.id, meta: { amountCents: open, mock: port.isMock } });
   return { url: res.url, mock: port.isMock };

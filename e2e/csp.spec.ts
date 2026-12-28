@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { STATIC_PAGES } from "../src/lib/csp";
-import { loginDemoWithFreshTotp } from "./support";
+import { createOwnPractice, loginDemoWithFreshTotp } from "./support";
 
 const PUBLIC = ["/", "/funktionen", "/preise", "/kontakt", "/wissen", "/vergleich", "/app", "/datenschutz", "/login", "/login/passwort-vergessen", "/gibt-es-nicht", "/offline"];
 const APP = ["/heute", "/kalender", "/kunden", "/verordnungen", "/rechnungen", "/kasse", "/auswertung", "/hygiene", "/posteingang", "/touren", "/team", "/einstellungen", "/einstellungen/sicherheit", "/neuigkeiten"];
@@ -30,8 +30,28 @@ async function visit(page: Page, paths: string[]) {
   expect(problems).toEqual([]);
 }
 
+test("Hochgeladene Dateien: Sandbox-Regel kommt wirklich beim Browser an, übrige API mit Grundregel", async ({ request }) => {
+  for (const path of ["/api/media/x", "/api/signaturen/x", "/api/praxis/logo/x"]) {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expect(res.headers()["content-security-policy"], path).toMatch(/^sandbox; default-src 'none'/);
+  }
+  expect((await request.get("/api/health")).headers()["content-security-policy"]).toMatch(/default-src 'self'/);
+});
+
 test("Website und Anmeldung: Kennung, kein Verstoß", async ({ page }) => {
   await visit(page, PUBLIC);
+});
+
+test("Veröffentlichte Praxis-Website: Kennung trotz „revalidate“, kein Verstoß", async ({ page }) => {
+  const practice = await createOwnPractice();
+  try {
+    const slug = await practice.asOrg(async (c) => (await c.query(`update organizations set settings = coalesce(settings, '{}'::jsonb) || '{"website": {"enabled": true}, "websiteAddon": true}'::jsonb where id = $1 returning slug`, [practice.org])).rows[0].slug as string);
+    // zweimal: Der zweite Aufruf dürfte aus einem Zwischenspeicher kommen und trüge dann eine fremde Kennung
+    await visit(page, [`/p/${slug}`, `/p/${slug}`, `/p/${slug}/impressum`, `/p/${slug}/datenschutz`]);
+    await expect(page.locator("h1")).toBeVisible();
+  } finally {
+    await practice.end();
+  }
 });
 
 test("App: Kennung, kein Verstoß; Fuß-Ansicht und eingeschleustes Skript", async ({ page }) => {

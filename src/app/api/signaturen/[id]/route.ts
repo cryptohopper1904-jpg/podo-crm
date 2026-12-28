@@ -24,7 +24,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/signaturen/
       "Content-Disposition": "inline",
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'",
+      // Content-Security-Policy (sandbox): next.config.ts, FILE_ROUTES
     },
   });
 }

@@ -1,8 +1,9 @@
--- Idempotent. Zahlungslink einer stornierten Rechnung, der bei SumUp noch abzuschalten ist („checkout:<id>“). Wird im Storno
--- gesetzt und nach dem Abschalten gelöscht (src/server/checkout-off.ts) – so geht er bei einem Absturz dazwischen nicht verloren.
-ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "checkout_off_ref" text;
+-- Idempotent. Zahlungslinks, die bei SumUp noch abzuschalten sind („checkout:<id>“): nach einem Storno oder wenn ein neuer Link
+-- den alten ersetzt. Nach dem Abschalten wird der Eintrag entfernt (src/server/checkout-off.ts) – so geht bei einem Absturz
+-- dazwischen nichts verloren.
+ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "checkout_off_refs" text[] DEFAULT '{}'::text[] NOT NULL;
 --> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "invoices_checkout_off" ON "invoices" USING btree ("organization_id") WHERE "invoices"."checkout_off_ref" is not null;
+CREATE INDEX IF NOT EXISTS "invoices_checkout_off" ON "invoices" USING btree ("organization_id") WHERE cardinality("invoices"."checkout_off_refs") > 0;
 --> statement-breakpoint
 -- Fehlversuche stehen wie beim Beleg-Archiv in archive_catchup_attempts: neue Art „sumup_checkout“ (target_id = Rechnung)
 ALTER TABLE archive_catchup_attempts DROP CONSTRAINT IF EXISTS archive_catchup_attempts_values_check;

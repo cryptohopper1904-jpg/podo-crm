@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { STATIC_CSP } from "./src/lib/csp";
+import { FILE_CSP, FILE_ROUTES, STATIC_CSP } from "./src/lib/csp";
 
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
@@ -38,6 +38,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      ...FILE_ROUTES.map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: FILE_CSP }] })),
       // Erklärvideo der Startseite (public/video): Dateinamen tragen eine Version (-v2) – neue Fassung = neuer Name
       { source: "/video/:file([A-Za-z0-9._-]+\\.(?:mp4|vtt|webp|jpg))", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       // Service Worker: nie aus dem HTTP-Cache, sonst bleiben Updates hängen

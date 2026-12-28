@@ -17,7 +17,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/patients/[i
   return new NextResponse(JSON.stringify(data, null, 2), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Content-Disposition": `attachment; filename="auskunft-${data.person.number}.json"`,
+      "Content-Disposition": `attachment; filename="auskunft-${data.person.number}${data.unvollstaendig ? "-unvollstaendig" : ""}.json"`,
       "Cache-Control": "private, no-store",
     },
   });

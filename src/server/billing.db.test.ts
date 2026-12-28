@@ -187,8 +187,8 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
       });
     }
 
-    for (const [name, state] of [["nach Verzug beendet", VERZUG], ["regulär beendet", GEKUENDIGT]] as const) {
-      it(`${name}, dann Umweg über den Kostenlos-Tarif: scheitert die neue Lastschrift → sofort nur lesbar; bezahlt → frei`, async () => {
+    for (const [name, state, failed] of [["nach Verzug beendet", VERZUG, "readonly"], ["ohne Schulden gekündigt", GEKUENDIGT, "full"], ["Testphase abgelaufen", TEST_ABGELAUFEN, "full"]] as const) {
+      it(`${name}, dann Kostenlos-Tarif: scheitert die neue Lastschrift → ${failed === "full" ? "14 Tage Kulanz" : "sofort nur lesbar"}; bezahlt → frei`, async () => {
         for (const paid of [false, true]) {
           const t = await setup(state);
           const owner = await f.user(t.org);
@@ -199,7 +199,8 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
           expect(await t.mode(now + D)).toBe("full");
           if (paid) await t.invoice("invoice.paid", now + 5 * D, { billing_reason: "subscription_create" });
           else await t.invoice("invoice.payment_failed", now + 5 * D, { billing_reason: "subscription_create" });
-          expect(await t.mode(now + 5 * D + 60)).toBe(paid ? "full" : "readonly");
+          expect(await t.mode(now + 5 * D + 60)).toBe(paid ? "full" : failed);
+          if (!paid) expect(await t.mode(now + 20 * D)).toBe("readonly");
           expect((await t.row()).past_due_since === null).toBe(paid);
         }
       });

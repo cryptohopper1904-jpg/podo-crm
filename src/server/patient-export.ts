@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNotNull, or } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { withOrg, type Tx } from "@/db";
 import {
@@ -15,7 +15,7 @@ type PatientTable = PgTable & { id: PgColumn; organizationId: PgColumn; patientI
 type Section = { key: string; table: PatientTable; needs?: Permission };
 
 /**
- * Alle Tabellen mit direktem Personenbezug (patient_id) und ihr Name in der Auskunft. patient-export.test.ts gleicht die
+ * Alle Tabellen mit direktem Personenbezug (patient_id) und ihr Name in der Auskunft. patient-export.db.test.ts gleicht die
  * Liste mit dem Datenbankschema ab: Eine neue Tabelle mit patient_id muss hier stehen, sonst wäre die Auskunft unvollständig.
  * `needs`: zusätzliches Recht über patients.read + medical.read hinaus (Azubis haben weder Rechnungs- noch Nachrichtenrecht).
  */
@@ -48,6 +48,33 @@ const MISSING_NOTE: Partial<Record<Permission, string>> = {
   "messages.read": "Nachrichten und Telefonate",
 };
 
+/** Was die Praxis vor der Herausgabe wissen muss (steht in jeder Datei) */
+const EXPORT_NOTES = [
+  "Enthalten ist, was der Person zugeordnet ist. Nicht zugeordnete Nachrichten, Anrufe und Termine, eingetragene Zugriffe und PDF-Belege fehlen.",
+  "Fotos, Unterschriften und Aufnahmen stehen nur als Liste darin und sind bei Bedarf getrennt beizufügen.",
+  "Vor der Herausgabe prüfen, ob Freitexte, Nachrichten oder Telefonate Angaben über andere Personen enthalten (Art. 15 Abs. 4 DSGVO).",
+  "Zur Auskunft gehören außerdem die Angaben nach Art. 15 Abs. 1 und 2 DSGVO: Zwecke, Empfänger, Speicherdauer, Rechte, Beschwerderecht, Herkunft der Daten.",
+];
+
+/**
+ * Eigene Posten auf Rechnungen, die auf einen anderen Empfänger laufen (Pflegeheim-Sammelrechnung ohne patient_id): nur die
+ * Positionen zu Behandlungen/Terminen dieser Person samt dabei angewendeter Produkte – nie die ganze Rechnung (andere Bewohner:innen).
+ */
+async function collectiveLines(tx: Tx, org: string, recordIds: string[], appointmentIds: string[], own: Set<string>) {
+  const mine = [recordIds.length ? inArray(invoiceLines.treatmentRecordId, recordIds) : undefined, appointmentIds.length ? inArray(invoiceLines.appointmentId, appointmentIds) : undefined].filter((c) => c !== undefined);
+  if (!mine.length) return [];
+  const direct = (await tx.select().from(invoiceLines).where(and(eq(invoiceLines.organizationId, org), or(...mine)))).filter((l) => !own.has(l.invoiceId));
+  if (!direct.length) return [];
+  const invoiceIds = [...new Set(direct.map((l) => l.invoiceId))];
+  const heads = new Map((await tx.select({ id: invoices.id, number: invoices.number, issuedAt: invoices.issuedAt, status: invoices.status }).from(invoices).where(and(eq(invoices.organizationId, org), inArray(invoices.id, invoiceIds)))).map((h) => [h.id, h]));
+  const applied = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.organizationId, org), inArray(invoiceLines.invoiceId, invoiceIds), isNotNull(invoiceLines.treatmentPosition)));
+  const positions = new Set(direct.map((l) => `${l.invoiceId}:${l.position}`));
+  return [...direct, ...applied.filter((l) => positions.has(`${l.invoiceId}:${l.treatmentPosition}`))].map((l) => {
+    const h = heads.get(l.invoiceId);
+    return { ...l, rechnungsnummer: h?.number ?? null, rechnungsdatum: h?.issuedAt ?? null, rechnungsstatus: h?.status ?? null };
+  });
+}
+
 /** Zeilen ohne Speicherpfade und Zugangs-Hashes (wie im Praxis-Export) */
 function clean(table: PgTable, rows: Record<string, unknown>[]) {
   const keys = Object.entries(getTableColumns(table)).filter(([, c]) => STRIPPED_COLUMNS.has(c.name)).map(([k]) => k);
@@ -65,7 +92,8 @@ const groupBy = (rows: Record<string, unknown>[], key: string) => {
 
 /**
  * Auskunft über eine Person (Art. 15 DSGVO, Kopie nach § 630g BGB, maschinenlesbar nach Art. 20). Fotos, Unterschriften und
- * Aufnahmen stehen als Liste mit Prüfsumme darin, nicht als Datei. Fehlt ein Recht, nennt `hinweis`, was nicht enthalten ist.
+ * Aufnahmen stehen als Liste mit Prüfsumme darin, nicht als Datei. Fehlt ein Recht, fehlt der Teil ganz (keine leere Liste, die wie
+ * „nichts gespeichert“ aussähe), `unvollstaendig` ist gesetzt und `hinweise` nennt ihn.
  * null = Person nicht gefunden.
  */
 export async function patientExport(org: { id: string; name: string }, patientId: string, can: (p: Permission) => boolean) {
@@ -74,10 +102,11 @@ export async function patientExport(org: { id: string; name: string }, patientId
     if (!person) return null;
     const sections: Record<string, Record<string, unknown>[]> = {};
     await mapSequential([...PATIENT_SECTIONS], async ({ key, table, needs }) => {
-      const rows = needs && !can(needs) ? [] : await tx.select().from(table).where(and(eq(table.organizationId, org.id), eq(table.patientId, patientId))).orderBy(asc(table.id));
+      if (needs && !can(needs)) return;
+      const rows = await tx.select().from(table).where(and(eq(table.organizationId, org.id), eq(table.patientId, patientId))).orderBy(asc(table.id));
       sections[key] = clean(table, rows as Record<string, unknown>[]);
     });
-    const ids = (key: string) => sections[key].map((r) => r.id as string);
+    const ids = (key: string) => (sections[key] ?? []).map((r) => r.id as string);
     const child = (table: PgTable & { organizationId: PgColumn }, col: PgColumn, list: string[]) => childRows(tx, org.id, table, table.organizationId, col, list).then((r) => clean(table, r));
 
     const services = groupBy(await child(appointmentServices, appointmentServices.appointmentId, ids("termine")), "appointmentId");
@@ -87,20 +116,29 @@ export async function patientExport(org: { id: string; name: string }, patientId
     const linked = groupBy(sections.verordnungszuordnungen, "recordId");
     sections.behandlungen = sections.behandlungen.map((r) => ({ ...r, nachtraege: addenda(r.id), verordnungZugeordnet: linked(r.id)[0] ?? null }));
 
-    const inv = ids("rechnungen");
-    const lines = groupBy(await child(invoiceLines, invoiceLines.invoiceId, inv), "invoiceId");
-    const paid = groupBy(await child(payments, payments.invoiceId, inv), "invoiceId");
-    const receipts = groupBy(await child(paymentReceipts, paymentReceipts.invoiceId, inv), "invoiceId");
-    const dunnings = groupBy(await child(invoiceDunnings, invoiceDunnings.invoiceId, inv), "invoiceId");
-    const credits = groupBy(await child(invoiceCredits, invoiceCredits.invoiceId, inv), "invoiceId");
-    const sold = groupBy(await child(vouchers, vouchers.soldInvoiceId, inv), "soldInvoiceId");
-    sections.rechnungen = sections.rechnungen.map((i) => ({ ...i, positionen: lines(i.id), zahlungen: paid(i.id), zahlungsbelege: receipts(i.id), mahnungen: dunnings(i.id), anrechnungen: credits(i.id), gutscheine: sold(i.id) }));
+    if (can("invoices.read")) {
+      const inv = ids("rechnungen");
+      const lines = groupBy(await child(invoiceLines, invoiceLines.invoiceId, inv), "invoiceId");
+      const paid = groupBy(await child(payments, payments.invoiceId, inv), "invoiceId");
+      const receipts = groupBy(await child(paymentReceipts, paymentReceipts.invoiceId, inv), "invoiceId");
+      const dunnings = groupBy(await child(invoiceDunnings, invoiceDunnings.invoiceId, inv), "invoiceId");
+      const credits = groupBy(await child(invoiceCredits, invoiceCredits.invoiceId, inv), "invoiceId");
+      const sold = groupBy(await child(vouchers, vouchers.soldInvoiceId, inv), "soldInvoiceId");
+      sections.rechnungen = sections.rechnungen.map((i) => ({ ...i, positionen: lines(i.id), zahlungen: paid(i.id), zahlungsbelege: receipts(i.id), mahnungen: dunnings(i.id), anrechnungen: credits(i.id), gutscheine: sold(i.id) }));
+      sections.positionenAufSammelrechnungen = await collectiveLines(tx, org.id, ids("behandlungen"), ids("termine"), new Set(inv));
+    }
+    // KI-Antwortvorschläge sind nie verschickte Entwürfe
+    sections.nachrichten?.forEach((m) => delete m.aiSuggestion);
 
     const missing = [...new Set(PATIENT_SECTIONS.flatMap((s) => (s.needs && !can(s.needs) ? [s.needs] : [])))].map((p) => MISSING_NOTE[p] ?? p);
     return {
       exportiertAm: new Date().toISOString(),
       praxis: org.name,
-      ...(missing.length ? { hinweis: `Nicht enthalten, weil die Berechtigung fehlt: ${missing.join("; ")}. Für eine vollständige Auskunft den Export durch eine Person mit diesen Rechten erstellen lassen.` } : {}),
+      unvollstaendig: missing.length > 0,
+      hinweise: [
+        ...(missing.length ? [`Nicht enthalten, weil die Berechtigung fehlt: ${missing.join("; ")}. Den Export durch eine Person mit diesen Rechten erstellen lassen.`] : []),
+        ...EXPORT_NOTES,
+      ],
       person,
       ...sections,
     };

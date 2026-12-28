@@ -39,5 +39,12 @@ export function nonceCsp(nonce: string, dev = process.env.NODE_ENV === "developm
   return `${BASE}; script-src 'self' 'nonce-${nonce}' ${FIXED_SCRIPTS}${dev ? " 'unsafe-eval'" : ""}`;
 }
 
+/**
+ * Hochgeladene Dateien (Fotos, Unterschriften, Logo): als Dokument geöffnet, führt der Browser nichts aus. Muss in next.config.ts
+ * stehen: Einen gleichnamigen Header aus der Route verwirft Next.js, sobald dort schon einer gesetzt ist.
+ */
+export const FILE_CSP = "sandbox; default-src 'none'; img-src 'self'; frame-ancestors 'none'";
+export const FILE_ROUTES = ["/api/media/:path*", "/api/signaturen/:path*", "/api/praxis/logo/:path*"];
+
 /** Beim Build fest erzeugte Seiten: Ihre Skripte tragen keine Kennung (e2e/csp.spec.ts prüft, dass es keine weiteren gibt) */
 export const STATIC_PAGES: ReadonlySet<string> = new Set(["/offline"]);

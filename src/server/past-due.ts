@@ -29,8 +29,8 @@ export function lapsedSince(org: { subscriptionStatus: string; currentPeriodEnd:
  *    Zahlungsversuchen, begänne sonst eine zweite Kulanz ab dem Periodenende (accessMode in src/lib/plans.ts).
  *  - kein Status im Patch: nichts ändern.
  * Wer den Status ohne diesen Baustein direkt auf einen Stand ohne Verzug setzt (Aktionscode,
- * Plattform-Konsole), schreibt pastDueSince: null dazu. Der Wechsel in den Kostenlos-Tarif behält den Beginn bzw. merkt das
- * Ende des alten Vertrags vor. Schreiben geht nur über withBillingWrite (Migration 0074).
+ * Plattform-Konsole), schreibt pastDueSince: null dazu. Der Wechsel in den Kostenlos-Tarif behält einen
+ * offenen Verzug. Schreiben geht nur über withBillingWrite (Migration 0074).
  */
 export function pastDueSinceSet(status: string | undefined, opts: { at?: Date; paid?: boolean; lapsed?: Date | null } = {}) {
   const keepOr = (d: Date) => ({ pastDueSince: sql<Date>`coalesce(${organizations.pastDueSince}, ${d.toISOString()}::timestamptz)` });

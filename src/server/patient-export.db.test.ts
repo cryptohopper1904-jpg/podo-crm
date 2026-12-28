@@ -56,18 +56,43 @@ describe.skipIf(!TEST_DB)("Datenauskunft (DB)", () => {
     expect(x.warteliste).toMatchObject([{ note: "eigene Warteliste" }]);
     expect(x.persoenlicheLinks).toHaveLength(1);
     expect(x.rechnungen).toMatchObject([{ positionen: [{ description: "Podologische Behandlung" }], zahlungen: [{ amountCents: 1000 }] }]);
-    expect(x.hinweis).toBeUndefined();
+    expect(x.unvollstaendig).toBe(false);
+    expect(JSON.stringify(x.hinweise)).toMatch(/andere Personen/);
+    expect(JSON.stringify(x.hinweise)).not.toMatch(/Berechtigung fehlt/);
     const json = JSON.stringify(x);
     expect(json).not.toMatch(/fremde|Fremd|geheim-|tokenHash|storageKey/);
   });
 
-  it("ohne Rechnungs- und Nachrichtenrecht: Teile leer, Hinweis nennt sie", async () => {
+  it("ohne Rechnungs- und Nachrichtenrecht: Teile fehlen, Hinweis nennt sie", async () => {
     const w = await world();
     const x = (await mod.patientExport(w.org, w.p, (r) => can("trainee", r)))! as unknown as Record<string, unknown>;
-    expect(x.rechnungen).toEqual([]);
-    expect(x.nachrichten).toEqual([]);
+    for (const key of ["rechnungen", "nachrichten", "telefonate", "absetzungen", "positionenAufSammelrechnungen"]) expect(x, key).not.toHaveProperty(key);
+    expect(x.unvollstaendig).toBe(true);
     expect(x.verordnungen).toHaveLength(1);
-    expect(x.hinweis).toMatch(/Rechnungen, Zahlungen.*Nachrichten und Telefonate/);
+    expect((x.hinweise as string[])[0]).toMatch(/Rechnungen, Zahlungen.*Nachrichten und Telefonate/);
+  });
+
+  it("Heim-Sammelrechnung ohne Person: nur die eigenen Posten samt angewendetem Produkt", async () => {
+    const w = await world();
+    const other = await f.patient(w.org.id, { lastName: "Bewohner" });
+    await f.asOrg(w.org.id, async (c) => {
+      const rec = async (p: string) => (await c.query("insert into treatment_records (organization_id, patient_id, author_id, treated_at, hash) values ($1,$2,$3,now(),'h') returning id", [w.org.id, p, w.user])).rows[0].id;
+      const [mine, theirs] = [await rec(w.p), await rec(other)];
+      const inv = (await c.query("insert into invoices (organization_id, status, kind) values ($1,'draft','collective') returning id", [w.org.id])).rows[0].id;
+      const product = (await c.query("insert into products (organization_id, name, price_cents) values ($1,'Salbe',100) returning id", [w.org.id])).rows[0].id;
+      const line = (text: string, r: string | null, pos: number, at: number | null) =>
+        c.query("insert into invoice_lines (organization_id, invoice_id, description, unit_price_cents, total_cents, vat_rate, position, treatment_record_id, treatment_position, in_treatment, line_kind, product_id) values ($1,$2,$3,100,100,0,$4,$5,$6,$7,$8,$9)", [w.org.id, inv, text, pos, r, at, at !== null, at ? "product" : "service", at ? product : null]);
+      await line("Behandlung eigene", mine, 1, null);
+      await line("Behandlung fremde", theirs, 2, null);
+      await line("Salbe eigene", null, 3, 1);
+      await line("Salbe fremde", null, 4, 2);
+      await c.query("update invoices set status='issued', number=$2, issued_at=current_date, due_at=current_date, total_cents=400, net_cents=400 where id=$1", [inv, `H${inv.slice(0, 8)}`]);
+    });
+    const x = (await mod.patientExport(w.org, w.p, () => true))! as unknown as Record<string, { description: string; rechnungsnummer: string }[]>;
+    expect(x.positionenAufSammelrechnungen.map((l) => l.description).sort()).toEqual(["Behandlung eigene", "Salbe eigene"]);
+    expect(x.positionenAufSammelrechnungen[0].rechnungsnummer).toMatch(/^H/);
+    expect(x.rechnungen).toHaveLength(1);
+    expect(JSON.stringify(x)).not.toMatch(/fremde/);
   });
 
   it("Person einer anderen Praxis: nichts", async () => {

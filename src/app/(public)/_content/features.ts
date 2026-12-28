@@ -103,7 +103,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     title: "Kommunikation & Erinnerungen",
     lead: "Weniger Ausfälle, mehr wiederkehrende Patient:innen – nur mit Einwilligung.",
     items: [
-      { text: "Automatische Erinnerung 24 h vorher per E-Mail, Rückholung bei Überfälligkeit, Spangen-Kontrolle – ohne Doppelversand" },
+      { text: "Automatische Erinnerung 24 h vorher per E-Mail über Ihr eigenes Praxis-Postfach (Zugang nötig), Rückholung bei Überfälligkeit, Spangen-Kontrolle – nur mit Einwilligung, mit Schutz vor Doppelversand" },
       { text: "Dieselben Erinnerungen per SMS über Ihren eigenen SMS-Anbieter", status: "test" },
       { text: "Patientenportal: Termine, offene Rechnungen als PDF, Gutscheine, Buchen und Verschieben" },
       { text: "Posteingang für E-Mail, WhatsApp und SMS mit KI-Antwortvorschlägen", status: "test" },

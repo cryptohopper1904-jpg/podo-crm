@@ -29,7 +29,7 @@ const PUBLIC = ["/login", "/login/passwort-vergessen", "/login/passwort-neu", "/
 /**
  * Skript-Regel mit Zufallskennung (src/lib/csp.ts): im Request, damit Next.js die Kennung an seine Skripte setzt, und in der
  * Antwort für den Browser. Ein vom Client mitgeschickter Header wird immer überschrieben bzw. entfernt. API-Antworten sind
- * keine Seiten und behalten ihre eigene bzw. die Grundregel aus next.config.ts (Fotos: sandbox).
+ * keine Seiten und behalten die Regel aus next.config.ts (hochgeladene Dateien: sandbox).
  */
 function withCsp(request: NextRequest, h: Headers, respond: () => NextResponse): NextResponse {
   h.delete("content-security-policy");

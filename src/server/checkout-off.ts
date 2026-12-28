@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { db, withOrg } from "@/db";
 import { archiveCatchupAttempts, invoices, organizations, syncLog } from "@/db/schema";
 import { IntegrationHttpError } from "@/integrations/errors";
@@ -8,73 +8,115 @@ import { log } from "@/lib/log";
 import { reportToInbox } from "./document-archive";
 
 /**
- * Zahlungslink einer stornierten Rechnung bei SumUp abschalten. Der Storno merkt den Link in derselben Transaktion vor
- * (invoices.checkout_off_ref, Migration 0083); erst nach Erfolg wird der Vermerk gelöscht. Stürzt der Server zwischen
- * Storno und Abschalten ab oder antwortet SumUp nicht, holt der Cron (/api/cron/reminders) es nach: Abstand 2^Versuche
- * Minuten, nach 3 Fehlversuchen eine Meldung im Posteingang, nach 10 (rund 17 Stunden) ist Schluss.
+ * Zahlungslinks bei SumUp abschalten: nach einem Storno und wenn ein neuer Link den alten ersetzt. Der Link wird in derselben
+ * Transaktion vorgemerkt (invoices.checkout_off_refs, Migration 0083) und erst nach Erfolg ausgetragen. Stürzt der Server
+ * dazwischen ab oder antwortet SumUp nicht, holt der Cron (/api/cron/reminders) es nach: Abstand 2^Versuche Minuten, nach
+ * 3 Fehlversuchen eine Meldung im Posteingang, nach 10 (rund 17 Stunden) ist mit einer zweiten Meldung Schluss.
  */
 const KIND = "sumup_checkout";
 const REPORT_AFTER = 3;
 const GIVE_UP_AFTER = 10;
+const LINK = "checkout:";
 
 /** Nur Zahlungslinks („checkout:<id>“) lassen sich abschalten; ein Terminal-Start („reader:<id>“) nicht. */
-export const checkoutOffRef = (checkoutRef: string | null) => (checkoutRef && /^checkout:./.test(checkoutRef) ? checkoutRef : null);
+export const isCheckoutLink = (ref: string | null): ref is string => !!ref && ref.startsWith(LINK) && ref.length > LINK.length;
 
-/** Schon weg oder schon abgeschlossen: Es gibt nichts mehr abzuschalten */
-const alreadyOff = (e: unknown) => e instanceof IntegrationHttpError && (e.status === 404 || e.status === 409);
+/** SET-Wert für invoices.checkout_off_refs: Link zusätzlich vormerken */
+export const markCheckoutOff = (ref: string | null): SQL => (isCheckoutLink(ref) ? sql`array_append(${invoices.checkoutOffRefs}, ${ref})` : sql`${invoices.checkoutOffRefs}`);
 
-type Port = Pick<PaymentPort, "deactivateCheckout">;
+type Port = Pick<PaymentPort, "deactivateCheckout" | "getTransaction">;
+type Outcome = { ref: string; error?: string; note?: "missing" | "closed" };
 
-/** Vorgemerkten Link einer Rechnung abschalten. false = fehlgeschlagen, bleibt vorgemerkt (Fehler werden nie geworfen). */
+/** Einen Link abschalten. Wirft nie; `error` = später noch einmal versuchen. */
+async function switchOff(org: string, port: Port, ref: string): Promise<Outcome> {
+  const id = ref.slice(LINK.length);
+  try {
+    if (port.deactivateCheckout) await port.deactivateCheckout(id);
+    return { ref };
+  } catch (e) {
+    const status = e instanceof IntegrationHttpError ? e.status : 0;
+    if (status === 404) return { ref, note: "missing" };
+    if (status !== 409) return { ref, error: e instanceof Error ? e.message : "unbekannt" };
+  }
+  // 409: schon abgeschlossen – womöglich bezahlt. Nachsehen und wie einen Webhook verarbeiten: Bezahltes wird gebucht oder, bei
+  // stornierter Rechnung, im Posteingang gemeldet (einmal je Zahlung).
+  try {
+    const { processSumupEvent } = await import("./webhooks");
+    const res = await processSumupEvent(org, { provider: "sumup", externalId: `off:${id}`, type: "CHECKOUT_STATUS_CHANGED", objectId: id, status: null, needsFetch: true, raw: null }, { port: port as PaymentPort });
+    return res === "Status pending" ? { ref, error: "SumUp meldet den Link noch als offen" } : { ref, note: "closed" };
+  } catch (e) {
+    return { ref, error: e instanceof Error ? e.message : "unbekannt" };
+  }
+}
+
+const NOTE = { missing: "Zahlungslink bei SumUp nicht gefunden", closed: "Zahlungslink war bei SumUp schon abgeschlossen" };
+
+/** Vorgemerkte Links einer Rechnung abschalten. false = mindestens einer bleibt vorgemerkt (Fehler werden nie geworfen). */
 export async function switchOffCheckout(org: string, invoiceId: string, deps: { port?: Port } = {}): Promise<boolean> {
   try {
-    const [inv] = await withOrg(org, (tx) => tx.select({ ref: invoices.checkoutOffRef, number: invoices.number }).from(invoices).where(and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId))));
-    if (!inv?.ref) return true;
-    const ref = inv.ref;
-    let error: unknown = null;
+    const row = and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId));
+    const [inv] = await withOrg(org, (tx) => tx.select({ refs: invoices.checkoutOffRefs, number: invoices.number, status: invoices.status }).from(invoices).where(row));
+    if (!inv?.refs.length) return true;
+    let port: Port | null = deps.port ?? null;
+    let portError = "";
     try {
-      const port = deps.port ?? (await (await import("./integrations")).adapterFor(org, "sumup"));
-      if (port.deactivateCheckout) await port.deactivateCheckout(ref.slice("checkout:".length));
+      port ??= await (await import("./integrations")).adapterFor(org, "sumup");
     } catch (e) {
-      if (!alreadyOff(e)) error = e;
+      portError = e instanceof Error ? e.message : "unbekannt";
     }
+    const results: Outcome[] = [];
+    for (const ref of new Set(inv.refs)) results.push(port ? await switchOff(org, port, ref) : { ref, error: portError });
+
     const attempt = and(eq(archiveCatchupAttempts.organizationId, org), eq(archiveCatchupAttempts.targetKind, KIND), eq(archiveCatchupAttempts.targetId, invoiceId));
-    const message = error instanceof Error ? error.message : "unbekannt";
-    const tries = await withOrg(org, async (tx) => {
+    const { tries, open } = await withOrg(org, async (tx) => {
+      // Storno und Cron können gleichzeitig laufen: Was der andere inzwischen erledigt hat, zählt hier nicht mehr
+      const [now] = await tx.select({ refs: invoices.checkoutOffRefs }).from(invoices).where(row).for("update");
+      const mine = results.filter((r) => now?.refs.includes(r.ref));
+      const failed = mine.filter((r) => r.error);
       let n = 0;
-      if (error) {
+      if (failed.length) {
+        const lastError = failed[0].error!.slice(0, 300);
         const [r] = await tx
           .insert(archiveCatchupAttempts)
-          .values({ organizationId: org, targetKind: KIND, targetId: invoiceId, attempts: 1, lastAttemptAt: new Date(), lastError: message.slice(0, 300) })
+          .values({ organizationId: org, targetKind: KIND, targetId: invoiceId, attempts: 1, lastAttemptAt: new Date(), lastError })
           .onConflictDoUpdate({
             target: [archiveCatchupAttempts.organizationId, archiveCatchupAttempts.targetKind, archiveCatchupAttempts.targetId],
-            set: { attempts: sql`${archiveCatchupAttempts.attempts} + 1`, lastAttemptAt: new Date(), lastError: message.slice(0, 300) },
+            set: { attempts: sql`${archiveCatchupAttempts.attempts} + 1`, lastAttemptAt: new Date(), lastError },
           })
           .returning({ n: archiveCatchupAttempts.attempts });
         n = r.n;
       }
-      if (!error || n >= GIVE_UP_AFTER) {
-        await tx.update(invoices).set({ checkoutOffRef: null }).where(and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId), eq(invoices.checkoutOffRef, ref)));
-        await tx.delete(archiveCatchupAttempts).where(attempt);
+      const giveUp = n >= GIVE_UP_AFTER;
+      const left = (now?.refs ?? []).filter((ref) => !mine.some((r) => r.ref === ref && (giveUp || !r.error)));
+      if (mine.length) await tx.update(invoices).set({ checkoutOffRefs: left }).where(row);
+      if (!failed.length || giveUp) await tx.delete(archiveCatchupAttempts).where(attempt);
+      if (mine.length) {
+        await tx.insert(syncLog).values(
+          mine.map((r) => ({
+            organizationId: org,
+            provider: "sumup" as const,
+            direction: "out" as const,
+            ok: !r.error,
+            entity: "invoice",
+            entityId: invoiceId,
+            message: `${r.error ? `Zahlungslink konnte nicht abgeschaltet werden: ${r.error}` : r.note ? NOTE[r.note] : "Zahlungslink abgeschaltet"}`.slice(0, 400) + ` (${r.ref.slice(0, 80)})`,
+          })),
+        );
       }
-      await tx.insert(syncLog).values({
-        organizationId: org,
-        provider: "sumup",
-        direction: "out",
-        ok: !error,
-        message: (error ? `Zahlungslink konnte nach Storno nicht deaktiviert werden: ${message}` : "Zahlungslink nach Storno deaktiviert").slice(0, 500),
-      });
-      return n;
+      return { tries: n, open: failed };
     });
-    if (error && tries >= REPORT_AFTER) {
-      await reportToInbox(
-        org,
-        `sumup-link:${invoiceId}`,
-        `Zahlungslink zu ${inv.number ?? "einer stornierten Rechnung"} ist noch aktiv`,
-        `Die Rechnung ${inv.number ?? ""} ist storniert, der Zahlungslink ließ sich bei SumUp aber noch nicht abschalten. PodoHero versucht es noch einige Stunden weiter. Bitte prüfe den Link in deinem SumUp-Konto und schalte ihn dort ab, falls er noch offen ist. Zahlt trotzdem jemand darüber, meldet PodoHero die Zahlung im Posteingang, statt sie zu buchen.`.replace(/\s+/g, " "),
-      );
-    }
-    return !error;
+
+    const name = inv.number ? `Rechnung ${inv.number}` : "einer Rechnung";
+    const why = inv.status === "cancelled" ? `Der Zahlungslink zur stornierten ${name} gilt nicht mehr` : `Ein Zahlungslink zu ${name} gilt nicht mehr`;
+    const later = "Zahlt trotzdem jemand darüber, bucht oder meldet PodoHero die Zahlung nur, solange SumUp verbunden ist.";
+    // z. B. nach einem Wechsel des SumUp-Kontos: Der Link kann im alten Konto noch offen sein
+    if (results.some((r) => r.note === "missing"))
+      await reportToInbox(org, `sumup-link-fehlt:${invoiceId}`, `Zahlungslink zu ${name} nicht gefunden`, `${why}. SumUp kennt ihn im verbundenen Konto nicht mehr. Hast du das SumUp-Konto gewechselt, prüfe bitte im früheren Konto, ob er dort noch offen ist. Sonst ist nichts zu tun.`);
+    if (open.length && tries >= GIVE_UP_AFTER)
+      await reportToInbox(org, `sumup-link-ende:${invoiceId}`, `Zahlungslink zu ${name} bitte von Hand abschalten`, `${why}, ließ sich bei SumUp aber nicht abschalten. PodoHero versucht es nicht weiter. Bitte schalte ihn in deinem SumUp-Konto ab. ${later}`);
+    else if (open.length && tries >= REPORT_AFTER)
+      await reportToInbox(org, `sumup-link:${invoiceId}`, `Zahlungslink zu ${name} ist noch aktiv`, `${why}, ließ sich bei SumUp aber noch nicht abschalten. PodoHero versucht es noch einige Stunden weiter und meldet sich, falls es nicht klappt. ${later}`);
+    return !open.length;
   } catch (e) {
     log.error("sumup.checkout_off_failed", { error: e, organizationId: org });
     return false;
@@ -93,7 +135,7 @@ export async function switchOffPendingCheckouts(opts: { organizationIds?: string
         .select({ id: invoices.id })
         .from(invoices)
         .leftJoin(archiveCatchupAttempts, and(eq(archiveCatchupAttempts.organizationId, org), eq(archiveCatchupAttempts.targetKind, KIND), eq(archiveCatchupAttempts.targetId, invoices.id)))
-        .where(and(eq(invoices.organizationId, org), isNotNull(invoices.checkoutOffRef), sql`(${archiveCatchupAttempts.lastAttemptAt} is null or ${archiveCatchupAttempts.lastAttemptAt} + interval '1 minute' * power(2, ${archiveCatchupAttempts.attempts}) <= now())`))
+        .where(and(eq(invoices.organizationId, org), sql`cardinality(${invoices.checkoutOffRefs}) > 0`, sql`(${archiveCatchupAttempts.lastAttemptAt} is null or ${archiveCatchupAttempts.lastAttemptAt} + interval '1 minute' * power(2, ${archiveCatchupAttempts.attempts}) <= now())`))
         .limit(20),
     ).catch((e) => {
       log.error("sumup.checkout_off_query_failed", { error: e, organizationId: org });

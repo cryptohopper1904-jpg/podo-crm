@@ -54,7 +54,7 @@ import { inTreatmentSuffix, resolveProductVat, type VatRuleLine } from "@/lib/pr
 import { bookSaleStock, lockProducts, ProductError, productsForInvoice, restoreSaleStock } from "./products";
 import { buildInvoiceSnapshot, copaymentNoteFor, readInvoiceSnapshot, smallBusinessNoteFor, withSnapshot } from "@/lib/invoice-snapshot";
 import { bookingDocumentRetentionEnd } from "@/lib/retention";
-import { checkoutOffRef, switchOffCheckout } from "./checkout-off";
+import { isCheckoutLink, markCheckoutOff, switchOffCheckout } from "./checkout-off";
 import { findInvoiceArchive, reportToInbox, withArchiveCleanup, type PendingFiles } from "./document-archive";
 import { alreadyBooked, earlierRequest, formRequest, requestAudit, requestIdField } from "./form-request";
 import { archivePaymentReceipts, paymentReceiptsFor, paymentsMissingReceipt, recordPaymentReceipts, reportReceiptRecordFailure } from "./payment-receipts";
@@ -1655,7 +1655,7 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
     // Storno: offene Zahlungslinks/Terminal-Zuordnung entfernen (eine spätere SumUp-Zahlung wird dann nicht gebucht, sondern gemeldet)
     await tx
       .update(invoices)
-      .set({ status: "cancelled", paymentLinkUrl: null, checkoutRef: null, checkoutOffRef: checkoutOffRef(orig.checkoutRef) })
+      .set({ status: "cancelled", paymentLinkUrl: null, checkoutRef: null, checkoutOffRefs: markCheckoutOff(orig.checkoutRef) })
       .where(and(eq(invoices.organizationId, org), eq(invoices.id, orig.id)));
     if (soldVouchers.length) {
       await tx.update(vouchers).set({ cancelledAt: new Date() }).where(and(eq(vouchers.organizationId, org), inArray(vouchers.id, soldVouchers.map((v) => v.id))));
@@ -1702,7 +1702,7 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
       tx,
     );
     // TODO: laufende Terminal-Zahlung abbrechen (SumUp Cloud API: POST /v0.1/merchants/{code}/readers/{id}/terminate)
-    return { ...booked, linkOff: !!checkoutOffRef(orig.checkoutRef), repeated: false };
+    return { ...booked, linkOff: isCheckoutLink(orig.checkoutRef), repeated: false };
   }));
   if (!repeated) await reportInvoiceArchivePending(org, result);
   // bei SumUp abschalten; schlägt es fehl, holt der Cron es nach

@@ -360,7 +360,7 @@ In `deploy/docker-compose.yml` eingeschaltet. Erprobt mit Docker 29: Datenbank n
 | `caddy` | `cap_drop: [ALL]`, `cap_add: [NET_BIND_SERVICE]` | ohne `NET_BIND_SERVICE` startet das Programm nicht (Ports 80/443) |
 | `backup`, `cron` | nur `no-new-privileges` | beide installieren beim Start Pakete (`apk add`) als root, `backup` liest Dateien des App-Benutzers |
 
-Startet ein Dienst nach einem Update nicht, geht `update.sh` von selbst auf den vorigen Stand zurück (Prüfung über `/api/health`).
+Starten `db`, `migrate` oder `app` nach einem Update nicht, geht `update.sh` von selbst auf den vorigen Stand zurück (Prüfung von `/api/health` im App-Container). `caddy`, `backup` und `cron` prüft es nicht: nach dem Update die Website von außen aufrufen; ein stehendes Backup oder ein stehender Cron erscheint in `/api/health/deep`.
 
 **Noch offen:** `read_only` für `app` (beschreibbar bleiben müssten `/data/storage`, `/tmp` und `/app/.next/cache`), eigene Images für `backup`/`cron` mit fertig installiertem `gnupg`/`curl`, getrennte Netze (`db` nur für `app`, `migrate`, `backup`; `caddy` nur zur `app`).
 

@@ -27,9 +27,10 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     id: "2026-12-28",
     date: "2026-12-28",
-    title: "Datenauskunft vollständig",
+    title: "Datenauskunft umfangreicher",
     items: [
-      { tag: "verbessert", text: "Die Datenauskunft in der Kundenakte enthält jetzt auch Verordnungen, Therapieberichte, Unterschriften, Spangen, Warteliste, Erinnerungen, Aufgaben, Nachrichten, Telefonate, Mahnungen und gekaufte Gutscheine. Fehlt dir ein Recht, steht in der Datei, welcher Teil nicht enthalten ist." },
+      { tag: "verbessert", text: "Die Datenauskunft in der Kundenakte enthält jetzt auch Verordnungen, Therapieberichte, Unterschriften, Spangen, Warteliste, Erinnerungen, Aufgaben, Nachrichten, Telefonate, Mahnungen, gekaufte Gutscheine und die eigenen Posten auf Heim-Sammelrechnungen. Fotos und Unterschriften stehen nur als Liste darin. Fehlt dir ein Recht, steht in der Datei, welcher Teil nicht enthalten ist." },
+      { tag: "verbessert", text: "Je Rechnung gilt nur noch ein Zahlungslink: Erzeugst du einen neuen, wird der alte abgeschaltet." },
       { tag: "verbessert", text: "Stornierst du eine Rechnung mit Zahlungslink und SumUp ist gerade nicht erreichbar, schaltet PodoHero den Link später selbst ab. Klappt das mehrmals nicht, findest du eine Nachricht im Posteingang." },
     ],
   },

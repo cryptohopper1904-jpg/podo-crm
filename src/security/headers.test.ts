@@ -1,5 +1,6 @@
 /** Sicherheits-Header aus next.config.ts headers() – gelten für alle Pfade. */
 import { describe, expect, it } from "vitest";
+import { FILE_CSP, FILE_ROUTES } from "@/lib/csp";
 import nextConfig from "../../next.config";
 
 type Rule = { source: string; headers: { key: string; value: string }[] };
@@ -40,8 +41,18 @@ describe("Sicherheits-Header (next.config.ts)", async () => {
 
   it("spätere Regeln schwächen die Schutz-Header nicht ab", () => {
     const guarded = ["content-security-policy", "x-frame-options", "x-content-type-options", "strict-transport-security", "permissions-policy"];
-    const overrides = rules.filter((r) => r !== all).flatMap((r) => r.headers.filter((x) => guarded.includes(x.key.toLowerCase())).map((x) => `${r.source}: ${x.key}`));
+    const overrides = rules.filter((r) => r !== all && !FILE_ROUTES.includes(r.source)).flatMap((r) => r.headers.filter((x) => guarded.includes(x.key.toLowerCase())).map((x) => `${r.source}: ${x.key}`));
     expect(overrides).toEqual([]);
+  });
+
+  it("hochgeladene Dateien: sandbox, nichts darf laden oder ausgeführt werden", () => {
+    for (const source of FILE_ROUTES) {
+      const own = rules.filter((r) => r.source === source).flatMap((r) => r.headers);
+      expect(own, source).toEqual([{ key: "Content-Security-Policy", value: FILE_CSP }]);
+      expect(rules.findIndex((r) => r.source === source), "nach der Grundregel").toBeGreaterThan(rules.indexOf(all!));
+    }
+    expect(FILE_CSP).toMatch(/^sandbox; default-src 'none'/);
+    expect(FILE_CSP).not.toMatch(/allow-|script-src/);
   });
 
   it("kein X-Powered-By", () => expect(nextConfig.poweredByHeader).toBe(false));
