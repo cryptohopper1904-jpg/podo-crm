@@ -7,6 +7,7 @@ import { handleLexofficeWebhook, handleSmsWebhook, handleSumupWebhook, handleWha
 import type { InboundMessage, NormalizedWebhookEvent, PaymentPort } from "@/integrations/types";
 import { statusFromPayments } from "@/lib/invoice-math";
 import { isRegisterMethod, usesExternalRegister } from "@/lib/kasse/model";
+import { isCheckoutLink, retireCheckout, switchOffCheckout } from "./checkout-off";
 import { FiscalSignError, needsSignature, signRegisterPayment, storeSignature, type SignedPayment } from "./fiscal";
 import { archivePaymentReceipts, recordPaymentReceipts, reportReceiptRecordFailure } from "./payment-receipts";
 import { adapterFor, logSync } from "./integrations";
@@ -260,6 +261,8 @@ export type ProviderPaymentResult = {
   invoiceId: string | null;
   /** Grund, wenn nicht gebucht */
   reason?: string;
+  /** Der Zahlungslink der Rechnung ist zum Abschalten vorgemerkt (checkout-off.ts) */
+  linkOff?: boolean;
 };
 
 /**
@@ -281,7 +284,7 @@ export function isDuplicateProviderRef(e: unknown): boolean {
 }
 
 export async function recordProviderPayment(organizationId: string, input: ProviderPaymentInput): Promise<ProviderPaymentResult> {
-  const res = await withOrg(organizationId, async (t): Promise<ProviderPaymentResult & { number?: string | null; patientId?: string | null; receipts?: { id: string; number: string }[]; receiptFailed?: boolean }> => {
+  const res = await withOrg(organizationId, async (t): Promise<ProviderPaymentResult & { number?: string | null; patientId?: string | null; receipts?: { id: string; number: string }[]; receiptFailed?: boolean; linkOff?: boolean }> => {
     if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) return { status: "nicht zugeordnet", invoiceId: null, reason: "Betrag ungültig" };
     const byId = isUuid(input.invoiceId)
       ? await t.select().from(invoices).where(and(eq(invoices.organizationId, organizationId), eq(invoices.id, input.invoiceId))).for("update")
@@ -360,9 +363,11 @@ export async function recordProviderPayment(organizationId: string, input: Provi
     // wie applyPayments: auf den bisherigen Stand aufaddieren (Rechnung ist gesperrt). Nicht aus der Summe der
     // Zahlungszeilen neu rechnen – angerechnete Anzahlungen/Quittungen haben keine Zahlungszeile und gingen sonst verloren.
     const paid = inv.paidCents + input.amountCents;
+    // Zahlung auf anderem Weg als über den aktuellen Zahlungslink: Er trägt noch den alten Betrag und muss weg
+    const oldLink = isCheckoutLink(inv.checkoutRef) && inv.checkoutRef !== input.checkoutRef ? inv.checkoutRef : null;
     await t
       .update(invoices)
-      .set({ paidCents: paid, status: statusFromPayments(inv.totalCents, paid) })
+      .set({ paidCents: paid, status: statusFromPayments(inv.totalCents, paid), ...(oldLink ? retireCheckout(oldLink) : {}) })
       .where(and(eq(invoices.organizationId, organizationId), eq(invoices.id, inv.id)));
     // Terminalzahlung (Kassenvorgang): Beleg über den Zahlungseingang mit TSE-Angaben bzw. Ausfallvermerk. Hier nur
     // Nummer + Angaben, und zwar in einem SAVEPOINT nach der Signatur: Scheitert das Anlegen, wird nur der Beleg
@@ -376,7 +381,7 @@ export async function recordProviderPayment(organizationId: string, input: Provi
       log.error("payment_receipt.record_failed", { error: e, invoiceId: inv.id });
       receiptFailed = true;
     }
-    return { status: "gebucht", invoiceId: inv.id, receipts, receiptFailed, number: inv.number };
+    return { status: "gebucht", invoiceId: inv.id, receipts, receiptFailed, number: inv.number, linkOff: !!oldLink };
   }).catch((e: unknown): ProviderPaymentResult => {
     // Rennen mit einer parallelen Zustellung, die die Sperre umgangen hat: der eindeutige Index hat die zweite Zeile
     // abgewiesen (Transaktion zurückgerollt) → dieselbe Transaktion ist bereits gebucht
@@ -387,7 +392,7 @@ export async function recordProviderPayment(organizationId: string, input: Provi
   if ("receipts" in res && res.receipts?.length) await archivePaymentReceipts(organizationId, res.receipts, null);
   // auch ohne Rechnungs-ID melden (dann ohne Link) – eine gebuchte Kassenzahlung ohne Beleg darf nicht untergehen
   if ("receiptFailed" in res && res.receiptFailed) await reportReceiptRecordFailure(organizationId, { id: res.invoiceId, number: res.number ?? null }, input.amountCents);
-  return { status: res.status, invoiceId: res.invoiceId, reason: res.reason };
+  return { status: res.status, invoiceId: res.invoiceId, reason: res.reason, linkOff: "linkOff" in res && !!res.linkOff };
 }
 
 /** Nicht gebuchte Provider-Zahlung: Synchronisationsprotokoll + Posteingang (einmal je Transaktion). */
@@ -449,6 +454,7 @@ export async function processSumupEvent(organizationId: string, ev: NormalizedWe
     method: isReader ? "card" : "payment_link",
     paidAt: tx.paidAt ? new Date(tx.paidAt) : null,
   });
+  if (res.linkOff && res.invoiceId) await switchOffCheckout(organizationId, res.invoiceId, deps);
   if (res.status !== "nicht zugeordnet") {
     await logSync(organizationId, "sumup", { direction: "in", ok: true, message: `Zahlung ${tx.id}: ${res.status}`, entity: "invoice", entityId: res.invoiceId ?? undefined });
   }

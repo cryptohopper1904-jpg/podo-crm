@@ -14,7 +14,7 @@ import { money } from "@/lib/format";
 import { adapterFor, loadConnection, logSync } from "./integrations";
 import { InvoiceError } from "./invoices";
 import { IMPORTED_INVOICE_LOCKED } from "@/lib/invoice-labels";
-import { isCheckoutLink, markCheckoutOff, switchOffCheckout } from "./checkout-off";
+import { isCheckoutLink, markCheckoutOff, retireCheckout, switchOffCheckout } from "./checkout-off";
 import { processSumupEvent } from "./webhooks";
 
 /**
@@ -150,6 +150,7 @@ export async function createPaymentLink(auth: AuthContext, invoiceId: string, op
   const org = auth.organization.id;
   const { inv, open } = await loadOpenInvoice(org, invoiceId);
   const port = opts.port ?? (await sumupPort(org)).port;
+  await assertOldLinkUnpaid(org, port, inv.id, inv.checkoutRef);
   // SumUp verlangt eindeutige checkout_reference → Rechnungs-ID + Zufallssuffix (Zuordnung über die ersten 36 Zeichen)
   const reference = `${inv.id}.${randomBytes(4).toString("hex")}`;
   let res: Awaited<ReturnType<typeof port.createCheckout>>;
@@ -176,10 +177,33 @@ export async function createPaymentLink(auth: AuthContext, invoiceId: string, op
     return { ok, off: !ok || isCheckoutLink(now.checkoutRef) };
   });
   if (saved.off) await switchOffCheckout(org, inv.id, opts);
-  if (!saved.ok) throw new InvoiceError("Die Rechnung hat sich gerade geändert, zum Beispiel durch eine Zahlung oder einen Storno. Bitte die Seite neu laden.");
+  // Beim Abschalten kann sich herausstellen, dass der alte Link eben bezahlt wurde: Dann hat die Buchung den neuen schon wieder entfernt
+  const [after] = saved.ok ? await withOrg(org, (tx) => tx.select({ checkoutRef: invoices.checkoutRef }).from(invoices).where(row)) : [];
+  if (after?.checkoutRef !== newRef) throw new InvoiceError("Die Rechnung hat sich gerade geändert, zum Beispiel durch eine Zahlung oder einen Storno. Bitte die Seite neu laden.");
   await logSync(org, "sumup", { direction: "out", ok: true, message: `Zahlungslink über ${money(open)} erzeugt${port.isMock ? " (Testmodus)" : ""}`, entity: "invoice", entityId: inv.id });
   await audit({ organizationId: org, userId: auth.user.id, action: "invoice.payment_link", entity: "invoice", entityId: inv.id, meta: { amountCents: open, mock: port.isMock } });
   return { url: res.url, mock: port.isMock };
+}
+
+/**
+ * Bisheriger Link schon bezahlt, die Meldung von SumUp aber noch nicht da? Dann buchen bzw. melden wie der Webhook und abbrechen –
+ * sonst bekäme die Person einen zweiten Link für dieselbe Rechnung. Im Testmodus meldet der Mock jede Zahlung als bezahlt.
+ */
+async function assertOldLinkUnpaid(org: string, port: PaymentPort, invoiceId: string, ref: string | null) {
+  if (port.isMock || !isCheckoutLink(ref)) return;
+  let result: string;
+  try {
+    result = await processSumupEvent(org, { provider: "sumup", externalId: `link:${ref}`, type: "CHECKOUT_STATUS_CHANGED", objectId: ref.slice("checkout:".length), status: null, needsFetch: true, raw: null }, { port });
+  } catch (e) {
+    // unbekannter Link oder SumUp nicht erreichbar: Das Abschalten des alten Links prüft es noch einmal
+    await logSync(org, "sumup", { direction: "in", ok: false, message: `Stand des bisherigen Zahlungslinks: ${describeError(e)}`, entity: "invoice", entityId: invoiceId });
+    return;
+  }
+  if (result === "gebucht") throw new InvoiceError("Über den bisherigen Zahlungslink ist gerade eine Zahlung eingegangen, sie ist jetzt gebucht. Bitte die Seite neu laden.");
+  if (!result.startsWith("nicht zugeordnet")) return;
+  // verbrauchten Link von der Rechnung nehmen: Nach der Klärung lässt sich ein neuer erzeugen
+  await withOrg(org, (tx) => tx.update(invoices).set({ paymentLinkUrl: null, checkoutRef: null }).where(and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId), eq(invoices.checkoutRef, ref))));
+  throw new InvoiceError("Über den bisherigen Zahlungslink ist schon eine Zahlung eingegangen, die nicht zum offenen Betrag passt. Bitte zuerst im Posteingang nachsehen und sie klären. Danach kannst du einen neuen Link erzeugen.");
 }
 
 /** Nur https-Links von SumUp (bzw. der Mock-Domain im Testmodus) speichern und ausliefern. */

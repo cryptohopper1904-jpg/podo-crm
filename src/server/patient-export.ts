@@ -67,11 +67,13 @@ async function collectiveLines(tx: Tx, org: string, recordIds: string[], appoint
   if (!direct.length) return [];
   const invoiceIds = [...new Set(direct.map((l) => l.invoiceId))];
   const heads = new Map((await tx.select({ id: invoices.id, number: invoices.number, issuedAt: invoices.issuedAt, status: invoices.status }).from(invoices).where(and(eq(invoices.organizationId, org), inArray(invoices.id, invoiceIds)))).map((h) => [h.id, h]));
+  // Stornoposten tragen keinen Bezug zur Behandlung: Nummer des Stornobelegs über die Rechnung
+  const cancelled = new Map((await tx.select({ of: invoices.cancelsInvoiceId, number: invoices.number }).from(invoices).where(and(eq(invoices.organizationId, org), inArray(invoices.cancelsInvoiceId, invoiceIds)))).map((c) => [c.of, c.number]));
   const applied = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.organizationId, org), inArray(invoiceLines.invoiceId, invoiceIds), isNotNull(invoiceLines.treatmentPosition)));
   const positions = new Set(direct.map((l) => `${l.invoiceId}:${l.position}`));
   return [...direct, ...applied.filter((l) => positions.has(`${l.invoiceId}:${l.treatmentPosition}`))].map((l) => {
     const h = heads.get(l.invoiceId);
-    return { ...l, rechnungsnummer: h?.number ?? null, rechnungsdatum: h?.issuedAt ?? null, rechnungsstatus: h?.status ?? null };
+    return { ...l, rechnungsnummer: h?.number ?? null, rechnungsdatum: h?.issuedAt ?? null, rechnungsstatus: h?.status ?? null, stornobeleg: cancelled.get(l.invoiceId) ?? null };
   });
 }
 

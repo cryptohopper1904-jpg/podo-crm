@@ -5,7 +5,7 @@ import { STATIC_PAGES } from "../src/lib/csp";
 import { createOwnPractice, loginDemoWithFreshTotp } from "./support";
 
 const PUBLIC = ["/", "/funktionen", "/preise", "/kontakt", "/wissen", "/vergleich", "/app", "/datenschutz", "/login", "/login/passwort-vergessen", "/gibt-es-nicht", "/offline"];
-const APP = ["/heute", "/kalender", "/kunden", "/verordnungen", "/rechnungen", "/kasse", "/auswertung", "/hygiene", "/posteingang", "/touren", "/team", "/einstellungen", "/einstellungen/sicherheit", "/neuigkeiten"];
+const APP = ["/heute", "/kalender", "/kunden", "/verordnungen", "/rechnungen", "/kasse", "/auswertung", "/hygiene", "/posteingang", "/touren", "/team", "/einstellungen/praxis", "/einstellungen/sicherheit", "/neuigkeiten"];
 
 /** Seiten öffnen und Verstöße gegen die Regel sammeln */
 async function visit(page: Page, paths: string[]) {
@@ -45,7 +45,7 @@ test("Website und Anmeldung: Kennung, kein Verstoß", async ({ page }) => {
 test("Veröffentlichte Praxis-Website: Kennung trotz „revalidate“, kein Verstoß", async ({ page }) => {
   const practice = await createOwnPractice();
   try {
-    const slug = await practice.asOrg(async (c) => (await c.query(`update organizations set settings = coalesce(settings, '{}'::jsonb) || '{"website": {"enabled": true}, "websiteAddon": true}'::jsonb where id = $1 returning slug`, [practice.org])).rows[0].slug as string);
+    const slug = await practice.asOrg(async (c) => (await c.query(`update organizations set settings = coalesce(settings, '{}'::jsonb) || '{"website": {"enabled": true}}'::jsonb where id = $1 returning slug`, [practice.org])).rows[0].slug as string);
     // zweimal: Der zweite Aufruf dürfte aus einem Zwischenspeicher kommen und trüge dann eine fremde Kennung
     await visit(page, [`/p/${slug}`, `/p/${slug}`, `/p/${slug}/impressum`, `/p/${slug}/datenschutz`]);
     await expect(page.locator("h1")).toBeVisible();

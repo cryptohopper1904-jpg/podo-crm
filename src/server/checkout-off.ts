@@ -8,7 +8,8 @@ import { log } from "@/lib/log";
 import { reportToInbox } from "./document-archive";
 
 /**
- * Zahlungslinks bei SumUp abschalten: nach einem Storno und wenn ein neuer Link den alten ersetzt. Der Link wird in derselben
+ * Zahlungslinks bei SumUp abschalten: nach einem Storno, nach einer Zahlung auf anderem Weg (der Link trägt noch den alten
+ * Betrag) und wenn ein neuer Link den alten ersetzt. Der Link wird in derselben
  * Transaktion vorgemerkt (invoices.checkout_off_refs, Migration 0083) und erst nach Erfolg ausgetragen. Stürzt der Server
  * dazwischen ab oder antwortet SumUp nicht, holt der Cron (/api/cron/reminders) es nach: Abstand 2^Versuche Minuten, nach
  * 3 Fehlversuchen eine Meldung im Posteingang, nach 10 (rund 17 Stunden) ist mit einer zweiten Meldung Schluss.
@@ -23,6 +24,9 @@ export const isCheckoutLink = (ref: string | null): ref is string => !!ref && re
 
 /** SET-Wert für invoices.checkout_off_refs: Link zusätzlich vormerken */
 export const markCheckoutOff = (ref: string | null): SQL => (isCheckoutLink(ref) ? sql`array_append(${invoices.checkoutOffRefs}, ${ref})` : sql`${invoices.checkoutOffRefs}`);
+
+/** SET-Werte: Link von der Rechnung nehmen (Portal, Mail und PDF zeigen ihn nicht mehr) und zum Abschalten vormerken */
+export const retireCheckout = (ref: string) => ({ paymentLinkUrl: null, checkoutRef: null, checkoutOffRefs: markCheckoutOff(ref) });
 
 type Port = Pick<PaymentPort, "deactivateCheckout" | "getTransaction">;
 type Outcome = { ref: string; error?: string; note?: "missing" | "closed" };
@@ -43,7 +47,7 @@ async function switchOff(org: string, port: Port, ref: string): Promise<Outcome>
   try {
     const { processSumupEvent } = await import("./webhooks");
     const res = await processSumupEvent(org, { provider: "sumup", externalId: `off:${id}`, type: "CHECKOUT_STATUS_CHANGED", objectId: id, status: null, needsFetch: true, raw: null }, { port: port as PaymentPort });
-    return res === "Status pending" ? { ref, error: "SumUp meldet den Link noch als offen" } : { ref, note: "closed" };
+    return res === "Status pending" || res === "Status unknown" ? { ref, error: "SumUp nennt keinen Abschluss für den Link" } : { ref, note: "closed" };
   } catch (e) {
     return { ref, error: e instanceof Error ? e.message : "unbekannt" };
   }
@@ -51,8 +55,12 @@ async function switchOff(org: string, port: Port, ref: string): Promise<Outcome>
 
 const NOTE = { missing: "Zahlungslink bei SumUp nicht gefunden", closed: "Zahlungslink war bei SumUp schon abgeschlossen" };
 
-/** Vorgemerkte Links einer Rechnung abschalten. false = mindestens einer bleibt vorgemerkt (Fehler werden nie geworfen). */
-export async function switchOffCheckout(org: string, invoiceId: string, deps: { port?: Port } = {}): Promise<boolean> {
+/**
+ * Vorgemerkte Links einer Rechnung abschalten. false = mindestens einer bleibt vorgemerkt (Fehler werden nie geworfen).
+ * `retry` (Cron): Versuche weiterzählen. Sonst kam gerade ein Link dazu, und die Zählung beginnt neu – der Zähler gilt je
+ * Rechnung, der neue Link soll nicht mit den Fehlversuchen eines älteren aufgegeben werden.
+ */
+export async function switchOffCheckout(org: string, invoiceId: string, deps: { port?: Port; retry?: boolean } = {}): Promise<boolean> {
   try {
     const row = and(eq(invoices.organizationId, org), eq(invoices.id, invoiceId));
     const [inv] = await withOrg(org, (tx) => tx.select({ refs: invoices.checkoutOffRefs, number: invoices.number, status: invoices.status }).from(invoices).where(row));
@@ -68,12 +76,13 @@ export async function switchOffCheckout(org: string, invoiceId: string, deps: { 
     for (const ref of new Set(inv.refs)) results.push(port ? await switchOff(org, port, ref) : { ref, error: portError });
 
     const attempt = and(eq(archiveCatchupAttempts.organizationId, org), eq(archiveCatchupAttempts.targetKind, KIND), eq(archiveCatchupAttempts.targetId, invoiceId));
-    const { tries, open } = await withOrg(org, async (tx) => {
+    const { tries, open, missing } = await withOrg(org, async (tx) => {
       // Storno und Cron können gleichzeitig laufen: Was der andere inzwischen erledigt hat, zählt hier nicht mehr
       const [now] = await tx.select({ refs: invoices.checkoutOffRefs }).from(invoices).where(row).for("update");
       const mine = results.filter((r) => now?.refs.includes(r.ref));
       const failed = mine.filter((r) => r.error);
       let n = 0;
+      if (!deps.retry) await tx.delete(archiveCatchupAttempts).where(attempt);
       if (failed.length) {
         const lastError = failed[0].error!.slice(0, 300);
         const [r] = await tx
@@ -103,19 +112,21 @@ export async function switchOffCheckout(org: string, invoiceId: string, deps: { 
           })),
         );
       }
-      return { tries: n, open: failed };
+      return { tries: n, open: failed, missing: mine.filter((r) => r.note === "missing") };
     });
 
     const name = inv.number ? `Rechnung ${inv.number}` : "einer Rechnung";
     const why = inv.status === "cancelled" ? `Der Zahlungslink zur stornierten ${name} gilt nicht mehr` : `Ein Zahlungslink zu ${name} gilt nicht mehr`;
     const later = "Zahlt trotzdem jemand darüber, bucht oder meldet PodoHero die Zahlung nur, solange SumUp verbunden ist.";
-    // z. B. nach einem Wechsel des SumUp-Kontos: Der Link kann im alten Konto noch offen sein
-    if (results.some((r) => r.note === "missing"))
-      await reportToInbox(org, `sumup-link-fehlt:${invoiceId}`, `Zahlungslink zu ${name} nicht gefunden`, `${why}. SumUp kennt ihn im verbundenen Konto nicht mehr. Hast du das SumUp-Konto gewechselt, prüfe bitte im früheren Konto, ob er dort noch offen ist. Sonst ist nichts zu tun.`);
-    if (open.length && tries >= GIVE_UP_AFTER)
-      await reportToInbox(org, `sumup-link-ende:${invoiceId}`, `Zahlungslink zu ${name} bitte von Hand abschalten`, `${why}, ließ sich bei SumUp aber nicht abschalten. PodoHero versucht es nicht weiter. Bitte schalte ihn in deinem SumUp-Konto ab. ${later}`);
-    else if (open.length && tries >= REPORT_AFTER)
-      await reportToInbox(org, `sumup-link:${invoiceId}`, `Zahlungslink zu ${name} ist noch aktiv`, `${why}, ließ sich bei SumUp aber noch nicht abschalten. PodoHero versucht es noch einige Stunden weiter und meldet sich, falls es nicht klappt. ${later}`);
+    // z. B. nach einem Wechsel des SumUp-Kontos: Der Link kann im alten Konto noch offen sein. Eine Meldung je Link.
+    for (const { ref } of missing)
+      await reportToInbox(org, `sumup-link-fehlt:${ref}`, `Zahlungslink zu ${name} nicht gefunden`, `${why}. SumUp kennt ihn im verbundenen Konto nicht mehr. Hast du das SumUp-Konto gewechselt, prüfe bitte im früheren Konto, ob er dort noch offen ist. Sonst ist nichts zu tun.`);
+    for (const { ref } of open) {
+      if (tries >= GIVE_UP_AFTER)
+        await reportToInbox(org, `sumup-link-ende:${ref}`, `Zahlungslink zu ${name} bitte von Hand abschalten`, `${why}, ließ sich bei SumUp aber nicht abschalten. PodoHero versucht es nicht weiter. Bitte schalte ihn in deinem SumUp-Konto ab. ${later}`);
+      else if (tries >= REPORT_AFTER)
+        await reportToInbox(org, `sumup-link:${ref}`, `Zahlungslink zu ${name} ist noch aktiv`, `${why}, ließ sich bei SumUp aber noch nicht abschalten. PodoHero versucht es noch einige Stunden weiter und meldet sich, falls es nicht klappt. ${later}`);
+    }
     return !open.length;
   } catch (e) {
     log.error("sumup.checkout_off_failed", { error: e, organizationId: org });
@@ -144,7 +155,7 @@ export async function switchOffPendingCheckouts(opts: { organizationIds?: string
     });
     for (const { id } of due) {
       if (opts.budgetMs !== undefined && Date.now() - started > opts.budgetMs) return out;
-      if (await switchOffCheckout(org, id, { port: opts.port })) out.ok++;
+      if (await switchOffCheckout(org, id, { port: opts.port, retry: true })) out.ok++;
       else out.failed++;
     }
   }

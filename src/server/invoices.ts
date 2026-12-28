@@ -54,7 +54,7 @@ import { inTreatmentSuffix, resolveProductVat, type VatRuleLine } from "@/lib/pr
 import { bookSaleStock, lockProducts, ProductError, productsForInvoice, restoreSaleStock } from "./products";
 import { buildInvoiceSnapshot, copaymentNoteFor, readInvoiceSnapshot, smallBusinessNoteFor, withSnapshot } from "@/lib/invoice-snapshot";
 import { bookingDocumentRetentionEnd } from "@/lib/retention";
-import { isCheckoutLink, markCheckoutOff, switchOffCheckout } from "./checkout-off";
+import { isCheckoutLink, markCheckoutOff, retireCheckout, switchOffCheckout } from "./checkout-off";
 import { findInvoiceArchive, reportToInbox, withArchiveCleanup, type PendingFiles } from "./document-archive";
 import { alreadyBooked, earlierRequest, formRequest, requestAudit, requestIdField } from "./form-request";
 import { archivePaymentReceipts, paymentReceiptsFor, paymentsMissingReceipt, recordPaymentReceipts, reportReceiptRecordFailure } from "./payment-receipts";
@@ -1470,10 +1470,10 @@ export async function addPayments(auth: AuthContext, invoiceId: string, list: Pa
   const org = auth.organization.id;
   if (!list.length) throw new InvoiceError("Keine Zahlung angegeben.");
   const request = formRequest(opts.requestId, { invoiceId, list });
-  const { repeated, ...result } = await withOrg(org, async (tx) => {
+  const { repeated, linkOff, ...result } = await withOrg(org, async (tx) => {
     const earlier = await earlierRequest(tx, org, "invoice.pay", request);
     if (earlier && !earlier.same) throw new InvoiceError(alreadyBooked("eine Zahlung gebucht", "Bitte die Seite neu laden und dort prüfen, was gebucht ist."));
-    if (earlier) return { ...(earlier.result as typeof booked), repeated: true };
+    if (earlier) return { ...(earlier.result as typeof booked), linkOff: false, repeated: true };
     const [inv] = await tx
       .select()
       .from(invoices)
@@ -1482,6 +1482,9 @@ export async function addPayments(auth: AuthContext, invoiceId: string, list: Pa
     if (!inv) throw new InvoiceError("Rechnung nicht gefunden.");
     if (inv.status !== "issued" && inv.status !== "partially_paid") throw new InvoiceError("Für diese Rechnung kann keine Zahlung erfasst werden.");
     const { paymentIds, ...paid } = await applyPayments(tx, org, auth.user.id, inv, list, berlinDateIso());
+    // Der Zahlungslink trägt noch den alten offenen Betrag: abschalten, sonst zahlt die Person womöglich doppelt
+    const linkOff = isCheckoutLink(inv.checkoutRef);
+    if (isCheckoutLink(inv.checkoutRef)) await tx.update(invoices).set(retireCheckout(inv.checkoutRef)).where(and(eq(invoices.organizationId, org), eq(invoices.id, inv.id)));
     // Kassenbeleg über den Zahlungseingang (§ 146a Abs. 2 AO) je Bar-/Karten-/Gutscheinzahlung, mit TSE-Angaben:
     // Nummer und Angaben in dieser Transaktion, das PDF danach (Ablagefehler verhindern die Buchung nicht)
     // Savepoint: ein Fehler beim Anlegen des Belegs rollt die eben TSE-signierten Zahlungen nicht zurück (sonst
@@ -1507,9 +1510,10 @@ export async function addPayments(auth: AuthContext, invoiceId: string, list: Pa
       },
       tx,
     );
-    return { ...booked, repeated: false };
+    return { ...booked, linkOff, repeated: false };
   });
   if (repeated) return result;
+  if (linkOff) await switchOffCheckout(org, invoiceId);
   if (result.receiptFailed) await reportReceiptRecordFailure(org, { id: invoiceId, number: result.number }, list.reduce((sum, p) => sum + p.amountCents, 0));
   await archivePaymentReceipts(org, result.receipts, auth.user.id);
   return result;

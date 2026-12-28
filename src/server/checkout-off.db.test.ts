@@ -35,10 +35,11 @@ describe.skipIf(!TEST_DB)("Zahlungslink nach Storno (DB)", () => {
       mail: (key: string) => one("select body from messages where thread_key = $1", [key]),
       link: (port: unknown) => cards.createPaymentLink(auth, inv, { port: port as PaymentPort }),
       current: async () => (await one("select checkout_ref, checkout_off_refs from invoices where id = $1"))[0],
+      pay: (amountCents: number) => invoices.addPayments(auth, inv, [{ method: "transfer", amountCents }] as never),
       cancel: () => invoices.cancelInvoice(auth, inv, "Test"),
       ref: async () => (await one("select checkout_off_refs, status from invoices where id = $1"))[0],
       pending: () => f.asOrg(org, (c) => c.query("update invoices set status = 'cancelled', checkout_ref = null, checkout_off_refs = array[$2] where id = $1", [inv, ref])),
-      inbox: () => one("select subject from messages where thread_key = $1", [`sumup-link:${inv}`]),
+      inbox: () => one("select subject from messages where thread_key = $1", [`sumup-link:${ref}`]),
       attempts: async () => (await one("select attempts from archive_catchup_attempts where target_kind = 'sumup_checkout' and target_id = $1"))[0]?.attempts ?? 0,
       due: () => f.asOrg(org, (c) => c.query("update archive_catchup_attempts set last_attempt_at = now() - interval '3 days' where target_id = $1", [inv])),
       run: (port: Port) => off.switchOffPendingCheckouts({ organizationIds: [org], port }),
@@ -104,7 +105,7 @@ describe.skipIf(!TEST_DB)("Zahlungslink nach Storno (DB)", () => {
     expect((await w.ref()).checkout_off_refs).toEqual([]);
     expect(await w.attempts()).toBe(0);
     expect(await w.inbox()).toHaveLength(1);
-    expect(await w.mail(`sumup-link-ende:${w.inv}`)).toHaveLength(1);
+    expect(await w.mail("sumup-link-ende:checkout:co-1")).toHaveLength(1);
   });
 
   it("409, weil schon bezahlt: wird nachgesehen und im Posteingang gemeldet statt als abgeschaltet abgehakt", async () => {
@@ -127,7 +128,7 @@ describe.skipIf(!TEST_DB)("Zahlungslink nach Storno (DB)", () => {
     const w = await world();
     await w.pending();
     await w.run(failing(404));
-    expect(await w.mail(`sumup-link-fehlt:${w.inv}`)).toEqual([{ body: expect.stringMatching(/Konto gewechselt/) }]);
+    expect(await w.mail("sumup-link-fehlt:checkout:co-1")).toEqual([{ body: expect.stringMatching(/Konto gewechselt/) }]);
   });
 
   it("Storno und Cron gleichzeitig: schaltet der andere Lauf inzwischen ab, bleibt kein Fehlversuch stehen", async () => {
@@ -137,6 +138,21 @@ describe.skipIf(!TEST_DB)("Zahlungslink nach Storno (DB)", () => {
     expect(await w.run(slow)).toEqual({ ok: 1, failed: 0 });
     expect(await w.attempts()).toBe(0);
     expect((await w.ref()).checkout_off_refs).toEqual([]);
+    // dasselbe mit 404: schon erledigt, also keine Rückfrage nach einem gewechselten Konto
+    const v = await world();
+    await v.pending();
+    await v.run({ getTransaction, deactivateCheckout: async () => { await v.run(working()); throw new IntegrationHttpError("sumup", 404, "weg", "DELETE", "/x"); } });
+    expect(await v.mail("sumup-link-fehlt:checkout:co-1")).toEqual([]);
+  });
+
+  it("neuer Link zu alten Fehlversuchen: Zählung beginnt neu", async () => {
+    const w = await world();
+    await w.pending();
+    for (let i = 0; i < 9; i++) { await w.run(failing()); await w.due(); }
+    expect(await w.attempts()).toBe(9);
+    await off.switchOffCheckout(w.org, w.inv, { port: failing() });
+    expect(await w.attempts()).toBe(1);
+    expect((await w.ref()).checkout_off_refs).toEqual(["checkout:co-1"]);
   });
 
   describe("neuer Zahlungslink", () => {
@@ -163,5 +179,48 @@ describe.skipIf(!TEST_DB)("Zahlungslink nach Storno (DB)", () => {
       expect(port.deactivateCheckout.mock.calls).toEqual([["neu-1"]]);
       expect(await w.current()).toEqual({ checkout_ref: null, checkout_off_refs: [] });
     });
+    describe("alter Link schon bezahlt, Meldung von SumUp fehlt noch", () => {
+      const livePort = (amountCents: number) => {
+        const port = { ...linkPort(), isMock: false, createCheckout: vi.fn(async () => ({ checkoutId: "neu", url: "https://pay.sumup.com/neu", status: "pending" })) };
+        return { ...port, getTransaction: async (id: string): Promise<PaymentTransaction> => ({ id: `tx-${id}-${reference}`, status: "paid", amountCents, currency: "EUR", reference, paidAt: new Date().toISOString() }) };
+      };
+      it("passender Betrag: gebucht statt neuem Link", async () => {
+        const w = await world();
+        reference = w.inv;
+        const port = livePort(6500);
+        await expect(w.link(port)).rejects.toThrow(/jetzt gebucht/);
+        expect(port.createCheckout).not.toHaveBeenCalled();
+        expect((await w.ref()).status).toBe("paid");
+      });
+      it("falscher Betrag: Meldung, kein neuer Link; nach der Klärung geht es weiter", async () => {
+        const w = await world();
+        reference = w.inv;
+        const port = livePort(9900);
+        await expect(w.link(port)).rejects.toThrow(/Posteingang/);
+        expect(port.createCheckout).not.toHaveBeenCalled();
+        expect(await w.mail(`payment:sumup:tx-co-1-${w.inv}`)).toHaveLength(1);
+        await w.link(port);
+        expect((await w.current()).checkout_ref).toBe("checkout:neu");
+      });
+      it("Zahlung fällt erst beim Abschalten auf (409): neuer Link wird ebenfalls abgeschaltet", async () => {
+        const w = await world();
+        reference = w.inv;
+        const port = livePort(6500);
+        let asked = 0;
+        const paid = port.getTransaction;
+        const off409 = vi.fn(async (id: string) => { if (id === "co-1") throw new IntegrationHttpError("sumup", 409, "schon bezahlt", "DELETE", "/x"); });
+        await expect(w.link({ ...port, deactivateCheckout: off409, getTransaction: async (id: string) => ({ ...(await paid(id)), status: asked++ ? "paid" : "pending" }) })).rejects.toThrow(/gerade geändert/);
+        expect(off409.mock.calls.flat()).toContain("neu");
+        expect((await w.ref()).status).toBe("paid");
+        expect(await w.current()).toEqual({ checkout_ref: null, checkout_off_refs: [] });
+      });
+    });
+  });
+
+  it("Überweisung erfasst (Teilbetrag): Link mit dem alten Betrag verschwindet und wird abgeschaltet", async () => {
+    const w = await world();
+    await w.pay(2500);
+    expect(await w.current()).toEqual({ checkout_ref: null, checkout_off_refs: [] });
+    expect((await w.ref()).status).toBe("partially_paid");
   });
 });
