@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 import type { Page } from "@playwright/test";
 import { totpCode } from "../src/lib/auth/totp";
@@ -10,6 +11,9 @@ export async function loginDemoWithFreshTotp(page: Page): Promise<void> {
 
 /** Anmelden (Demo-Passwort) mit Ersteinrichtung der 2FA; die Person darf noch keine 2FA haben. Endet auf /heute. */
 export async function loginAndSetupTotp(page: Page, email: string): Promise<void> {
+  // Jede Anmeldung kommt von einem eigenen Anschluss (Beispielnetz 198.18.0.0/15): Die Drosselung (30 Anmeldungen je
+  // Anschluss in 15 Minuten) träfe sonst die ganze Testreihe, sobald ein Test wiederholt wird.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `198.18.${randomInt(256)}.${randomInt(1, 255)}` });
   await page.goto("/login");
   await page.getByLabel("E-Mail", { exact: true }).fill(email);
   await page.getByLabel("Passwort", { exact: true }).fill(DEMO_PASSWORD);

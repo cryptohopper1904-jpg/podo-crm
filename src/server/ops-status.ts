@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
-import { evaluateDbRole, evaluateIntegrationsMode, evaluateMigrations, evaluateOverdueDeletions, evaluateReadonlyExpiryCron, evaluateTimestamp, MAX_AGE_SECONDS, parseEpoch, type CheckResult } from "@/lib/ops-health";
+import { evaluateDbLog, evaluateDbRole, evaluateIntegrationsMode, evaluateMigrations, evaluateOverdueDeletions, evaluateReadonlyExpiryCron, evaluateTimestamp, MAX_AGE_SECONDS, parseEpoch, type CheckResult } from "@/lib/ops-health";
 import { overdueCutoff } from "@/lib/org-deletion";
 import { readonlyExpiryEnabled } from "@/lib/readonly-expiry";
 
@@ -82,6 +82,16 @@ export async function checkDbRole(): Promise<CheckResult> {
     return evaluateDbRole(r.rows[0]);
   } catch {
     return { status: "fail", hint: "Datenbank-Rolle nicht lesbar" };
+  }
+}
+
+/** Schreibt die Datenbank Feldinhalte ins Log? Die laufende Einstellung lesen, nicht die Konfigurationsdatei. */
+export async function checkDbLog(): Promise<CheckResult> {
+  try {
+    const r = await withTimeout(db.execute<{ v: string }>(sql`select current_setting('log_error_verbosity') as v`));
+    return evaluateDbLog(r.rows[0]?.v);
+  } catch {
+    return { status: "fail", hint: "Protokoll-Einstellung der Datenbank nicht lesbar" };
   }
 }
 

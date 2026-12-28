@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { PORTAL_REDIRECT_SCRIPT } from "@/lib/csp";
 import { requestMeta } from "@/lib/auth/session";
 import { PORTAL_COOKIE, portalCookieOptions, signPortalSession } from "@/lib/portal-session";
 import { clientKey } from "@/lib/rate-limit";
@@ -41,7 +42,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/portal/[token]"
   const res = new NextResponse(
     page(
       "Patientenportal",
-      `<meta http-equiv="refresh" content="0;url=/portal"><script>location.replace("/portal")</script></head><body><p><a href="/portal">Weiter zum Patientenportal</a></p></body></html>`,
+      `<meta http-equiv="refresh" content="0;url=/portal"><script>${PORTAL_REDIRECT_SCRIPT}</script></head><body><p><a href="/portal">Weiter zum Patientenportal</a></p></body></html>`,
     ),
     { status: 200, headers: HEADERS },
   );

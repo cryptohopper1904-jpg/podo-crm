@@ -1,5 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { readSessionToken } from "@/lib/auth/cookie";
+import { nonceCsp, STATIC_PAGES } from "@/lib/csp";
 import { isProtectedRoot, NOT_FOUND_PATH } from "@/lib/auth/protected-roots";
 
 /**
@@ -24,12 +26,29 @@ const PUBLIC = ["/login", "/login/passwort-vergessen", "/login/passwort-neu", "/
   // Installierbare Web-App: Offline-Hinweis (vom Service Worker ohne Cookies vorab geladen), Infoseite /app, Service Worker
   "/offline", "/app", "/sw.js"];
 
+/**
+ * Skript-Regel mit Zufallskennung (src/lib/csp.ts): im Request, damit Next.js die Kennung an seine Skripte setzt, und in der
+ * Antwort für den Browser. Ein vom Client mitgeschickter Header wird immer überschrieben bzw. entfernt. API-Antworten sind
+ * keine Seiten und behalten die Regel aus next.config.ts (hochgeladene Dateien: sandbox).
+ */
+function withCsp(request: NextRequest, h: Headers, respond: () => NextResponse): NextResponse {
+  h.delete("content-security-policy");
+  h.delete("content-security-policy-report-only");
+  const { pathname } = request.nextUrl;
+  if (STATIC_PAGES.has(pathname) || pathname.startsWith("/api/")) return respond();
+  const csp = nonceCsp(randomBytes(16).toString("base64"));
+  h.set("content-security-policy", csp);
+  const res = respond();
+  res.headers.set("Content-Security-Policy", csp);
+  return res;
+}
+
 /** Methode/Pfad für requireAuth (Nur-Lesen-/Support-Modus, Audit) – überschreibt vom Client gesendete Werte. */
 function next(request: NextRequest) {
   const h = new Headers(request.headers);
   h.set("x-podo-method", request.method);
   h.set("x-podo-path", request.nextUrl.pathname);
-  return NextResponse.next({ request: { headers: h } });
+  return withCsp(request, h, () => NextResponse.next({ request: { headers: h } }));
 }
 
 /** 404 für unbekannte Adressen ohne Sitzung: feste Adresse ohne Seite, Kopfdaten ohne die angefragte Adresse */
@@ -40,7 +59,7 @@ function notFound(request: NextRequest) {
   const h = new Headers(request.headers);
   h.set("x-podo-method", request.method);
   h.set("x-podo-path", NOT_FOUND_PATH);
-  return NextResponse.rewrite(url, { request: { headers: h } });
+  return withCsp(request, h, () => NextResponse.rewrite(url, { request: { headers: h } }));
 }
 
 export function proxy(request: NextRequest) {

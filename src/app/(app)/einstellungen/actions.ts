@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withOrg, type Tx } from "@/db";
-import { memberships, organizations, users } from "@/db/schema";
+import { memberships, organizations, passwordResets, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { hashPassword, passwordProblem } from "@/lib/auth/password";
 import { requireAuth, revokeUserSessions } from "@/lib/auth/session";
@@ -464,6 +464,8 @@ export async function changePasswordAction(_: SettingsState, form: FormData): Pr
   if (p) return { error: p };
   // Kalender-Abo-Link verwerfen (calendarFeedNonce): wer das Passwort ändert, will alte Zugänge schließen
   await db.update(users).set({ passwordHash: await hashPassword(next), mustChangePassword: false, calendarFeedNonce: null }).where(eq(users.id, auth.user.id));
+  // offene Links zum Zurücksetzen könnten das neue Passwort sonst noch 30 Minuten lang überschreiben
+  await db.update(passwordResets).set({ usedAt: new Date() }).where(and(eq(passwordResets.userId, auth.user.id), isNull(passwordResets.usedAt)));
   // Alle anderen Sitzungen beenden (z. B. auf einem verlorenen Gerät); die aktuelle bleibt bestehen
   const revokedSessions = await revokeUserSessions(auth.user.id, { exceptSessionId: auth.sessionId });
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "password.changed", meta: { revokedSessions } });

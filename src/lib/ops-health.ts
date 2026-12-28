@@ -111,6 +111,15 @@ export function evaluateDbRole(role: { rolsuper?: unknown; rolbypassrls?: unknow
 }
 
 /**
+ * Protokoll der Datenbank: „terse“ schreibt bei abgelehnten Eingaben keine Feldinhalte ins Container-Log
+ * (deploy/docker-compose.yml, Dienst db). Fehlt die Einstellung – z. B. nach einer eigenen Änderung am Server –, warn.
+ */
+export function evaluateDbLog(verbosity: string | null | undefined): CheckResult {
+  if (verbosity === "terse") return { status: "ok", verbosity };
+  return { status: "warn", verbosity: verbosity ?? null, hint: "Datenbank protokolliert bei Fehlern Feldinhalte – log_error_verbosity=terse setzen (Dienst db in deploy/docker-compose.yml)" };
+}
+
+/**
  * Testmodus in Produktion (Sicherheitsprüfung N3): Mit INTEGRATIONS_MODE=mock gehen keine echten Erinnerungen,
  * Nachrichten oder Zahlungen hinaus. Die Installationsskripte starten so – vor dem Echtbetrieb umstellen. → warn.
  */

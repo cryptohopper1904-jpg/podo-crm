@@ -28,8 +28,9 @@ export function lapsedSince(org: { subscriptionStatus: string; currentPeriodEnd:
  *  - anderer Status (z. B. „canceled“, „paused“): Beginn behalten. Beendet Stripe das Abo nach den erfolglosen
  *    Zahlungsversuchen, begänne sonst eine zweite Kulanz ab dem Periodenende (accessMode in src/lib/plans.ts).
  *  - kein Status im Patch: nichts ändern.
- * Wer den Status ohne diesen Baustein direkt auf einen Stand ohne Verzug setzt (Kostenlos-Wechsel, Aktionscode,
- * Plattform-Konsole), schreibt pastDueSince: null dazu. Schreiben geht nur über withBillingWrite (Migration 0074).
+ * Wer den Status ohne diesen Baustein direkt auf einen Stand ohne Verzug setzt (Aktionscode,
+ * Plattform-Konsole), schreibt pastDueSince: null dazu. Der Wechsel in den Kostenlos-Tarif behält einen
+ * offenen Verzug. Schreiben geht nur über withBillingWrite (Migration 0074).
  */
 export function pastDueSinceSet(status: string | undefined, opts: { at?: Date; paid?: boolean; lapsed?: Date | null } = {}) {
   const keepOr = (d: Date) => ({ pastDueSince: sql<Date>`coalesce(${organizations.pastDueSince}, ${d.toISOString()}::timestamptz)` });

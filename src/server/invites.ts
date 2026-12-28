@@ -1,7 +1,7 @@
 import "server-only";
-import { and, eq, exists, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNull, exists, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
-import { memberships, organizations, sessions, users } from "@/db/schema";
+import { memberships, organizations, passwordResets, sessions, users } from "@/db/schema";
 import { hashPassword } from "@/lib/auth/password";
 import type { Role } from "@/lib/auth/permissions";
 import { seatProblem } from "@/lib/plans";
@@ -136,6 +136,8 @@ export async function setOwnPassword(userId: string, passwordHash: string, curre
       .where(and(eq(users.id, userId), eq(users.mustChangePassword, true)))
       .returning({ id: users.id });
     if (!u) return null;
+    // offene Links zum Zurücksetzen könnten das neue Passwort sonst noch 30 Minuten lang überschreiben
+    await tx.update(passwordResets).set({ usedAt: new Date() }).where(and(eq(passwordResets.userId, userId), isNull(passwordResets.usedAt)));
     await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, currentSessionId)));
     return { joined: await acceptAutoInvites(userId, tx) };
   });

@@ -73,22 +73,24 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(await pr.resetTokenValid(token)).toBe(false);
   });
 
-  it("abgelaufenes Token und entwertete ältere Tokens werden abgelehnt", async () => {
+  it("abgelaufenes Token wird abgelehnt; eine weitere Anfrage lässt den ersten Link gültig, das Einlösen entwertet alle", async () => {
     const a = await account();
     const port = new MockMailAdapter();
     await request(a.email, port);
     const first = tokenFrom(port);
     await request(a.email, port);
     const second = tokenFrom(port);
-    expect(await pr.resetPassword(first, "ein-neues-langes-passwort")).toMatchObject({ ok: false });
+    expect(await pr.resetTokenValid(first)).toBe(true);
     expect(await pr.resetPassword(second, "ein-neues-langes-passwort", new Date(Date.now() + 31 * 60_000))).toMatchObject({ ok: false });
-    expect(await pr.resetPassword(second, "ein-neues-langes-passwort")).toEqual({ ok: true });
+    expect(await pr.resetPassword(first, "ein-neues-langes-passwort")).toEqual({ ok: true });
+    expect(await pr.resetPassword(second, "noch-ein-anderes-passwort")).toEqual({ ok: false, error: pr.RESET_INVALID });
   });
 
   it("Drosselung je E-Mail-Adresse und je IP – Antwort bleibt neutral", async () => {
     const a = await account();
     const port = new MockMailAdapter();
-    for (let i = 0; i < 5; i++) await request(a.email, port);
+    const same = meta("203.0.113.5");
+    for (let i = 0; i < 5; i++) await request(a.email, port, same);
     expect(port.sent).toHaveLength(3);
     pr._resetPasswordResetLimits();
     const ip = meta("203.0.113.77");
@@ -98,6 +100,38 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const b = await account();
     await request(b.email, port, ip);
     expect(port.sent.at(-1)!.to).not.toBe(b.email);
+  });
+
+  it("fremder Anschluss sperrt die echte Person nicht aus; Obergrenze je Postfach über alle Anschlüsse", async () => {
+    const a = await account();
+    const port = new MockMailAdapter();
+    const stranger = meta("203.0.113.9");
+    for (let i = 0; i < 30; i++) await request(a.email, port, stranger);
+    expect(port.sent).toHaveLength(3);
+    await request(a.email, port, meta("192.0.2.44"));
+    expect(port.sent).toHaveLength(4);
+    for (let i = 0; i < 20; i++) await request(a.email, port, meta(`192.0.2.${100 + i}`));
+    expect(port.sent).toHaveLength(12);
+  });
+
+  it("abgelehnte Anfragen verlängern die Sperre der Adresse nicht", async () => {
+    const a = await account();
+    const port = new MockMailAdapter();
+    const own = meta("192.0.2.77");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
+    try {
+      const start = Date.now();
+      for (let min = 0; min < 60; min += 5) {
+        vi.setSystemTime(start + min * 60_000);
+        await request(a.email, port, own);
+      }
+      expect(port.sent).toHaveLength(3);
+      vi.setSystemTime(start + 61 * 60_000);
+      await request(a.email, port, own);
+      expect(port.sent).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Plattform-Admin kann einen Link schicken (nur mit 2FA), ohne das Passwort zu sehen", async () => {

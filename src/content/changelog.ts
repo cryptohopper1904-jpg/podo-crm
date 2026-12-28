@@ -25,6 +25,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2026-12-28",
+    date: "2026-12-28",
+    title: "Datenauskunft umfangreicher",
+    items: [
+      { tag: "verbessert", text: "Die Datenauskunft in der Kundenakte enthält jetzt auch Verordnungen, Therapieberichte, Unterschriften, Spangen, Warteliste, Erinnerungen, Aufgaben, Nachrichten, Telefonate, Mahnungen, gekaufte Gutscheine und die eigenen Posten auf Heim-Sammelrechnungen. Fotos und Unterschriften stehen nur als Liste darin. Fehlt dir ein Recht, steht in der Datei, welcher Teil nicht enthalten ist." },
+      { tag: "verbessert", text: "Je Rechnung gilt nur noch ein Zahlungslink: Erzeugst du einen neuen oder geht das Geld auf anderem Weg ein, wird der alte abgeschaltet. Das senkt das Risiko doppelter Zahlungen." },
+      { tag: "verbessert", text: "Stornierst du eine Rechnung mit Zahlungslink und SumUp ist gerade nicht erreichbar, schaltet PodoHero den Link später selbst ab. Klappt das mehrmals nicht, findest du eine Nachricht im Posteingang." },
+    ],
+  },
+  {
     id: "2026-12-24-j",
     date: "2026-12-24",
     title: "Kartenzahlung am Terminal nicht doppelt",

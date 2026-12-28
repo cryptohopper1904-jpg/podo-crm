@@ -440,6 +440,8 @@ test("Einstellungen: eingeklappt mit Stand, Sprungmarke, Link und Fehler klappen
   await bankData(before.tax_number, before.vat_id, before.iban);
   await page.reload();
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(4500);
+  // frisch laden: direkt nach dem Neuladen wäre es nur ein Sprung in der noch startenden Seite, den der Router verwerfen kann
+  await page.goto("about:blank");
   await page.goto("/einstellungen/praxis#mahnwesen");
   await expect(section("mahnwesen")).toHaveAttribute("open", "");
   // Fehler vom Server in einem Abschnitt, den jemand inzwischen zugeklappt hat

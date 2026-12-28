@@ -268,6 +268,7 @@ Token: `HEALTH_TOKEN` aus `deploy/.env` (wird von `install.sh` erzeugt). Fehlt e
 | `cronAufbewahrung` | letzter vollständiger Löschlauf Online-Anfragen ≤ 26 h | noch keiner erfasst, aber der cron-Container läuft seit weniger als 26 h (`cron-aufbewahrung.first`) | älter, oder seit dem ersten Start des cron-Containers über 26 h kein erfolgreicher Lauf (auch, wenn der Lauf für eine Praxis fehlschlägt: dann HTTP 500, kein Zeitstempel, Logzeile `retention.online_requests.failed`) |
 | `webhooks` | keine Webhook-Ereignisse älter als 1 h offen | endgültig aufgegebene Ereignisse (`dead`, Hinweis im Posteingang der Praxis) | Ereignisse seit über 1 h unverarbeitet |
 | `db_rolle` | App-Rolle ohne `SUPERUSER`/`BYPASSRLS` | – | App verbindet sich mit einer Rolle, die Row-Level-Security umgeht (z. B. `DATABASE_URL` mit der Eigentümer-Rolle) – die Mandantentrennung in der Datenbank wäre wirkungslos |
+| `db_protokoll` | Datenbank schreibt keine Feldinhalte ins Log (`log_error_verbosity=terse`) | Einstellung fehlt | nicht lesbar |
 | `testmodus` | Schnittstellen im Echtbetrieb | `INTEGRATIONS_MODE=mock` in Produktion: Erinnerungen, Nachrichten und Zahlungen laufen nur als Test (so starten die Installationsskripte) – vor dem Echtbetrieb umstellen | – |
 
 Antwort: `{ ok, status: "ok"|"warn"|"fail", checkedAt, checks: { … } }` mit Zeiten und Zählern, ohne Personendaten. HTTP 200 bei `ok`/`warn`, **503 bei `fail`** – so kann jeder Uptime-Dienst (z. B. Uptime Kuma, selbst gehostet) einfach den Statuscode überwachen: HTTP-Monitor, Intervall 5 min, Header `Authorization: Bearer …`. Die Zeitstempel schreiben `backup` und `cron` in das Volume `ops_status`, die App liest es nur.
@@ -339,7 +340,7 @@ Nur `BACKUP_PASSPHRASE` vorhanden, `.env` sonst verloren: neue `.env` erzeugen l
 - **Passwortabfrage in den Einstellungen** (Passwort ändern, Entsperr-PIN): höchstens 5 Fehlversuche je Person in 15 Minuten, gezählt in `users.password_check_failures`/`password_check_until`; Audit `password.check_failed` und `password.check_locked`.
 - **Fehlermeldungen der Datenbank** schreibt die App ohne Feldinhalte ins Log (`src/db/scrub-errors.ts`).
 
-- **Prüfpunkt IPv6 (am Server nicht geprüft):** Hat der Server eine öffentliche IPv6-Adresse, das Docker-Netz aber kein IPv6, reicht Docker IPv6-Besucher unter Umständen mit der Adresse seines Gateways (z. B. `172.18.0.1`) an Caddy weiter. Dann teilen sich alle IPv6-Besucher einen Zähler: Anmeldung, Online-Buchung und Online-Anamnese sperren zu früh, und im Audit-Log steht die falsche Adresse. Prüfen: von einem Gerät mit IPv6 anmelden und die Adresse im Audit-Log ansehen (`dig AAAA DOMAIN` zeigt, ob IPv6 überhaupt veröffentlicht ist). Steht dort eine private Adresse, entweder den AAAA-Eintrag entfernen oder IPv6 im Docker-Netz einrichten – beides zuerst auf einem Testserver.
+- **Prüfpunkt IPv6 (am Server nicht geprüft):** Hat der Server eine öffentliche IPv6-Adresse, das Docker-Netz aber kein IPv6, reicht Docker IPv6-Besucher unter Umständen mit der Adresse seines Gateways (z. B. `172.18.0.1`) an Caddy weiter. Dann teilen sich alle IPv6-Besucher einen Zähler: Anmeldung, Online-Buchung und Online-Anamnese sperren zu früh, und im Audit-Log steht die falsche Adresse. Prüfen: von einem Gerät mit IPv6 anmelden und die Adresse im Audit-Log ansehen (`dig AAAA DOMAIN` zeigt, ob IPv6 überhaupt veröffentlicht ist). Steht dort eine private Adresse, entweder den AAAA-Eintrag entfernen oder IPv6 im Docker-Netz einrichten – beides zuerst auf einem Testserver. Stand 28.12.2026: Für `podo.algoverdict.com` ist kein AAAA-Eintrag veröffentlicht, IPv6-Besucher gibt es dort also nicht.
 
 ### Offen: RLS für `memberships` und `patient_links`
 `billing_events` und `promo_redemptions` sind seit Migration 0080 durch RLS geschützt. `memberships` und `patient_links` trennt weiterhin nur der Code. Grund: Beide werden gelesen, **bevor** feststeht, welche Praxis gilt (Anmeldung, Praxiswechsel, Einladungen, Kalender-Link, Online-Anamnese, Kundenportal, Plattform-Konsole). Fällt ein Update automatisch auf die vorige Version zurück, bliebe RLS in der Datenbank an, und der alte Code sähe keine Mitgliedschaft mehr: Niemand käme hinein, obwohl `/api/health` grün ist. Eine Regel „ohne Kontext alles erlaubt“ schützt nicht und kommt nicht infrage.
@@ -348,21 +349,22 @@ Weg in zwei getrennten Updates:
 1. **Nur Code:** Jeder Zugriff setzt seinen Kontext: `app.org_id` innerhalb einer Praxis, neu `app.user_id` für die eigenen Mitgliedschaften, `app.platform_read` in der Plattform-Konsole. Suche per Token (`patient_links`, Kalender-Link) über eine `SECURITY DEFINER`-Funktion mit festem `search_path`, die nur den passenden Datensatz liefert. Ohne Praxis-Kontext greifen auf `memberships` zu: `src/app/(auth)/actions.ts`, `src/lib/auth/session.ts`, `src/server/org-switcher.ts`, `support.ts`, `invites.ts`, `invite-accounts.ts`, `platform.ts`, `platform-stats.ts`, `vertrieb-pipeline.ts`, `src/app/api/calendar/[token]`, `src/lib/bootstrap.ts`, `scripts/seed-demo.ts`.
 2. **Erst wenn 1 stabil läuft:** Migration schaltet RLS mit `FORCE` ein (`organization_id = app.org_id` oder `user_id = app.user_id`, Schreiben nur mit `app.org_id`). Der automatische Rückweg landet dann auf Code, der den Kontext schon setzt.
 
-### Offen: Container-Härtung (Vorschlag, noch nicht erprobt)
-Aus `deploy/docker-compose.yml` und den Images abgeleitet, **nicht getestet**. Erst auf einem Testserver einschalten, dienstweise, danach `/api/health/deep`, Foto-Upload, Bildanzeige, Backup, `restore-test.sh` und Zertifikat prüfen.
+### Container-Härtung
+In `deploy/docker-compose.yml` eingeschaltet. Erprobt mit Docker 29: Datenbank neu angelegt und mit vorhandenem Datenverzeichnis, verschlüsseltes Backup, Cron, Webserver auf Port 80/443, App als Benutzer ohne Systemrechte.
 
-| Dienst | Vorschlag | Zu beachten |
+| Dienst | Einstellung | Grund |
 |---|---|---|
-| alle | `security_opt: ["no-new-privileges:true"]` | kein Dienst braucht setuid-Programme |
-| `app` | `cap_drop: [ALL]`, später `read_only: true` | läuft schon als `podo`; beschreibbar bleiben müssen `/data/storage`, `/tmp` und `/app/.next/cache` (tmpfs mit Rechten für `podo`) |
+| alle | `no-new-privileges` | kein Dienst braucht setuid-Programme |
+| `app`, `migrate` | `cap_drop: [ALL]` | nur Node und Netz; `app` läuft als `podo` |
 | `db` | `cap_drop: [ALL]`, `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]` | das Startskript läuft als root und wechselt dann zu `postgres` |
 | `caddy` | `cap_drop: [ALL]`, `cap_add: [NET_BIND_SERVICE]` | ohne `NET_BIND_SERVICE` startet das Programm nicht (Ports 80/443) |
-| `migrate` | `cap_drop: [ALL]` | nur Node und Netz; schlägt der Lauf fehl, startet die neue App nicht |
-| `backup`, `cron` | vorerst nur `no-new-privileges` | beide installieren beim Start Pakete (`apk add`) als root, `backup` liest Dateien des App-Benutzers. Für `cap_drop` erst eigene Images mit fertig installiertem `gnupg`/`curl` bauen |
+| `backup`, `cron` | nur `no-new-privileges` | beide installieren beim Start Pakete (`apk add`) als root, `backup` liest Dateien des App-Benutzers |
 
-Dazu: Netze trennen (`db` nur für `app`, `migrate`, `backup`; `caddy` nur zur `app`).
+Starten `db`, `migrate` oder `app` nach einem Update nicht, geht `update.sh` von selbst auf den vorigen Stand zurück (Prüfung von `/api/health` im App-Container). `caddy`, `backup` und `cron` prüft es nicht: nach dem Update die Website von außen aufrufen; ein stehendes Backup oder ein stehender Cron erscheint in `/api/health/deep`.
 
-**Schon gesetzt:** Der Dienst `db` läuft mit `log_error_verbosity=terse`. Bei abgelehnten Eingaben steht dadurch keine ganze Datenzeile mehr im Container-Log. Einzelne Werte in der Fehlermeldung selbst (z. B. „invalid input syntax … "abc"“) sind weiter möglich; die Logs bleiben deshalb höchstens 7 Tage liegen.
+**Noch offen:** `read_only` für `app` (beschreibbar bleiben müssten `/data/storage`, `/tmp` und `/app/.next/cache`), eigene Images für `backup`/`cron` mit fertig installiertem `gnupg`/`curl`, getrennte Netze (`db` nur für `app`, `migrate`, `backup`; `caddy` nur zur `app`).
+
+**Schon gesetzt:** Der Dienst `db` läuft mit `log_error_verbosity=terse`. Bei abgelehnten Eingaben steht dadurch keine ganze Datenzeile mehr im Container-Log. Einzelne Werte in der Fehlermeldung selbst (z. B. „invalid input syntax … "abc"“) sind weiter möglich; die Logs bleiben deshalb höchstens 7 Tage liegen. `/api/health/deep` meldet die laufende Einstellung als `db_protokoll`.
 
 ---
 

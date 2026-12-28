@@ -317,7 +317,7 @@ export function SumupPanel({
   return (
     <Card className="no-print w-full">
       <h2 className="mb-1 font-display text-lg font-semibold">Kartenzahlung (SumUp){mock ? " – Testmodus" : ""}</h2>
-      <p className="mb-4 text-sm text-muted">Die Zahlung wird nach Bestätigung durch SumUp automatisch gebucht. An SumUp geht nur die Rechnungsnummer.</p>
+      <p className="mb-4 text-sm text-muted">Die Zahlung wird nach Bestätigung durch SumUp automatisch gebucht. An SumUp geht nur die Rechnungsnummer. Es gilt immer nur ein Zahlungslink: Ein neuer schaltet den alten ab.</p>
       <div className="flex flex-wrap items-start gap-3">
         <form onSubmit={keepValues(startTerminal)} className="flex flex-col gap-2">
           <input type="hidden" name="invoiceId" value={invoiceId} />

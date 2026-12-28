@@ -102,6 +102,19 @@ describe("Datenbank-Rolle und Testmodus (Sicherheitsprüfung M4/N3)", () => {
     expect((await checkDbRole()).status).toBe("fail");
   });
 
+  it("Datenbank-Protokoll: nur „terse“ ist in Ordnung; nicht lesbar → fail", async () => {
+    const dbm = (await import("@/db")) as unknown as { db: { execute?: unknown } };
+    const { checkDbLog } = await import("./ops-status");
+    dbm.db.execute = async () => ({ rows: [{ v: "terse" }] });
+    expect(await checkDbLog()).toEqual({ status: "ok", verbosity: "terse" });
+    dbm.db.execute = async () => ({ rows: [{ v: "default" }] });
+    expect(await checkDbLog()).toMatchObject({ status: "warn", verbosity: "default" });
+    dbm.db.execute = async () => {
+      throw new Error("weg");
+    };
+    expect((await checkDbLog()).status).toBe("fail");
+  });
+
   it("Testmodus: nur INTEGRATIONS_MODE=mock in Produktion warnt", async () => {
     const { evaluateIntegrationsMode } = await import("@/lib/ops-health");
     expect(evaluateIntegrationsMode("mock", "production")).toMatchObject({ status: "warn", mode: "mock" });

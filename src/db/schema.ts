@@ -1433,6 +1433,8 @@ export const invoices = pgTable(
     checkoutRef: text("checkout_ref"),
     /** Starts der Kartenzahlung am Terminal (client_transaction_id bzw. „start-…“ ohne Antwort von SumUp), neuester zuletzt */
     terminalRefs: text("terminal_refs").array().notNull().default(sql`'{}'::text[]`),
+    /** Zahlungslinks, die bei SumUp noch abzuschalten sind: Storno oder ersetzter Link (src/server/checkout-off.ts) – Migration 0083 */
+    checkoutOffRefs: text("checkout_off_refs").array().notNull().default(sql`'{}'::text[]`),
     notes: text("notes"),
     /**
      * Momentaufnahme der Belegangaben beim Ausstellen (Praxis/Briefkopf, Bankverbindung, Steuernummer, Empfänger:in mit
@@ -1447,6 +1449,7 @@ export const invoices = pgTable(
   },
   (t) => [
     uniqueIndex("invoices_org_id").on(t.organizationId, t.id),
+    index("invoices_checkout_off").on(t.organizationId).where(sql`cardinality(${t.checkoutOffRefs}) > 0`),
     uniqueIndex("invoices_org_number").on(t.organizationId, t.number),
     index("invoices_org_status").on(t.organizationId, t.status),
     index("invoices_org_collective").on(t.organizationId, t.collectiveInvoiceId),
@@ -1730,7 +1733,7 @@ export const archiveCatchupAttempts = pgTable(
   {
     id: id(),
     organizationId: orgId(),
-    /** invoice | payment_receipt */
+    /** invoice | payment_receipt | sumup_checkout (Zahlungslink nach Storno abschalten, target_id = Rechnung) */
     targetKind: text("target_kind").notNull(),
     targetId: uuid("target_id").notNull(),
     attempts: integer("attempts").notNull().default(0),

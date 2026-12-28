@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
+import { FILE_CSP, FILE_ROUTES, STATIC_CSP } from "./src/lib/csp";
 
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
-  // worker-src/manifest-src: nur eigener Service Worker (/sw.js) und eigenes Manifest (installierbare Web-App)
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'" },
+  // Seiten bekommen in src/proxy.ts eine strengere Regel mit Zufallskennung je Anfrage (src/lib/csp.ts)
+  { key: "Content-Security-Policy", value: STATIC_CSP },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "same-origin" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
@@ -37,6 +38,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      ...FILE_ROUTES.map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: FILE_CSP }] })),
       // Erklärvideo der Startseite (public/video): Dateinamen tragen eine Version (-v2) – neue Fassung = neuer Name
       { source: "/video/:file([A-Za-z0-9._-]+\\.(?:mp4|vtt|webp|jpg))", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       // Service Worker: nie aus dem HTTP-Cache, sonst bleiben Updates hängen

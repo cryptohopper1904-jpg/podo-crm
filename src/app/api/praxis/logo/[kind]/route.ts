@@ -19,7 +19,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/praxis/logo/
       "Content-Length": String(logo.bytes.length),
       "Cache-Control": "private, no-cache",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "sandbox; default-src 'none'",
+      // Content-Security-Policy (sandbox): next.config.ts, FILE_ROUTES
     },
   });
 }
