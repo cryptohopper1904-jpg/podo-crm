@@ -12,7 +12,7 @@ import { platformMailPort } from "./mail";
 
 /**
  * „Passwort vergessen“:
- * - Antwort immer gleich (keine Konten-Erkennung), Drosselung je IP und je E-Mail-Adresse.
+ * - Antwort immer gleich (keine Konten-Erkennung), Drosselung je IP und je E-Mail-Adresse (je Anschluss und insgesamt).
  * - Token: 32 Zufallsbytes, gespeichert wird nur sha256; 30 Minuten gültig, einmalig. Ein neues Token
  *   entwertet alle offenen Tokens der Person.
  * - Neues Passwort: Passwort-Richtlinie, alle Sitzungen beendet, Kontosperre zurückgesetzt, Audit „password.reset“.
@@ -25,11 +25,18 @@ export const RESET_NEUTRAL_MESSAGE =
 export const RESET_INVALID = "Der Link ist ungültig, abgelaufen oder wurde bereits verwendet. Bitte einen neuen Link anfordern.";
 
 const ipLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 10 });
+/**
+ * Links je E-Mail-Adresse UND Anschluss. Abgelehnte Anfragen verlängern die Sperre nicht (take): Ein Dritter, der nur die
+ * Adresse kennt, sperrt damit sich selbst, nicht die echte Person.
+ */
 const emailLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 3 });
+/** … und über alle Anschlüsse, damit niemand ein Postfach mit Links überhäuft */
+const mailboxLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 12 });
 /** nur für Tests */
 export const _resetPasswordResetLimits = () => {
   ipLimiter.reset();
   emailLimiter.reset();
+  mailboxLimiter.reset();
 };
 
 const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
@@ -97,10 +104,10 @@ export async function requestPasswordReset(rawEmail: string, meta: { ip: string 
   const email = normalizeEmail(rawEmail);
   const now = deps.now ?? new Date();
   const neutral = { message: RESET_NEUTRAL_MESSAGE, send: null };
-  // beide Zähler immer erhöhen (gleiches Verhalten mit und ohne Konto)
-  const ipLimited = ipLimiter.limited(meta.key);
-  const emailLimited = emailLimiter.limited(`e:${sha256(email)}`);
-  if (ipLimited || emailLimited || !email.includes("@")) return neutral;
+  // gezählt wird vor der Kontosuche (gleiches Verhalten mit und ohne Konto); ein gesperrter Anschluss verbraucht nichts
+  // vom Kontingent der Adresse
+  const mailbox = `e:${sha256(email)}`;
+  if (ipLimiter.limited(meta.key) || !email.includes("@") || !emailLimiter.take(`${mailbox}|${meta.key}`) || !mailboxLimiter.take(mailbox)) return neutral;
   const [user] = await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.email, email)).limit(1);
   if (!user) return neutral;
   const token = await issueToken(user.id, meta.ip, now);

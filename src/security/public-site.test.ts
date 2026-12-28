@@ -1,6 +1,7 @@
 /** „Zurück“ aus dem Browser-Zwischenspeicher: App-Seiten immer neu laden, reine Website-Besuche nicht. */
 import { describe, expect, it, vi } from "vitest";
 import { bfcacheScript, PUBLIC_SITE_PATHS } from "@/lib/public-site";
+import { themeScript } from "@/lib/theme-script";
 import { appRoutes, read } from "./app-files";
 import path from "node:path";
 import { SRC } from "./app-files";
@@ -69,6 +70,7 @@ describe("bfcache: Neuladen bei „Zurück“", () => {
     const b = browser("/heute");
     b.show(false);
     expect(b.reload).not.toHaveBeenCalled();
-    expect(read(path.join(SRC, "app/layout.tsx"))).toMatch(/const themeScript = `\$\{bfcacheScript\(\)\}/);
+    expect(themeScript.startsWith(bfcacheScript())).toBe(true);
+    expect(read(path.join(SRC, "app/layout.tsx"))).toMatch(/<head>\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)*<script dangerouslySetInnerHTML=\{\{ __html: themeScript \}\} \/>/);
   });
 });

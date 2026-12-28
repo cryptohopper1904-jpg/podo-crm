@@ -16,6 +16,10 @@ describe("Sicherheits-Header (next.config.ts)", async () => {
     expect(csp).toMatch(/frame-ancestors 'none'/);
     expect(csp).toMatch(/object-src 'none'/);
     expect(csp).toMatch(/base-uri 'self'/);
+    // Grundregel für alles ohne Zufallskennung (Seiten: src/lib/csp.test.ts): nur eigene Quellen, kein eval
+    expect(csp).toMatch(/default-src 'self'/);
+    expect(csp).toMatch(/script-src 'self'/);
+    expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*https?:/);
     expect(h("X-Frame-Options")).toBe("DENY");
   });
 

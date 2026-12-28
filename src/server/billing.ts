@@ -322,7 +322,9 @@ async function freeSwitchTx(
       plan: "free",
       seats: 1,
       subscriptionStatus: "none",
-      pastDueSince: null,
+      // Verzug bzw. Ende des alten Vertrags merken: Der Kostenlos-Tarif wertet es nicht aus, aber ein neues Abo mit offener
+      // Zahlung bekäme sonst über diesen Umweg erneut 14 Tage Kulanz
+      pastDueSince: o.pastDueSince ?? lapsedSince(o, new Date()),
       stripeSubscriptionId: null,
       settings: sql`(coalesce(${organizations.settings}, '{}'::jsonb) - 'promoReturnFree') || jsonb_build_object('billingLastEventAt', greatest(coalesce((${organizations.settings}->>'billingLastEventAt')::bigint, 0), ${nowSec}::bigint))`,
     })

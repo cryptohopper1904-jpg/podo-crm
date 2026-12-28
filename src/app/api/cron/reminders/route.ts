@@ -5,10 +5,13 @@ import { runReminders } from "@/server/reminders";
 import { retryDueWebhooks } from "@/server/webhooks";
 import { runPromoTrialReturns } from "@/server/promo-codes";
 import { catchUpArchives } from "@/server/archive-catchup";
+import { switchOffPendingCheckouts } from "@/server/checkout-off";
 import { runPendingWaitlistOffers } from "@/server/calendar-status";
 
 /** Zeitbudget je Lauf für das Nachholen des Beleg-Archivs (der Rest folgt im nächsten Lauf) */
 const ARCHIVE_CATCHUP_BUDGET_MS = 20_000;
+/** Zeitbudget je Lauf für das Abschalten von Zahlungslinks */
+const CHECKOUT_OFF_BUDGET_MS = 10_000;
 
 /**
  * Erinnerungs-Lauf (alle 15 Minuten): POST /api/cron/reminders mit `Authorization: Bearer ${CRON_SECRET}`.
@@ -23,7 +26,9 @@ const ARCHIVE_CATCHUP_BUDGET_MS = 20_000;
  * gescheitert war) – eigener Fehlerpfad, je Praxis abgesichert, Zeitbudget, Backoff nach Fehlversuchen.
  * Zusätzlich: Wartelisten-Angebote für Absagen aus dem Kalender nachholen, deren verzögerter Versand (Frist für
  * „Rückgängig“) nicht gelaufen ist (runPendingWaitlistOffers, nur letzte 24 h, eigener Fehlerpfad).
- * Reihenfolge: Webhooks → Aktionscodes → Erinnerungen → Beleg-Archiv → Warteliste; jeder Lauf mit eigenem try/catch,
+ * Zusätzlich: Zahlungslinks stornierter Rechnungen bei SumUp abschalten, wenn das beim Storno nicht gelang
+ * (switchOffPendingCheckouts, mit Backoff, eigener Fehlerpfad).
+ * Reihenfolge: Webhooks → Aktionscodes → Erinnerungen → Beleg-Archiv → Warteliste → Zahlungslinks; jeder Lauf mit eigenem try/catch,
  * ein Fehler stoppt die übrigen nicht (Antwort dann 500 mit den Zählern der gelaufenen Teile).
  * Antwort enthält nur Zähler, keine Personendaten.
  */
@@ -68,9 +73,15 @@ async function handle(req: NextRequest) {
   } catch (e) {
     log.error("cron.waitlist_pending.failed", { error: e });
   }
-  if (!result) return NextResponse.json({ error: "Lauf fehlgeschlagen", webhooks, promoReturns, archives, waitlistOffers }, { status: 500 });
-  if (!webhooks) return NextResponse.json({ error: "Webhook-Wiederholung fehlgeschlagen", ...result, promoReturns, archives, waitlistOffers }, { status: 500 });
-  return NextResponse.json({ ok: true, ...result, webhooks, promoReturns, archives, waitlistOffers }, { headers: { "Cache-Control": "no-store" } });
+  let checkoutsOff: Awaited<ReturnType<typeof switchOffPendingCheckouts>> | null = null;
+  try {
+    checkoutsOff = await switchOffPendingCheckouts({ budgetMs: CHECKOUT_OFF_BUDGET_MS });
+  } catch (e) {
+    log.error("cron.checkout_off.failed", { error: e });
+  }
+  if (!result) return NextResponse.json({ error: "Lauf fehlgeschlagen", webhooks, promoReturns, archives, waitlistOffers, checkoutsOff }, { status: 500 });
+  if (!webhooks) return NextResponse.json({ error: "Webhook-Wiederholung fehlgeschlagen", ...result, promoReturns, archives, waitlistOffers, checkoutsOff }, { status: 500 });
+  return NextResponse.json({ ok: true, ...result, webhooks, promoReturns, archives, waitlistOffers, checkoutsOff }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export const POST = handle;

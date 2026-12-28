@@ -187,6 +187,24 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
       });
     }
 
+    for (const [name, state] of [["nach Verzug beendet", VERZUG], ["regulär beendet", GEKUENDIGT]] as const) {
+      it(`${name}, dann Umweg über den Kostenlos-Tarif: scheitert die neue Lastschrift → sofort nur lesbar; bezahlt → frei`, async () => {
+        for (const paid of [false, true]) {
+          const t = await setup(state);
+          const owner = await f.user(t.org);
+          expect(await billing.switchToFreePlan(t.org, owner)).toMatchObject({ ok: true });
+          expect(await t.mode(now)).toBe("full");
+          await t.checkout("unpaid");
+          await t.sub(now + D, "active");
+          expect(await t.mode(now + D)).toBe("full");
+          if (paid) await t.invoice("invoice.paid", now + 5 * D, { billing_reason: "subscription_create" });
+          else await t.invoice("invoice.payment_failed", now + 5 * D, { billing_reason: "subscription_create" });
+          expect(await t.mode(now + 5 * D + 60)).toBe(paid ? "full" : "readonly");
+          expect((await t.row()).past_due_since === null).toBe(paid);
+        }
+      });
+    }
+
     it("erst die bezahlte Rechnung beendet den Verzug; ein späterer Verzug hat wieder volle 14 Tage", async () => {
       const t = await setup(VERZUG);
       await t.checkout("unpaid");
@@ -241,7 +259,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     });
   });
 
-  it("Tarif von Hand, Verlängerung der Testphase und Kostenlos-Wechsel beenden den Zahlungsverzug", async () => {
+  it("Tarif von Hand und Verlängerung der Testphase beenden den Zahlungsverzug, der Kostenlos-Wechsel behält ihn vorgemerkt", async () => {
     const platform = await import("./platform");
     const admin = await f.user();
     const overdue = async () => {
@@ -260,7 +278,10 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const owner = await f.user(c);
     await f.pool.query("update organizations set subscription_status = 'canceled' where id = $1", [c]);
     expect(await billing.switchToFreePlan(c, owner)).toMatchObject({ ok: true });
-    expect(await since(c)).toBeNull();
+    expect(await since(c)).not.toBeNull();
+    // im Kostenlos-Tarif ohne Wirkung
+    const { accessMode } = await import("@/lib/plans");
+    expect(accessMode({ plan: "free", subscriptionStatus: "none", trialEndsAt: null, currentPeriodEnd: null, pastDueSince: await since(c), seats: 1 }).mode).toBe("full");
   });
 
   it("belegte Plätze: nur aktive Mitglieder ohne Empfang und Steuerberatung (Azubis zählen)", async () => {
