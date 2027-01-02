@@ -18,7 +18,7 @@ export function QualificationFields({ initial, today }: Props) {
 
 /**
  * Einstellungen → Praxisdaten: Häkchen wie bei § 19 UStG, die Angaben zur Erlaubnis klappen darunter auf.
- * Nur ein entferntes Häkchen wird als „ohne Erlaubnis“ mitgesendet, damit ein altes Fenster keine neuere Angabe löscht.
+ * Ohne Häkchen gilt „ohne Erlaubnis“. Der angezeigte Stand geht mit, damit ein altes Fenster keine neuere Angabe überschreibt.
  */
 export function LicenceCheckbox({ initial, today, disabled = false }: Props & { disabled?: boolean }) {
   const licensed = !!initial && initial.kind !== "podologist";
@@ -31,7 +31,8 @@ export function LicenceCheckbox({ initial, today, disabled = false }: Props & { 
         <div className="ml-0 flex flex-col gap-2 sm:ml-8">
           <KindFields kinds={["hp_podology", "hp_full"]} start={licensed ? initial.kind : "hp_podology"} initial={initial} today={today} />
         </div>
-      ) : licensed ? <input type="hidden" name="qualificationKind" value="podologist" /> : null}
+      ) : <input type="hidden" name="qualificationKind" value="podologist" />}
+      <input type="hidden" name="qualificationBefore" value={JSON.stringify(initial)} />
       {disabled ? <p className="text-sm text-muted">Die Heilpraktikererlaubnis kann nur die Inhaber:in ändern.</p> : null}
     </fieldset>
   );

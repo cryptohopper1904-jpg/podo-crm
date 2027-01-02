@@ -133,6 +133,16 @@ vi.setConfig({ testTimeout: 30_000 });
     await expect(savePracticeStepAction(undefined, form({ name: "Testpraxis", state: "BE", ...licence, licenceConfirmed: "on" }))).rejects.toThrow("redirect:/willkommen");
     expect(await settings()).toMatchObject({ qualification: { kind: "hp_podology", holder: "Mara Muster" }, documents: { dueDays: 7, qualification: "Mara Muster: Podologin & Heilpraktikerin eingeschränkt auf das Gebiet der Podologie (Sektorale Heilpraktikerin)" } });
 
+    // Anschrift speichern: ohne Angabe (Admin, Support) und mit unverändertem Stand bleibt die Erlaubnis stehen
+    const stored = (await settings()).qualification;
+    const practice = { name: "Testpraxis", state: "BE" };
+    const shown = JSON.stringify({ kind: stored.kind, holder: stored.holder, titleForm: stored.titleForm, authority: stored.authority, issuedOn: stored.issuedOn });
+    expect((await savePracticeAction(undefined, form(practice)))?.ok).toBeTruthy();
+    expect((await savePracticeAction(undefined, form({ ...practice, ...licence, licenceConfirmed: "on", qualificationBefore: shown })))?.ok).toBeTruthy();
+    // altes Fenster, in dem noch keine Erlaubnis stand
+    expect((await savePracticeAction(undefined, form({ ...practice, qualificationKind: "podologist", qualificationBefore: "null" })))?.error).toMatch(/inzwischen/);
+    expect((await settings()).qualification).toEqual(stored);
+
     const before = state.auth as Record<string, unknown>;
     for (const other of [{ role: "admin" }, { support: { id: "x" } }]) {
       state.auth = { ...before, ...other };

@@ -69,6 +69,13 @@ export async function savePracticeAction(_: SettingsState, form: FormData): Prom
   if (sent && (auth.role !== "owner" || auth.support)) return { error: "Die Heilpraktikererlaubnis kann nur die Inhaber:in ändern." };
   const qualification = sent ? parseQualification(Object.fromEntries(form), berlinDateIso(new Date())) : null;
   if (qualification && "error" in qualification) return { error: qualification.error };
+  // nur speichern, was sich gegenüber dem angezeigten Stand geändert hat – und nur, wenn dieser noch gilt
+  const before = form.get("qualificationBefore");
+  const changed = !!qualification && JSON.stringify(qualification.value) !== before;
+  if (changed && typeof before === "string") {
+    const [cur] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, auth.organization.id));
+    if (JSON.stringify(readQualification(cur?.settings)) !== before) return { error: "Die Heilpraktikererlaubnis wurde inzwischen in einem anderen Fenster geändert. Bitte die Seite neu laden." };
+  }
   // Support: Name (GiroCode, Kontoinhaber) und Umsatzsteuer-Status bleiben, der Rest (Anschrift, Kontakt …) ist erlaubt
   if (auth.support) {
     const [cur] = await db
@@ -89,7 +96,7 @@ export async function savePracticeAction(_: SettingsState, form: FormData): Prom
       })
       .where(eq(organizations.id, auth.organization.id)));
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "settings.practice" });
-  const conflict = qualification ? await saveQualification(auth, qualification.value, "settings") : null;
+  const conflict = changed && qualification ? await saveQualification(auth, qualification.value, "settings") : null;
   // Anschrift/Kontakt gehören zum Impressum → Hinweis „Online-Buchung gesperrt“ (Einstellungen, Heute) neu prüfen
   revalidatePath("/einstellungen", "layout");
   revalidatePath("/heute");
