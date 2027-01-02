@@ -64,7 +64,7 @@ export function ImprintForm({ initial }: { initial: ImprintSettings }) {
         >
           <Textarea name="regulations" rows={2} defaultValue={regulations} maxLength={500} />
         </Field>
-        <Field label="Zuständige Aufsichtsbehörde (optional)" className="sm:col-span-2" hint="Nur angeben, wenn für deine Praxis eine Aufsichtsbehörde zuständig ist.">
+        <Field label={initial.licence ? "Zuständige Aufsichtsbehörde" : "Zuständige Aufsichtsbehörde (optional)"} className="sm:col-span-2" hint={initial.licence ? "Mit Heilpraktikererlaubnis nötig (§ 5 DDG): die Behörde, die heute für deine Praxis zuständig ist, mit Anschrift oder Website. Das kann eine andere sein als die, die die Erlaubnis erteilt hat." : "Nur angeben, wenn für deine Praxis eine Aufsichtsbehörde zuständig ist."}>
           <Textarea name="authority" rows={2} defaultValue={initial.authority} maxLength={500} placeholder={AUTHORITY_PLACEHOLDER} />
         </Field>
         <Field label="Wirtschafts-Identifikationsnummer (optional)" id="imprint-economic-id" hint="W-IdNr., sobald das Finanzamt sie mitgeteilt hat.">

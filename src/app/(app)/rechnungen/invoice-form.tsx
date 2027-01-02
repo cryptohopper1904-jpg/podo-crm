@@ -18,6 +18,7 @@ import { missingForDoc, type PracticeGaps } from "@/lib/invoice-required";
 import { CREATABLE_KINDS, INVOICE_KIND_LABEL, NOTE_SMALL_BUSINESS, RECEIPT_COLLECTIVE_HINT, THERAPEUTIC_LABEL, type CreatableKind } from "@/lib/invoice-labels";
 import { depositCheckHint, depositNotYetCreditable, depositPreselected } from "@/lib/deposit-rules";
 import { euro, isEmptyLine, newLine, receiptMark, syncDepositLines, type Line, type OpenDeposit, type OpenReceipt } from "@/lib/partial-lines";
+import { PRESCRIPTION_NOTE } from "@/lib/qualification";
 import { createInvoiceAction, invoiceReceiverAction, openReceiptsAction } from "./actions";
 import { newPaymentRow, PaymentsEditor, paymentsSum, paymentsToJson, type PaymentRow } from "./payments-editor";
 
@@ -73,6 +74,7 @@ export function InvoiceForm({
   practiceGaps,
   defaultDueDays = 14,
   therapeuticDefault = false,
+  prescriptionNote = false,
   today,
   preselectPatientId,
   preset,
@@ -97,6 +99,8 @@ export function InvoiceForm({
   defaultDueDays?: number;
   /** Praxis hat den USt-Wächter dauerhaft bestätigt (Einstellungen → Belege) – Haken vorbelegt, abwählbar */
   therapeuticDefault?: boolean;
+  /** Praxis ohne Heilpraktikererlaubnis: an die ärztliche Verordnung erinnern */
+  prescriptionNote?: boolean;
   today: string;
   preselectPatientId?: string | null;
   preset?: InvoicePreset;
@@ -879,6 +883,9 @@ export function InvoiceForm({
         ) : null}
         {productError ? <p role="alert" className="mt-3 text-sm font-medium text-danger">{productError}</p> : null}
       </Card>
+
+      {/* unabhängig von der Umsatzsteuer, also auch bei Kleinunternehmer:innen */}
+      {prescriptionNote && (needsConfirm || (kind !== "no_show_fee" && filled.some((l) => !!l.serviceId && svcById.get(l.serviceId)?.requiresTherapeuticPurpose))) ? <p className="text-sm text-muted">{PRESCRIPTION_NOTE}</p> : null}
 
       {/* Einklappen nur, wenn alle betroffenen Positionen Katalogleistungen sind – Freitext mit 0 % bleibt sichtbar zu prüfen */}
       {needsConfirm && therapeuticDefault && confirmed && !showGuard && computed.every((l) => !l.needsConfirm || !!l.serviceId) ? (

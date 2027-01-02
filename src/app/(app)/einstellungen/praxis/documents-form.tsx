@@ -15,7 +15,7 @@ export function DocumentsForm({ doc, websiteUrl, ownBookingUrl, ownBookingActive
         <Field label="Website (Fußzeile)" hint="z. B. https://www.podologie-kiehne.de">
           <Input name="websiteUrl" type="url" inputMode="url" defaultValue={websiteUrl ?? ""} maxLength={LIMITS.url} placeholder="https://" />
         </Field>
-        <Field label="Berufsbezeichnung / Qualifikation (Fußzeile)" hint="Erscheint klein unter der Fußzeile, z. B. „staatlich anerkannte Podologin & Heilpraktikerin auf dem Gebiet der Podologie“.">
+        <Field label="Berufsbezeichnung / Qualifikation (Fußzeile)" hint="Erscheint klein unter der Fußzeile, z. B. „staatlich anerkannte Podologin“. Mit Heilpraktikererlaubnis füllt PodoHero das Feld aus.">
           <Input name="qualification" defaultValue={doc.qualification ?? ""} maxLength={LIMITS.qualification} />
         </Field>
       </div>

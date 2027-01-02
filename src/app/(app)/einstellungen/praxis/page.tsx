@@ -16,8 +16,11 @@ import { formatIban } from "@/lib/invoice-view";
 import { NO_HOURS_NOTE, openingSummary } from "@/lib/opening-hours";
 import { parseOnlineBookingSettings } from "@/lib/portal-booking";
 import { practiceWebsite, readDocumentSettings } from "@/lib/practice-documents";
+import { QualificationFields } from "@/components/qualification-fields";
+import { berlinDateIso } from "@/lib/format";
+import { readQualification } from "@/lib/qualification";
 import { LOGO_KINDS, LOGO_LABEL, logoInfo } from "@/server/practice-logos";
-import { removeLogoAction, saveBankTaxAction, saveBillingModeAction, saveGkvMasterDataAction, saveOnlineBookingAction, savePracticeAction } from "../actions";
+import { removeLogoAction, saveBankTaxAction, saveBillingModeAction, saveGkvMasterDataAction, saveOnlineBookingAction, savePracticeAction, saveQualificationAction } from "../actions";
 import { LEGS_PODOLOGIE, ikProblem } from "@/lib/rules/gkv-ids";
 import { DocumentsForm } from "./documents-form";
 import { DunningForm } from "./dunning-form";
@@ -44,7 +47,10 @@ export default async function PracticeSettings() {
   const s = o.settings as { materialCostCents?: number };
   const logos = await logoInfo(o.id);
   const doc = readDocumentSettings(o.settings);
+  const qualification = readQualification(o.settings);
+  const canQualify = auth.role === "owner" && !auth.support;
   const logoCount = LOGO_KINDS.filter((k) => logos[k]).length;
+  const imprint = imprintSettings(o.settings);
   const imprintMissing = missingImprintFields(o, o.settings).length > 0;
   const aiReplies = aiReplySettings(o.settings);
   const bookingOn = parseOnlineBookingSettings(o.settings).enabled;
@@ -78,13 +84,21 @@ export default async function PracticeSettings() {
         <Checkbox name="smallBusiness" defaultChecked={o.smallBusiness} disabled={!!auth.support} label="Kleinunternehmer nach § 19 UStG (keine Umsatzsteuer auf Rechnungen)" />
       </ActionForm>
     </Card>
-    <HashDetails id="impressum" title="Impressum (Pflichtangaben)" status={imprintMissing ? <Badge tone="warn">Angaben fehlen</Badge> : <Badge tone="primary">vollständig</Badge>}>
+    <HashDetails id="qualifikation" title="Qualifikation und Heilpraktikererlaubnis" status={qualification ? <Badge tone="primary">{qualification.kind === "podologist" ? "ohne Erlaubnis" : "mit Erlaubnis"}</Badge> : <Badge>nicht angegeben</Badge>}>
+      <div>
+        <p className="mb-4 text-sm text-muted">Legt fest, welche Hinweise PodoHero zur ärztlichen Verordnung zeigt. {canQualify ? "" : "Ändern kann das nur die Inhaber:in."}</p>
+        <ActionForm action={saveQualificationAction} hideSubmit={!canQualify}>
+          <QualificationFields initial={qualification} today={berlinDateIso(new Date())} disabled={!canQualify} />
+        </ActionForm>
+      </div>
+    </HashDetails>
+    <HashDetails id="impressum" title="Impressum (Pflichtangaben)" status={imprintMissing ? <Badge tone="warn">Angaben fehlen</Badge> : imprint.licence && !imprint.authority ? <Badge tone="warn">Aufsichtsbehörde fehlt</Badge> : <Badge tone="primary">vollständig</Badge>}>
       <div>
         <p className="mb-4 text-sm text-muted">
           Für das Impressum der Praxis-Website und der Online-Buchung (§ 5 DDG). Name, Anschrift, E-Mail und Telefon kommen aus den Praxisdaten oben.
           Ohne diese Angaben und die mit * markierten Felder ist die Online-Buchung gesperrt.
         </p>
-        <ImprintForm initial={imprintSettings(o.settings)} />
+        <ImprintForm initial={imprint} />
       </div>
     </HashDetails>
     <HashDetails id="logos" title="Logos" hint={logoCount ? `${logoCount} von ${LOGO_KINDS.length} hinterlegt` : "noch keines hinterlegt"}>
@@ -143,6 +157,7 @@ export default async function PracticeSettings() {
       <div>
         <p className="mb-4 text-sm text-muted">Angaben für Rechnungen und Quittungen.</p>
         <DocumentsForm
+          key={doc.qualification ?? ""}
           doc={doc}
           websiteUrl={practiceWebsite(o.settings)}
           ownBookingUrl={publicUrl ? `${publicUrl}/buchen/${o.slug}` : null}

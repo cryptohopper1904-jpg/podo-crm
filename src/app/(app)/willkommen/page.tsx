@@ -15,6 +15,9 @@ import { NEW_PRACTICE_VIEW_LEVEL, VIEW_LEVEL_HINTS, VIEW_LEVEL_LABELS, VIEW_LEVE
 import { currentViewLevel } from "@/server/view-level";
 import { SERVICE_TEMPLATES } from "@/lib/service-templates";
 import { isPrivateOnly, privateOnlyNote } from "@/lib/features";
+import { QualificationFields } from "@/components/qualification-fields";
+import { berlinDateIso } from "@/lib/format";
+import { readQualification } from "@/lib/qualification";
 import { inviteMemberAction } from "../einstellungen/actions";
 import { fiscalIsTestMode } from "@/integrations/tse";
 import { formatIban } from "@/lib/invoice-view";
@@ -130,6 +133,7 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
                   {Object.entries(STATES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
                 </Select>
               </Field>
+              <QualificationFields initial={readQualification(org.settings)} today={berlinDateIso(new Date())} />
               <Checkbox name="smallBusiness" defaultChecked={org.smallBusiness} label="Kleinunternehmerregelung (§ 19 UStG)" />
               <fieldset className="flex flex-col gap-1">
                 <legend className="mb-1 text-sm font-semibold">Abrechnung</legend>

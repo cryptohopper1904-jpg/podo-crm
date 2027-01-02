@@ -13,7 +13,9 @@ import { requireAuth, revokeUserSessions } from "@/lib/auth/session";
 import { generateTotpSecret, matchTotpStep } from "@/lib/auth/totp";
 import { passwordCheckProblem } from "@/lib/auth/password-check";
 import { ROLES } from "@/lib/auth/permissions";
-import { parseMoney } from "@/lib/format";
+import { berlinDateIso, parseMoney } from "@/lib/format";
+import { parseQualification, readQualification, titleConflict } from "@/lib/qualification";
+import { saveQualification } from "@/server/qualification";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { seatCounts, seatProblem } from "@/lib/plans";
 import { usedSeats } from "@/server/billing";
@@ -86,6 +88,17 @@ export async function savePracticeAction(_: SettingsState, form: FormData): Prom
   revalidatePath("/einstellungen", "layout");
   revalidatePath("/heute");
   return { ok: "Gespeichert." };
+}
+
+/** Einstellungen → Praxis → Qualifikation (Heilpraktikererlaubnis): Erklärung der Praxis, deshalb nur Inhaber:in, nicht der Support */
+export async function saveQualificationAction(_: SettingsState, form: FormData): Promise<SettingsState> {
+  const auth = await requireAuth("settings.manage");
+  if (auth.role !== "owner" || auth.support) return { error: "Die Qualifikation kann nur die Inhaber:in ändern." };
+  const parsed = parseQualification(Object.fromEntries(form), berlinDateIso(new Date()));
+  if ("error" in parsed) return { error: parsed.error };
+  const conflict = await saveQualification(auth, parsed.value, "settings");
+  revalidatePath("/einstellungen", "layout");
+  return { ok: conflict ? `Gespeichert. ${conflict} Ändern kannst du sie unter „Belege“.` : "Gespeichert." };
 }
 
 /** Einstellungen → Praxis → Impressum (§ 5 DDG): strukturierte Pflichtangaben in settings.imprint (src/lib/imprint.ts). */
@@ -643,6 +656,10 @@ export async function saveDocumentsAction(_: SettingsState, form: FormData): Pro
   const v = d.data;
   if (v.bookingChannel === "doctolib" && !v.doctolibUrl) return { error: "Bitte den Doctolib-Link deiner Praxis angeben." };
   if (v.bookingChannel === "custom" && !v.customUrl) return { error: "Bitte den Buchungslink angeben." };
+  // z. B. alte Bezeichnung aus einem zweiten, noch offenen Fenster
+  const [o] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, auth.organization.id));
+  const conflict = titleConflict(v.qualification, readQualification(o?.settings));
+  if (conflict) return { error: conflict };
   const booking =
     v.bookingChannel === "doctolib"
       ? { channel: "doctolib", url: v.doctolibUrl }

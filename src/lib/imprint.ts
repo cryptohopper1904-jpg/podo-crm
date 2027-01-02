@@ -5,6 +5,8 @@
  * die App zeigt eine Warnung (Einstellungen, Heute).
  */
 
+import { licenceImprintLine } from "./qualification";
+
 /** gesetzliche Berufsbezeichnungen nach § 1 PodG (auch „Medizinische Fußpflegerin/Medizinischer Fußpfleger“) */
 export const PROFESSIONS = ["Podologin", "Podologe", "Medizinische Fußpflegerin", "Medizinischer Fußpfleger"] as const;
 export const DEFAULT_PROFESSION_STATE = "Deutschland";
@@ -60,6 +62,8 @@ export type ImprintSettings = {
   economicId: string;
   /** Datenschutzbeauftragte:r: Name und Kontakt (optional; auch in den Datenschutzhinweisen) */
   dpo: string;
+  /** Heilpraktikererlaubnis aus Einstellungen → Praxis → Qualifikation (leer = keine) */
+  licence: string;
 };
 
 const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -83,6 +87,7 @@ export function imprintSettings(settings: Record<string, unknown> | null | undef
     registerNumber: registerApplicable(isKnownLegalForm(legalForm) ? legalForm : "") ? str(i.registerNumber, 60) : "",
     economicId: str(i.economicId, 40),
     dpo: str(i.dpo, 500),
+    licence: licenceImprintLine(settings),
   };
 }
 
@@ -129,4 +134,5 @@ export const DEMO_IMPRINT: ImprintSettings = {
   registerNumber: "",
   economicId: "",
   dpo: "",
+  licence: "",
 };

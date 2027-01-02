@@ -8,6 +8,7 @@ import { gkvGuard } from "@/lib/features";
 import { berlinDateIso } from "@/lib/format";
 import { renderProofPdf, type GkvPdfOrg, type GkvPdfPatient, type GkvPdfPrescription, type ProofPdfRow } from "@/lib/gkv-pdf";
 import { practiceWebsite, readDocumentSettings } from "@/lib/practice-documents";
+import { readQualification } from "@/lib/qualification";
 import { priceSnapshot, type PriceSnapshot } from "@/lib/rules/prescription";
 import { SIGNER_ROLE_LABEL } from "@/lib/signature";
 import { assertCan } from "./authz";
@@ -37,6 +38,7 @@ export async function letterOrg(tx: Tx, org: string): Promise<GkvPdfOrg | null> 
     accountHolder: o.accountHolder,
     website: practiceWebsite(settings),
     qualification: doc.qualification,
+    licence: readQualification(settings),
     whatsapp: doc.whatsapp,
     ik: o.ik,
   };

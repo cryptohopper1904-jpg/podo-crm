@@ -8,6 +8,7 @@ import { practiceGaps } from "@/lib/invoice-required";
 import { usesExternalRegister } from "@/lib/kasse/model";
 import { mustGuide, type OnboardingProgress } from "@/lib/onboarding";
 import { storedPracticeHours } from "@/lib/opening-hours";
+import { readQualification } from "@/lib/qualification";
 
 /** Neue Praxis, Einrichtung weder fertig noch verschoben: „Heute“ leitet die Inhaber:in nach /willkommen. */
 export async function guideToSetup(auth: AuthContext): Promise<boolean> {
@@ -41,6 +42,7 @@ export async function setupChecks(auth: AuthContext, o: typeof organizations.$in
   const testRegister = cash === "podohero" && fiscalIsTestMode();
   return [
     { label: "Anschrift", done: gaps.address.length === 0, hint: "Pflichtangabe auf Rechnungen", href: "/willkommen?schritt=praxis" },
+    { label: "Qualifikation", done: !!readQualification(o.settings), hint: "mit oder ohne Heilpraktikererlaubnis", href: "/willkommen?schritt=praxis" },
     { label: "Steuernummer oder USt-IdNr.", done: !gaps.taxId, hint: "Pflichtangabe auf Rechnungen", href: "/willkommen?schritt=rechnungen" },
     { label: "Bankverbindung", done: !!o.iban, hint: "für Überweisungen und den GiroCode auf Rechnungen", href: "/willkommen?schritt=rechnungen" },
     { label: "Öffnungszeiten", done: !!storedPracticeHours(o.settings ?? {}), hint: "sonst gelten Montag bis Freitag, 8 bis 18 Uhr", href: "/willkommen?schritt=oeffnungszeiten" },
