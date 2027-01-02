@@ -4,9 +4,8 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db, withOrg } from "@/db";
-import { integrationConnections, users } from "@/db/schema";
-import { newCalendarNonce } from "@/lib/calendar-token";
+import { withOrg } from "@/db";
+import { integrationConnections } from "@/db/schema";
 import { isAiProvider, nextAiApproval } from "@/integrations/ai-approval";
 import { PROVIDER_CATALOG, TOKEN_WEBHOOK_PROVIDERS } from "@/integrations/catalog";
 import { assertPublicHost, assertPublicUrl, UnsafeTargetError } from "@/integrations/net-guard";
@@ -178,19 +177,4 @@ export async function testIntegrationAction(_: IntegrationState, form: FormData)
   await audit({ organizationId: org, userId: auth.user.id, action: "integration.test", entity: "integration", entityId: p, meta: { ok: res.ok } });
   revalidatePath("/einstellungen/schnittstellen");
   return res.ok ? { ok: res.message } : { error: res.message };
-}
-
-/**
- * Kalender-Abo-Link (ausgehender iCal-Feed) des eigenen Kontos erzeugen bzw. neu erzeugen: neue Zufallskomponente –
- * ein bisheriger Link ist damit sofort ungültig. `intent=off` schaltet den Feed ab.
- */
-export async function calendarFeedLinkAction(_: IntegrationState, form: FormData): Promise<IntegrationState> {
-  const auth = await requireAuth();
-  // im Support-Modus handelt ein Plattform-Admin – der Link gehört zur Person, nicht zur Praxis
-  if (auth.support) return { error: "Im Support-Modus nicht möglich." };
-  const off = form.get("intent") === "off";
-  await db.update(users).set({ calendarFeedNonce: off ? null : newCalendarNonce() }).where(eq(users.id, auth.user.id));
-  await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: off ? "calendar_feed.disabled" : "calendar_feed.link_created" });
-  revalidatePath("/einstellungen/schnittstellen");
-  return { ok: off ? "Kalender-Feed abgeschaltet – der bisherige Link funktioniert nicht mehr." : "Neuer Link erzeugt. Ein früherer Link funktioniert nicht mehr – bitte den neuen in der Kalender-App eintragen." };
 }

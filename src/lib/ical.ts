@@ -34,8 +34,10 @@ function fold(line: string): string {
   return out.join("\r\n");
 }
 
-export function buildIcs(calName: string, events: IcsEvent[], now = new Date()): string {
+export function buildIcs(calName: string, events: IcsEvent[], now = new Date(), opts: { refreshHours?: number } = {}): string {
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PodoHero//DE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${esc(calName)}`, "X-WR-TIMEZONE:Europe/Berlin"];
+  // Abos: gewünschter Abrufabstand (RFC 7986 bzw. Outlook) – verbindlich ist er für die Kalender-Apps nicht
+  if (opts.refreshHours) lines.push(`REFRESH-INTERVAL;VALUE=DURATION:PT${opts.refreshHours}H`, `X-PUBLISHED-TTL:PT${opts.refreshHours}H`);
   for (const e of events) {
     lines.push(
       "BEGIN:VEVENT",

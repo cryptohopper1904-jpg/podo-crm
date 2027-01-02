@@ -39,6 +39,27 @@ test.afterAll(async () => {
   await page.context().close();
 });
 
+test("Kalender abonnieren: Link erzeugen, Anbieter-Knöpfe, Abruf ohne Anmeldung, abschalten", async ({ playwright }) => {
+  await page.goto("/einstellungen/kalender");
+  const card = page.locator("#abonnieren");
+  await card.getByRole("button", { name: /^Link (neu )?erzeugen$/ }).click();
+  await expect(card.getByText(/^Link erzeugt\./)).toBeVisible();
+  const url = (await card.locator("code").innerText()).trim();
+  await expect(card.getByRole("link", { name: /^Apple/ })).toHaveAttribute("href", url.replace(/^https?:/, "webcal:"));
+  for (const name of ["Google Kalender", "Outlook (Microsoft 365)"]) await expect(card.getByRole("link", { name })).toHaveAttribute("href", /^https:/);
+  // wie eine Kalender-App: ohne Cookies
+  const anon = await playwright.request.newContext();
+  const path = new URL(url).pathname;
+  const res = await anon.get(new URL(path, page.url()).href);
+  expect(res.status()).toBe(200);
+  expect(await res.text()).toContain("BEGIN:VCALENDAR");
+  await card.getByRole("button", { name: "Abo abschalten" }).click();
+  await expect(card.locator("code")).toHaveCount(0);
+  await expect(card.getByText(/^Kalender-Abo abgeschaltet/)).toBeVisible();
+  expect((await anon.get(new URL(path, page.url()).href)).status()).toBe(404);
+  await anon.dispose();
+});
+
 test("Textbausteine: leerer Zustand erklärt das Anlegen, Baustein anlegen", async () => {
   await page.goto("/einstellungen/textbausteine");
   await expect(page.getByRole("heading", { name: "Textbausteine", exact: true })).toBeVisible();

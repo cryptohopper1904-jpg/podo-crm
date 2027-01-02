@@ -6,6 +6,7 @@ import { gridScale, SLOT_STEP_LABELS, SLOT_STEPS } from "@/lib/calendar-grid";
 import { calendarModeOf, calendarSlotOf, canSetCalendarSlot } from "@/server/calendar-board";
 import { setCalendarModeAction } from "../../kalender/actions";
 import { saveCalendarSlotAction } from "./actions";
+import { SubscribeCard } from "./subscribe-card";
 
 export const metadata = { title: "Kalender" };
 
@@ -26,6 +27,7 @@ export default async function CalendarSettings() {
   const simple = calendarModeOf(session?.user.prefs) === "simple";
   return (
     <div className="flex flex-col gap-6">
+      <SubscribeCard auth={auth} />
       <Card>
         <CardTitle>Raster der Zeitachse</CardTitle>
         <p className="mb-4 text-sm text-muted">

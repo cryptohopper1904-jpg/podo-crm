@@ -25,6 +25,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2027-01-02-d",
+    date: "2027-01-02",
+    title: "Kalender abonnieren",
+    audience: "owner",
+    items: [
+      { tag: "neu", text: "Deine PodoHero-Termine siehst du jetzt auch in Apple, Google, Microsoft 365 und anderen Kalendern: Link erzeugen, Anbieter anklicken, fertig. Im Abo stehen nur Initialen, Uhrzeit und Leistungskürzel.", href: "/einstellungen/kalender" },
+    ],
+  },
+  {
     id: "2027-01-02-c",
     date: "2027-01-02",
     title: "Heilpraktikererlaubnis hinterlegen",

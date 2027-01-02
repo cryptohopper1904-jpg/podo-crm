@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const st = vi.hoisted(() => ({ nonce: null as string | null, orgs: [] as { id: string }[] }));
+const st = vi.hoisted(() => ({ nonce: null as string | null, orgs: [] as { id: string; role: string }[] }));
 vi.mock("@/db", () => {
   const sel = (rows: () => unknown[]) => {
     const c: Record<string, unknown> = {};
@@ -32,7 +32,7 @@ const call = (token: string, ip = `10.1.0.${++n % 250}`) =>
 describe("GET /api/calendar/[token]", () => {
   beforeEach(() => {
     st.nonce = newCalendarNonce();
-    st.orgs = [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];
+    st.orgs = [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", role: "owner" }];
   });
 
   it("gültiger Link → Kalender", async () => {
@@ -54,6 +54,11 @@ describe("GET /api/calendar/[token]", () => {
     expect((await call(legacy)).status).toBe(404);
     st.nonce = null;
     expect((await call(`${legacy}.ics`)).status).toBe(404);
+  });
+
+  it.each(["therapist", "reception", "trainee", "accountant"])("nach Rollenwechsel zu %s → 404", async (role) => {
+    st.orgs = [{ ...st.orgs[0], role }];
+    expect((await call(calendarToken(UID, st.nonce!))).status).toBe(404);
   });
 
   it("ohne aktive Mitgliedschaft (gesperrt) → 404", async () => {

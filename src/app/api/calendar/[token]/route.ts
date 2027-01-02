@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { and, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import { db, withOrg } from "@/db";
 import { appointments, appointmentServices, memberships, organizations, patients, services, users } from "@/db/schema";
+import { can } from "@/lib/auth/permissions";
 import { clientIpFrom } from "@/lib/auth/client-ip";
 import { parseCalendarToken, verifyCalendarMac } from "@/lib/calendar-token";
 import { clientKey, createRateLimiter } from "@/lib/rate-limit";
@@ -42,11 +43,13 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/calendar/[to
   if (!valid) return invalid();
   const userId = parsed.userId;
 
-  const orgs = await db
-    .select({ id: organizations.id })
+  const memberOf = await db
+    .select({ id: organizations.id, role: memberships.role })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.organizationId))
     .where(and(eq(memberships.userId, userId), eq(memberships.active, true)));
+  // Recht bei jedem Abruf prüfen: nach einem Rollenwechsel liefert ein alter Link nichts mehr aus dieser Praxis
+  const orgs = memberOf.filter((o) => can(o.role, "integrations.manage"));
   if (orgs.length === 0) return notFound();
 
   const from = new Date(Date.now() - 30 * 86400_000);
@@ -65,7 +68,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/calendar/[to
             .select({ appointmentId: appointmentServices.appointmentId, code: services.code })
             .from(appointmentServices)
             .innerJoin(services, eq(services.id, appointmentServices.serviceId))
-            .where(and(eq(appointmentServices.organizationId, org.id), inArray(appointmentServices.appointmentId, ids)))
+            .where(and(eq(appointmentServices.organizationId, org.id), inArray(appointmentServices.appointmentId, ids), ne(services.category, "travel")))
         : [];
       for (const r of rows) {
         const codes = svc.filter((s) => s.appointmentId === r.a.id).map((s) => s.code);
@@ -80,7 +83,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/calendar/[to
       }
     });
   }
-  return new NextResponse(buildIcs("PodoHero Termine", events), {
+  return new NextResponse(buildIcs("PodoHero Termine", events, new Date(), { refreshHours: 1 }), {
     headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-store" },
   });
 }
