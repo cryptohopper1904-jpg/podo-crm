@@ -211,5 +211,15 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(o.revenueTotal).toBe(77_700);
     expect(o.services.map((x) => x.name)).toEqual(["Freitext / sonstige"]);
     expect(o.stock).toEqual([]);
+
+    // übernommene Sammelrechnung ohne Positionen (Excel-Import): die Leistung der angerechneten Quittung zählt, genau einmal
+    const old = await invoice(org, "receipt", "paid", "2026-04-10", [{ total: 7000, service: ids.svc }], 7000);
+    await pay(org, old, 7000, "2026-04-10 10:00+02");
+    const empty = await invoice(org, "collective", "paid", "2026-09-01", []);
+    await f.asOrg(org, (c) => c.query("update invoices set collective_invoice_id=$2 where id=$1", [old, empty]));
+    const after = await stats.salesStats(authOf(org, user), year);
+    expect(after.services.find((x) => x.name === "Podologische Komplexbehandlung")).toMatchObject({ quantity: 4, totalCents: 23_000 });
+    expect(after.revenueTotal).toBe(27_500);
+    expect((await finance.financeOverview(authOf(org, user), 2026)).byService.find((x) => x.name === "Podologische Komplexbehandlung")?.totalCents).toBe(23_000);
   });
 });
