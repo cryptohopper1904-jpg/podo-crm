@@ -20,7 +20,7 @@ PODO_AUTO_UPDATE="${PODO_AUTO_UPDATE:-true}"
 BOOTSTRAP_ADMIN_EMAIL="${BOOTSTRAP_ADMIN_EMAIL:-}"
 BOOTSTRAP_ADMIN_NAME="${BOOTSTRAP_ADMIN_NAME:-}"
 BOOTSTRAP_ADMIN_PASSWORD="${BOOTSTRAP_ADMIN_PASSWORD:-}"
-# Pfad im Repository (z. B. deploy/bootstrap/kiehne.json) oder JSON-Text in einer Zeile
+# Pfad im Repository (z. B. deploy/bootstrap/musterpraxis.json) oder JSON-Text in einer Zeile
 BOOTSTRAP_PRACTICE_JSON="${BOOTSTRAP_PRACTICE_JSON:-}"
 BOOTSTRAP_PRACTICE_OWNER_PASSWORD="${BOOTSTRAP_PRACTICE_OWNER_PASSWORD:-}"
 # E-Mail-Versand (z. B. Resend: smtps://resend:<API-KEY>@smtp.resend.com:465) und Absender

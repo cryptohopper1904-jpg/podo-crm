@@ -11,20 +11,20 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
 const ROOT = path.resolve(__dirname, "../..");
 const sfx = () => Math.random().toString(36).slice(2, 8);
 
-describe("Bootstrap-Datei deploy/bootstrap/kiehne.json", () => {
+describe("Bootstrap-Datei deploy/bootstrap/musterpraxis.json", () => {
   it("ist gültig, enthält nur Geschäftsangaben und KEIN Passwort", () => {
-    const spec = loadPracticeSpec("deploy/bootstrap/kiehne.json", ROOT);
-    expect(spec.name).toBe("Podologie Kiehne");
-    expect(spec.owner).toEqual({ email: "sven@podologie-kiehne.de", name: "Sven Kiehne" });
+    const spec = loadPracticeSpec("deploy/bootstrap/musterpraxis.json", ROOT);
+    expect(spec.name).toBe("Podologie Musterpraxis");
+    expect(spec.owner).toEqual({ email: "inhaber@example.org", name: "Max Muster" });
     expect(spec.openingHours.map((h) => h.weekday)).toEqual([2, 3]);
-    expect(spec.homeVisitAreas).toContain("Berlin-Frohnau");
+    expect(spec.homeVisitAreas).toContain("Nordstadt");
     expect(spec.services.map((s) => s.name)).toEqual(["Podologische Komplexbehandlung", "Nagelkorrekturspange", "Nagelprothetik", "Orthosen (individuell)", "Kaltplasma-Therapie", "Hausbesuch"]);
     expect(JSON.stringify(spec)).not.toMatch(/password|passwort/i);
-    // Podologie Kiehne behandelt Privatpatient:innen & Selbstzahler
+    // Die Musterpraxis behandelt Privatpatient:innen & Selbstzahler
     expect(spec.billingMode).toBe("private_only");
   });
   it("lehnt unbekannte Felder ab (z. B. Patientenlisten)", () => {
-    expect(() => loadPracticeSpec(JSON.stringify({ ...loadPracticeSpec("deploy/bootstrap/kiehne.json", ROOT), patients: [] }))).toThrow(BootstrapError);
+    expect(() => loadPracticeSpec(JSON.stringify({ ...loadPracticeSpec("deploy/bootstrap/musterpraxis.json", ROOT), patients: [] }))).toThrow(BootstrapError);
   });
   it("slugify", () => expect(slugify("Podologie Müller & Söhne")).toBe("podologie-mueller-soehne"));
 });
@@ -55,9 +55,9 @@ describe("Bootstrap-Datei deploy/bootstrap/kiehne.json", () => {
   });
 
   it("Praxis: idempotent über slug, Inhaber:in-Passwort nur aus der Umgebung", async () => {
-    const slug = `kiehne-${sfx()}`;
+    const slug = `muster-${sfx()}`;
     const ownerEmail = `owner-${sfx()}@example.org`;
-    const spec = { ...loadPracticeSpec("deploy/bootstrap/kiehne.json", ROOT), slug, owner: { email: ownerEmail, name: "Sven Test", password: "aus-der-datei-123" } };
+    const spec = { ...loadPracticeSpec("deploy/bootstrap/musterpraxis.json", ROOT), slug, owner: { email: ownerEmail, name: "Max Test", password: "aus-der-datei-123" } };
     const json = JSON.stringify(spec);
     // ohne Passwort in der Umgebung: Abbruch (das Passwort aus der Datei wird NICHT verwendet)
     await expect(runBootstrap(db, { BOOTSTRAP_PRACTICE_JSON: json })).rejects.toThrow(/BOOTSTRAP_PRACTICE_OWNER_PASSWORD/);
@@ -114,9 +114,9 @@ describe("Bootstrap-Datei deploy/bootstrap/kiehne.json", () => {
   });
 
   it("billingMode: auf vorhandene Praxis nur gesetzt, wenn noch keiner gesetzt ist (idempotent)", async () => {
-    const slug = `kiehne-bm-${sfx()}`;
+    const slug = `muster-bm-${sfx()}`;
     const ownerEmail = `owner-${sfx()}@example.org`;
-    const spec = { ...loadPracticeSpec("deploy/bootstrap/kiehne.json", ROOT), slug, owner: { email: ownerEmail, name: "Sven Test" } };
+    const spec = { ...loadPracticeSpec("deploy/bootstrap/musterpraxis.json", ROOT), slug, owner: { email: ownerEmail, name: "Max Test" } };
     const env = { BOOTSTRAP_PRACTICE_JSON: JSON.stringify(spec), BOOTSTRAP_PRACTICE_OWNER_PASSWORD: "inhaber-passwort-123" };
     expect((await runBootstrap(db, env)).practice).toBe("created");
     // Bestandspraxis aus einer älteren Bootstrap-Version: ohne billingMode
