@@ -133,6 +133,17 @@ const url = process.env.TEST_DATABASE_URL;
     await pool.end();
   });
 
+  it("Person mit gelöschten Kontaktdaten: neuer Beleg, aber kein neuer Termin", async () => {
+    const { pool, org, user, inOrg } = await freshOrg("sr3");
+    const first = await parseWorkbook(await buildUnlinked([[1, "Q2026-1", "2026-02-20", "Q", 1, "Bar (bezahlt)", 65, ["PK"]]]), { today: "2026-03-01" });
+    await inOrg((tx) => persistImport(tx as never, org.id, first, user.id, { today: "2026-03-01" }));
+    await inOrg((tx) => tx.update(s.patients).set({ contactErasedAt: new Date() }).where(eq(s.patients.organizationId, org.id)));
+    const next = await parseWorkbook(await buildUnlinked([[2, "Q2026-2", "2026-04-16", "Q", 1, "Bar (bezahlt)", 65, ["PK"]]]), { today: "2026-05-01" });
+    const sum = await inOrg((tx) => persistImport(tx as never, org.id, next, user.id, { today: "2026-05-01", skipExisting: true }));
+    expect(sum).toMatchObject({ invoices: 1, appointments: 0 });
+    await pool.end();
+  });
+
   it("Runde 4 R2: Rechnung zu Patient mit 8-stelliger Legacy-ID behält den Patientenbezug (nur die Nummer wird neu vergeben)", async () => {
     const { pool, org, user, inOrg } = await freshOrg("r2");
     const wb = new ExcelJS.Workbook();

@@ -780,17 +780,16 @@ function matchReceipts(ctx: Ctx, drafts: InvoiceImportDraft[], report: ImportRep
     const list = byPatient.get(sr.patientLegacyId) ?? [];
     const year = Number(sr.issuedAt.slice(0, 4));
     const years = sr.issuedAt.slice(5, 7) === "01" ? [year - 1, year] : [year];
-    let parts: InvoiceImportDraft[] = [];
+    // alle Möglichkeiten sammeln, auch über beide Jahre
+    const options: InvoiceImportDraft[][] = [];
     for (const y of years) {
       const free = list.filter((q) => q.issuedAt! <= sr.issuedAt! && q.issuedAt!.startsWith(`${y}-`));
-      if (free.length && free.reduce((a, q) => a + q.totalCents, 0) === sr.totalCents) parts = free;
-      else {
-        const same = free.filter((q) => q.totalCents === sr.totalCents);
-        // gleicher Betrag, aber teils bezahlt, teils offen: welche gemeint ist, lässt sich nicht erkennen
-        parts = new Set(same.map(state)).size > 1 ? same : same.slice(0, 1);
-      }
-      if (parts.length) break;
+      if (free.length && free.reduce((a, q) => a + q.totalCents, 0) === sr.totalCents) options.push(free);
+      else for (const q of free) if (q.totalCents === sr.totalCents) options.push([q]);
     }
+    // teils bezahlt, teils offen: welche gemeint ist, lässt sich nicht erkennen – sonst gilt die erste Möglichkeit
+    const all = options.flat();
+    const parts = new Set(all.map(state)).size > 1 ? all : (options[0] ?? []);
     if (!parts.length) {
       hint(list.length ? "keine Quittung dieser Person passt zu Betrag und Datum" : "keine Quittung dieser Person gefunden");
       continue;

@@ -30,7 +30,7 @@
 import { EXCEL_APPOINTMENT_PREFIX, EXCEL_IMPORT_SOURCE_PREFIX } from "@/lib/appointment-marks";
 import { normName } from "../uebernahme/tinana";
 import { assertPatientCapacity } from "@/server/patient-limit";
-import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { Tx } from "@/db";
 import * as s from "@/db/schema";
 import { ensureSequenceAtLeast } from "@/lib/numbering";
@@ -456,7 +456,12 @@ export async function persistImport(
 
 /** Behandlungstage als erledigte Termine; Tage, an denen die Person schon einen Termin hat, bleiben unverändert */
 async function persistVisits(tx: Tx, org: string, list: VisitDraft[], patientIds: Record<number, string>): Promise<number> {
-  const visits = [...list].sort((a, b) => a.date.localeCompare(b.date));
+  if (!list.length) return 0;
+  // gelöschte Kontaktdaten (Art. 17 DSGVO): keine neuen Termine an diese Personen
+  const erased = new Set(
+    (await tx.select({ id: s.patients.id }).from(s.patients).where(and(eq(s.patients.organizationId, org), isNotNull(s.patients.contactErasedAt)))).map((p) => p.id),
+  );
+  const visits = list.filter((v) => !erased.has(patientIds[v.patientLegacyId])).sort((a, b) => a.date.localeCompare(b.date));
   if (!visits.length) return 0;
   const have = new Set(
     (

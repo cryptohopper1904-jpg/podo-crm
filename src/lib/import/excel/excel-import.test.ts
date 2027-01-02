@@ -171,6 +171,17 @@ describe("Sammelrechnungen ohne SR-ID", () => {
     expect(res.report.warnings.some((w) => w.row === 4 && /teils bezahlt, teils offen/.test(w.message))).toBe(true);
   });
 
+  it("Januar-Sammelrechnung: Zahlstatus wird über beide Jahre verglichen", async () => {
+    const res = await parseWorkbook(await buildUnlinked([
+      [1, "Q2026-1", "2026-03-01", "Q", 1, "Bar (offen)", 65, ["PK"]],
+      [2, "Q2027-1", "2027-01-04", "Q", 1, "Bar (bezahlt)", 65, ["PK"]],
+      [3, "R2027-1", "2027-01-10", "SR", 1, "Bar (bezahlt)", 65, []],
+    ]), { today: "2027-02-01" });
+    expect(res.invoices).toHaveLength(3);
+    expect(res.invoices.every((i) => !i.creditedNumbers)).toBe(true);
+    expect(res.report.warnings.some((w) => w.row === 4 && /teils bezahlt, teils offen/.test(w.message))).toBe(true);
+  });
+
   it("Sammelrechnung im Januar für das Vorjahr, eigene Positionen und abweichende Zahlungsart", async () => {
     const res = await parseWorkbook(await buildUnlinked([
       [1, "Q2026-1", "2026-12-20", "Q", 1, "Bar (bezahlt)", 65, ["PK"]],
