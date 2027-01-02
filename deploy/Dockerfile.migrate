@@ -8,7 +8,7 @@ COPY scripts ./scripts
 COPY src/db ./src/db
 COPY src/lib/org-defaults.ts src/lib/records.ts src/lib/bootstrap.ts src/lib/features.ts src/lib/plans.ts src/lib/format.ts src/lib/website.ts src/lib/opening-hours.ts src/lib/demo-seed.ts src/lib/demo-data.ts src/lib/demo-practice.ts src/lib/imprint.ts src/lib/qualification.ts src/lib/iso-date.ts src/lib/app-role.ts ./src/lib/
 COPY src/lib/auth/password.ts ./src/lib/auth/
-# Bootstrap-Vorlagen (nur öffentliche Geschäftsangaben, keine Passwörter): BOOTSTRAP_PRACTICE_JSON=deploy/bootstrap/<datei>.json
+# Bootstrap-Vorlagen (nur erfundene Musterdaten; echte Praxen als JSON-Text in deploy/.env): BOOTSTRAP_PRACTICE_JSON=deploy/bootstrap/<datei>.json
 COPY deploy/bootstrap ./deploy/bootstrap
 COPY src/lib/kasse/chain.ts ./src/lib/kasse/
 # Migrationen als Eigentümer, danach Bootstrap aus BOOTSTRAP_* (idempotent); optional Demo-Praxis (erfundene Daten) als App-Rolle
