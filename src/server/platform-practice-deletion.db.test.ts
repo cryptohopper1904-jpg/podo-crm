@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => undefined }), headers: async () => new Headers() }));
 import type { MailPort } from "@/integrations/mail/mail";
-import { findDueOrganizations, purgeOrganization } from "./purge-organization";
+import { findDueOrganizations, loggedPurges, purgeOrganization } from "./purge-organization";
 import { fixtures, TEST_DB, testOwnerUrl } from "./__tests__/db-fixtures";
 
 const NAME = "Testpraxis Fuß";
@@ -60,7 +60,18 @@ const later = (h: number) => new Date(Date.now() + h * 3_600_000);
     expect(await purge(org, later(7))).toMatchObject({ executed: true, users: 1 });
     expect(await row(org)).toBeUndefined();
     expect((await f.pool.query("select 1 from users where id = $1", [user])).rowCount).toBe(0);
-    const log = await f.pool.query("select action, user_id, meta->>'reason' as reason from audit_log where organization_id is null and entity_id = $1 and action in ('platform.practice_deletion_requested', 'platform.org_purged') order by at, action", [org]);
+    const c = await owner.connect();
+    let log: { rows: unknown[] };
+    try {
+      expect(await loggedPurges(c, [org, admin])).toEqual([org]);
+      // Zeilen ohne Praxisbezug sind durch RLS verdeckt: nur in dieser Transaktion aussetzen
+      await c.query("begin");
+      await c.query("alter table audit_log no force row level security");
+      log = await c.query("select action, user_id, meta->>'reason' as reason from audit_log where organization_id is null and entity_id = $1 and action in ('platform.practice_deletion_requested', 'platform.org_purged') order by at, action", [org]);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
     expect(log.rows).toEqual(expect.arrayContaining([
       { action: "platform.practice_deletion_requested", user_id: admin, reason: null },
       { action: "platform.org_purged", user_id: null, reason: "platform_test" },

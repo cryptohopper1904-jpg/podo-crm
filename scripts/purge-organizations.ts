@@ -24,7 +24,7 @@ import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { Pool, type PoolClient } from "pg";
 import { getBillingPort } from "../src/integrations/stripe";
-import { assertTableOwner, findDueOrganizations, purgeErrorKind, purgeOrganization } from "../src/server/purge-organization";
+import { assertTableOwner, findDueOrganizations, loggedPurges, purgeErrorKind, purgeOrganization } from "../src/server/purge-organization";
 import { scrubDbError } from "../src/db/scrub-errors";
 
 /** Ablage-Ordner ohne Praxis; `purgedOnly`: nur von Praxen, deren Löschung protokolliert ist */
@@ -36,8 +36,7 @@ async function orphanDirs(client: PoolClient, storageRoot: string, purgedOnly: b
   const existing = new Set(rows.map((r) => r.id));
   const orphans = ids.filter((x) => !existing.has(x));
   if (!purgedOnly || !orphans.length) return orphans;
-  const purged = await client.query<{ id: string }>("select entity_id as id from audit_log where action = 'platform.org_purged' and entity_id = any($1::text[])", [orphans]);
-  return purged.rows.map((r) => r.id);
+  return loggedPurges(client, orphans);
 }
 
 async function main() {

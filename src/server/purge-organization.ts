@@ -124,6 +124,23 @@ export function purgeErrorKind(e: unknown): string {
   return e instanceof Error ? e.name : "Fehler";
 }
 
+/**
+ * Kennungen, deren endgültige Löschung protokolliert ist. Diese Zeilen haben keinen Praxisbezug, FORCE RLS verdeckt sie
+ * auch vor dem Eigentümer – deshalb in einer Transaktion ausgesetzt, die immer zurückgerollt wird.
+ */
+export async function loggedPurges(client: PoolClient, ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  await client.query("begin");
+  try {
+    await client.query("set local lock_timeout = '5s'");
+    await client.query("alter table audit_log no force row level security");
+    const r = await client.query<{ id: string }>("select distinct entity_id as id from audit_log where organization_id is null and action = 'platform.org_purged' and entity_id = any($1::text[])", [ids]);
+    return r.rows.map((x) => x.id);
+  } finally {
+    await client.query("rollback");
+  }
+}
+
 export async function findDueOrganizations(client: PoolClient, now: Date = new Date()): Promise<DueOrganization[]> {
   const r = await client.query(
     "select id, slug, plan, deletion_requested_at, settings, (stripe_customer_id is not null or stripe_subscription_id is not null) as has_stripe from organizations where deletion_requested_at is not null order by deletion_requested_at",
