@@ -22,12 +22,21 @@ export const fixedCostInput = z.object({
 export type FixedCostInput = z.infer<typeof fixedCostInput>;
 
 /**
- * Belege (Alias `i`), deren Positionen als Umsatz nach Leistung/Produkt zählen – gemeinsam für financeOverview und
- * die Statistik (src/server/stats.ts): ohne Entwürfe, Stornos, Gutschriften und Anzahlungen (die Sammelrechnung enthält
+ * Belege (Alias `i`), deren Summe als Umsatz zählt: ohne Entwürfe, Stornos, Gutschriften und Anzahlungen (die Sammelrechnung enthält
  * die Leistungen), ohne auf eine Sammelrechnung angerechnete Quittungen (ihre Leistungen stehen dort noch einmal).
  */
-export const countedInvoiceSql = sql`i.status not in ('draft', 'cancelled') and i.kind not in ('credit_note', 'deposit', 'voucher_sale')
+const countedKindSql = sql`i.status not in ('draft', 'cancelled') and i.kind not in ('credit_note', 'deposit', 'voucher_sale')`;
+export const countedInvoiceSql = sql`${countedKindSql}
   and not (i.kind = 'receipt' and i.collective_invoice_id is not null)`;
+
+/**
+ * Belege (Alias `i`), deren Positionen als Umsatz nach Leistung/Produkt zählen – gemeinsam für financeOverview und die
+ * Statistik (src/server/stats.ts). Wie countedInvoiceSql, aber übernommene Sammelrechnungen (Excel-Import) haben oft keine
+ * Positionen: Dann zählen die der angerechneten Quittungen, sonst fehlten diese Leistungen ganz.
+ */
+export const countedLineInvoiceSql = sql`${countedKindSql}
+  and not (i.kind = 'receipt' and i.collective_invoice_id is not null
+    and exists (select 1 from invoice_lines cl where cl.organization_id = i.organization_id and cl.invoice_id = i.collective_invoice_id))`;
 
 /**
  * Verkaufsbelege von Mehrzweckgutscheinen und deren Stornos. Bewusst eine Liste ohne Bezug zur einzelnen Zahlung (nur die
@@ -130,7 +139,7 @@ export async function financeOverview(auth: AuthContext, year: number) {
         join invoices i on i.id = l.invoice_id
         left join services s on s.id = l.service_id
         where l.organization_id = ${org} and i.organization_id = ${org}
-          and ${countedInvoiceSql}
+          and ${countedLineInvoiceSql}
           and i.issued_at >= ${`${year}-01-01`} and i.issued_at < ${`${year + 1}-01-01`}
         group by 1
         order by 3 desc`)

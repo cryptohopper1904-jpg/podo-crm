@@ -14,7 +14,7 @@ import {
   type Period,
 } from "@/lib/stats";
 import { isBelowMinimum } from "@/lib/stock";
-import { countedInvoiceSql, revenuePaymentSql } from "./finance";
+import { countedLineInvoiceSql, revenuePaymentSql } from "./finance";
 
 /**
  * Auswertung & Statistik (/auswertung/termine, /auswertung/leistungen).
@@ -167,7 +167,7 @@ export type SalesStats = Awaited<ReturnType<typeof salesStats>>;
 /**
  * Leistungen, Produkte, Lager und Umsatz im Zeitraum.
  * - Leistungen/Produkte: Rechnungspositionen nach Rechnungsdatum mit derselben Belegauswahl wie financeOverview
- *   (ohne Entwürfe/Stornos/Gutschriften/Anzahlungen, ohne auf eine Sammelrechnung angerechnete Quittungen)
+ *   (ohne Entwürfe/Stornos/Gutschriften/Anzahlungen, ohne auf eine Sammelrechnung (mit Positionen) angerechnete Quittungen)
  * - Umsatz je Wochentag/Monat: Zahlungseingänge (Zuflussprinzip) wie financeOverview – Anrechnungen erzeugen keinen
  *   Zahlungseingang, daher keine Doppelzählung
  */
@@ -185,7 +185,7 @@ export async function salesStats(auth: AuthContext, period: Period) {
         join invoices i on i.id = l.invoice_id
         left join services s on s.id = l.service_id
         where l.organization_id = ${org} and i.organization_id = ${org} and l.line_kind = 'service'
-          and ${countedInvoiceSql} and ${issued}
+          and ${countedLineInvoiceSql} and ${issued}
         group by 1, 2`)
     ).rows;
 
@@ -221,7 +221,7 @@ export async function salesStats(auth: AuthContext, period: Period) {
         join invoices i on i.id = l.invoice_id
         left join products pr on pr.id = l.product_id
         where l.organization_id = ${org} and i.organization_id = ${org} and l.line_kind = 'product'
-          and ${countedInvoiceSql} and ${issued}
+          and ${countedLineInvoiceSql} and ${issued}
         group by l.product_id, pr.name`)
     ).rows
       .map((r) => ({ name: r.name, soldQty: n(r.sold_qty), soldCents: n(r.sold_total), usedQty: n(r.used_qty), usedCents: n(r.used_total) }))
