@@ -12,6 +12,8 @@ import { MANUAL_NOTICE_VIAS } from "@/lib/readonly-expiry";
 import { OpenDemoButton } from "@/components/org-switcher";
 import { loadSwitcherModel } from "@/server/org-switcher";
 import { ConfirmEmailForm } from "./confirm-email-form";
+import { deletionDueAt, isWithinGrace, TEST_DELETION_MAX_DAYS } from "@/lib/org-deletion";
+import { DeletePracticeForm, WithdrawDeletionForm } from "./practice-deletion-form";
 import { ResetButton } from "./reset-button";
 import { WEBSITE_ADDON_PLANS } from "@/lib/website";
 import { enterSupportAction, extendTrialAction, setPlanAction, setVoiceAddonAction, setWebsiteAddonAction } from "./actions";
@@ -21,6 +23,14 @@ export const metadata = { title: "Admin" };
 const ERR: Record<string, string> = {
   "keine-freigabe": "Für diese Praxis gibt es keine gültige Support-Freigabe. Ohne Freigabe der Praxis ist kein Zugriff möglich.",
   eingabe: "Eingaben ungültig.",
+};
+
+const OK: Record<string, string> = {
+  loeschung: "Die Praxis ist zur Löschung vorgemerkt. Die Inhaber:in ist per E-Mail informiert.",
+  "loeschung-ohne-mail": "Die Testpraxis ist zur Löschung vorgemerkt. Die Inhaber:in war per E-Mail nicht erreichbar.",
+  "loeschung-abo": "Die Praxis ist zur Löschung vorgemerkt, aber das Abo ließ sich nicht kündigen. Was zu tun ist, steht unter „Abo-Kündigung prüfen“.",
+  ruecknahme: "Die Löschung ist zurückgenommen. Die Praxis bleibt bestehen.",
+  "ruecknahme-abo": "Die Löschung ist zurückgenommen, aber die Abo-Kündigung nicht. Was zu tun ist, steht unter „Abo-Kündigung prüfen“.",
 };
 
 const MAIL_LABELS: Record<string, string> = {
@@ -34,8 +44,9 @@ const MAIL_LABELS: Record<string, string> = {
 
 export default async function PlatformPage({ searchParams }: PageProps<"/admin">) {
   const row = await requirePlatformAdmin();
-  const { fehler } = await searchParams;
+  const { fehler, hinweis } = await searchParams;
   const practices = await listPractices(row.user.id);
+  const now = new Date();
   const health = await platformHealth();
   const { demoOrgId } = await loadSwitcherModel({ userId: row.user.id, currentOrgId: row.session.organizationId, isPlatformAdmin: true, totpEnabled: true, support: false });
   // Plattform-weiter Eintrag (ohne Praxisbezug): wer hat wann die Praxisliste angesehen
@@ -53,6 +64,7 @@ export default async function PlatformPage({ searchParams }: PageProps<"/admin">
         Support-Zugriff ist nur mit Freigabe der Praxis möglich.
       </p>
       {typeof fehler === "string" && ERR[fehler] ? <p role="alert" className="mt-4 rounded-xl bg-accent-soft px-4 py-3 text-sm font-medium text-accent-soft-text">{ERR[fehler]}</p> : null}
+      {typeof hinweis === "string" && Object.hasOwn(OK, hinweis) ? <p role="status" className="mt-4 rounded-xl bg-primary-soft px-4 py-3 text-sm font-medium">{OK[hinweis]}</p> : null}
       {practices.some((p) => p.readonlyExpiry?.needsManualNotice) ? (
         <Card className="mt-6 border-2 border-danger" data-testid="ankuendigung-pflichtaktion" role="alert">
           <h2 className="font-display text-xl font-semibold text-danger">Pflichtaktion: Löschankündigung nicht zugestellt</h2>
@@ -184,6 +196,26 @@ export default async function PlatformPage({ searchParams }: PageProps<"/admin">
                       </form>
                     ) : <span className="text-xs text-muted">keine Support-Freigabe</span>}
                     {p.owners.map((o) => <ResetButton key={o.id} userId={o.id} label={o.email} />)}
+                    {p.deletionRequestedAt ? (
+                      <div className="text-sm">
+                        <p className="font-semibold text-danger">
+                          {p.platformDeletion === "pending"
+                            ? "Löschung nicht abgeschlossen. Bitte zurücknehmen und neu eintragen."
+                            : p.platformDeletion === "test"
+                              ? p.canDeleteTest && now.getTime() - p.deletionRequestedAt.getTime() <= TEST_DELETION_MAX_DAYS * 86_400_000
+                                ? "Wird im nächsten nächtlichen Lauf gelöscht"
+                                : "Vormerkung hinfällig: keine Testphase mehr oder abgelaufen. Bitte zurücknehmen."
+                              : `Löschung ab ${dateDe(p.readonlyExpiry?.auto ? p.readonlyExpiry.deletionAt : deletionDueAt(p.deletionRequestedAt))}`}
+                        </p>
+                        {!p.platformDeletion ? (
+                          <p className="text-xs text-muted">{p.readonlyExpiry?.auto ? "Automatisch nach dem Nur-Lesen-Modus." : "Von der Praxis beantragt. Nur sie kann das zurücknehmen."}</p>
+                        ) : row.user.isPlatformOwner && (p.platformDeletion !== "request" || isWithinGrace(p.deletionRequestedAt)) ? (
+                          <WithdrawDeletionForm organizationId={p.id} />
+                        ) : null}
+                      </div>
+                    ) : row.user.isPlatformOwner && !p.demo ? (
+                      <DeletePracticeForm organizationId={p.id} name={p.name} canDeleteTest={p.canDeleteTest} patients={p.patients} invoices={p.invoices} />
+                    ) : null}
                   </div>
                 </td>
               </tr>
