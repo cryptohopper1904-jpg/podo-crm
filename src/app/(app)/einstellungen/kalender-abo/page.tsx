@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, CardTitle, Checkbox, Field, Input, Select } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
@@ -31,6 +32,10 @@ export default async function CalendarFeedSettings() {
     <div className="flex flex-col gap-4">
       <Card>
         <CardTitle>Kalender-Abo: Doctolib-Termine automatisch in PodoHero</CardTitle>
+        <p className="mb-3 text-sm text-muted">
+          Umgekehrt deine PodoHero-Termine in Apple, Google oder Outlook sehen:{" "}
+          <Link href="/einstellungen/kalender#abonnieren" className="font-semibold underline">Kalender abonnieren</Link>
+        </p>
         <p className="mb-3 text-sm">
           Doctolib bietet keine offene Schnittstelle. Mit einem Synchronisationsdienst wie <strong>Docal.io</strong> oder <strong>CalMedi</strong> landen
           deine Doctolib-Buchungen in einem Google-Kalender. PodoHero liest diesen Kalender über die <strong>private iCal-Adresse</strong> etwa alle

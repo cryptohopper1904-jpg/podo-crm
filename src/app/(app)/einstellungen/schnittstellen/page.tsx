@@ -4,18 +4,17 @@ import { and, eq, inArray } from "drizzle-orm";
 import { ActionForm } from "@/components/action-form";
 import { HashDetails } from "@/components/hash-details";
 import { Badge, Card, CardTitle, Checkbox, Field, Input, Select, Table } from "@/components/ui";
-import { db, withOrg } from "@/db";
+import { withOrg } from "@/db";
 import { integrationConnections, memberships, users } from "@/db/schema";
 import { AI_APPROVAL_NO_SUPPORT, AI_APPROVAL_OWNER_ONLY, AI_APPROVAL_TEXT, aiApprovalInfo, aiApprovalProblem, isAiProvider } from "@/integrations/ai-approval";
 import { HMAC_WEBHOOK_SECRET, PROVIDER_CATALOG, STATUS_LABEL, TOKEN_WEBHOOK_PROVIDERS } from "@/integrations/catalog";
 import { fiscalLiveBlockedReason } from "@/integrations/tse";
 import { requireAuth } from "@/lib/auth/session";
-import { calendarToken } from "@/lib/calendar-token";
 import { dateTimeDe } from "@/lib/format";
 import { decryptSecret } from "@/lib/secrets";
 import { hasOwnApiKey, recentSyncLog } from "@/server/integrations";
 import { webhookStatus } from "@/server/webhooks";
-import { calendarFeedLinkAction, saveIntegrationAction, testIntegrationAction } from "./actions";
+import { saveIntegrationAction, testIntegrationAction } from "./actions";
 import { MailCard } from "./mail-card";
 
 export const metadata = { title: "Schnittstellen" };
@@ -42,18 +41,6 @@ export default async function IntegrationsSettings() {
           .where(inArray(users.id, approverIds)),
       )
     : [];
-
-  // Kalender-Abo-Link: nur mit Zufallskomponente der Person (users.calendar_feed_nonce); ohne sie gibt es keinen Feed
-  const [me] = await db.select({ nonce: users.calendarFeedNonce }).from(users).where(eq(users.id, auth.user.id)).limit(1);
-  let feedUrl: string | null = null;
-  let feedKeyMissing = false;
-  if (me?.nonce) {
-    try {
-      feedUrl = `${origin}/api/calendar/${calendarToken(auth.user.id, me.nonce)}.ics`;
-    } catch {
-      feedKeyMissing = true;
-    }
-  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -197,35 +184,11 @@ export default async function IntegrationsSettings() {
       })}
 
       <Card>
-        <CardTitle>Kalender-Feed (iCal, ausgehend)</CardTitle>
-        <p className="mb-2 text-sm">Deine Termine in Apple-, Google- oder Outlook-Kalender abonnieren. Der Feed enthält keine Namen – nur Initialen und Leistung.</p>
-        <p className="mb-2 text-sm text-muted">Doctolib- oder Google-Termine <em>in</em> PodoHero übernehmen: <Link href="/einstellungen/kalender-abo" className="font-semibold underline">Einstellungen → Kalender-Abo</Link>.</p>
-        {feedKeyMissing ? (
-          <p className="text-sm text-danger">APP_ENCRYPTION_KEY fehlt – Feed nicht verfügbar.</p>
-        ) : feedUrl ? (
-          <code className="block break-all rounded-xl bg-surface-2 p-3 text-xs">{feedUrl}</code>
-        ) : (
-          <p className="rounded-xl bg-info-soft p-3 text-sm text-info-soft-text">
-            Für dein Konto ist kein Abo-Link aktiv. Früher erzeugte Links wurden aus Sicherheitsgründen deaktiviert (sie ließen sich nicht widerrufen) –
-            erzeuge hier einen neuen Link und trage ihn in deiner Kalender-App ein.
-          </p>
-        )}
-        {auth.support ? null : (
-          <div className="mt-3 flex flex-wrap gap-3">
-            <ActionForm action={calendarFeedLinkAction} submit={feedUrl ? "Link neu erzeugen" : "Link erzeugen"} className="flex flex-col gap-2">
-              <input type="hidden" name="intent" value="new" />
-            </ActionForm>
-            {feedUrl ? (
-              <ActionForm action={calendarFeedLinkAction} submit="Feed abschalten" className="flex flex-col gap-2">
-                <input type="hidden" name="intent" value="off" />
-              </ActionForm>
-            ) : null}
-          </div>
-        )}
-        <p className="mt-2 text-[13px] text-muted">
-          Den Link wie ein Passwort behandeln und nicht weitergeben. „Link neu erzeugen“ macht den bisherigen Link ungültig; beim Sperren des Zugangs und
-          beim Ändern oder Zurücksetzen des Passworts wird er automatisch verworfen.
-        </p>
+        <CardTitle>Kalender</CardTitle>
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          <li>Deine PodoHero-Termine in Apple, Google oder Outlook sehen: <Link href="/einstellungen/kalender#abonnieren" className="font-semibold underline">Kalender abonnieren</Link></li>
+          <li>Doctolib- oder Google-Termine in PodoHero übernehmen: <Link href="/einstellungen/kalender-abo" className="font-semibold underline">Kalender-Abo</Link></li>
+        </ul>
       </Card>
 
       <HashDetails id="ereignisse" title="Eingehende Ereignisse (Webhooks)" status={hooks.counts.dead ? <Badge tone="accent">aufgegeben: {hooks.counts.dead}</Badge> : null} defaultOpen={hooks.problems.length > 0}>
