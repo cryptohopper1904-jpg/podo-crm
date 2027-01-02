@@ -54,6 +54,12 @@ export function ImprintContent({ site }: { site: Legal }) {
           </p>
         </>
       ) : null}
+      {i.licence ? (
+        <>
+          <h2 className="mt-6 font-semibold">Heilpraktikererlaubnis</h2>
+          <p className="mt-2 leading-relaxed">{i.licence}</p>
+        </>
+      ) : null}
       {i.authority ? (
         <>
           <h2 className="mt-6 font-semibold">Zuständige Aufsichtsbehörde</h2>

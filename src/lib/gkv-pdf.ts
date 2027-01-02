@@ -4,6 +4,7 @@
  */
 import { PDFDocument, type PDFImage, type PDFPage } from "pdf-lib";
 import { dateDe, dateTimeDe } from "./format";
+import { signatureLine, type Qualification } from "./qualification";
 import {
   A4,
   CONT_TOP,
@@ -25,7 +26,7 @@ import {
   type Writer,
 } from "./pdf-letter";
 
-export type GkvPdfOrg = LetterOrg & { ik?: string | null };
+export type GkvPdfOrg = LetterOrg & { ik?: string | null; licence?: Qualification | null };
 export type GkvPdfPatient = { name: string; birthDate: string | null; insuranceNumber: string | null; insurerName: string | null; insurerIk: string | null; number?: number | null };
 export type GkvPdfPrescription = {
   issuedAt: string;
@@ -240,7 +241,7 @@ export async function renderTherapyReportPdf(input: TherapyReportPdfInput): Prom
   cur.y -= 24;
   w.line(ML, cur.y, ML + 200, cur.y, 0.5);
   cur.y -= 11;
-  w.text([input.report.author, input.organization.qualification].filter(Boolean).join(", ") || input.organization.name, ML, cur.y, { size: 8.5, color: GRAY });
+  w.text(signatureLine(input.report.author, input.organization.qualification, input.organization.licence) || input.organization.name, ML, cur.y, { size: 8.5, color: GRAY });
   drawFooters(doc, fonts, safe, input.organization, title);
   return doc.save();
 }

@@ -120,6 +120,38 @@ vi.setConfig({ testTimeout: 30_000 });
     }
   });
 
+  it("Qualifikation: unvollständige Erlaubnis speichert nichts, vollständige setzt Bezeichnung und lässt andere Angaben stehen", async () => {
+    const { saveQualificationAction } = await import("@/app/(app)/einstellungen/actions");
+    const { savePracticeStepAction } = await import("@/app/(app)/willkommen/actions");
+    const settings = async () => (await rows("select settings from organizations where id = $1"))[0].settings;
+    await f.asOrg(org, (c) => c.query("update organizations set settings = settings || '{\"documents\":{\"dueDays\":7}}'::jsonb where id = $1", [org]));
+    const licence = { qualificationKind: "hp_podology", licenceHolder: "Mara Muster", licenceTitleForm: "f", licenceAuthority: "Landkreis Musterland", licenceIssuedOn: "2025-03-01" };
+    expect((await savePracticeStepAction(undefined, form({ name: "Nicht gespeichert", state: "BE", ...licence })))?.error).toBe("Bitte bestätigen, dass die Erlaubnis vorliegt.");
+    expect((await settings()).qualification).toBeUndefined();
+    expect((await rows("select name from organizations where id = $1"))[0].name).not.toBe("Nicht gespeichert");
+
+    await expect(savePracticeStepAction(undefined, form({ name: "Testpraxis", state: "BE", ...licence, licenceConfirmed: "on" }))).rejects.toThrow("redirect:/willkommen");
+    expect(await settings()).toMatchObject({ qualification: { kind: "hp_podology", holder: "Mara Muster" }, documents: { dueDays: 7, qualification: "Mara Muster: Podologin & Heilpraktikerin eingeschränkt auf das Gebiet der Podologie (Sektorale Heilpraktikerin)" } });
+
+    const before = state.auth as Record<string, unknown>;
+    for (const other of [{ role: "admin" }, { support: { id: "x" } }]) {
+      state.auth = { ...before, ...other };
+      expect((await saveQualificationAction(undefined, form({ qualificationKind: "podologist" })))?.error).toMatch(/nur die Inhaber:in/);
+    }
+    state.auth = before;
+    expect((await saveQualificationAction(undefined, form({ qualificationKind: "podologist" })))?.ok).toBeTruthy();
+    const after = await settings();
+    expect(after.qualification).toEqual({ kind: "podologist" });
+    expect(after.documents).toEqual({ dueDays: 7, qualification: null });
+    const { saveDocumentsAction } = await import("@/app/(app)/einstellungen/actions");
+    expect((await saveDocumentsAction(undefined, form({ dueDays: "14", qualification: "Podologin und Heilpraktikerin" })))?.error).toMatch(/keine angegeben/);
+    expect((await settings()).documents.dueDays).toBe(7);
+    const { saveImprintAction } = await import("@/app/(app)/einstellungen/actions");
+    const { SECTORAL_TITLE } = await import("@/lib/qualification");
+    expect((await saveImprintAction(undefined, form({ owner: "Mara Muster", professionChoice: SECTORAL_TITLE.f })))?.error).toMatch(/keine angegeben/);
+    expect((await settings()).imprint).toBeUndefined();
+  });
+
   it("Termin verschieben: Uhrzeit 25:70 → Meldung, Termin bleibt", async () => {
     const { rescheduleAppointmentAction } = await import("@/app/(app)/kalender/actions");
     const { rows: [a] } = await f.asOrg(org, (c) => c.query("insert into appointments (organization_id, patient_id, starts_at, ends_at) values ($1, $2, '2030-03-04 10:00+01', '2030-03-04 10:30+01') returning id", [org, patient]));

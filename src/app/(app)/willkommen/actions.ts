@@ -11,6 +11,9 @@ import { requireAuth } from "@/lib/auth/session";
 import { isOnboardingKey, nextStep, type OnboardingKey } from "@/lib/onboarding";
 import { isTemplateId, SERVICE_TEMPLATES } from "@/lib/service-templates";
 import { isBillingMode } from "@/lib/features";
+import { berlinDateIso } from "@/lib/format";
+import { parseQualification } from "@/lib/qualification";
+import { saveQualification } from "@/server/qualification";
 import { setBillingMode } from "@/server/features";
 import { isViewLevel } from "@/lib/view-level";
 import { saveViewLevel } from "@/server/view-level";
@@ -55,9 +58,13 @@ export async function savePracticeStepAction(_: WelcomeState, form: FormData): P
     .safeParse(Object.fromEntries(form));
   if (!d.success) return { error: d.error.issues[0]?.message ?? "Eingaben prüfen." };
   const { smallBusiness, billingMode, ...rest } = d.data;
+  // vor dem Speichern prüfen, damit bei fehlerhaften Angaben nichts gespeichert wird; ohne Auswahl bleibt die Frage offen
+  const qualification = form.has("qualificationKind") ? parseQualification(Object.fromEntries(form), berlinDateIso(new Date())) : null;
+  if (qualification && "error" in qualification) return { error: qualification.error };
   await withOrg(auth.organization.id, (tx) => tx.update(organizations).set({ ...rest, smallBusiness: smallBusiness === "on" }).where(eq(organizations.id, auth.organization.id)));
   // Praxis-Modus (src/lib/features.ts): nur Privat-/Selbstzahler oder mit Kassenzulassung
   if (isBillingMode(billingMode)) await setBillingMode(auth, billingMode, "onboarding");
+  if (qualification) await saveQualification(auth, qualification.value, "onboarding");
   await markDone(auth.organization.id, "practice");
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "onboarding.practice" });
   return goNext("practice");

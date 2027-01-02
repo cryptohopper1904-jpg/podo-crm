@@ -331,6 +331,19 @@ test("Plattform-Admin: /admin mit 200 in der App-Hülle (Kopfzeile, Navigation m
       if (await own.locator("dialog[open]").count()) await own.keyboard.press("Escape");
       await own.goto("/heute");
       await expect(own).toHaveURL(/\/willkommen/);
+      // Heilpraktikererlaubnis: Angaben erscheinen erst mit der Auswahl und stehen danach in den Einstellungen
+      await own.goto("/willkommen?schritt=praxis");
+      await expect(own.getByLabel("Erteilt durch")).toHaveCount(0);
+      await own.getByRole("radio", { name: /beschränkt auf die Podologie/ }).check();
+      await own.getByLabel("Erlaubnis ausgestellt auf").fill("Mara Muster");
+      await own.getByLabel("Bezeichnung").selectOption("f");
+      await own.getByLabel("Erteilt durch").fill("Landkreis Musterland");
+      await own.getByLabel("Datum der Erlaubnis").fill("2025-03-01");
+      await own.getByRole("checkbox", { name: /Erlaubnis liegt vor/ }).check();
+      await own.getByRole("button", { name: "Speichern und weiter" }).click();
+      await own.waitForURL((u) => !u.search.includes("schritt=praxis"));
+      await own.goto("/einstellungen/praxis#qualifikation");
+      await expect(own.getByLabel("Erteilt durch")).toHaveValue("Landkreis Musterland");
       await own.goto("/willkommen?schritt=kasse");
       await own.getByRole("radio", { name: /Nur Überweisung oder Zahlungslink/ }).check();
       await own.getByRole("button", { name: "Speichern und weiter" }).click();

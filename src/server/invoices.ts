@@ -4,6 +4,7 @@ import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, notInArray, 
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { invoiceBookingLink, MAX_DUE_DAYS, practiceWebsite, readDocumentSettings } from "@/lib/practice-documents";
+import { needsPrescription } from "@/lib/qualification";
 import { withOrg, type Tx } from "@/db";
 import {
   appointments,
@@ -2081,6 +2082,7 @@ export async function invoiceFormData(auth: AuthContext, preselectPatientId?: st
       practiceGaps: practiceGaps(o),
       defaultDueDays: docSettings.dueDays,
       therapeuticDefault: docSettings.therapeuticDefault,
+      prescriptionNote: needsPrescription(o.settings),
       today: berlinDateIso(),
       receiptsYear,
       openReceipts,
