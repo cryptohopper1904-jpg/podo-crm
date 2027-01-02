@@ -170,8 +170,9 @@ const png = () => testPngDataUrl();
     expect(await presc.changePrescriptionStatus(w.auth, { id, patientId: w.patient, to: "billing_ready" })).toEqual({ ok: true });
     // Übernahme (Altbestand): nur Hinweis, keine Sperre
     const legacy = await w.q<{ id: string }>(
-      "insert into prescriptions (organization_id, patient_id, issued_at, diagnosis_group, units, status, start_by, positions, rules_version, prescription_kind, prescription_kind_confirmed_at) values ($1,$2,$3,'DF',1,'active',($3::date + 28),'[{\"position\":\"78020\",\"label\":\"groß\",\"units\":1}]','import-tinana','03',now()) returning id",
-      [w.org, w.patient, addDaysIso(today, -3)],
+      "insert into prescriptions (organization_id, patient_id, issued_at, diagnosis_group, units, status, start_by, positions, rules_version, prescription_kind, prescription_kind_confirmed_at, import_data) values ($1,$2,$3,'DF',1,'active',($3::date + 28),'[{\"position\":\"78020\",\"label\":\"groß\",\"units\":1}]','import-tinana','03',now(),$4) returning id",
+      // Beginn im alten Programm angegeben – sonst ist er rund um den 01.01.2027 unklar (10 € oder 15 €)
+      [w.org, w.patient, addDaysIso(today, -3), JSON.stringify({ treatmentStart: { on: addDaysIso(today, -2) } })],
     );
     await w.q("insert into treatment_records (organization_id, patient_id, author_id, treated_at, prescription_id, hash, prev_hash) values ($1,$2,$3,$4,$5,'h-legacy','p-legacy')", [w.org, w.patient, w.user, berlinToUtc(addDaysIso(today, -1), "10:00"), legacy[0].id]);
     expect(await presc.changePrescriptionStatus(w.auth, { id: legacy[0].id, patientId: w.patient, to: "completed" })).toEqual({ ok: true });

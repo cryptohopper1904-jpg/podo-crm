@@ -113,8 +113,9 @@ test("Portal: Absage bestätigt und fokussiert, Buchung angesagt, Hinweise verli
 test("Wartelisten-Angebot: vergeben, abgelaufen und ungültig haben Überschrift, main und Hinweise", async ({ page }) => {
   const token = newPortalToken();
   const appt = randomUUID();
+  // immer ein Dienstagvormittag: an einem Sonntag ist die Praxis zu und das Angebot gilt als vergeben
   await practice.asOrg((c) =>
-    c.query("insert into appointments (id, organization_id, starts_at, ends_at, status, title) values ($1,$2, now() + interval '400 days', now() + interval '400 days 30 minutes', 'cancelled', 'E2E Angebot')", [appt, practice.org]),
+    c.query("insert into appointments (id, organization_id, starts_at, ends_at, status, title) values ($1,$2, date_trunc('week', now()) + interval '57 weeks 1 day 10 hours', date_trunc('week', now()) + interval '57 weeks 1 day 10 hours 30 minutes', 'cancelled', 'E2E Angebot')", [appt, practice.org]),
   );
   await addLink("waitlist_offer", hashPortalToken(token), appt);
   await page.goto(`/portal/angebot/${token}`);

@@ -9,6 +9,7 @@ vi.mock("@/lib/audit", async (orig) => ({ audit: vi.fn((await orig<typeof import
 import { addDaysIso } from "@/lib/calendar-grid";
 import { berlinToUtc } from "@/lib/format";
 import { RULES_VERSION } from "@/lib/rules/prescription";
+import { copaymentFlatCents } from "@/lib/rules/copayment-flat";
 import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
 
 (TEST_DB ? describe : describe.skip)("Folgepaket Abrechnung (DB)", () => {
@@ -496,7 +497,7 @@ import { berlinDay, fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const res = await presc.changePrescriptionStatus(w.auth, { id: vo, patientId: w.patient, to: "expired" });
     expect(res).toMatchObject({ ok: true, warning: expect.stringMatching(/verfallen.*erstatten/) });
     const d = (await w.due(vo)).copaymentDue;
-    expect(d).toMatchObject({ expectedCents: 0, openCents: 0, overpaidCents: 1519 });
+    expect(d).toMatchObject({ expectedCents: 0, openCents: 0, overpaidCents: 519 + copaymentFlatCents(berlinDay(0)) });
     expect(copay.overpaidText(d)).toMatch(/verfallen/);
     // im bisherigen Programm behandelt: Zuzahlung bleibt fällig, keine Erstattung
     const other = await w.vo({ importData: { treatmentStart: { on: berlinDay(-5) } }, rules: "import-tinana", status: "expired" });
