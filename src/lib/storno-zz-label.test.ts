@@ -62,6 +62,7 @@ describe("Storno Zuzahlungsquittung – Bezeichnungen", () => {
     const c = { number: "ST2026-0003", issuedAt: "2026-11-05" };
     expect(cancellationStamp(c, "copayment")).toBe("STORNIERT durch Storno Nr. ST2026-0003 vom 05.11.2026");
     expect(cancellationStamp(c, "invoice")).toBe("STORNIERT durch Stornorechnung Nr. ST2026-0003 vom 05.11.2026");
+    expect(cancellationStamp({ number: null, issuedAt: null }, "receipt", "excel-import")).toBe("STORNIERT – übernommener Beleg, ohne Stornorechnung");
     expect(cancellationStamp(c)).toBe("STORNIERT durch Stornorechnung Nr. ST2026-0003 vom 05.11.2026");
     const original: InvoicePdfData = {
       ...storno("copayment"),

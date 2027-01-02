@@ -16,6 +16,8 @@
  *   abgesagten oder nicht wahrgenommenen. „geschrieben“ = der Termin oder ein zu ihm gehörender Doku-Eintrag steht auf
  *   einem ausgestellten Beleg (Rechnung, Quittung …; nicht Entwurf, nicht storniert, keine Anzahlung, keine Gutschrift) –
  *   dieselbe Regel wie die Doppelabrechnungs-Prüfung (assertNotInvoiced).
+ *   Übernommene Termine (source „import“) wurden im bisherigen Programm abgerechnet und sind hier nicht abrechenbar:
+ *   aus Excel-Rechnungen entstandene (external_id „excel:…“) gelten als „geschrieben“, alle anderen tragen kein R.
  */
 
 /** patients.source des Doctolib-CSV-Imports (Einstellungen → Import) */
@@ -23,10 +25,13 @@ export const DOCTOLIB_CSV_SOURCE = "doctolib-csv";
 /** patients.source des Excel-Imports beginnt damit (z. B. „excel-import:rechnungsmanager-0.9.2“) */
 export const EXCEL_IMPORT_SOURCE_PREFIX = "excel-import";
 
+/** external_id der Termine, die der Excel-Import aus Rechnungsdaten anlegt: „excel:<Person>:<Tag>“ */
+export const EXCEL_APPOINTMENT_PREFIX = "excel:";
+
 export type InvoiceMark = "open" | "written";
 export type AppointmentMark = { newPatient: boolean; invoice: InvoiceMark | null };
 
-export type MarkInput = { status: string; endsAt: Date; patientId: string | null };
+export type MarkInput = { status: string; endsAt: Date; patientId: string | null; source?: string; externalId?: string | null };
 
 /** Kommt der Termin für „R“ in Frage (wahrgenommen bzw. vorbei, mit Patient:in)? */
 export function invoiceRelevant(a: MarkInput, now: Date): boolean {
@@ -38,9 +43,11 @@ export function invoiceRelevant(a: MarkInput, now: Date): boolean {
 
 /** Symbole eines Termins aus den Abfrage-Ergebnissen (`newPatient`: Termin ist erster Besuch, `billed`: auf ausgestelltem Beleg) */
 export function markFor(a: MarkInput, now: Date, newPatient: boolean, billed: boolean): AppointmentMark {
+  const fromInvoice = a.source === "import" && !!a.externalId?.startsWith(EXCEL_APPOINTMENT_PREFIX);
+  const invoice = billed || fromInvoice ? "written" : a.source === "import" ? null : "open";
   return {
     newPatient: !!a.patientId && a.status !== "cancelled" && newPatient,
-    invoice: invoiceRelevant(a, now) ? (billed ? "written" : "open") : null,
+    invoice: invoiceRelevant(a, now) ? invoice : null,
   };
 }
 

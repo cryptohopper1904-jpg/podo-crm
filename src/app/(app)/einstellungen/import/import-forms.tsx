@@ -55,6 +55,7 @@ export function ExcelImportForm({ action }: { action: (s: ExcelImportState, f: F
             </tbody>
           </Table>
           {p.collectiveParts ? <p className="text-sm">{p.collectiveParts} Einzelzeilen werden in ihre Sammelrechnungen übernommen.</p> : null}
+          {p.creditedReceipts ? <p className="text-sm">{p.creditedReceipts} bezahlte Quittungen werden auf ihre Sammelrechnungen angerechnet, der Umsatz zählt einmal.</p> : null}
           {p.duplicates.length ? (
             <div>
               <h3 className="mb-2 font-semibold">Mögliche Dubletten ({p.duplicates.length})</h3>
@@ -82,7 +83,7 @@ export function ExcelImportForm({ action }: { action: (s: ExcelImportState, f: F
         <div className="text-sm">
           <p>
             Angelegt: {state.result.patients} Patient:innen, {state.result.services} Leistungen, {state.result.vouchers} Gutscheine, {state.result.invoices} Rechnungen,{" "}
-            {state.result.payments} Zahlungen, {state.result.fixedCosts} Fixkosten.
+            {state.result.payments} Zahlungen, {state.result.appointments} Termine (Rechnungsdatum, Uhrzeit als Platzhalter), {state.result.fixedCosts} Fixkosten.
             {state.result.renumbered ? ` ${state.result.renumbered} Patient:innen erhielten eine neue Nummer.` : ""}
           </p>
           {state.result.sequences.length ? <p className="mt-1 text-muted">Nummernkreise: {state.result.sequences.join("; ")}</p> : null}

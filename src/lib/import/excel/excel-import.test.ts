@@ -85,6 +85,104 @@ export async function buildWorkbook(): Promise<Uint8Array> {
   return new Uint8Array(buf as ArrayBuffer);
 }
 
+type Receipt = [id: number, number: string, date: string, type: "Q" | "SR" | "R", patient: number, payment: string, total: number, codes: string[]];
+/** Mappe ohne SR-ID-Bezug: Quittungen und Sammelrechnungen stehen unverbunden untereinander (erfundene Daten) */
+export async function buildUnlinked(rows: Receipt[]): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  const p = wb.addWorksheet("Patienten");
+  p.addRow(["ID", "Anrede", "Titel", "Nachname", "Vorname"]);
+  for (const id of new Set(rows.map((r) => r[4]))) p.addRow([id, "Frau", null, `Muster${id}`, "Mara"]);
+  const l = wb.addWorksheet("Leistungen");
+  l.addRow(["ID", "Code", "Bezeichnung", "Preis", "Steuer", "Dauer"]);
+  l.addRow([1, "PK", "Podologische Komplexbehandlung", 65, 0, 40]);
+  l.addRow([2, "AN", "Anfahrt", 20, 0, 0]);
+  l.addRow([3, "GS", "Gutschein", 65, 0, 0]);
+  const r = wb.addWorksheet("Rechnungen");
+  r.addRow(["ID", "Rechnungsnummer", "Datum", "Typ", "SR-ID", "Patienten-ID", "Nachname", "Vorname", "Bezahlung", "GS-ID", "A-B", "A-EC", "A-Ü", "A-GS", "Summe", "Summe SR", "L1", "A1", "F1", "L2", "A2", "F2"]);
+  for (const [id, number, date, type, patient, payment, total, codes] of rows)
+    r.addRow([id, number, new Date(`${date}T00:00:00Z`), type, null, patient, `Muster${patient}`, "Mara", payment, null, null, null, null, null, type === "SR" ? null : total, type === "SR" ? total : null, ...codes.flatMap((c) => [c, 1, 1])]);
+  return new Uint8Array((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+}
+/** 1: zwei Quittungen gleicher Höhe, je eine Sammelrechnung; 2: Jahres-Sammelrechnung; 3: offen; 4: passt nicht; 5: nur Gutschein */
+export const UNLINKED: Receipt[] = [
+  [1, "Q2026-1", "2026-02-20", "Q", 1, "Bar (bezahlt)", 65, ["PK"]],
+  [2, "Q2026-2", "2026-04-16", "Q", 1, "Bar (bezahlt)", 65, ["PK"]],
+  [3, "R2026-1", "2026-09-01", "SR", 1, "Bar (bezahlt)", 65, []],
+  [4, "R2026-2", "2026-09-01", "SR", 1, "Bar (bezahlt)", 65, []],
+  [5, "Q2026-3", "2026-10-15", "Q", 2, "Bar (bezahlt)", 65, ["PK"]],
+  [6, "Q2026-4", "2026-11-18", "Q", 2, "EC (bezahlt)", 85, ["PK", "AN"]],
+  [7, "R2026-3", "2026-12-31", "SR", 2, "EC (bezahlt)", 150, []],
+  [8, "Q2026-5", "2026-11-24", "Q", 3, "Überweisung (offen)", 65, ["PK"]],
+  [9, "Q2026-6", "2026-12-01", "Q", 3, "Überweisung (offen)", 65, ["PK"]],
+  [10, "R2026-4", "2026-12-31", "SR", 3, "Überweisung (offen)", 130, []],
+  [11, "Q2026-7", "2026-11-24", "Q", 4, "Bar (bezahlt)", 65, ["PK"]],
+  [12, "R2026-5", "2026-12-31", "SR", 4, "Bar (bezahlt)", 99, []],
+  [13, "R2026-6", "2026-12-15", "R", 5, "Bar (bezahlt)", 65, ["GS"]],
+];
+
+describe("Sammelrechnungen ohne SR-ID", () => {
+  it("ordnet Quittungen über Person, Betrag und Datum zu – Umsatz zählt einmal", async () => {
+    const res = await parseWorkbook(await buildUnlinked(UNLINKED), { today: "2027-01-02" });
+    const by = new Map(res.invoices.map((i) => [i.number, i]));
+    // gleiche Beträge: in der Reihenfolge; die zweite Quittung geht auf die zweite Sammelrechnung
+    expect(by.get("R2026-1")).toMatchObject({ creditedNumbers: ["Q2026-1"], payments: [], status: "paid", totalCents: 6500 });
+    expect(by.get("R2026-2")).toMatchObject({ creditedNumbers: ["Q2026-2"], payments: [], status: "paid" });
+    expect(by.get("R2026-3")).toMatchObject({ creditedNumbers: ["Q2026-3", "Q2026-4"], payments: [], status: "paid" });
+    expect(by.get("R2026-3")!.lines.map((l) => l.description)).toEqual(["Podologische Komplexbehandlung (2026-10-15)", "Podologische Komplexbehandlung (2026-11-18)", "Anfahrt (2026-11-18)"]);
+    expect(by.get("Q2026-4")).toMatchObject({ status: "paid", payments: [{ method: "card", amountCents: 8500 }] });
+    // offene Quittungen gehen in der Sammelrechnung auf
+    expect(by.has("Q2026-5")).toBe(false);
+    expect(by.get("R2026-4")).toMatchObject({ status: "issued", payments: [], collectedNumbers: ["Q2026-5", "Q2026-6"], totalCents: 13000 });
+    expect(by.get("R2026-4")!.creditedNumbers).toBeUndefined();
+    // passt nicht: unverändert, aber mit Hinweis
+    expect(by.get("R2026-5")).toMatchObject({ payments: [{ method: "cash", amountCents: 9900 }] });
+    expect(res.report.warnings.filter((w) => /keine Quittung dieser Person passt/.test(w.message)).map((w) => w.row)).toEqual([13]);
+    expect(res.report).toMatchObject({ creditedReceipts: 4, collectiveParts: 2 });
+  });
+
+  it("Behandlungstage aus dem Rechnungsdatum, ohne Sammelrechnungen und reine Gutscheinverkäufe", async () => {
+    const { visits } = await parseWorkbook(await buildUnlinked(UNLINKED), { today: "2027-01-02" });
+    expect(visits!.map((v) => `${v.patientLegacyId} ${v.date} ${v.homeVisit}`)).toEqual([
+      "1 2026-02-20 false", "1 2026-04-16 false", "2 2026-10-15 false", "2 2026-11-18 true", "3 2026-11-24 false", "3 2026-12-01 false", "4 2026-11-24 false",
+    ]);
+  });
+
+  it("gemischt bezahlte Quittungen und Quittungen nach der Sammelrechnung bleiben unverändert", async () => {
+    const res = await parseWorkbook(await buildUnlinked([
+      [1, "Q2026-1", "2026-02-20", "Q", 1, "Bar (bezahlt)", 65, ["PK"]],
+      [2, "Q2026-2", "2026-03-20", "Q", 1, "Bar (offen)", 65, ["PK"]],
+      [3, "R2026-1", "2026-09-01", "SR", 1, "Bar (bezahlt)", 130, []],
+      [4, "R2026-2", "2026-09-01", "SR", 2, "Bar (bezahlt)", 65, []],
+      [5, "Q2026-3", "2026-10-01", "Q", 2, "Bar (bezahlt)", 65, ["PK"]],
+    ]), { today: "2027-01-02" });
+    expect(res.invoices.map((i) => i.number)).toEqual(["Q2026-1", "Q2026-2", "R2026-1", "R2026-2", "Q2026-3"]);
+    expect(res.invoices.every((i) => !i.creditedNumbers)).toBe(true);
+    expect(res.report.warnings.filter((w) => /kann doppelt zählen/.test(w.message)).map((w) => w.row)).toEqual([4, 5]);
+  });
+
+  it("gleicher Betrag, eine offen und eine bezahlt: keine stille Zuordnung", async () => {
+    const res = await parseWorkbook(await buildUnlinked([
+      [1, "Q2026-1", "2026-02-20", "Q", 1, "Bar (offen)", 65, ["PK"]],
+      [2, "Q2026-2", "2026-03-20", "Q", 1, "Bar (bezahlt)", 65, ["PK"]],
+      [3, "R2026-1", "2026-09-01", "SR", 1, "Bar (bezahlt)", 65, []],
+    ]), { today: "2027-01-02" });
+    expect(res.invoices).toHaveLength(3);
+    expect(res.invoices.every((i) => !i.creditedNumbers)).toBe(true);
+    expect(res.report.warnings.some((w) => w.row === 4 && /teils bezahlt, teils offen/.test(w.message))).toBe(true);
+  });
+
+  it("Sammelrechnung im Januar für das Vorjahr, eigene Positionen und abweichende Zahlungsart", async () => {
+    const res = await parseWorkbook(await buildUnlinked([
+      [1, "Q2026-1", "2026-12-20", "Q", 1, "Bar (bezahlt)", 65, ["PK"]],
+      [2, "R2027-1", "2027-01-05", "SR", 1, "EC (bezahlt)", 65, ["PK"]],
+    ]), { today: "2027-02-01" });
+    const sr = res.invoices.find((i) => i.number === "R2027-1")!;
+    expect(sr).toMatchObject({ creditedNumbers: ["Q2026-1"], payments: [], status: "paid" });
+    expect(sr.lines.map((l) => l.description)).toEqual(["Podologische Komplexbehandlung"]);
+    expect(res.report.warnings.some((w) => /andere Zahlungsart/.test(w.message))).toBe(true);
+  });
+});
+
 describe("parseWorkbook", () => {
   it("liest alle Blätter und erstellt Bericht", async () => {
     const res = await parseWorkbook(await buildWorkbook(), { today: "2026-11-07" });
@@ -227,7 +325,7 @@ function fakeTx() {
         const values = Array.isArray(input) ? input : [input];
         const rows = () => values.map((v) => ({ id: `${name}-${++seq}`, number: v.number, code: v.code }));
         const ret = { returning: () => thenable(rows) };
-        return { ...thenable(() => undefined), ...ret, onConflictDoUpdate: () => ret };
+        return { ...thenable(() => undefined), ...ret, onConflictDoUpdate: () => ret, onConflictDoNothing: () => ret };
       },
     }),
     update: (table: Table) => ({

@@ -84,6 +84,9 @@ export function showsDueDate(inv: { kind: string; status: string }) {
   return inv.kind !== "receipt" && inv.kind !== "deposit" && inv.kind !== "copayment" && inv.kind !== "voucher_sale" && inv.kind !== "credit_note" && inv.status !== "paid" && inv.status !== "cancelled";
 }
 
+/** Beleg ohne Positionen (übernommene Sammelrechnung): kein Storno in PodoHero, die Stornorechnung hätte 0 € */
+export const NO_LINES_CANCEL_MESSAGE = "Dieser übernommene Beleg enthält keine einzelnen Leistungen. PodoHero kann ihn deshalb nicht stornieren – bitte im bisherigen Programm stornieren.";
+
 /** Fällig am Rechnungstag (Zahlungsziel 0 Tage) → „sofort“ statt Datum */
 export const dueImmediately = (inv: { issuedAt?: string | null; dueAt: string | null }) => !!inv.dueAt && !!inv.issuedAt && inv.dueAt.slice(0, 10) <= inv.issuedAt.slice(0, 10);
 

@@ -50,6 +50,7 @@ import {
   qtyDe,
   senderLine as senderLineOf,
   showsDueDate,
+  NO_LINES_CANCEL_MESSAGE,
 } from "@/lib/invoice-view";
 import { shortUrl } from "@/lib/practice-documents";
 import { CANCELLATION_SUB, cancellationStamp } from "@/lib/invoice-pdf";
@@ -126,6 +127,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
   const voucherRefunds = canPay && open < 0 ? await voucherRefundsFor(auth, inv.id) : [];
   const accounting = accountingStateOf(inv);
   const canCancel = auth.can("invoices.write") && inv.kind !== "credit_note" && inv.status !== "cancelled" && inv.status !== "draft";
+  const noLines = !lines.length && inv.totalCents !== 0;
   // Beleg (Druckansicht) im Stand der Ausstellung: spätere Zahlungen ändern ihn nicht (GoBD, § 14 UStG) – sie stehen
   // darunter außerhalb des Belegs. Status/Badge/„Zahlung erfassen“ oben zeigen den aktuellen Stand.
   // Stornierte Rechnung: Beleg wie ausgestellt (Zahlungsaufforderung usw.) mit Stornovermerk, ohne GiroCode
@@ -254,7 +256,8 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
             )
           ) : null}
           {canPay ? <PaymentPanel invoiceId={inv.id} openCents={open} note={imported ? IMPORTED_PAYMENT_NOTE : undefined} externalRegister={externalRegister} voucherRefunds={voucherRefunds} /> : null}
-          {canCancel && inv.number ? <CancelPanel invoiceId={inv.id} number={inv.number} note={imported ? IMPORTED_CANCEL_NOTE : undefined} productLines={lines.filter((l) => !!l.productId).map((l) => ({ id: l.id, description: l.description, quantity: String(l.quantity).replace(/\.00$/, "").replace(".", ","), inTreatment: l.inTreatment }))} /> : null}
+          {canCancel && noLines ? <p className="text-sm text-muted">{NO_LINES_CANCEL_MESSAGE}</p> : null}
+          {canCancel && !noLines && inv.number ? <CancelPanel invoiceId={inv.id} number={inv.number} note={imported ? IMPORTED_CANCEL_NOTE : undefined} productLines={lines.filter((l) => !!l.productId).map((l) => ({ id: l.id, description: l.description, quantity: String(l.quantity).replace(/\.00$/, "").replace(".", ","), inTreatment: l.inTreatment }))} /> : null}
           {p && auth.can("patients.write") ? <PortalLinkButton patientId={p.id} /> : null}
           {p ? (
             <Link href={`/kunden/${p.id}`} className="inline-flex h-11 items-center px-3 text-sm font-semibold text-primary">
@@ -353,7 +356,7 @@ export default async function InvoicePage(props: PageProps<"/rechnungen/[id]">) 
         ) : null}
         {cancelledOriginal ? (
           <div role="note" className="cancel-stamp mb-6 rounded border-2 border-danger px-3 py-2 text-danger">
-            <p className="text-base font-bold tracking-wide">{cancellationStamp({ number: data.cancelledBy?.number ?? null, issuedAt: data.cancelledBy?.issuedAt ?? null }, inv.kind)}</p>
+            <p className="text-base font-bold tracking-wide">{cancellationStamp({ number: data.cancelledBy?.number ?? null, issuedAt: data.cancelledBy?.issuedAt ?? null }, inv.kind, inv.source)}</p>
             <p className="text-sm">{CANCELLATION_SUB}</p>
           </div>
         ) : null}

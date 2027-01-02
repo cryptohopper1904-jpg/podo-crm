@@ -60,6 +60,8 @@ export async function calendarAppointmentInfo(
         status: a0.status,
         endsAt: a0.endsAt,
         patientId: a0.patientId,
+        source: a0.source,
+        externalId: a0.externalId,
         // Spalten der äußeren Abfrage ausdrücklich über den Alias a0 (Drizzle schreibt sie in der Feldliste unqualifiziert,
         // in den Unterabfragen würden sie sonst auf die innere Tabelle zeigen)
         isNew: sql<boolean>`(

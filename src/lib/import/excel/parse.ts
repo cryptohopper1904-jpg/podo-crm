@@ -9,6 +9,7 @@
  *  - Sammelrechnungen (Typ „SR“): Zeilen mit gesetzter SR-ID, die auf eine SR-Zeile (deren ID oder
  *    Rechnungsnummer) verweisen, werden als Positionen in diese Sammelrechnung übernommen und NICHT
  *    als eigene Rechnungen importiert (sonst doppelter Umsatz).
+ *  - Sammelrechnungen ohne SR-ID-Bezug: matchReceipts ordnet die Quittungen derselben Person über Betrag und Datum zu.
  */
 import ExcelJS from "exceljs";
 import { unzip, XLSX_LIMITS } from "../uebernahme/zip";
@@ -38,6 +39,7 @@ import type {
   PaymentMethod,
   ServiceImportDraft,
   SheetName,
+  VisitDraft,
   VoucherImportDraft,
 } from "./types";
 import { SHEET_NAMES } from "./types";
@@ -566,16 +568,16 @@ function computeVat(totalCents: number, rate: number): number {
   return rate > 0 ? Math.round((totalCents * rate) / (100 + rate)) : 0;
 }
 
-function parseInvoices(ctx: Ctx, ws: ExcelJS.Worksheet | undefined, report: ImportReport, services: ServiceImportDraft[]): InvoiceImportDraft[] {
+function parseInvoices(ctx: Ctx, ws: ExcelJS.Worksheet | undefined, report: ImportReport, services: ServiceImportDraft[]): { invoices: InvoiceImportDraft[]; visits: VisitDraft[] } {
   const sheet = "Rechnungen" as const;
   if (!ws) {
     ctx.warn(sheet, null, "Blatt „Rechnungen“ nicht gefunden.");
-    return [];
+    return { invoices: [], visits: [] };
   }
   const loc = locateColumns(ws, INVOICE_COLS, "number");
   if (!loc) {
     ctx.warn(sheet, null, "Kopfzeile mit „Rechnungsnummer“ nicht gefunden.");
-    return [];
+    return { invoices: [], visits: [] };
   }
   // Positionsspalten L1/A1/F1 … L10/A10/F10 suchen
   const header = new Map<string, number>();
@@ -715,7 +717,9 @@ function parseInvoices(ctx: Ctx, ws: ExcelJS.Worksheet | undefined, report: Impo
     result.push(r.draft);
   }
 
-  for (const d of result) {
+  const { drafts: merged, vatOf } = matchReceipts(ctx, result, report);
+
+  for (const d of merged) {
     if (d.kind === "collective") {
       const linesTotal = d.lines.reduce((a, l) => a + l.totalCents, 0);
       if (d.totalCents === 0 && linesTotal > 0) d.totalCents = linesTotal;
@@ -725,17 +729,129 @@ function parseInvoices(ctx: Ctx, ws: ExcelJS.Worksheet | undefined, report: Impo
       // Zahlungsbeträge auf die Gesamtsumme beziehen (bei Einzelzahlart)
       if (d.payments.length === 1 && d.payments[0].method !== "voucher") d.payments[0].amountCents = d.totalCents;
     }
-    // Steuer: aus Positionen, anteilig auf die Summe skaliert
-    const linesTotal = d.lines.reduce((a, l) => a + l.totalCents, 0);
-    const vatLines = d.lines.reduce((a, l) => a + computeVat(l.totalCents, l.vatRate), 0);
-    d.vatCents = linesTotal > 0 ? Math.round((vatLines * d.totalCents) / linesTotal) : 0;
+    d.vatCents = vatOf.get(d) ?? vatOfDraft(d);
     d.netCents = d.totalCents - d.vatCents;
-    const paid = d.payments.reduce((a, p) => a + p.amountCents, 0);
+    if (d.creditedNumbers?.length) {
+      d.status = "paid";
+      count.imported++;
+      continue;
+    }
+    const paid = paidSum(d);
     if (paid > d.totalCents + 1) ctx.warn(sheet, d.row, `Zahlungen ${(paid / 100).toFixed(2)} € übersteigen Summe ${(d.totalCents / 100).toFixed(2)} €.`);
     d.status = paid >= d.totalCents && d.totalCents >= 0 && (paid > 0 || d.totalCents === 0) ? "paid" : paid > 0 ? "partially_paid" : "issued";
     count.imported++;
   }
-  return result;
+  return { invoices: merged, visits: visitsOf(raws.map((r) => r.draft), merged) };
+}
+
+const paidSum = (d: InvoiceImportDraft) => d.payments.reduce((a, p) => a + p.amountCents, 0);
+
+/**
+ * Sammelrechnungen ohne Einzelzeilen mit SR-ID: Quittungen derselben Person zuordnen, sonst zählte derselbe Umsatz zweimal.
+ * In Frage kommen noch freie Quittungen, nicht jünger als die Sammelrechnung, aus ihrem Jahr (Sammelrechnung im Januar:
+ * zuerst aus dem Vorjahr). Entweder ergeben alle zusammen genau ihren Betrag oder einzelne haben ihn (dann die älteste).
+ *  - bezahlt: Quittungen bleiben eigene Belege mit Zahlung und werden angerechnet; die Zahlung der Sammelrechnung entfällt.
+ *  - offen: sie gehen in der Sammelrechnung auf (wie Zeilen mit SR-ID), offen oder bezahlt ist nur diese.
+ *  - teils bezahlt, teils offen oder kein passender Betrag: nichts wird geändert, es gibt einen Hinweis.
+ * `vatOf`: USt der Sammelrechnung = Summe ihrer Quittungen (bei Rabatten sonst abweichend).
+ */
+function matchReceipts(ctx: Ctx, drafts: InvoiceImportDraft[], report: ImportReport): { drafts: InvoiceImportDraft[]; vatOf: Map<InvoiceImportDraft, number> } {
+  const sheet = "Rechnungen" as const;
+  const byPatient = new Map<number, InvoiceImportDraft[]>();
+  for (const d of drafts) {
+    if (d.kind !== "receipt" || d.patientLegacyId === null || !d.issuedAt || d.totalCents <= 0) continue;
+    const list = byPatient.get(d.patientLegacyId);
+    if (list) list.push(d);
+    else byPatient.set(d.patientLegacyId, [d]);
+  }
+  for (const list of byPatient.values()) list.sort((a, b) => a.issuedAt!.localeCompare(b.issuedAt!) || a.row - b.row);
+  const state = (q: InvoiceImportDraft) => (paidSum(q) >= q.totalCents ? "paid" : paidSum(q) === 0 ? "open" : "partial");
+  const absorbed = new Set<InvoiceImportDraft>();
+  const vatOf = new Map<InvoiceImportDraft, number>();
+  const collectives = drafts
+    .filter((d) => d.kind === "collective" && d.totalCents > 0 && !d.collectedNumbers.length)
+    .sort((a, b) => (a.issuedAt ?? "").localeCompare(b.issuedAt ?? "") || a.row - b.row);
+  for (const sr of collectives) {
+    const hint = (why: string) => ctx.warn(sheet, sr.row, `Sammelrechnung „${sr.number}“: ${why} – bitte prüfen, der Umsatz kann doppelt zählen.`);
+    if (!sr.issuedAt || sr.patientLegacyId === null) {
+      hint("ohne Datum oder Patienten-ID lassen sich keine Quittungen zuordnen");
+      continue;
+    }
+    const list = byPatient.get(sr.patientLegacyId) ?? [];
+    const year = Number(sr.issuedAt.slice(0, 4));
+    const years = sr.issuedAt.slice(5, 7) === "01" ? [year - 1, year] : [year];
+    let parts: InvoiceImportDraft[] = [];
+    for (const y of years) {
+      const free = list.filter((q) => q.issuedAt! <= sr.issuedAt! && q.issuedAt!.startsWith(`${y}-`));
+      if (free.length && free.reduce((a, q) => a + q.totalCents, 0) === sr.totalCents) parts = free;
+      else {
+        const same = free.filter((q) => q.totalCents === sr.totalCents);
+        // gleicher Betrag, aber teils bezahlt, teils offen: welche gemeint ist, lässt sich nicht erkennen
+        parts = new Set(same.map(state)).size > 1 ? same : same.slice(0, 1);
+      }
+      if (parts.length) break;
+    }
+    if (!parts.length) {
+      hint(list.length ? "keine Quittung dieser Person passt zu Betrag und Datum" : "keine Quittung dieser Person gefunden");
+      continue;
+    }
+    const states = new Set(parts.map(state));
+    if (states.size > 1 || states.has("partial")) {
+      hint("die passenden Quittungen sind teils bezahlt, teils offen und wurden nicht zugeordnet");
+      continue;
+    }
+    const open = states.has("open");
+    // zugeordnete Quittungen stehen nicht mehr zur Wahl
+    byPatient.set(sr.patientLegacyId, list.filter((q) => !parts.includes(q)));
+    if (!sr.lines.length) {
+      for (const q of parts) for (const l of q.lines) sr.lines.push({ ...l, position: sr.lines.length + 1, description: `${l.description} (${q.issuedAt})` });
+      vatOf.set(sr, parts.reduce((a, q) => a + vatOfDraft(q), 0));
+    }
+    if (open) {
+      for (const q of parts) {
+        absorbed.add(q);
+        if (q.legacyId !== null) sr.collectedLegacyIds.push(q.legacyId);
+        sr.collectedNumbers.push(q.number);
+      }
+      report.collectiveParts += parts.length;
+      continue;
+    }
+    if (paidSum(sr) < sr.totalCents) ctx.warn(sheet, sr.row, `Sammelrechnung „${sr.number}“ ist als offen vermerkt, ihre Quittungen sind aber bezahlt – als bezahlt übernommen.`);
+    else {
+      const methods = (ds: InvoiceImportDraft[]) => [...new Set(ds.flatMap((d) => d.payments.map((p) => p.method)))].sort().join();
+      if (methods([sr]) !== methods(parts)) ctx.warn(sheet, sr.row, `Sammelrechnung „${sr.number}“ nennt eine andere Zahlungsart als ihre Quittungen – es gelten die Zahlungen der Quittungen.`);
+    }
+    sr.creditedNumbers = parts.map((q) => q.number);
+    sr.payments = [];
+    report.creditedReceipts = (report.creditedReceipts ?? 0) + parts.length;
+  }
+  return { drafts: drafts.filter((d) => !absorbed.has(d)), vatOf };
+}
+
+/** USt aus den Positionen, anteilig auf die Summe skaliert */
+function vatOfDraft(d: InvoiceImportDraft): number {
+  const linesTotal = d.lines.reduce((a, l) => a + l.totalCents, 0);
+  const vatLines = d.lines.reduce((a, l) => a + computeVat(l.totalCents, l.vatRate), 0);
+  return linesTotal > 0 ? Math.round((vatLines * d.totalCents) / linesTotal) : 0;
+}
+
+/** Belege nur über Gutscheine oder Pflegeprodukte sind kein Behandlungstag */
+const NO_VISIT = /gutschein|creme|salbe|serum|schlauch|kappe|produkt|antimyx|\bgel\b/i;
+const HOME_VISIT = /anfahrt|hausbesuch|wegegeld/i;
+
+/** Behandlungstage aus den Belegdaten; Sammelrechnungen tragen nicht den Behandlungstag */
+function visitsOf(drafts: InvoiceImportDraft[], result: InvoiceImportDraft[]): VisitDraft[] {
+  const home = new Map(result.flatMap((d) => d.collectedNumbers.map((n) => [n, d.number] as const)));
+  const out = new Map<string, VisitDraft>();
+  for (const d of drafts) {
+    if (d.kind === "collective" || d.patientLegacyId === null || !d.issuedAt || !d.lines.some((l) => !NO_VISIT.test(l.description))) continue;
+    const key = `${d.patientLegacyId}|${d.issuedAt}`;
+    const v = out.get(key) ?? { patientLegacyId: d.patientLegacyId, date: d.issuedAt, homeVisit: false, numbers: [] };
+    v.numbers.push(home.get(d.number) ?? d.number);
+    v.homeVisit ||= d.lines.some((l) => HOME_VISIT.test(l.description));
+    out.set(key, v);
+  }
+  return [...out.values()];
 }
 
 // ───────────────────────── Kalkulation (Fixkosten) ─────────────────────────
@@ -830,7 +946,7 @@ export async function parseWorkbook(buffer: ArrayBuffer | Uint8Array, opts: Pars
   const patients = parsePatients(ctx, findSheet(wb, "Patienten"), report);
   const services = parseServices(ctx, findSheet(wb, "Leistungen"), report);
   const vouchers = parseVouchers(ctx, findSheet(wb, "Gutscheine"), report, today);
-  const invoices = parseInvoices(ctx, findSheet(wb, "Rechnungen"), report, services);
+  const { invoices, visits } = parseInvoices(ctx, findSheet(wb, "Rechnungen"), report, services);
   const fixedCosts = parseFixedCosts(ctx, findSheet(wb, "Kalkulation"), report, today);
 
   // Querverweise prüfen
@@ -849,7 +965,7 @@ export async function parseWorkbook(buffer: ArrayBuffer | Uint8Array, opts: Pars
 
   report.duplicates = findDuplicates(patients);
   report.skippedEmptyRows = SHEET_NAMES.reduce((a, n) => a + report.counts[n].skippedEmpty, 0);
-  return { patients, services, vouchers, invoices, fixedCosts, report };
+  return { patients, services, vouchers, invoices, visits, fixedCosts, report };
 }
 
 

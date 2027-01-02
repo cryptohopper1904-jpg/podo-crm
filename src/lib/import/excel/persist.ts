@@ -13,7 +13,11 @@
  *    angelegt, dann werden die Positionen eingefügt, danach wird der Status gesetzt.
  *  - Vorhandene Rechnungsnummern werden übersprungen (GoBD: ausgestellte Rechnungen unveränderbar).
  *  - Sammelrechnungs-Teile werden als Positionen in die SR übernommen (keine eigenen Rechnungen),
- *    daher bleibt `collective_invoice_id` beim Import leer.
+ *    dafür bleibt `collective_invoice_id` leer. Bezahlte Quittungen (creditedNumbers) bleiben eigene Belege und werden
+ *    wie in PodoHero angerechnet (creditPartials): keine zweite Zahlung auf der Sammelrechnung.
+ *  - Eine Sammelrechnung und ihre Quittungen kommen nur zusammen: Ist ein Teil schon vorhanden, wird die Gruppe übersprungen.
+ *  - Behandlungstage (Rechnungsdatum) neu angelegter Belege werden erledigte Termine mit Platzhalter-Uhrzeit. `visits: false`:
+ *    nicht, wenn der Übernahme-Assistent im selben Lauf Termine aus einer anderen Praxissoftware anlegt.
  *  - Nummernkreise werden hinter die höchste Altnummer im CRM-Format gesetzt (ensureSequenceAtLeast).
  *  - Zahlungszeilen nur mit Zahlungsdatum VOR dem Import-Tag (Berliner Datum): eine Altzahlung „heute“ oder in der
  *    Zukunft fiele in einen offenen Kassentag – sie bleibt nur an der Rechnung (paid_cents/Status) vermerkt, mit Hinweis.
@@ -23,16 +27,16 @@
  * Vorname + Nachname + Geburtsdatum (normalisiert) mit dem Bestand abgeglichen und bei einem Treffer nicht angelegt; vorhandene Leistungen (gleiches Kürzel)
  * bleiben unverändert; gleiche Fixkosten (Kategorie, Betrag, Intervall, Start) werden nicht doppelt angelegt.
  */
-import { EXCEL_IMPORT_SOURCE_PREFIX } from "@/lib/appointment-marks";
+import { EXCEL_APPOINTMENT_PREFIX, EXCEL_IMPORT_SOURCE_PREFIX } from "@/lib/appointment-marks";
 import { normName } from "../uebernahme/tinana";
 import { assertPatientCapacity } from "@/server/patient-limit";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Tx } from "@/db";
 import * as s from "@/db/schema";
 import { ensureSequenceAtLeast } from "@/lib/numbering";
-import type { ImportResult, ImportWarning, PatientImportDraft } from "./types";
+import type { ImportResult, ImportWarning, PatientImportDraft, VisitDraft } from "./types";
 import { legacyPatientNumber } from "./parse";
-import { berlinDateIso } from "@/lib/format";
+import { berlinDateIso, berlinToUtc } from "@/lib/format";
 
 export interface PersistSummary {
   patients: number;
@@ -42,6 +46,7 @@ export interface PersistSummary {
   invoices: number;
   invoiceLines: number;
   payments: number;
+  appointments: number;
   /** Legacy-Patienten-ID → neue Patienten-UUID */
   patientIdByLegacyId: Record<number, string>;
   /** Legacy-ID → vergebene Patientennummer (falls abweichend) */
@@ -75,7 +80,7 @@ export async function persistImport(
   organizationId: string,
   input: ImportResult,
   userId: string,
-  opts: { skipExisting?: boolean; /** Import-Tag (Berliner Datum, YYYY-MM-DD); Standard heute – nur für Tests */ today?: string } = {},
+  opts: { skipExisting?: boolean; visits?: boolean; /** Import-Tag (Berliner Datum, YYYY-MM-DD); Standard heute – nur für Tests */ today?: string } = {},
 ): Promise<PersistSummary> {
   const today = opts.today ?? berlinDateIso();
   const warnings: ImportWarning[] = [];
@@ -87,6 +92,7 @@ export async function persistImport(
     invoices: 0,
     invoiceLines: 0,
     payments: 0,
+    appointments: 0,
     patientIdByLegacyId: {},
     renumberedPatients: [],
     sequences: [],
@@ -298,16 +304,26 @@ export async function persistImport(
   }
 
   // ───── Rechnungen ─────
+  const createdIds = new Map<string, string>();
   if (result.invoices.length) {
     const existingNumbers = new Set(
       (
         await tx
           .select({ number: s.invoices.number })
           .from(s.invoices)
-          .where(and(eq(s.invoices.organizationId, organizationId), inArray(s.invoices.number, result.invoices.map((i) => i.number))))
+          .where(and(eq(s.invoices.organizationId, organizationId), inArray(s.invoices.number, result.invoices.flatMap((i) => [i.number, ...i.collectedNumbers]))))
       ).map((r) => r.number),
     );
+    const blocked = new Set<string>();
+    for (const sr of result.invoices) {
+      const parts = [...(sr.creditedNumbers ?? []), ...sr.collectedNumbers];
+      const group = [sr.number, ...parts];
+      if (!parts.length || !group.some((n) => existingNumbers.has(n)) || (existingNumbers.has(sr.number) && parts.every((n) => existingNumbers.has(n) || sr.collectedNumbers.includes(n)))) continue;
+      for (const n of group) if (!existingNumbers.has(n)) blocked.add(n);
+      warnings.push({ sheet: "Rechnungen", row: sr.row, message: `Sammelrechnung „${sr.number}“ und ihre Quittungen sind nur teilweise vorhanden – fehlende Belege dieser Gruppe wurden nicht übernommen, bitte prüfen: ${group.filter((n) => !existingNumbers.has(n)).slice(0, 10).join(", ")}.` });
+    }
     const toInsert = result.invoices.filter((inv) => {
+      if (blocked.has(inv.number)) return false;
       if (existingNumbers.has(inv.number)) {
         warnings.push({ sheet: "Rechnungen", row: inv.row, message: `Rechnungsnummer „${inv.number}“ existiert bereits – übersprungen.` });
         return false;
@@ -354,6 +370,7 @@ export async function persistImport(
         created.push({ id: row.id, number: inv.number });
       }
       const idByNumber = new Map(created.map((c) => [c.number, c.id]));
+      for (const [number, id] of idByNumber) if (number) createdIds.set(number, id);
       summary.invoices += created.length;
 
       // 2) Positionen
@@ -381,7 +398,7 @@ export async function persistImport(
       const paymentRows: (typeof s.payments.$inferInsert)[] = [];
       for (const inv of part) {
         const invoiceId = idByNumber.get(inv.number)!;
-        const paidCents = Math.min(inv.totalCents, inv.payments.reduce((a, p) => a + p.amountCents, 0));
+        const paidCents = inv.creditedNumbers?.length ? inv.totalCents : Math.min(inv.totalCents, inv.payments.reduce((a, p) => a + p.amountCents, 0));
         await tx.update(s.invoices).set({ number: inv.number, status: inv.status, paidCents }).where(and(eq(s.invoices.id, invoiceId), eq(s.invoices.organizationId, organizationId)));
         // ohne Rechnungsdatum keine Zahlungszeile mit „heute“ – der Betrag steht nur an der Rechnung (paid_cents/Status),
         // sonst fiele eine Altzahlung in den heutigen Kassentag (Buchhaltung K2)
@@ -409,6 +426,23 @@ export async function persistImport(
         summary.payments += pp.length;
       }
     }
+
+    // 5) bezahlte Quittungen auf ihre Sammelrechnung anrechnen
+    const totals = new Map(toInsert.map((i) => [i.number, i.totalCents]));
+    for (const inv of toInsert) {
+      const invoiceId = createdIds.get(inv.number);
+      for (const number of inv.creditedNumbers ?? []) {
+        const receiptId = createdIds.get(number);
+        if (!invoiceId || !receiptId) throw new Error("Excel-Import: Quittung oder Sammelrechnung der Gruppe fehlt");
+        await tx.update(s.invoices).set({ collectiveInvoiceId: invoiceId }).where(and(eq(s.invoices.id, receiptId), eq(s.invoices.organizationId, organizationId)));
+        await tx.insert(s.invoiceCredits).values({ organizationId, invoiceId, creditedInvoiceId: receiptId, amountCents: totals.get(number)! });
+      }
+    }
+  }
+
+  if (opts.visits !== false) {
+    const visits = (result.visits ?? []).filter((v) => v.date < today && summary.patientIdByLegacyId[v.patientLegacyId] && v.numbers.some((n) => createdIds.has(n)));
+    summary.appointments = await persistVisits(tx, organizationId, visits, summary.patientIdByLegacyId);
   }
 
   // ───── Nummernkreise hinter die höchsten Altnummern setzen ─────
@@ -418,6 +452,57 @@ export async function persistImport(
   ]);
 
   return summary;
+}
+
+/** Behandlungstage als erledigte Termine; Tage, an denen die Person schon einen Termin hat, bleiben unverändert */
+async function persistVisits(tx: Tx, org: string, list: VisitDraft[], patientIds: Record<number, string>): Promise<number> {
+  const visits = [...list].sort((a, b) => a.date.localeCompare(b.date));
+  if (!visits.length) return 0;
+  const have = new Set(
+    (
+      await tx
+        .select({ patientId: s.appointments.patientId, startsAt: s.appointments.startsAt })
+        .from(s.appointments)
+        .where(and(eq(s.appointments.organizationId, org), ne(s.appointments.status, "cancelled"), gte(s.appointments.startsAt, berlinToUtc(visits[0].date, "00:00"))))
+    ).map((a) => `${a.patientId}|${berlinDateIso(a.startsAt)}`),
+  );
+  const team = await tx
+    .select({ userId: s.memberships.userId })
+    .from(s.memberships)
+    .where(and(eq(s.memberships.organizationId, org), eq(s.memberships.active, true), inArray(s.memberships.role, ["owner", "therapist"])));
+  const places = await tx.select({ id: s.locations.id }).from(s.locations).where(eq(s.locations.organizationId, org));
+  const perDay = new Map<string, number>();
+  const rows = visits.flatMap((v) => {
+    const patientId = patientIds[v.patientLegacyId];
+    if (have.has(`${patientId}|${v.date}`)) return [];
+    const n = perDay.get(v.date) ?? 0;
+    perDay.set(v.date, n + 1);
+    // Uhrzeit unbekannt: ab 8 Uhr halbstündlich, höchstens bis 20 Uhr
+    const startsAt = new Date(berlinToUtc(v.date, "08:00").getTime() + (n % 24) * 30 * 60_000);
+    return [{
+      organizationId: org,
+      patientId,
+      therapistId: team.length === 1 ? team[0].userId : null,
+      locationId: places.length === 1 ? places[0].id : null,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + 30 * 60_000),
+      status: "done" as const,
+      source: "import" as const,
+      externalId: `${EXCEL_APPOINTMENT_PREFIX}${patientId}:${v.date}`,
+      notes: "Aus dem Excel-Import (Rechnungsdatum). Uhrzeit ist ein Platzhalter.",
+      homeVisit: v.homeVisit,
+    }];
+  });
+  let count = 0;
+  for (const part of chunks(rows)) {
+    const done = await tx
+      .insert(s.appointments)
+      .values(part)
+      .onConflictDoNothing({ target: [s.appointments.organizationId, s.appointments.source, s.appointments.externalId] })
+      .returning({ id: s.appointments.id });
+    count += done.length;
+  }
+  return count;
 }
 
 export const FUTURE_PAYMENT_WARNING = "Zahlungsdatum heute oder in der Zukunft – Betrag nur an der Rechnung als bezahlt vermerkt, ohne Zahlungsbuchung und ohne Kasse. Bei Zahlung per Gutschein bitte den Gutscheinstand prüfen.";

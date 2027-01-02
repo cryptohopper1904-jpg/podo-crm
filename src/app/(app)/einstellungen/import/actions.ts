@@ -36,9 +36,10 @@ export type ExcelImportState =
         warningsTotal: number;
         duplicates: ImportReport["duplicates"];
         collectiveParts: number;
+        creditedReceipts: number;
         invoicesTotalCents: number;
       };
-      result?: { patients: number; services: number; vouchers: number; invoices: number; payments: number; fixedCosts: number; renumbered: number; sequences: string[]; warnings: string[] };
+      result?: { patients: number; services: number; vouchers: number; invoices: number; payments: number; appointments: number; fixedCosts: number; renumbered: number; sequences: string[]; warnings: string[] };
     }
   | undefined;
 
@@ -76,7 +77,9 @@ export async function excelImportAction(_: ExcelImportState, form: FormData): Pr
         warningsTotal: result.report.warnings.length,
         duplicates: result.report.duplicates,
         collectiveParts: result.report.collectiveParts,
-        invoicesTotalCents: result.invoices.reduce((a, i) => a + i.totalCents, 0),
+        creditedReceipts: result.report.creditedReceipts ?? 0,
+        // Sammelrechnungen mit angerechneten Quittungen enthalten deren Betrag noch einmal
+        invoicesTotalCents: result.invoices.reduce((a, i) => a + (i.creditedNumbers?.length ? 0 : i.totalCents), 0),
       },
     };
   }
@@ -94,6 +97,7 @@ export async function excelImportAction(_: ExcelImportState, form: FormData): Pr
       meta: { sha256: up.hash, patients: s.patients, invoices: s.invoices, services: s.services, vouchers: s.vouchers },
     });
     revalidatePath("/kunden");
+    revalidatePath("/kalender");
     revalidatePath("/rechnungen");
     return {
       ok: "Import abgeschlossen.",
@@ -103,6 +107,7 @@ export async function excelImportAction(_: ExcelImportState, form: FormData): Pr
         vouchers: s.vouchers,
         invoices: s.invoices,
         payments: s.payments,
+        appointments: s.appointments,
         fixedCosts: s.fixedCosts,
         renumbered: s.renumberedPatients.length,
         sequences: s.sequences.map((q) => `${q.key} ${q.year}: weiter ab ${q.next}`),

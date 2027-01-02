@@ -1,6 +1,6 @@
 /** Symbole N (Neupatient:in) und R (Rechnung offen/geschrieben) im Termin-Block – reine Regeln. */
 import { describe, expect, it } from "vitest";
-import { invoiceRelevant, markFor, markKinds } from "./appointment-marks";
+import { EXCEL_APPOINTMENT_PREFIX, invoiceRelevant, markFor, markKinds } from "./appointment-marks";
 
 const now = new Date("2026-11-15T12:00:00Z");
 const past = new Date("2026-11-15T10:00:00Z");
@@ -52,4 +52,12 @@ describe("markKinds (Reihenfolge der Symbole in Liste, Heute, Tag/Woche)", () =>
     expect(markKinds(undefined)).toEqual([]);
     expect(markKinds(null)).toEqual([]);
   });
+});
+
+it("übernommene Termine: aus Excel-Rechnungen „geschrieben“, andere ohne R", () => {
+  const now = new Date("2027-01-02T10:00:00Z");
+  const a = { status: "done", endsAt: new Date("2026-12-01T10:00:00Z"), patientId: "p", source: "import" };
+  expect(markFor({ ...a, externalId: `${EXCEL_APPOINTMENT_PREFIX}p:2026-12-01` }, now, false, false).invoice).toBe("written");
+  expect(markFor({ ...a, externalId: "tinana:7" }, now, false, false).invoice).toBeNull();
+  expect(markFor({ ...a, source: "manual", externalId: null }, now, false, false).invoice).toBe("open");
 });

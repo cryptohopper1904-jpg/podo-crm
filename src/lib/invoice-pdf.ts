@@ -164,7 +164,9 @@ const STAMP_RED = rgb(0.75, 0.05, 0.05);
  * Vermerk auf dem Neudruck einer stornierten Rechnung; `originalKind` = Belegart des stornierten Belegs – eine
  * Zuzahlungsquittung wird durch ein „Storno“ storniert, nicht durch eine Stornorechnung.
  */
-export function cancellationStamp(c: { number: string | null; issuedAt: string | null }, originalKind?: string | null): string {
+export function cancellationStamp(c: { number: string | null; issuedAt: string | null }, originalKind?: string | null, source?: string | null): string {
+  // ohne Stornobeleg: bei der Übernahme aus dem bisherigen Programm als storniert gekennzeichnet
+  if (!c.number && source && source !== "crm") return "STORNIERT – übernommener Beleg, ohne Stornorechnung";
   return `STORNIERT durch ${originalKind === "copayment" ? "Storno" : "Stornorechnung"} Nr. ${c.number ?? "–"} vom ${dateDe(c.issuedAt)}`;
 }
 export const CANCELLATION_SUB = "Neudruck des ausgestellten Belegs – dieser Beleg ist ungültig und nicht mehr zu bezahlen.";
@@ -247,7 +249,7 @@ export async function renderInvoicePdf(input: InvoicePdfData): Promise<Uint8Arra
 
   // ── Stornovermerk (Neudruck einer stornierten Rechnung) ──
   if (data.cancellation) {
-    const stamp = wrap(cancellationStamp(data.cancellation, inv.kind), width - 16, 12, bold);
+    const stamp = wrap(cancellationStamp(data.cancellation, inv.kind, inv.source), width - 16, 12, bold);
     const sub = wrap(CANCELLATION_SUB, width - 16, 9);
     const h = stamp.length * 15 + sub.length * 11 + 12;
     page.drawRectangle({ x: ML, y: y - h, width, height: h, borderColor: STAMP_RED, borderWidth: 2 });
