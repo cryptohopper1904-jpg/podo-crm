@@ -64,7 +64,7 @@ export type ImprintSettings = {
   economicId: string;
   /** Datenschutzbeauftragte:r: Name und Kontakt (optional; auch in den Datenschutzhinweisen) */
   dpo: string;
-  /** Heilpraktikererlaubnis aus Einstellungen → Praxis → Qualifikation (leer = keine) */
+  /** Heilpraktikererlaubnis aus Einstellungen → Praxisdaten (leer = keine) */
   licence: string;
 };
 

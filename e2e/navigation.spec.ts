@@ -344,6 +344,18 @@ test("Plattform-Admin: /admin mit 200 in der App-Hülle (Kopfzeile, Navigation m
       await own.waitForURL((u) => !u.search.includes("schritt=praxis"));
       await own.goto("/einstellungen/praxis#qualifikation");
       await expect(own.getByLabel("Erteilt durch")).toHaveValue("Landkreis Musterland");
+      const licensed = own.getByRole("checkbox", { name: /nach § 1 Heilpraktikergesetz/ });
+      await expect(licensed).toBeChecked();
+      await own.getByLabel("Erteilt durch").fill("Stadt Musterstadt");
+      await own.locator("#anschrift").getByRole("button", { name: "Speichern" }).click();
+      await expect(own.locator("#anschrift").getByText("Gespeichert.")).toBeVisible();
+      await licensed.uncheck();
+      await expect(own.getByLabel("Erteilt durch")).toHaveCount(0);
+      const saved = own.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/einstellungen/praxis"));
+      await own.locator("#anschrift").getByRole("button", { name: "Speichern" }).click();
+      await (await saved).finished();
+      await own.reload();
+      await expect(licensed).not.toBeChecked();
       await own.goto("/willkommen?schritt=kasse");
       await own.getByRole("radio", { name: /Nur Überweisung oder Zahlungslink/ }).check();
       await own.getByRole("button", { name: "Speichern und weiter" }).click();

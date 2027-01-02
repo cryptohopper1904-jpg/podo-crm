@@ -121,7 +121,7 @@ vi.setConfig({ testTimeout: 30_000 });
   });
 
   it("Qualifikation: unvollständige Erlaubnis speichert nichts, vollständige setzt Bezeichnung und lässt andere Angaben stehen", async () => {
-    const { saveQualificationAction } = await import("@/app/(app)/einstellungen/actions");
+    const { savePracticeAction } = await import("@/app/(app)/einstellungen/actions");
     const { savePracticeStepAction } = await import("@/app/(app)/willkommen/actions");
     const settings = async () => (await rows("select settings from organizations where id = $1"))[0].settings;
     await f.asOrg(org, (c) => c.query("update organizations set settings = settings || '{\"documents\":{\"dueDays\":7}}'::jsonb where id = $1", [org]));
@@ -133,13 +133,23 @@ vi.setConfig({ testTimeout: 30_000 });
     await expect(savePracticeStepAction(undefined, form({ name: "Testpraxis", state: "BE", ...licence, licenceConfirmed: "on" }))).rejects.toThrow("redirect:/willkommen");
     expect(await settings()).toMatchObject({ qualification: { kind: "hp_podology", holder: "Mara Muster" }, documents: { dueDays: 7, qualification: "Mara Muster: Podologin & Heilpraktikerin eingeschränkt auf das Gebiet der Podologie (Sektorale Heilpraktikerin)" } });
 
+    // Anschrift speichern: ohne Angabe (Admin, Support) und mit unverändertem Stand bleibt die Erlaubnis stehen
+    const stored = (await settings()).qualification;
+    const practice = { name: "Testpraxis", state: "BE" };
+    const shown = JSON.stringify({ kind: stored.kind, holder: stored.holder, titleForm: stored.titleForm, authority: stored.authority, issuedOn: stored.issuedOn });
+    expect((await savePracticeAction(undefined, form(practice)))?.ok).toBeTruthy();
+    expect((await savePracticeAction(undefined, form({ ...practice, ...licence, licenceConfirmed: "on", qualificationBefore: shown })))?.ok).toBeTruthy();
+    // altes Fenster, in dem noch keine Erlaubnis stand
+    expect((await savePracticeAction(undefined, form({ ...practice, qualificationKind: "podologist", qualificationBefore: "null" })))?.error).toMatch(/inzwischen/);
+    expect((await settings()).qualification).toEqual(stored);
+
     const before = state.auth as Record<string, unknown>;
     for (const other of [{ role: "admin" }, { support: { id: "x" } }]) {
       state.auth = { ...before, ...other };
-      expect((await saveQualificationAction(undefined, form({ qualificationKind: "podologist" })))?.error).toMatch(/nur die Inhaber:in/);
+      expect((await savePracticeAction(undefined, form({ name: "Testpraxis", state: "BE", qualificationKind: "podologist" })))?.error).toMatch(/nur die Inhaber:in/);
     }
     state.auth = before;
-    expect((await saveQualificationAction(undefined, form({ qualificationKind: "podologist" })))?.ok).toBeTruthy();
+    expect((await savePracticeAction(undefined, form({ name: "Testpraxis", state: "BE", qualificationKind: "podologist" })))?.ok).toBeTruthy();
     const after = await settings();
     expect(after.qualification).toEqual({ kind: "podologist" });
     expect(after.documents).toEqual({ dueDays: 7, qualification: null });

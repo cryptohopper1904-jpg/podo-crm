@@ -30,7 +30,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Heilpraktikererlaubnis hinterlegen",
     audience: "owner",
     items: [
-      { tag: "neu", text: "In der Einrichtung und unter Einstellungen → Praxis gibst du an, ob du eine Heilpraktikererlaubnis hast. Mit Erlaubnis schlägt PodoHero die passende Bezeichnung für deine Belege vor und ergänzt das Impressum deiner Praxis-Website. Trag dort auch deine Aufsichtsbehörde ein.", href: "/einstellungen/praxis#qualifikation" },
+      { tag: "neu", text: "In der Einrichtung und unter Einstellungen → Praxisdaten gibst du an, ob du eine Heilpraktikererlaubnis hast. Mit Erlaubnis schlägt PodoHero die passende Bezeichnung für deine Belege vor und ergänzt das Impressum deiner Praxis-Website. Trag dort auch deine Aufsichtsbehörde ein.", href: "/einstellungen/praxis#qualifikation" },
       { tag: "neu", text: "Ohne Erlaubnis erinnert PodoHero bei Rechnungen über Heilbehandlungen an die nötige ärztliche Verordnung." },
     ],
   },
