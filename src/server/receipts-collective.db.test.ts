@@ -276,4 +276,17 @@ import { fixtures, onDay, TEST_DB } from "./__tests__/db-fixtures";
     await expect(f.asOrg(org, (c) => c.query("update invoices set collective_invoice_id = $2 where id = $1", [foreign.id, sr.id]))).rejects.toThrow(/anderen Person/);
     await expect(f.asOrg(org, (c) => c.query("update invoices set collective_invoice_id = null where id = $1", [mine.id]))).rejects.toThrow(/bereits auf eine Rechnung angerechnet/);
   });
+
+  it("übernommene Sammelrechnung ohne Positionen: kein Storno (Stornorechnung hätte 0 €), nichts wird geändert", async () => {
+    const { org, auth } = await setup();
+    const patient = await f.patient(org);
+    const id = await f.asOrg(org, async (c) => {
+      const row = (await c.query("insert into invoices (organization_id, patient_id, kind, status, source) values ($1,$2,'collective','draft','excel-import') returning id", [org, patient])).rows[0].id as string;
+      await c.query("update invoices set status='paid', number='R2026-900', issued_at='2026-09-01', total_cents=6500, net_cents=6500, paid_cents=6500 where id=$1", [row]);
+      return row;
+    });
+    await expect(invoices.cancelInvoice(auth, id, "Irrtum")).rejects.toThrow(/keine einzelnen Leistungen/);
+    const rows = await f.asOrg(org, async (c) => (await c.query("select status, kind from invoices where organization_id = $1", [org])).rows);
+    expect(rows).toEqual([{ status: "paid", kind: "collective" }]);
+  });
 });

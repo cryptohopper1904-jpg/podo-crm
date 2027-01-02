@@ -8,7 +8,7 @@ import * as s from "@/db/schema";
 import { parseWorkbook } from "./parse";
 import { FUTURE_PAYMENT_WARNING, persistImport } from "./persist";
 import ExcelJS from "exceljs";
-import { buildWorkbook } from "./excel-import.test";
+import { buildUnlinked, buildWorkbook, UNLINKED } from "./excel-import.test";
 
 const url = process.env.TEST_DATABASE_URL;
 (url ? describe : describe.skip)("Excel-Import gegen PostgreSQL (RLS, Trigger)", () => {
@@ -95,6 +95,54 @@ const url = process.env.TEST_DATABASE_URL;
       });
     return { pool, org, user, inOrg };
   }
+
+  it("Sammelrechnungen ohne SR-ID: angerechnet statt doppelt bezahlt; Behandlungstage werden Termine, kein zweites Mal", async () => {
+    const { pool, org, user, inOrg } = await freshOrg("sr");
+    const parsed = await parseWorkbook(await buildUnlinked(UNLINKED), { today: "2027-01-02" });
+    const sum = await inOrg((tx) => persistImport(tx as never, org.id, parsed, user.id, { today: "2027-01-02" }));
+    const res = await inOrg(async (tx) => ({
+      inv: await tx.select().from(s.invoices).where(eq(s.invoices.organizationId, org.id)),
+      pay: await tx.select().from(s.payments).where(eq(s.payments.organizationId, org.id)),
+      credits: await tx.select().from(s.invoiceCredits).where(eq(s.invoiceCredits.organizationId, org.id)),
+      appt: await tx.select().from(s.appointments).where(eq(s.appointments.organizationId, org.id)),
+    }));
+    const by = new Map(res.inv.map((i) => [i.number, i]));
+    expect(by.get("Q2026-3")!.collectiveInvoiceId).toBe(by.get("R2026-3")!.id);
+    expect(by.get("Q2026-4")!.collectiveInvoiceId).toBe(by.get("R2026-3")!.id);
+    expect(by.get("R2026-3")).toMatchObject({ status: "paid", paidCents: 15000 });
+    expect(by.get("R2026-4")).toMatchObject({ status: "issued", paidCents: 0 });
+    expect(res.credits.reduce((a, c) => a + c.amountCents, 0)).toBe(28000);
+    // 65 + 65 + 65 + 85 + 65 (Q2026-7) + 99 (nicht zuordenbar) + 65 (Gutschein)
+    expect(res.pay.reduce((a, x) => a + x.amountCents, 0)).toBe(50900);
+    expect(sum.appointments).toBe(7);
+    expect(res.appt.every((a) => a.status === "done" && a.source === "import" && a.therapistId === user.id)).toBe(true);
+    const again = await inOrg((tx) => persistImport(tx as never, org.id, parsed, user.id, { today: "2027-01-02", skipExisting: true }));
+    expect(again).toMatchObject({ invoices: 0, payments: 0, appointments: 0, patients: 0 });
+    await pool.end();
+  });
+
+  it("Quittungen schon vorhanden, Sammelrechnung neu: Gruppe wird gemeldet, nichts zählt doppelt", async () => {
+    const { pool, org, user, inOrg } = await freshOrg("sr2");
+    const early = await parseWorkbook(await buildUnlinked(UNLINKED.filter((r) => r[3] !== "SR")), { today: "2026-12-30" });
+    await inOrg((tx) => persistImport(tx as never, org.id, early, user.id, { today: "2026-12-30" }));
+    const full = await parseWorkbook(await buildUnlinked(UNLINKED), { today: "2027-01-02" });
+    const sum = await inOrg((tx) => persistImport(tx as never, org.id, full, user.id, { today: "2027-01-02", skipExisting: true }));
+    // nur die nicht zuordenbare R2026-5 kommt dazu (mit Hinweis aus der Prüfung)
+    expect(sum).toMatchObject({ invoices: 1, appointments: 0 });
+    expect(sum.warnings.filter((w) => /nur teilweise vorhanden/.test(w.message))).toHaveLength(4);
+    await pool.end();
+  });
+
+  it("Person mit gelöschten Kontaktdaten: neuer Beleg, aber kein neuer Termin", async () => {
+    const { pool, org, user, inOrg } = await freshOrg("sr3");
+    const first = await parseWorkbook(await buildUnlinked([[1, "Q2026-1", "2026-02-20", "Q", 1, "Bar (bezahlt)", 65, ["PK"]]]), { today: "2026-03-01" });
+    await inOrg((tx) => persistImport(tx as never, org.id, first, user.id, { today: "2026-03-01" }));
+    await inOrg((tx) => tx.update(s.patients).set({ contactErasedAt: new Date() }).where(eq(s.patients.organizationId, org.id)));
+    const next = await parseWorkbook(await buildUnlinked([[2, "Q2026-2", "2026-04-16", "Q", 1, "Bar (bezahlt)", 65, ["PK"]]]), { today: "2026-05-01" });
+    const sum = await inOrg((tx) => persistImport(tx as never, org.id, next, user.id, { today: "2026-05-01", skipExisting: true }));
+    expect(sum).toMatchObject({ invoices: 1, appointments: 0 });
+    await pool.end();
+  });
 
   it("Runde 4 R2: Rechnung zu Patient mit 8-stelliger Legacy-ID behält den Patientenbezug (nur die Nummer wird neu vergeben)", async () => {
     const { pool, org, user, inOrg } = await freshOrg("r2");

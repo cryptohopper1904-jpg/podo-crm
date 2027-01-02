@@ -166,7 +166,8 @@ export async function applyPlan(tx: Tx, org: string, userId: string, plan: Impor
 
   // ───── PodoHero-Excel (bisheriger Import, hier ohne Doppelanlage) ─────
   if (plan.excel) {
-    const r = await persistImport(tx, org, plan.excel, userId, { skipExisting: true });
+    const r = await persistImport(tx, org, plan.excel, userId, { skipExisting: true, visits: plan.appointments.length === 0 });
+    summary.appointments += r.appointments;
     summary.excel = { patients: r.patients, services: r.services, vouchers: r.vouchers, invoices: r.invoices, payments: r.payments, fixedCosts: r.fixedCosts };
   }
   // ───── Leistungen (Pododesk): nur fehlende Kürzel anlegen, vorhandene nie ändern ─────

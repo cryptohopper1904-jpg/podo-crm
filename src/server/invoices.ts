@@ -33,7 +33,7 @@ import { withHashJoins } from "./hash-joins";
 import { openVoucherShares } from "./voucher-refund";
 import { missingPracticeData, practiceDataHref, practiceDataMessage, practiceGaps } from "@/lib/invoice-required";
 import { berlinDateIso, dateDe, money } from "@/lib/format";
-import { serviceDays, serviceRange } from "@/lib/invoice-view";
+import { NO_LINES_CANCEL_MESSAGE, serviceDays, serviceRange } from "@/lib/invoice-view";
 import { nextNumber } from "@/lib/numbering";
 import {
   addDaysIso,
@@ -1585,6 +1585,8 @@ export async function cancelInvoice(auth: AuthContext, invoiceId: string, rawRea
       .from(invoiceLines)
       .where(and(eq(invoiceLines.organizationId, org), eq(invoiceLines.invoiceId, orig.id)))
       .orderBy(asc(invoiceLines.position));
+    // Ohne Positionen entstünde eine Stornorechnung über 0 € (übernommene Sammelrechnung aus dem Excel-Import)
+    if (!origLines.length && orig.totalCents !== 0) throw new InvoiceError(NO_LINES_CANCEL_MESSAGE);
     // Produkte vor dem Einfügen der Gutschriftpositionen sperren (sortiert) – siehe lockProducts
     await lockProducts(tx, org, [...new Set(origLines.map((l) => l.productId).filter((x): x is string => !!x))]);
 

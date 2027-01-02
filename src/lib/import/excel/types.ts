@@ -103,6 +103,17 @@ export interface InvoiceImportDraft {
   collectedLegacyIds: number[];
   /** bei Sammelrechnungen: Rechnungsnummern der zusammengefassten Einzelzeilen (für Nummernkreise) */
   collectedNumbers: string[];
+  /** bei Sammelrechnungen: Nummern bezahlter Quittungen, die angerechnet werden (bleiben eigene Belege mit ihrer Zahlung) */
+  creditedNumbers?: string[];
+}
+
+/** Behandlungstag aus einem Beleg (Rechnungsdatum), je Person und Tag einmal */
+export interface VisitDraft {
+  patientLegacyId: number;
+  date: string;
+  homeVisit: boolean;
+  /** Belege dieses Tags (aufgegangene Zeilen: ihre Sammelrechnung) – ein Termin entsteht nur, wenn einer davon neu ist */
+  numbers: string[];
 }
 
 export interface FixedCostImportDraft {
@@ -144,6 +155,8 @@ export interface ImportReport {
   skippedEmptyRows: number;
   /** in Sammelrechnungen aufgegangene Einzelzeilen */
   collectiveParts: number;
+  /** auf Sammelrechnungen angerechnete bezahlte Quittungen */
+  creditedReceipts?: number;
 }
 
 export interface ImportResult {
@@ -151,6 +164,7 @@ export interface ImportResult {
   services: ServiceImportDraft[];
   vouchers: VoucherImportDraft[];
   invoices: InvoiceImportDraft[];
+  visits?: VisitDraft[];
   fixedCosts: FixedCostImportDraft[];
   report: ImportReport;
 }
