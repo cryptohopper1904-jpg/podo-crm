@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { Field, Input, Select, Textarea } from "@/components/ui";
-import { AUTHORITY_PLACEHOLDER, DEFAULT_REGULATIONS, LEGAL_FORMS, PROFESSIONS, registerApplicable, requiresRegister, type ImprintSettings } from "@/lib/imprint";
+import { AUTHORITY_PLACEHOLDER, DEFAULT_REGULATIONS, LEGAL_FORMS, PROFESSIONS, isKnownProfession, registerApplicable, requiresRegister, SECTORAL_PROFESSIONS, type ImprintSettings } from "@/lib/imprint";
 import { saveImprintAction } from "../actions";
 
 const OTHER = "__andere";
 
 /** Impressums-Pflichtangaben (§ 5 DDG) für Praxis-Website und Online-Buchung */
 export function ImprintForm({ initial }: { initial: ImprintSettings }) {
-  const known = (PROFESSIONS as readonly string[]).includes(initial.profession);
+  const known = isKnownProfession(initial.profession);
   const [choice, setChoice] = useState(initial.profession === "" ? "" : known ? initial.profession : OTHER);
   const [legalForm, setLegalForm] = useState(initial.legalForm);
   const freeText = choice === OTHER;
@@ -43,7 +43,7 @@ export function ImprintForm({ initial }: { initial: ImprintSettings }) {
         <Field label="Berufsbezeichnung *" id="imprint-profession">
           <Select name="professionChoice" value={choice} onChange={(e) => setChoice(e.target.value)}>
             <option value="">– wählen –</option>
-            {PROFESSIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+            {[...PROFESSIONS, ...SECTORAL_PROFESSIONS].map((p) => <option key={p} value={p}>{p}</option>)}
             <option value={OTHER}>andere (Freitext)</option>
           </Select>
         </Field>

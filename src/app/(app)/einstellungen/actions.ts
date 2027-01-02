@@ -98,7 +98,7 @@ export async function saveQualificationAction(_: SettingsState, form: FormData):
   if ("error" in parsed) return { error: parsed.error };
   const conflict = await saveQualification(auth, parsed.value, "settings");
   revalidatePath("/einstellungen", "layout");
-  return { ok: conflict ? `Gespeichert. ${conflict} Ändern kannst du sie unter „Belege“.` : "Gespeichert." };
+  return { ok: conflict ? `Gespeichert. ${conflict} Ändern kannst du sie unter „Belege: Fußzeile & Terminbuchung“.` : "Gespeichert." };
 }
 
 /** Einstellungen → Praxis → Impressum (§ 5 DDG): strukturierte Pflichtangaben in settings.imprint (src/lib/imprint.ts). */
@@ -123,6 +123,9 @@ export async function saveImprintAction(_: SettingsState, form: FormData): Promi
   const v = d.data;
   const known = isKnownProfession(v.professionChoice ?? "");
   const profession = known ? v.professionChoice! : v.professionChoice ? (v.professionOther ?? "") : "";
+  const [org] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, auth.organization.id));
+  const conflict = titleConflict(profession, readQualification(org?.settings));
+  if (conflict) return { error: conflict };
   const legalForm = v.legalForm ?? "";
   const registered = requiresRegister(legalForm);
   const imprint = {

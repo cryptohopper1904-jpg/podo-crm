@@ -5,10 +5,12 @@
  * die App zeigt eine Warnung (Einstellungen, Heute).
  */
 
-import { licenceImprintLine } from "./qualification";
+import { licenceImprintLine, SECTORAL_TITLE } from "./qualification";
 
 /** gesetzliche Berufsbezeichnungen nach § 1 PodG (auch „Medizinische Fußpflegerin/Medizinischer Fußpfleger“) */
 export const PROFESSIONS = ["Podologin", "Podologe", "Medizinische Fußpflegerin", "Medizinischer Fußpfleger"] as const;
+/** mit Heilpraktikererlaubnis, beschränkt auf die Podologie */
+export const SECTORAL_PROFESSIONS: readonly string[] = [SECTORAL_TITLE.f, SECTORAL_TITLE.m];
 export const DEFAULT_PROFESSION_STATE = "Deutschland";
 /** Standardtext nur für die gesetzlichen Berufsbezeichnungen nach PodG (PROFESSIONS) – nicht für eine Freitext-Berufsbezeichnung */
 export const DEFAULT_REGULATIONS =
@@ -40,7 +42,7 @@ export const requiresRegister = (legalForm: string) => LEGAL_FORMS.some((f) => f
  * im Impressum einer Einzelpraxis (Code-Review N3).
  */
 export const registerApplicable = (legalForm: string) => !legalForm || requiresRegister(legalForm);
-export const isKnownProfession = (v: string) => (PROFESSIONS as readonly string[]).includes(v);
+export const isKnownProfession = (v: string) => (PROFESSIONS as readonly string[]).includes(v) || SECTORAL_PROFESSIONS.includes(v);
 
 export type ImprintSettings = {
   /** Inhaber:in bzw. vertretungsberechtigte Person */

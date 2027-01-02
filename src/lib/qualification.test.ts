@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { imprintSettings } from "./imprint";
-import { licenceImprintLine, needsPrescription, nextDocumentTitle, parseQualification, personTitle, qualificationTitle, readQualification, signatureLine, titleConflict, type Qualification } from "./qualification";
+import { DEFAULT_REGULATIONS, imprintSettings, isKnownProfession } from "./imprint";
+import { LIMITS } from "./practice-documents";
+import { licenceImprintLine, needsPrescription, nextDocumentTitle, parseQualification, personTitle, QUALIFICATION_LIMITS, qualificationTitle, readQualification, signatureLine, titleConflict, type Qualification } from "./qualification";
 
 const TODAY = "2027-01-02";
 const input = { qualificationKind: "hp_podology", licenceHolder: " Mara Muster ", licenceTitleForm: "f", licenceAuthority: "Landkreis Musterland", licenceIssuedOn: "2025-03-01", licenceConfirmed: "on" };
@@ -15,7 +16,7 @@ describe("Qualifikation (Heilpraktikergesetz)", () => {
   });
 
   it("die beschränkte Erlaubnis steht nie ohne Zusatz", () => {
-    for (const titleForm of ["f", "m", "n"] as const) expect(qualificationTitle({ ...sectoral, titleForm })).toMatch(/, beschränkt auf das Gebiet der Podologie$/);
+    for (const titleForm of ["f", "m", "n"] as const) expect(qualificationTitle({ ...sectoral, titleForm })).toMatch(/eingeschränkt auf das Gebiet der Podologie/);
     expect(qualificationTitle({ ...sectoral, kind: "hp_full" })).toBe("Mara Muster: Heilpraktikerin");
     expect(qualificationTitle({ kind: "podologist" })).toBeNull();
   });
@@ -42,6 +43,19 @@ describe("Qualifikation (Heilpraktikergesetz)", () => {
     expect(titleConflict(qualificationTitle(sectoral), sectoral)).toBeNull();
     expect(titleConflict("Podologin", { kind: "podologist" })).toBeNull();
     expect(titleConflict("Heilpraktikerin", null)).toBeNull();
+  });
+
+  it("längster Name passt samt Bezeichnung in die Fußzeile der Belege", () => {
+    const holder = "x".repeat(QUALIFICATION_LIMITS.holder);
+    for (const titleForm of ["f", "m", "n"] as const) expect(qualificationTitle({ ...sectoral, holder, titleForm })!.length).toBeLessThanOrEqual(LIMITS.qualification);
+  });
+
+  it("Berufsbezeichnung im Impressum: sektorale Bezeichnung ist auswählbar", () => {
+    const profession = "Podologin & Heilpraktikerin eingeschränkt auf das Gebiet der Podologie (Sektorale Heilpraktikerin)";
+    expect(isKnownProfession(profession)).toBe(true);
+    expect(imprintSettings({ imprint: { profession } })).toMatchObject({ profession, regulations: DEFAULT_REGULATIONS });
+    expect(titleConflict(profession, sectoral)).toBeNull();
+    expect(titleConflict(profession, { kind: "podologist" })).toMatch(/keine angegeben/);
   });
 
   it("Impressum und Hinweis zur Verordnung", () => {

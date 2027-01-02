@@ -131,7 +131,7 @@ vi.setConfig({ testTimeout: 30_000 });
     expect((await rows("select name from organizations where id = $1"))[0].name).not.toBe("Nicht gespeichert");
 
     await expect(savePracticeStepAction(undefined, form({ name: "Testpraxis", state: "BE", ...licence, licenceConfirmed: "on" }))).rejects.toThrow("redirect:/willkommen");
-    expect(await settings()).toMatchObject({ qualification: { kind: "hp_podology", holder: "Mara Muster" }, documents: { dueDays: 7, qualification: "Mara Muster: Heilpraktikerin, beschränkt auf das Gebiet der Podologie" } });
+    expect(await settings()).toMatchObject({ qualification: { kind: "hp_podology", holder: "Mara Muster" }, documents: { dueDays: 7, qualification: "Mara Muster: Podologin & Heilpraktikerin eingeschränkt auf das Gebiet der Podologie (Sektorale Heilpraktikerin)" } });
 
     const before = state.auth as Record<string, unknown>;
     for (const other of [{ role: "admin" }, { support: { id: "x" } }]) {
@@ -146,6 +146,10 @@ vi.setConfig({ testTimeout: 30_000 });
     const { saveDocumentsAction } = await import("@/app/(app)/einstellungen/actions");
     expect((await saveDocumentsAction(undefined, form({ dueDays: "14", qualification: "Podologin und Heilpraktikerin" })))?.error).toMatch(/keine angegeben/);
     expect((await settings()).documents.dueDays).toBe(7);
+    const { saveImprintAction } = await import("@/app/(app)/einstellungen/actions");
+    const { SECTORAL_TITLE } = await import("@/lib/qualification");
+    expect((await saveImprintAction(undefined, form({ owner: "Mara Muster", professionChoice: SECTORAL_TITLE.f })))?.error).toMatch(/keine angegeben/);
+    expect((await settings()).imprint).toBeUndefined();
   });
 
   it("Termin verschieben: Uhrzeit 25:70 → Meldung, Termin bleibt", async () => {

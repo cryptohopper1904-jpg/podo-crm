@@ -24,7 +24,7 @@ export function QualificationFields({ initial, today, disabled = false }: { init
         <div className="mt-2 flex flex-col gap-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Erlaubnis ausgestellt auf"><Input name="licenceHolder" required defaultValue={licence?.holder ?? ""} maxLength={QUALIFICATION_LIMITS.holder} autoComplete="name" /></Field>
-            <Field label="Bezeichnung" hint={kind === "hp_podology" ? "mit dem Zusatz „beschränkt auf das Gebiet der Podologie“" : undefined}>
+            <Field label="Bezeichnung" hint={kind === "hp_podology" ? "mit dem Zusatz „eingeschränkt auf das Gebiet der Podologie“" : undefined}>
               <Select name="licenceTitleForm" required defaultValue={licence?.titleForm ?? ""}>
                 <option value="">– bitte wählen –</option>
                 {TITLE_FORMS.map((f) => <option key={f} value={f}>{TITLE_FORM_LABEL[f]}</option>)}
