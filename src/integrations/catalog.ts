@@ -20,6 +20,8 @@ export interface ProviderInfo {
   description: string;
   privacy: string;
   docs?: string;
+  /** ersetzt den Standardhinweis unter der Webhook-Adresse */
+  webhookNote?: string;
   secretFields: ProviderField[];
   configFields: ProviderField[];
 }
@@ -38,16 +40,18 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
   {
     provider: "sumup",
     label: "SumUp",
-    description: "Kartenzahlung am Solo-Terminal (Cloud API), Zahlungslinks und Transaktionsabgleich per Webhook.",
+    description: "Kartenzahlung am Solo-Terminal (Cloud API) und Zahlungslinks. Kassierst du direkt in der SumUp-Kasse, brauchst du diese Verbindung nicht. Die TSE-Angaben aus SumUp gehören nicht hierher.",
     privacy: "AVV/Zahlungsdienstvertrag mit SumUp. Als Beschreibung nur Rechnungsnummer, keine Leistungsdetails.",
     docs: "https://developer.sumup.com/api",
+    // SumUp signiert die Rückmeldungen an return_url nicht (developer.sumup.com/resources/events, Stand 02.01.2027), die Route lehnt sie ab
+    webhookNote: "Diese Adresse schickt PodoHero bei jeder Zahlung selbst mit, du musst sie nicht in SumUp eintragen. Bezahlte Beträge bucht PodoHero derzeit nicht automatisch: Bitte prüf den Eingang in SumUp und trag ihn an der Rechnung ein.",
     secretFields: [
-      { name: "apiKey", label: "API-Schlüssel", hint: "oder Access-Token" },
-      { name: "webhookSecret", label: "Webhook-Geheimnis" },
+      { name: "apiKey", label: "Geheimer API-Schlüssel (Secret Key)", hint: "me.sumup.com → Einstellungen → Für Entwickler → Toolkit → API Keys → „Create“. Nicht den Public Key nehmen" },
+      { name: "webhookSecret", label: "Signing Secret (optional)", hint: "kann leer bleiben" },
     ],
     configFields: [
-      { name: "merchantCode", label: "Händlercode (merchant_code)", placeholder: "MXXXXXXX" },
-      { name: "readerId", label: "Reader-ID (Solo)", placeholder: "rdr_…" },
+      { name: "merchantCode", label: "Händlercode (Merchant Code)", hint: "Kennung deines SumUp-Kontos, steht im SumUp-Profil", placeholder: "z. B. MK01A8C2" },
+      { name: "readerId", label: "Terminal-ID (Reader ID)", hint: "Beginnt mit „rdr_“. SumUp vergibt sie beim Koppeln über die Cloud API. Der Kopplungscode am Solo-Terminal ist nicht die Terminal-ID", placeholder: "rdr_…" },
     ],
   },
   {
