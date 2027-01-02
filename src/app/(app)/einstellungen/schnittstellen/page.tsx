@@ -121,7 +121,7 @@ export default async function IntegrationsSettings() {
                 <span className="block">
                   {TOKEN_WEBHOOK_PROVIDERS.includes(info.provider)
                     ? "Enthält ein geheimes Token – wie ein Passwort behandeln. Ohne gültiges Token werden Aufrufe abgelehnt."
-                    : `Aufrufe werden nur mit gültiger Signatur angenommen – „${info.secretFields.find((f) => f.name === HMAC_WEBHOOK_SECRET[info.provider])?.label}“ ist Pflicht.`}
+                    : info.webhookNote ?? `Aufrufe werden nur mit gültiger Signatur angenommen – „${info.secretFields.find((f) => f.name === HMAC_WEBHOOK_SECRET[info.provider])?.label}“ ist Pflicht.`}
                 </span>
               </div>
             ) : null}

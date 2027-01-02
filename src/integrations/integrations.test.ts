@@ -242,7 +242,7 @@ describe("Registry", () => {
     process.env.APP_ENCRYPTION_KEY = randomBytes(32).toString("base64");
     const a = getAdapter("lexoffice", { status: "connected", secretEnc: encryptJson({ apiKey: "abc" }) });
     expect(a.isMock).toBe(false);
-    expect(() => getAdapter("sumup", { status: "connected", secret: { apiKey: "x" } })).toThrow(/merchant_code/);
+    expect(() => getAdapter("sumup", { status: "connected", secret: { apiKey: "x" } })).toThrow(/Merchant Code/);
     expect(() => getAdapter("google_business", { status: "disconnected" })).toThrow(IntegrationNotConfiguredError);
   });
 

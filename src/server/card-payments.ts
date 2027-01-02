@@ -81,7 +81,7 @@ export async function startTerminalPayment(auth: AuthContext, invoiceId: string,
   const port = opts.port ?? configuredPort;
   const configured = typeof conn?.config?.readerId === "string" ? (conn.config.readerId as string).trim() : "";
   const readerId = configured || (port.isMock ? "mock-reader" : "");
-  if (!readerId) throw new InvoiceError("Bitte die Reader-ID des Solo-Terminals unter Einstellungen → Schnittstellen → SumUp hinterlegen.");
+  if (!readerId) throw new InvoiceError("Bitte die Terminal-ID (Reader ID) des Solo-Terminals unter Einstellungen → Schnittstellen → SumUp hinterlegen.");
   // vor Migration 0082 stand der letzte Start nur in checkout_ref
   const legacy = inv.checkoutRef?.startsWith(READER) ? inv.checkoutRef.slice(READER.length) : null;
   const refs = inv.terminalRefs.length || !legacy ? inv.terminalRefs : [legacy];

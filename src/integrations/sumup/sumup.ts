@@ -87,8 +87,8 @@ export class SumupAdapter implements PaymentPort {
   private readonly fetchFn: FetchLike;
 
   constructor(private readonly opts: SumupOptions) {
-    if (!opts.accessToken) throw new IntegrationNotConfiguredError("sumup", "API-Key/Access-Token fehlt", DOCS);
-    if (!opts.merchantCode) throw new IntegrationNotConfiguredError("sumup", "merchant_code fehlt", DOCS);
+    if (!opts.accessToken) throw new IntegrationNotConfiguredError("sumup", "Geheimer API-Schlüssel (Secret Key) fehlt", DOCS);
+    if (!opts.merchantCode) throw new IntegrationNotConfiguredError("sumup", "Händlercode (Merchant Code) fehlt", DOCS);
     this.token = opts.accessToken;
     this.merchantCode = opts.merchantCode;
     const send = opts.fetch ?? ((u: string, i?: RequestInit) => fetch(u, i));
