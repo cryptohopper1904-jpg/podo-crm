@@ -16,11 +16,11 @@ import { formatIban } from "@/lib/invoice-view";
 import { NO_HOURS_NOTE, openingSummary } from "@/lib/opening-hours";
 import { parseOnlineBookingSettings } from "@/lib/portal-booking";
 import { practiceWebsite, readDocumentSettings } from "@/lib/practice-documents";
-import { QualificationFields } from "@/components/qualification-fields";
+import { LicenceCheckbox } from "@/components/qualification-fields";
 import { berlinDateIso } from "@/lib/format";
 import { readQualification } from "@/lib/qualification";
 import { LOGO_KINDS, LOGO_LABEL, logoInfo } from "@/server/practice-logos";
-import { removeLogoAction, saveBankTaxAction, saveBillingModeAction, saveGkvMasterDataAction, saveOnlineBookingAction, savePracticeAction, saveQualificationAction } from "../actions";
+import { removeLogoAction, saveBankTaxAction, saveBillingModeAction, saveGkvMasterDataAction, saveOnlineBookingAction, savePracticeAction } from "../actions";
 import { LEGS_PODOLOGIE, ikProblem } from "@/lib/rules/gkv-ids";
 import { DocumentsForm } from "./documents-form";
 import { DunningForm } from "./dunning-form";
@@ -82,16 +82,9 @@ export default async function PracticeSettings() {
         {/* Support: gesperrt; ein gesperrtes Feld wird nicht mitgesendet, der bestehende Wert daher verdeckt */}
         {auth.support && o.smallBusiness ? <input type="hidden" name="smallBusiness" value="on" /> : null}
         <Checkbox name="smallBusiness" defaultChecked={o.smallBusiness} disabled={!!auth.support} label="Kleinunternehmer nach § 19 UStG (keine Umsatzsteuer auf Rechnungen)" />
+        <LicenceCheckbox initial={qualification} today={berlinDateIso(new Date())} disabled={!canQualify} />
       </ActionForm>
     </Card>
-    <HashDetails id="qualifikation" title="Qualifikation und Heilpraktikererlaubnis" status={qualification ? <Badge tone="primary">{qualification.kind === "podologist" ? "ohne Erlaubnis" : "mit Erlaubnis"}</Badge> : <Badge>nicht angegeben</Badge>}>
-      <div>
-        <p className="mb-4 text-sm text-muted">Legt fest, welche Hinweise PodoHero zur ärztlichen Verordnung zeigt. {canQualify ? "" : "Ändern kann das nur die Inhaber:in."}</p>
-        <ActionForm action={saveQualificationAction} hideSubmit={!canQualify}>
-          <QualificationFields initial={qualification} today={berlinDateIso(new Date())} disabled={!canQualify} />
-        </ActionForm>
-      </div>
-    </HashDetails>
     <HashDetails id="impressum" title="Impressum (Pflichtangaben)" status={imprintMissing ? <Badge tone="warn">Angaben fehlen</Badge> : imprint.licence && !imprint.authority ? <Badge tone="warn">Aufsichtsbehörde fehlt</Badge> : <Badge tone="primary">vollständig</Badge>}>
       <div>
         <p className="mb-4 text-sm text-muted">

@@ -344,6 +344,10 @@ test("Plattform-Admin: /admin mit 200 in der App-Hülle (Kopfzeile, Navigation m
       await own.waitForURL((u) => !u.search.includes("schritt=praxis"));
       await own.goto("/einstellungen/praxis#qualifikation");
       await expect(own.getByLabel("Erteilt durch")).toHaveValue("Landkreis Musterland");
+      const licensed = own.getByRole("checkbox", { name: /nach § 1 Heilpraktikergesetz/ });
+      await expect(licensed).toBeChecked();
+      await licensed.uncheck();
+      await expect(own.getByLabel("Erteilt durch")).toHaveCount(0);
       await own.goto("/willkommen?schritt=kasse");
       await own.getByRole("radio", { name: /Nur Überweisung oder Zahlungslink/ }).check();
       await own.getByRole("button", { name: "Speichern und weiter" }).click();

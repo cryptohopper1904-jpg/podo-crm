@@ -4,14 +4,45 @@ import { useState } from "react";
 import { Checkbox, Field, Input, Select } from "@/components/ui";
 import { LICENCE_NOTES, QUALIFICATION_HINT, QUALIFICATION_KINDS, QUALIFICATION_LABEL, QUALIFICATION_LIMITS, TITLE_FORM_LABEL, TITLE_FORMS, type Qualification, type QualificationKind } from "@/lib/qualification";
 
-/** Qualifikation nach Podologen-/Heilpraktikergesetz (Einrichtung und Einstellungen) */
-export function QualificationFields({ initial, today, disabled = false }: { initial: Qualification | null; today: string; disabled?: boolean }) {
-  const [kind, setKind] = useState<QualificationKind | null>(initial?.kind ?? null);
+type Props = { initial: Qualification | null; today: string };
+
+/** Einrichtung: alle drei Möglichkeiten zur Auswahl */
+export function QualificationFields({ initial, today }: Props) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 text-sm font-semibold">Qualifikation</legend>
+      <KindFields kinds={QUALIFICATION_KINDS} start={initial?.kind ?? null} initial={initial} today={today} />
+    </fieldset>
+  );
+}
+
+/**
+ * Einstellungen → Praxisdaten: Häkchen wie bei § 19 UStG, die Angaben zur Erlaubnis klappen darunter auf.
+ * Nur ein entferntes Häkchen wird als „ohne Erlaubnis“ mitgesendet, damit ein altes Fenster keine neuere Angabe löscht.
+ */
+export function LicenceCheckbox({ initial, today, disabled = false }: Props & { disabled?: boolean }) {
+  const licensed = !!initial && initial.kind !== "podologist";
+  const [on, setOn] = useState(licensed);
+  return (
+    <fieldset id="qualifikation" className="flex scroll-mt-24 flex-col gap-2" disabled={disabled}>
+      <legend className="sr-only">Heilpraktikererlaubnis</legend>
+      <Checkbox checked={on} onChange={(e) => setOn(e.target.checked)} label="Heilpraktikerin oder Heilpraktiker nach § 1 Heilpraktikergesetz (Erlaubnis liegt vor)" />
+      {on ? (
+        <div className="ml-0 flex flex-col gap-2 sm:ml-8">
+          <KindFields kinds={["hp_podology", "hp_full"]} start={licensed ? initial.kind : "hp_podology"} initial={initial} today={today} />
+        </div>
+      ) : licensed ? <input type="hidden" name="qualificationKind" value="podologist" /> : null}
+      {disabled ? <p className="text-sm text-muted">Die Heilpraktikererlaubnis kann nur die Inhaber:in ändern.</p> : null}
+    </fieldset>
+  );
+}
+
+function KindFields({ kinds, start, initial, today }: Props & { kinds: readonly QualificationKind[]; start: QualificationKind | null }) {
+  const [kind, setKind] = useState<QualificationKind | null>(start);
   const licence = initial && initial.kind !== "podologist" ? initial : null;
   return (
-    <fieldset className="flex flex-col gap-2" disabled={disabled}>
-      <legend className="mb-1 text-sm font-semibold">Qualifikation</legend>
-      {QUALIFICATION_KINDS.map((k) => (
+    <>
+      {kinds.map((k) => (
         <label key={k} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-input p-3 hover:bg-surface-2 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
           <input type="radio" name="qualificationKind" value={k} checked={kind === k} onChange={() => setKind(k)} className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]" />
           <span className="min-w-0">
@@ -40,6 +71,6 @@ export function QualificationFields({ initial, today, disabled = false }: { init
           <Checkbox key={kind} name="licenceConfirmed" required defaultChecked={licence?.kind === kind} label="Die Erlaubnis liegt vor und ist gültig." />
         </div>
       ) : null}
-    </fieldset>
+    </>
   );
 }

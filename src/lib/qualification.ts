@@ -108,7 +108,7 @@ export function signatureLine(author: string | null, documentTitle: string | nul
 /** Eigener Text der Praxis, der der angegebenen Erlaubnis widerspricht; null = in Ordnung */
 export function titleConflict(text: string | null, q: Qualification | null): string | null {
   if (!text || !q || q.kind === "hp_full" || !/heilprakti/i.test(text)) return null;
-  if (q.kind === "podologist") return "Die Berufsbezeichnung nennt eine Heilpraktikererlaubnis, unter „Qualifikation“ ist aber keine angegeben.";
+  if (q.kind === "podologist") return "Die Berufsbezeichnung nennt eine Heilpraktikererlaubnis, in den Praxisdaten ist aber keine angegeben.";
   return /podolog/i.test(text.replace(/podolog(in|e|:in)\b/gi, "")) ? null : "Die Berufsbezeichnung braucht den Zusatz „eingeschränkt auf das Gebiet der Podologie“.";
 }
 

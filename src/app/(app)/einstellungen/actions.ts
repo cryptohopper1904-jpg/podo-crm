@@ -64,6 +64,11 @@ export async function savePracticeAction(_: SettingsState, form: FormData): Prom
     .safeParse(Object.fromEntries(form));
   if (!d.success) return { error: d.error.issues[0]?.message };
   const { smallBusiness, materialCost, ...rest } = d.data;
+  // Heilpraktikererlaubnis: Erklärung der Praxis, deshalb nur Inhaber:in, nicht der Support. Vor dem Speichern prüfen.
+  const sent = form.has("qualificationKind");
+  if (sent && (auth.role !== "owner" || auth.support)) return { error: "Die Heilpraktikererlaubnis kann nur die Inhaber:in ändern." };
+  const qualification = sent ? parseQualification(Object.fromEntries(form), berlinDateIso(new Date())) : null;
+  if (qualification && "error" in qualification) return { error: qualification.error };
   // Support: Name (GiroCode, Kontoinhaber) und Umsatzsteuer-Status bleiben, der Rest (Anschrift, Kontakt …) ist erlaubt
   if (auth.support) {
     const [cur] = await db
@@ -84,20 +89,10 @@ export async function savePracticeAction(_: SettingsState, form: FormData): Prom
       })
       .where(eq(organizations.id, auth.organization.id)));
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "settings.practice" });
+  const conflict = qualification ? await saveQualification(auth, qualification.value, "settings") : null;
   // Anschrift/Kontakt gehören zum Impressum → Hinweis „Online-Buchung gesperrt“ (Einstellungen, Heute) neu prüfen
   revalidatePath("/einstellungen", "layout");
   revalidatePath("/heute");
-  return { ok: "Gespeichert." };
-}
-
-/** Einstellungen → Praxis → Qualifikation (Heilpraktikererlaubnis): Erklärung der Praxis, deshalb nur Inhaber:in, nicht der Support */
-export async function saveQualificationAction(_: SettingsState, form: FormData): Promise<SettingsState> {
-  const auth = await requireAuth("settings.manage");
-  if (auth.role !== "owner" || auth.support) return { error: "Die Qualifikation kann nur die Inhaber:in ändern." };
-  const parsed = parseQualification(Object.fromEntries(form), berlinDateIso(new Date()));
-  if ("error" in parsed) return { error: parsed.error };
-  const conflict = await saveQualification(auth, parsed.value, "settings");
-  revalidatePath("/einstellungen", "layout");
   return { ok: conflict ? `Gespeichert. ${conflict} Ändern kannst du sie unter „Belege: Fußzeile & Terminbuchung“.` : "Gespeichert." };
 }
 

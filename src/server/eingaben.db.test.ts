@@ -121,7 +121,7 @@ vi.setConfig({ testTimeout: 30_000 });
   });
 
   it("Qualifikation: unvollständige Erlaubnis speichert nichts, vollständige setzt Bezeichnung und lässt andere Angaben stehen", async () => {
-    const { saveQualificationAction } = await import("@/app/(app)/einstellungen/actions");
+    const { savePracticeAction } = await import("@/app/(app)/einstellungen/actions");
     const { savePracticeStepAction } = await import("@/app/(app)/willkommen/actions");
     const settings = async () => (await rows("select settings from organizations where id = $1"))[0].settings;
     await f.asOrg(org, (c) => c.query("update organizations set settings = settings || '{\"documents\":{\"dueDays\":7}}'::jsonb where id = $1", [org]));
@@ -136,10 +136,10 @@ vi.setConfig({ testTimeout: 30_000 });
     const before = state.auth as Record<string, unknown>;
     for (const other of [{ role: "admin" }, { support: { id: "x" } }]) {
       state.auth = { ...before, ...other };
-      expect((await saveQualificationAction(undefined, form({ qualificationKind: "podologist" })))?.error).toMatch(/nur die Inhaber:in/);
+      expect((await savePracticeAction(undefined, form({ name: "Testpraxis", state: "BE", qualificationKind: "podologist" })))?.error).toMatch(/nur die Inhaber:in/);
     }
     state.auth = before;
-    expect((await saveQualificationAction(undefined, form({ qualificationKind: "podologist" })))?.ok).toBeTruthy();
+    expect((await savePracticeAction(undefined, form({ name: "Testpraxis", state: "BE", qualificationKind: "podologist" })))?.ok).toBeTruthy();
     const after = await settings();
     expect(after.qualification).toEqual({ kind: "podologist" });
     expect(after.documents).toEqual({ dueDays: 7, qualification: null });
