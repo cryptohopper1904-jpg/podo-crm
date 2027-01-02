@@ -2,6 +2,7 @@ node_modules
 .next
 .git
 data
-.env*
-!.env.example
+# auch in Unterordnern: deploy/.env enthält auf dem Server die Zugangsdaten und darf nicht in Build-Schichten landen
+**/.env*
+!**/.env.example
 docs/reviews

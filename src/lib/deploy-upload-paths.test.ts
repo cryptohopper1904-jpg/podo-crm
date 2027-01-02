@@ -1,5 +1,5 @@
 /**
- * Größengrenzen des Webservers (deploy/Caddyfile, Caddyfile.ip, install-subdomain.sh) gegen den Code abgleichen: klein als
+ * Größengrenzen des Webservers (deploy/Caddyfile, Caddyfile.ip, Caddyfile.podohero-cloud, install-subdomain.sh) gegen den Code abgleichen: klein als
  * Standard, 26 MiB nur für Upload-Wege. Die Upload-Wege werden aus dem Code ermittelt (Datei-Felder und Server-Dateien, die
  * Dateien entgegennehmen) – ein neuer Upload ohne Eintrag im Caddyfile bricht hier statt beim Kunden (HTTP 413).
  */
@@ -11,7 +11,7 @@ import { MAX_SIGNATURE_BYTES } from "./signature";
 
 const ROOT = process.cwd();
 const APP = path.join(ROOT, "src/app");
-const FILES = ["deploy/Caddyfile", "deploy/Caddyfile.ip", "deploy/install-subdomain.sh"];
+const FILES = ["deploy/Caddyfile", "deploy/Caddyfile.ip", "deploy/Caddyfile.podohero-cloud", "deploy/install-subdomain.sh"];
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const MIB = 1024 * 1024;
 
@@ -76,10 +76,29 @@ function uploadRoutes(): Map<string, string> {
   return out;
 }
 
+describe("Zugangsdaten bleiben aus den Docker-Images", () => {
+  it(".dockerignore schließt .env in jedem Ordner aus (auf dem Server: deploy/.env)", () => {
+    const rules = read(".dockerignore").split(/\r?\n/);
+    expect(rules).toContain("**/.env*");
+    expect(rules.filter((r) => r.startsWith("!") && r.includes(".env"))).toEqual(["!**/.env.example"]);
+  });
+});
+
+describe("PodoHero-Cloud: frühere Adresse", () => {
+  it("leitet nur Seitenaufrufe um, Schnittstellen laufen weiter; Cron bleibt auf beiden Adressen gesperrt", () => {
+    const src = read("deploy/Caddyfile.podohero-cloud");
+    const old = src.slice(src.indexOf("\npodo.algoverdict.com {"));
+    expect(old).toMatch(/method GET HEAD\s+not path \/api\/\*/);
+    expect(old).toContain("redir @seiten https://{$DOMAIN}{uri} temporary");
+    expect(old).toContain("import podo");
+    expect(src).toContain("respond @cron 404");
+  });
+});
+
 describe("Webserver-Grenzen passen zu den Upload-Wegen der App", () => {
   const caddy = limits(read(FILES[0]));
 
-  it("alle drei Vorlagen haben dieselben Regeln, nur binäre Einheiten, und jede Anfrage fällt unter genau eine Regel", () => {
+  it("alle Vorlagen haben dieselben Regeln, nur binäre Einheiten, und jede Anfrage fällt unter genau eine Regel", () => {
     for (const f of FILES) {
       const l = limits(read(f));
       expect(l, f).toEqual(caddy);
@@ -94,7 +113,7 @@ describe("Webserver-Grenzen passen zu den Upload-Wegen der App", () => {
     const routes = uploadRoutes();
     expect([...routes.keys()]).toEqual(expect.arrayContaining(["/api/media", "/api/ai/voice-report", "/einstellungen/import", "/einstellungen/praxis", "/verordnungen/import"]));
     const missing = [...routes].filter(([p]) => !caddy.upload.some((r) => matches(r, p)));
-    expect(missing, "Upload-Weg fehlt in @upload/@uebrige (deploy/Caddyfile, Caddyfile.ip, install-subdomain.sh)").toEqual([]);
+    expect(missing, "Upload-Weg fehlt in @upload/@uebrige (deploy/Caddyfile, Caddyfile.ip, Caddyfile.podohero-cloud, install-subdomain.sh)").toEqual([]);
     const unused = caddy.upload.filter((r) => ![...routes.keys()].some((p) => matches(r, p)));
     expect(unused, "Eintrag ohne Upload im Code").toEqual([]);
   });
