@@ -158,6 +158,13 @@ Das Skript lässt sich gefahrlos mehrfach ausführen; ein zweites Update gleichz
 - **Stripe-Webhook:** Der Endpunkt `/api/billing/webhook` braucht zusätzlich das Ereignis `invoice.paid` (Stripe-Dashboard → Webhooks; bisher `checkout.session.completed`, `customer.subscription.created/updated/deleted`, `invoice.payment_failed`). Erst eine belegte Zahlung beendet den Zahlungsverzug (`past_due_since`) – bei Lastschrift gilt ein neues Abo schon vor der Zahlung als aktiv. Ohne `invoice.paid` endet der vorgemerkte Verzug erst mit der nächsten Verlängerung.
 - **Support-Zugang:** Bankverbindung, Steuerangaben, IK, Praxis- und Rechnungsname, Kleinunternehmer-Status und Mahntexte kann der Support nur ansehen, nicht ändern.
 - **Caddy:** `deploy/Caddyfile` begrenzt jetzt die Größe von Anfragen (Standard 1 MiB, öffentliche Formulare 256 KiB, nur die Upload-Wege 26 MiB) und beantwortet `/api/cron/*` von außen mit 404 (der Container `cron` ruft intern `http://app:3000` auf). Im **Subdomain-Modus** (vorhandener Caddy auf dem Host) trägt `install-subdomain.sh` die Regeln nur bei einer Neuinstallation ein – bei bestehenden Installationen den Block in der Host-Caddyfile von Hand ergänzen (Vorlage: `deploy/Caddyfile`). Wer die Cron-Routen von außen aufruft (z. B. Vercel-Cron), lässt die `@cron`-Regel weg.
+- **Domain der PodoHero-Cloud:** `deploy/Caddyfile.podohero-cloud` (podohero.de, `www` und Umleitung der früheren Adresse). Andere Installationen bleiben bei `Caddyfile`. Umstellen, nachdem der Server auf dem Stand mit dieser Datei ist: in `deploy/.env` `DOMAIN=podohero.de` und `CADDYFILE=Caddyfile.podohero-cloud` setzen, dann prüfen und starten:
+  ```bash
+  docker compose -f deploy/docker-compose.yml --env-file deploy/.env run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile \
+    && docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --no-deps caddy
+  ```
+  Vor einem Rückschritt auf einen älteren Stand ohne diese Datei `CADDYFILE` zurückstellen.
+- **Einmalig nach dem Update mit `**/.env*` in `.dockerignore`:** ältere Build-Schichten können `deploy/.env` enthalten. Cache leeren: `docker builder prune -af && docker image prune -f` (der nächste Build dauert länger).
 - **Einmalig nach diesem Update (eigener Caddy, nicht im Subdomain-Modus):** Das Update läuft noch mit dem alten `update.sh`, das den Caddy-Container nicht neu erstellt – er behält die alte `Caddyfile`. Danach einmal prüfen und neu erstellen (kurze Unterbrechung von wenigen Sekunden); spätere Updates erledigen das selbst und lassen den laufenden Caddy bei einer fehlerhaften `Caddyfile` unverändert:
   ```bash
   cd /opt/podo-crm
