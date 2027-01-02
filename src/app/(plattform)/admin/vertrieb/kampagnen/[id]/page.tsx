@@ -12,7 +12,7 @@ import { TemplatesForm } from "../../vorlagen/templates-form";
 
 export const metadata = { title: "Kampagne · Vertrieb" };
 
-export default async function CampaignPage({ params }: PageProps<"/plattform/vertrieb/kampagnen/[id]">) {
+export default async function CampaignPage({ params }: PageProps<"/admin/vertrieb/kampagnen/[id]">) {
   await requirePlatformAdmin();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -29,11 +29,11 @@ export default async function CampaignPage({ params }: PageProps<"/plattform/ver
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-[1_1_16rem]">
-          <BackLink href="/plattform/vertrieb/kampagnen" label="Kampagnen" />
+          <BackLink href="/admin/vertrieb/kampagnen" label="Kampagnen" />
           <h2 className="font-display text-2xl font-semibold">{c.name} {!c.active ? <Badge tone="neutral">beendet</Badge> : null}</h2>
           {c.notes ? <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{c.notes}</p> : null}
         </div>
-        <LinkButton href={`/plattform/vertrieb?kampagne=${c.id}`} variant="secondary">Praxen der Kampagne anzeigen</LinkButton>
+        <LinkButton href={`/admin/vertrieb?kampagne=${c.id}`} variant="secondary">Praxen der Kampagne anzeigen</LinkButton>
       </div>
 
       <section aria-label="Kennzahlen" className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -72,7 +72,7 @@ export default async function CampaignPage({ params }: PageProps<"/plattform/ver
             ) : (
               <p className="mt-2 text-muted">Kein aktiver Code. Leads mit Vorlagen, die {"{{code}}"} oder {"{{link}}"} nutzen, werden beim Versand übersprungen.</p>
             )}
-            <LinkButton href={`/plattform/vertrieb/aktionscodes?kampagne=${c.id}`} variant="secondary" className="mt-3">Aktionscodes verwalten</LinkButton>
+            <LinkButton href={`/admin/vertrieb/aktionscodes?kampagne=${c.id}`} variant="secondary" className="mt-3">Aktionscodes verwalten</LinkButton>
           </Card>
           <Card>
             <h3 className="mb-3 font-display text-lg font-semibold">Kampagne bearbeiten</h3>

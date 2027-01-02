@@ -6,6 +6,10 @@
 export const LEGAL_VERSIONS = { agb: "0.4", avv: "0.5", datenschutz: "0.9" } as const;
 export const LEGAL_VERSION = `agb-${LEGAL_VERSIONS.agb}+avv-${LEGAL_VERSIONS.avv}`;
 
+/** Vom Betreiber angelegte Praxis, deren Inhaber:in AGB und AVV noch nicht zugestimmt hat – bis dahin kein Praxis-Zugriff */
+export const legalPending = (settings: unknown): boolean =>
+  !!settings && typeof settings === "object" && (settings as Record<string, unknown>).legalPending === true;
+
 export type LegalAcceptance = { agb: string; avv: string; version: string; at: string; by: string };
 
 export function legalAcceptance(userId: string, now: Date = new Date()): LegalAcceptance {

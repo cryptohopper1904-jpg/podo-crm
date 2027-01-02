@@ -35,6 +35,10 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "25mb" }, proxyClientMaxBodySize: "26mb" },
   // Tailwind CSS v4 über den Turbopack-Loader
   turbopack: { rules: { "*.css": { loaders: ["@tailwindcss/turbopack"] } } },
+  // alte Adresse der Betreiber-Konsole (Lesezeichen, Links in älteren E-Mails)
+  async redirects() {
+    return [{ source: "/plattform/:path*", destination: "/admin/:path*", permanent: false }];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 const APP_PATHS = [
   "/heute", "/kunden", "/kalender", "/doku", "/verordnungen", "/rechnungen", "/kasse", "/gutscheine", "/produkte", "/auswertung",
   "/posteingang", "/bewertungen", "/hygiene", "/pflegeheime", "/touren", "/team", "/telefon", "/einstellungen", "/willkommen",
-  "/bereiche", "/neuigkeiten", "/news", "/nur-lesen", "/plattform",
+  "/bereiche", "/neuigkeiten", "/news", "/nur-lesen", "/admin",
 ];
 
 /**

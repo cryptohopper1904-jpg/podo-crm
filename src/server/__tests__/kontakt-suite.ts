@@ -81,7 +81,7 @@ export function kontaktSuite(ctx: { f: ReturnType<typeof fixtures>; ownerPool: P
       // Benachrichtigung an den Betreiber: nur Verweis auf den Eintrag, keine Angaben der Praxis
       expect(port.sent).toHaveLength(1);
       expect(port.sent[0].to).toBe("kontakt@podo.example");
-      expect(port.sent[0].text).toContain(`https://podo.example/plattform/vertrieb/${lead.id}`);
+      expect(port.sent[0].text).toContain(`https://podo.example/admin/vertrieb/${lead.id}`);
       expect(port.sent[0].text).not.toMatch(/Muster|kontakt-test\.example|ausprobieren/);
       // Audit ohne Personendaten und ohne IP
       const a = auditCalls().find((c) => c.action === "kontakt.anfrage" && c.entityId === lead.id)!;

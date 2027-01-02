@@ -12,6 +12,8 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   let appts: typeof import("./appointments");
   let today: string;
   let year: number;
+  /** Vorjahr: feste Tage (z. B. 10.04.) liegen so auch im Januar sicher in der Vergangenheit */
+  let past: number;
 
   beforeAll(async () => {
     process.env.DATABASE_URL = TEST_DB;
@@ -21,6 +23,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const { berlinDateIso } = await import("@/lib/format");
     today = berlinDateIso();
     year = Number(today.slice(0, 4));
+    past = year - 1;
   });
   afterAll(async () => {
     await f.end();
@@ -43,7 +46,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const service = await f.asOrg(org, async (c) =>
       (await c.query("insert into services (organization_id, code, name, price_cents, vat_rate) values ($1,'PKB','Podologische Komplexbehandlung',4500,0) returning id", [org])).rows[0].id as string,
     );
-    /** Termin (Vergangenheit dieses Jahres) mit Leistung */
+    /** Termin mit Leistung */
     const appointment = async (patientId: string | null, startsAt: string, opts: { source?: string; status?: string; withService?: boolean; minutes?: number } = {}) =>
       f.asOrg(org, async (c) => {
         const id = (
@@ -62,11 +65,11 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   it("Rechnung aus dem Termin: Leistungen vorausgefüllt, weitere Positionen möglich, keine Doppelabrechnung", async () => {
     const { org, user, auth, appointment } = await setup();
     const patient = await f.patient(org, { lastName: "Termin", firstName: "Tina" });
-    const a1 = await appointment(patient, `${year}-02-03 10:00+01`);
+    const a1 = await appointment(patient, `${past}-02-03 10:00+01`);
 
     const src = await source(auth, { appointmentId: a1 });
     expect(src.patient.id).toBe(patient);
-    expect(src!.lines).toEqual([expect.objectContaining({ appointmentId: a1, treatmentRecordId: null, unitPriceCents: 4500, description: `03.02.${year}: Podologische Komplexbehandlung` })]);
+    expect(src!.lines).toEqual([expect.objectContaining({ appointmentId: a1, treatmentRecordId: null, unitPriceCents: 4500, description: `03.02.${past}: Podologische Komplexbehandlung` })]);
     expect(src!.prescription).toBe(false);
 
     const base = { kind: "invoice" as const, patientId: patient, billingContactId: null, issuedAt: today, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [] };
@@ -80,9 +83,9 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     await expect(invoices.createInvoice(auth, { ...base, lines: [lines[0]] })).rejects.toThrow(/Für die Behandlung vom 03\.02\.\d{4} wurde bereits die Rechnung R.* erstellt/);
 
     // Termin mit Doku-Eintrag: Abrechnung über den Doku-Eintrag sperrt auch den Termin (und umgekehrt)
-    const a2 = await appointment(patient, `${year}-02-10 10:00+01`);
+    const a2 = await appointment(patient, `${past}-02-10 10:00+01`);
     const rec = await f.asOrg(org, async (c) =>
-      (await c.query("insert into treatment_records (organization_id, patient_id, author_id, appointment_id, treated_at, hash) values ($1,$2,$3,$4,$5,'h') returning id", [org, patient, user, a2, `${year}-02-10 10:05+01`])).rows[0].id as string,
+      (await c.query("insert into treatment_records (organization_id, patient_id, author_id, appointment_id, treated_at, hash) values ($1,$2,$3,$4,$5,'h') returning id", [org, patient, user, a2, `${past}-02-10 10:05+01`])).rows[0].id as string,
     );
     const fromRec = await source(auth, { recordId: rec });
     expect(fromRec!.lines[0]).toMatchObject({ appointmentId: a2, treatmentRecordId: rec });
@@ -101,19 +104,19 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     const patient = await f.patient(org, { lastName: "Sammel", firstName: "Sabine" });
     // Anzahlung nur vor der Behandlung: Termin zunächst in der Zukunft, nach der Anzahlung auf den Behandlungstag gelegt
     const a1 = await appointment(patient, `${year + 1}-03-12 09:00+01`);
-    const a2 = await appointment(patient, `${year}-06-02 09:00+02`);
+    const a2 = await appointment(patient, `${past}-06-02 09:00+02`);
 
     const dep = await invoices.createDeposit(auth, {
       patientId: patient,
       appointmentId: a1,
       treatmentRecordId: null,
-      description: `Anzahlung auf die Sammelrechnung ${year}: Behandlung am 12.03.${year}`,
+      description: `Anzahlung auf die Sammelrechnung ${past}: Behandlung am 12.03.${past}`,
       amountCents: 4500,
       vatRate: 0,
       method: "cash",
       notes: null,
     });
-    await f.asOrg(org, (c) => c.query("update appointments set starts_at = $2::timestamptz, ends_at = $2::timestamptz + interval '45 minutes' where id = $1", [a1, `${year}-03-12 09:00+01`]));
+    await f.asOrg(org, (c) => c.query("update appointments set starts_at = $2::timestamptz, ends_at = $2::timestamptz + interval '45 minutes' where id = $1", [a1, `${past}-03-12 09:00+01`]));
     expect(dep.number).toMatch(new RegExp(`^AZ${year}-\\d{4}$`));
     expect(dep.status).toBe("paid");
     // Bar läuft über die Kasse/TSE: Zahlung mit Signatur
@@ -134,10 +137,10 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     // Anzahlung rechnet die Leistung nicht ab
     expect((await source(auth, { appointmentId: a1 })).billedBy).toEqual([]);
 
-    const overview = await billing.collectiveOverview(auth, year);
+    const overview = await billing.collectiveOverview(auth, past);
     expect(overview).toEqual([expect.objectContaining({ patientId: patient, items: 2, depositCount: 1, depositCents: 4500, estimateCents: 9000 })]);
 
-    const sug = await billing.patientYearSuggestion(auth, patient, year);
+    const sug = await billing.patientYearSuggestion(auth, patient, past);
     expect(sug!.lines.map((l) => l.appointmentId)).toEqual([a1, a2]);
     expect(sug!.deposits.map((d) => d.id)).toEqual([dep.id]);
 
@@ -152,7 +155,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect(bundle!.payments).toEqual([]);
     expect((await (await import("./kasse")).kasseOverview(auth)).calc.cashPaymentsCents).toBe(4500);
     expect((await invoices.getInvoice(auth, dep.id))!.creditedTo?.id).toBe(sr.id);
-    expect(await billing.collectiveOverview(auth, year)).toEqual([]);
+    expect(await billing.collectiveOverview(auth, past)).toEqual([]);
 
     // nicht doppelt anrechnen, nicht stornieren solange angerechnet
     await expect(invoices.createInvoice(auth, { ...base, lines: [{ ...lines[0], appointmentId: null }], depositIds: [dep.id] })).rejects.toThrow(/bereits auf eine andere Rechnung/);
@@ -171,7 +174,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     // Gutschrift vollständig verrechnet: die Anzahlung bleibt als Quittung bestehen und wird neu angerechnet
     expect(cn!.invoice).toMatchObject({ totalCents: -9000, paidCents: -9000, status: "paid" });
     expect((await invoices.getInvoice(auth, dep.id))!.invoice.collectiveInvoiceId).toBeNull();
-    expect(await billing.collectiveOverview(auth, year)).toEqual([expect.objectContaining({ patientId: patient, items: 2, depositCount: 1 })]);
+    expect(await billing.collectiveOverview(auth, past)).toEqual([expect.objectContaining({ patientId: patient, items: 2, depositCount: 1 })]);
     // erneut anrechnen (neue Sammelrechnung)
     const sr2 = await invoices.createInvoice(auth, { ...base, lines, depositIds: [dep.id] });
     expect(sr2.paidCents).toBe(4500);
@@ -210,30 +213,30 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
   it("Übernahme-Assistent: übernommene Termine (Quelle „import“) gelten nie als offen – keine Doppelabrechnung (CR2)", async () => {
     const { org, auth, appointment } = await setup();
     const p = await f.patient(org, { lastName: "Uebernommen" });
-    await appointment(p, `${year}-02-10 10:00+01`, { source: "import", status: "done" });
-    await appointment(p, `${year}-03-10 10:00+01`, { source: "import", status: "planned" });
-    expect((await billing.collectiveOverview(auth, year)).find((r) => r.patientId === p)).toBeUndefined();
-    expect(await billing.patientYearSuggestion(auth, p, year)).toMatchObject({ items: 0, lines: [] });
+    await appointment(p, `${past}-02-10 10:00+01`, { source: "import", status: "done" });
+    await appointment(p, `${past}-03-10 10:00+01`, { source: "import", status: "planned" });
+    expect((await billing.collectiveOverview(auth, past)).find((r) => r.patientId === p)).toBeUndefined();
+    expect(await billing.patientYearSuggestion(auth, p, past)).toMatchObject({ items: 0, lines: [] });
     // ein eigener (manueller) Termin derselben Person zählt weiterhin
-    const own = await appointment(p, `${year}-04-10 10:00+02`, { status: "done" });
-    const sug = await billing.patientYearSuggestion(auth, p, year);
+    const own = await appointment(p, `${past}-04-10 10:00+02`, { status: "done" });
+    const sug = await billing.patientYearSuggestion(auth, p, past);
     expect(sug).toMatchObject({ items: 1, lines: [expect.objectContaining({ appointmentId: own })] });
-    expect((await billing.collectiveOverview(auth, year)).find((r) => r.patientId === p)).toMatchObject({ items: 1 });
+    expect((await billing.collectiveOverview(auth, past)).find((r) => r.patientId === p)).toMatchObject({ items: 1 });
   });
 
   it("S1: Rechnung/Quittung zu einem übernommenen Termin ist gesperrt (/rechnungen/neu?termin=…)", async () => {
     const { org, auth, appointment } = await setup();
     const p = await f.patient(org, { lastName: "UebernommenS1" });
-    const imported = await appointment(p, `${year}-05-10 10:00+02`, { source: "import", status: "done" });
+    const imported = await appointment(p, `${past}-05-10 10:00+02`, { source: "import", status: "done" });
     expect(await billing.billingFromSource(auth, { appointmentId: imported })).toEqual({ patient: null, error: billing.IMPORTED_APPOINTMENT_NOT_BILLABLE });
-    const own = await appointment(p, `${year}-05-11 10:00+02`, { status: "done" });
+    const own = await appointment(p, `${past}-05-11 10:00+02`, { status: "done" });
     expect(await billing.billingFromSource(auth, { appointmentId: own })).toMatchObject({ patient: { id: p }, appointmentId: own });
   });
 
   it("CS2: createInvoice mit manipulierter appointmentId eines übernommenen Termins wird verbindlich abgelehnt", async () => {
     const { org, auth, appointment } = await setup();
     const p = await f.patient(org, { lastName: "UebernommenCS2" });
-    const imported = await appointment(p, `${year}-05-12 10:00+02`, { source: "import", status: "done" });
+    const imported = await appointment(p, `${past}-05-12 10:00+02`, { source: "import", status: "done" });
     const base = { patientId: p, billingContactId: null, issuedAt: today, dueDays: 14, therapeuticConfirmed: true, notes: null, payments: [] };
     // Formular umgangen: Position direkt mit der Termin-ID des übernommenen Termins
     const line = { serviceId: null, treatmentRecordId: null, appointmentId: imported, description: "Behandlung", quantity: 1, factor: 1, unitPriceCents: 4500, vatRate: 0 };
@@ -243,7 +246,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     ).rejects.toThrow(billing.IMPORTED_APPOINTMENT_NOT_BILLABLE);
     expect(await f.asOrg(org, async (c) => (await c.query("select count(*)::int as n from invoice_lines where appointment_id = $1", [imported])).rows[0].n)).toBe(0);
     // eigener Termin derselben Person bleibt abrechenbar
-    const own = await appointment(p, `${year}-05-13 10:00+02`, { status: "done" });
+    const own = await appointment(p, `${past}-05-13 10:00+02`, { status: "done" });
     await expect(invoices.createInvoice(auth, { ...base, kind: "invoice" as const, lines: [{ ...line, appointmentId: own }] })).resolves.toMatchObject({ totalCents: 4500 });
   });
 

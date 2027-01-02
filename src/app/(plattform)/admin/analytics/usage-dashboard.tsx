@@ -3,7 +3,7 @@ import { MiniBars } from "@/components/mini-bars";
 import { dateDe, dateTimeDe, money } from "@/lib/format";
 import type { CheckResult } from "@/lib/ops-health";
 import { isPlanId, PLANS } from "@/lib/plans";
-import { ADOPTION_DAYS, MODULE_KEYS, MODULES, MONTHLY_METRICS, type MonthlyMetric, type PlatformUsage } from "@/server/platform-stats";
+import { ADOPTION_DAYS, MODULE_KEYS, MODULES, MONTHLY_METRICS, type MonthlyMetric, type PlatformHealth, type PlatformUsage } from "@/server/platform-stats";
 
 /** Betreiber-Dashboard: nur Nutzungsdaten (Zahlen, Summen, Zeitstempel) – nie Patientendaten. */
 
@@ -38,15 +38,28 @@ function HealthBadge({ label, check }: { label: string; check: CheckResult }) {
   );
 }
 
+export function HealthCard({ health }: { health: PlatformHealth }) {
+  return (
+    <Card>
+      <h2 className="mb-3 font-display text-lg font-semibold">Betrieb</h2>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <HealthBadge label="Migrationsstand" check={health.migrations} />
+        <HealthBadge label="Letztes Backup" check={health.backup} />
+        <HealthBadge label="Löschlauf Online-Anfragen" check={health.retention} />
+      </div>
+    </Card>
+  );
+}
+
 export function UsageDashboard({ usage }: { usage: PlatformUsage }) {
-  const { summary: s, practices, health } = usage;
+  const { summary: s, practices } = usage;
   const labels = s.months.map((m) => monthLabel(m.month));
   const cur = s.months.at(-1);
   return (
     <section aria-labelledby="nutzung" className="mt-6 flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="nutzung" className="font-display text-2xl font-semibold">Nutzung</h2>
-        <p className="text-xs text-muted">Nur Anzahlen, Summen und Zeitstempel · Stand {dateTimeDe(usage.generatedAt)}</p>
+        <p className="text-xs text-muted">Einschließlich interner und Demo-Praxen · Stand {dateTimeDe(usage.generatedAt)}</p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -65,7 +78,6 @@ export function UsageDashboard({ usage }: { usage: PlatformUsage }) {
         </div>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <Card>
           <h3 className="mb-3 font-display text-lg font-semibold">Modul-Nutzung <span className="text-sm font-normal text-muted">(Praxen mit Nutzung in {ADOPTION_DAYS} Tagen)</span></h3>
           <ul className="grid gap-2 sm:grid-cols-2">
@@ -84,15 +96,6 @@ export function UsageDashboard({ usage }: { usage: PlatformUsage }) {
             })}
           </ul>
         </Card>
-        <Card>
-          <h3 className="mb-3 font-display text-lg font-semibold">Betrieb</h3>
-          <div className="flex flex-col gap-2">
-            <HealthBadge label="Migrationsstand" check={health.migrations} />
-            <HealthBadge label="Letztes Backup" check={health.backup} />
-            <HealthBadge label="Löschlauf Online-Anfragen" check={health.retention} />
-          </div>
-        </Card>
-      </div>
 
       <Card className="p-0">
         <Table>

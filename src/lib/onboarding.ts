@@ -3,17 +3,25 @@ export const ONBOARDING_STEPS = [
   // „Wie viel möchtest du sehen?“ zuerst – bestimmt Navigation und Startseite der Inhaber:in (src/lib/view-level.ts)
   { key: "view", slug: "ansicht", label: "Ansicht" },
   { key: "practice", slug: "praxis", label: "Praxisdaten" },
+  // Steuernummer und Bankverbindung: ohne sie fehlt auf Rechnungen eine Pflichtangabe bzw. der GiroCode
+  { key: "invoice", slug: "rechnungen", label: "Rechnungen" },
   // ohne Öffnungszeiten bieten Online-Buchung und „Freien Termin finden“ Mo–Fr 8–18 Uhr an (UX E-02)
   { key: "hours", slug: "oeffnungszeiten", label: "Öffnungszeiten" },
   { key: "services", slug: "leistungen", label: "Leistungen" },
+  // Bar-/Kartenzahlung: eigene Kasse oder PodoHero-Kasse – sonst tragen Belege unbemerkt Testsignaturen
+  { key: "cash", slug: "kasse", label: "Kasse" },
   { key: "team", slug: "team", label: "Team einladen" },
   { key: "import", slug: "import", label: "Daten importieren" },
   { key: "integrations", slug: "schnittstellen", label: "Schnittstellen" },
+  { key: "tour", slug: "rundgang", label: "Rundgang" },
   { key: "done", slug: "fertig", label: "Fertig" },
 ] as const;
 
 export type OnboardingKey = (typeof ONBOARDING_STEPS)[number]["key"];
-export type OnboardingProgress = Partial<Record<OnboardingKey, boolean>>;
+/** `guided`: neue Praxis – „Heute“ leitet in die Einrichtung, bis sie fertig oder auf später verschoben (`paused`) ist */
+export type OnboardingProgress = Partial<Record<OnboardingKey | "guided" | "paused", boolean>>;
+
+export const mustGuide = (p: OnboardingProgress | null | undefined): boolean => p?.guided === true && !p.done;
 
 export const isOnboardingKey = (v: unknown): v is OnboardingKey => ONBOARDING_STEPS.some((s) => s.key === v);
 

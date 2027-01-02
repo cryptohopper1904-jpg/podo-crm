@@ -8,7 +8,7 @@
  */
 import { Pool } from "pg";
 import { devices, expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
-import { DEMO_EMAIL, loginDemoWithFreshTotp } from "./support";
+import { DEMO_EMAIL, DEMO_PASSWORD, loginAndSetupTotp, loginDemoWithFreshTotp } from "./support";
 import type { ViewLevel } from "../src/lib/view-level";
 
 test.describe.configure({ mode: "serial" });
@@ -216,7 +216,7 @@ test("Desktop 1280×800: Bereiche gruppiert, „Einstellungen“ ohne Scrollen s
 test("Plattform-Routen: notFound() liefert eine echte 404 (keine gestreamte 200)", async ({ browser }) => {
   // Demo-Inhaber:in ist kein Plattform-Admin → requirePlatformAdmin() ruft notFound()
   const { context, page } = await newDevice(browser, { viewport: { width: 1280, height: 800 } });
-  for (const p of ["/plattform", "/plattform/vertrieb", "/plattform/vertrieb/kein-lead", "/plattform/vertrieb/kampagnen/00000000-0000-0000-0000-000000000000"]) {
+  for (const p of ["/admin", "/admin/benutzer", "/admin/praxis-neu", "/admin/vertrieb", "/admin/vertrieb/kein-lead", "/admin/vertrieb/kampagnen/00000000-0000-0000-0000-000000000000"]) {
     const r = await page.request.get(p, { maxRedirects: 0 });
     expect(r.status(), p).toBe(404);
   }
@@ -233,29 +233,37 @@ test("Plattform-Routen: notFound() liefert eine echte 404 (keine gestreamte 200)
   await context.close();
 });
 
-test("Plattform-Admin: /plattform mit 200 in der App-Hülle (Kopfzeile, Navigation mit „Plattform“)", async ({ browser }) => {
-  const leadName = `E2E Praxis ${Date.now().toString(36)}`;
+test("Plattform-Admin: /admin mit 200 in der App-Hülle (Kopfzeile, Navigation mit „Admin“)", async ({ browser }) => {
+  test.setTimeout(150_000); // zwei Anmeldungen mit 2FA, Praxis anlegen, Einrichtung, Admins
+  const sfx = Date.now().toString(36);
+  const leadName = `E2E Praxis ${sfx}`;
+  const practiceName = `E2E Angelegt ${sfx}`;
+  const ownerEmail = `inhaber-${sfx}@example.org`;
+  const adminEmail = `admin-${sfx}@example.org`;
   const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL, max: 1 });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "de-DE", timezoneId: "Europe/Berlin" });
   try {
-    await pool.query("update users set is_platform_admin = true where email = $1", [DEMO_EMAIL]);
+    await pool.query("update users set is_platform_admin = true, is_platform_owner = true where email = $1", [DEMO_EMAIL]);
     // neue Sitzung als Plattform-Admin (inkl. 2FA – die Konsole verlangt sie)
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await loginDemoWithFreshTotp(page);
     if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
-    const res = await page.goto("/plattform");
+    const res = await page.goto("/admin");
     expect(res?.status()).toBe(200);
-    await expect(page.getByRole("heading", { level: 1, name: "Plattform" })).toBeVisible();
-    // App-Hülle: Kopfzeile mit Suche/Abmelden, linke Navigation mit dem Punkt „Plattform“ als aktuelle Seite
+    await expect(page.getByRole("heading", { level: 1, name: "Admin" })).toBeVisible();
+    // App-Hülle: Kopfzeile mit Suche/Abmelden, linke Navigation mit dem Punkt „Admin“ als aktuelle Seite
     await expect(page.getByRole("button", { name: "Abmelden" })).toBeVisible();
     const nav = page.getByRole("navigation", { name: "Hauptnavigation" });
-    await expect(nav.getByRole("link", { name: "Plattform", exact: true })).toHaveAttribute("aria-current", "page");
-    expect((await page.request.get("/plattform/vertrieb", { maxRedirects: 0 })).status()).toBe(200);
+    await expect(nav.getByRole("link", { name: "Admin", exact: true })).toHaveAttribute("aria-current", "page");
+    expect((await page.request.get("/admin/vertrieb", { maxRedirects: 0 })).status()).toBe(200);
+    // alte Adresse führt weiter zur neuen
+    await page.goto("/plattform/vertrieb");
+    await expect(page).toHaveURL(/\/admin\/vertrieb$/);
 
     // Vertrieb (Rechtsprüfung): Quelle + Abrufdatum Pflicht, Löschfrist 6–12, Hinweis je Kanal, Telefonnummer ausgeblendet
-    await page.goto("/plattform/vertrieb/neu");
+    await page.goto("/admin/vertrieb/neu");
     await page.getByLabel("Name der Praxis *").fill(leadName);
     await page.getByLabel("Telefon").fill("030 0000 9999");
     await expect(page.getByLabel("Abgerufen am *")).not.toHaveValue("");
@@ -263,7 +271,7 @@ test("Plattform-Admin: /plattform mit 200 in der App-Hülle (Kopfzeile, Navigati
     await expect(page.getByLabel("Löschfrist").locator("option")).toHaveCount(7);
     await page.getByLabel("Quelle der Daten *").fill("OpenStreetMap");
     await page.getByRole("button", { name: "Anlegen" }).click();
-    await page.waitForURL(/\/plattform\/vertrieb\/[0-9a-f-]{36}$/);
+    await page.waitForURL(/\/admin\/vertrieb\/[0-9a-f-]{36}$/);
     await expect(page.getByText(/^Werbung per E-Mail nur mit vorheriger ausdrücklicher Einwilligung in E-Mails \(§ 7 Abs\. 2 Nr\. 2 UWG\)\./).first()).toBeVisible();
     await expect(page.getByText(/^OpenStreetMap · abgerufen \d{2}\.\d{2}\.\d{4}$/)).toBeVisible();
     await expect(page.getByText("ausgeblendet (nur mit Einwilligung in Anrufe oder bei Bestandskunden)")).toBeVisible();
@@ -282,16 +290,85 @@ test("Plattform-Admin: /plattform mit 200 in der App-Hülle (Kopfzeile, Navigati
     await page.getByRole("checkbox", { name: "kein E-Mail-Dienstleister" }).check();
     await expect(page.getByRole("button", { name: "Text kopieren" })).toBeEnabled();
     await expect(page.getByText(/^Ihr Widerspruchsrecht \(Art\. 21 Abs\. 2 DSGVO\): .*Eine formlose Nachricht an Muster GmbH genügt/)).toBeVisible();
-    await page.goto("/plattform/vertrieb");
+    await page.goto("/admin/vertrieb");
     const row = page.getByRole("row", { name: new RegExp(leadName) });
     await expect(row.getByText("E-Mail: nein")).toBeVisible();
     await expect(row.getByText("Telefon: nein")).toBeVisible();
-    await page.goto("/plattform/vertrieb/datenschutzhinweis");
+    await page.goto("/admin/vertrieb/datenschutzhinweis");
     await expect(page.getByText(/Verantwortlich für die Verarbeitung ist (\{\{Firma\}\}|Muster GmbH)/)).toBeVisible();
+
+    await page.goto("/admin/analytics");
+    await expect(page.getByRole("heading", { name: "Abos und Umsatz" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nutzung", exact: true })).toBeVisible();
+
+    // Praxis anlegen: Inhaber:in entsteht mit, Praxis steht danach in der Übersicht
+    await page.goto("/admin/praxis-neu");
+    await page.getByLabel("Praxisname").fill(practiceName);
+    await page.getByLabel("Bundesland").selectOption("BE");
+    await page.getByLabel("Name der Inhaberin bzw. des Inhabers").fill("Erika E2E");
+    await page.getByLabel("E-Mail-Adresse der Inhaberin bzw. des Inhabers").fill(ownerEmail);
+    await page.getByRole("checkbox", { name: /Adresse dieser Person gehört/ }).check();
+    await page.getByRole("button", { name: "Praxis anlegen" }).click();
+    await expect(page.getByRole("heading", { name: `${practiceName} ist angelegt` })).toBeVisible();
+    await page.getByRole("link", { name: "Zur Praxis in der Übersicht" }).click();
+    // Zeile unter „Praxen verwalten“
+    await expect(page.locator('tr[id^="praxis-"]').filter({ hasText: practiceName })).toBeVisible();
+
+    // erste Anmeldung der Inhaber:in: erst Verträge, dann Einrichtung (Passwort statt Mail-Link direkt gesetzt)
+    await pool.query("update users set password_hash = (select password_hash from users where email = $1) where email = $2", [DEMO_EMAIL, ownerEmail]);
+    const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "de-DE", timezoneId: "Europe/Berlin" });
+    try {
+      const own = await ownerContext.newPage();
+      await loginAndSetupTotp(own, ownerEmail, /\/login\/vertraege/);
+      // ohne Zustimmung kein Weg in die Praxis
+      await own.goto("/kunden");
+      await expect(own).toHaveURL(/\/login\/vertraege/);
+      await own.getByRole("checkbox", { name: /Datenschutzhinweise/ }).check();
+      await own.getByRole("checkbox", { name: /AGB/ }).check();
+      await own.getByRole("checkbox", { name: /AVV/ }).check();
+      await own.getByRole("button", { name: "Zustimmen und einrichten" }).click();
+      await own.waitForURL(/\/willkommen/);
+      if (await own.locator("dialog[open]").count()) await own.keyboard.press("Escape");
+      await own.goto("/heute");
+      await expect(own).toHaveURL(/\/willkommen/);
+      await own.goto("/willkommen?schritt=kasse");
+      await own.getByRole("radio", { name: /Nur Überweisung oder Zahlungslink/ }).check();
+      await own.getByRole("button", { name: "Speichern und weiter" }).click();
+      await own.waitForURL(/schritt=team/);
+      await own.goto("/willkommen?schritt=fertig");
+      await expect(own.getByRole("heading", { name: "Fast fertig" })).toBeVisible();
+      await own.goto("/heute?rundgang=1");
+      await expect(own).toHaveURL(/\/heute/);
+      await own.goto("/willkommen?schritt=rundgang");
+      await own.getByRole("button", { name: "Später weitermachen" }).click();
+      await own.waitForURL(/\/heute/);
+      await expect(own.getByText("Praxis einrichten")).toBeVisible();
+    } finally {
+      await ownerContext.close();
+    }
+
+    // Admins: falsches Passwort ändert nichts, mit richtigem hinzufügen und wieder entziehen
+    await page.goto("/admin/benutzer");
+    const addForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Admin hinzufügen" }) });
+    await addForm.getByLabel("Name", { exact: true }).fill("Zweiter Admin");
+    await addForm.getByLabel("E-Mail-Adresse").fill(adminEmail);
+    await addForm.getByLabel("Dein Passwort zur Bestätigung").fill("falsches-passwort-1");
+    await addForm.getByRole("checkbox").check();
+    await addForm.getByRole("button", { name: "Admin hinzufügen" }).click();
+    await expect(addForm.getByRole("alert")).toHaveText("Dein Passwort ist falsch.");
+    await expect(page.getByText(adminEmail)).toHaveCount(0);
+    await addForm.getByLabel("Dein Passwort zur Bestätigung").fill(DEMO_PASSWORD);
+    await addForm.getByRole("button", { name: "Admin hinzufügen" }).click();
+    const entry = page.getByRole("listitem").filter({ hasText: adminEmail });
+    await expect(entry.getByText("Zwei-Faktor fehlt noch")).toBeVisible();
+    await entry.getByText("Admin-Rechte entziehen").click();
+    await entry.getByLabel("Dein Passwort zur Bestätigung").fill(DEMO_PASSWORD);
+    await entry.getByRole("button", { name: "Rechte entziehen", exact: true }).click();
+    await expect(entry).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await pool.query("delete from sales_leads where name = $1", [leadName]).catch(() => undefined);
-    await pool.query("update users set is_platform_admin = false where email = $1", [DEMO_EMAIL]).catch(() => undefined);
+    await pool.query("update users set is_platform_admin = false, is_platform_owner = false where email = $1", [DEMO_EMAIL]).catch(() => undefined);
     await pool.end();
     await context.close();
   }

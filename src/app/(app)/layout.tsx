@@ -99,9 +99,9 @@ function PlatformOnlyShell({ name, totpEnabled, switcher, children }: { name: st
   return (
     <div className="flex min-h-screen flex-col">
       <header className={headerCls}>
-        <Link href="/plattform" aria-label="PodoHero – Plattform-Konsole" className="min-w-0 shrink"><Logo /></Link>
+        <Link href="/admin" aria-label="PodoHero – Plattform-Konsole" className="min-w-0 shrink"><Logo /></Link>
         <span className="hidden text-sm text-muted sm:inline">Plattform-Konsole · {name}</span>
-        {totpEnabled ? <Link href="/plattform/vertrieb" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Vertrieb</Link> : null}
+        {totpEnabled ? <Link href="/admin/vertrieb" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Vertrieb</Link> : null}
         <div className="ml-auto hidden items-center gap-2 lg:flex">
           {switcher?.show ? <OrgSwitcher model={{ ...switcher, platformLink: false }} /> : null}
           <NewsLink />

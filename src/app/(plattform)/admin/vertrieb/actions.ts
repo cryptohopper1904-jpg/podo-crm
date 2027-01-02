@@ -44,7 +44,7 @@ import { publicMessage } from "@/lib/public-error";
  */
 
 type State = { error?: string; ok?: string } | undefined;
-const BASE = "/plattform/vertrieb";
+const BASE = "/admin/vertrieb";
 const msg = (e: unknown) => publicMessage(e, "Speichern hat nicht geklappt – bitte erneut versuchen.").slice(0, 400);
 
 const opt = (max: number) =>

@@ -318,6 +318,12 @@ export async function platformUsage(limit = 500): Promise<PlatformUsage> {
   const logins = await loginStats();
   const practices: PracticeUsage[] = [];
   for (const o of orgs) practices.push(await usageOf(o, logins.get(o.id)));
-  const [migrations, stamps] = [await checkMigrations(), await checkTimestamps()];
-  return { generatedAt: new Date().toISOString(), summary: summarize(practices), practices, health: { migrations, backup: stamps.backup, retention: stamps.cronAufbewahrung } };
+  return { generatedAt: new Date().toISOString(), summary: summarize(practices), practices, health: await platformHealth() };
+}
+
+/** Betriebszustand (Migrationen, Backup, Löschlauf) – auch auf der Übersicht, ohne die Nutzungszahlen zu laden */
+export async function platformHealth(): Promise<PlatformHealth> {
+  const migrations = await checkMigrations();
+  const stamps = await checkTimestamps();
+  return { migrations, backup: stamps.backup, retention: stamps.cronAufbewahrung };
 }

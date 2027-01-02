@@ -209,7 +209,7 @@ export function fixtures(url: string) {
       return id;
     },
     async end() {
-      if (admins.length) await pool.query("update users set is_platform_admin = false where id = any($1::uuid[])", [admins]);
+      if (admins.length) await pool.query("update users set is_platform_admin = false, is_platform_owner = false where id = any($1::uuid[])", [admins]);
       await pool.end();
     },
   };

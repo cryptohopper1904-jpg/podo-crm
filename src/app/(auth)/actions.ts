@@ -102,7 +102,7 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
   // Mit dem Startpasswort zählt die Anmeldung noch nicht als Nutzung des Kontos (last_login_at bleibt leer): Zieht die
   // Praxis die Einladung zurück oder lehnt die Person ab, wird das Konto gelöscht (src/server/invite-accounts.ts)
   await db.update(users).set({ failedLogins: 0, lockedUntil: null, ...(user.mustChangePassword ? {} : { lastLoginAt: new Date() }) }).where(eq(users.id, user.id));
-  await createSession(user.id, m?.organizationId ?? null, !user.totpEnabled);
+  if (!(await createSession(user.id, m?.organizationId ?? null, !user.totpEnabled, user))) return { error: generic };
   await audit({ organizationId: m?.organizationId ?? null, userId: user.id, action: "login.success", meta: m ? undefined : invitesOnly ? { invitesOnly: true } : { platformOnly: true } });
   if (user.totpEnabled) redirect("/login/2fa");
   if (user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
@@ -141,11 +141,11 @@ export async function setOwnPasswordAction(_: FormState, form: FormData): Promis
 }
 
 /**
- * Startseite nach der Anmeldung: Praxis-Sitzung → /heute, Plattform-Sitzung ohne Praxis → /plattform,
+ * Startseite nach der Anmeldung: Praxis-Sitzung → /heute, Plattform-Sitzung ohne Praxis → /admin,
  * Sitzung ohne Praxis eines normalen Kontos (nur offene Einladungen) → /login/einladungen.
  */
 function homeFor(session: { organizationId: string | null }, user: { isPlatformAdmin: boolean }) {
-  return session.organizationId ? "/heute" : user.isPlatformAdmin ? "/plattform" : INVITES_PATH;
+  return session.organizationId ? "/heute" : user.isPlatformAdmin ? "/admin" : INVITES_PATH;
 }
 
 const MAX_TOTP_FAILURES = 5;
@@ -197,7 +197,7 @@ export async function startOwnTotpAction(): Promise<{ secret?: string; error?: s
   if (row.user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
   if (row.user.totpEnabled) return { error: "2FA ist bereits aktiv." };
   const secret = generateTotpSecret();
-  await db.update(users).set({ totpSecretEnc: encryptSecret(secret), totpEnabled: false }).where(and(eq(users.id, row.user.id), eq(users.totpEnabled, false)));
+  await db.update(users).set({ totpSecretEnc: encryptSecret(secret), totpEnabled: false }).where(and(eq(users.id, row.user.id), eq(users.totpEnabled, false), eq(users.passwordHash, row.user.passwordHash)));
   return { secret };
 }
 
@@ -210,7 +210,9 @@ export async function confirmOwnTotpAction(_: FormState, form: FormData): Promis
   if (!u?.totpSecretEnc) return { error: "Bitte zuerst einrichten." };
   const step = matchTotpStep(decryptSecret(u.totpSecretEnc), String(form.get("code") ?? ""));
   if (step === null) return { error: "Code stimmt nicht." };
-  await db.update(users).set({ totpEnabled: true, totpLastStep: step }).where(eq(users.id, row.user.id));
+  // nur, wenn das geprüfte Geheimnis noch gilt (das Konto könnte gerade zurückgesetzt worden sein)
+  const [on] = await db.update(users).set({ totpEnabled: true, totpLastStep: step }).where(and(eq(users.id, row.user.id), eq(users.totpSecretEnc, u.totpSecretEnc))).returning({ id: users.id });
+  if (!on) return { error: "Bitte die Einrichtung neu starten." };
   await audit({ organizationId: row.session.organizationId, userId: row.user.id, action: "2fa.enabled" });
   // neue Sitzung (Session-Fixation), Bestätigungs-Status bleibt
   await markSessionVerified();
@@ -297,13 +299,14 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
         trialEndsAt: n === 0 ? null : new Date(Date.now() + TRIAL_DAYS * 86_400_000),
         seats: n === 0 ? 1 : PLANS.trial.includedSeats,
         settings: NEW_PRACTICE_ONLINE_BOOKING,
+        onboarding: { guided: true },
       })
       .returning();
     const [user] = await tx
       .insert(users)
       // Erstinstallation (SETUP_TOKEN des Betreibers): Adresse gilt als bestätigt; Selbstregistrierung: erst per Link
       // neue Praxen starten mit der Ansicht „Einfach“ (UX H-01); bestehende Konten bleiben unberührt
-      .values({ email: d.email, name: d.name, passwordHash, isPlatformAdmin: n === 0, emailVerifiedAt: n === 0 ? new Date() : null, prefs: { view: NEW_PRACTICE_VIEW_LEVEL } })
+      .values({ email: d.email, name: d.name, passwordHash, isPlatformAdmin: n === 0, isPlatformOwner: n === 0, emailVerifiedAt: n === 0 ? new Date() : null, prefs: { view: NEW_PRACTICE_VIEW_LEVEL } })
       .returning();
     if (n > 0) {
       await tx.update(organizations).set({ settings: { ...NEW_PRACTICE_ONLINE_BOOKING, legalAcceptance: legalAcceptance(user.id) } }).where(eq(organizations.id, org.id));
@@ -347,7 +350,7 @@ export async function switchOrganizationAction(form: FormData) {
       if (!(await rotateSession(row.session.id, row.user.id, null))) redirect("/login");
       await audit({ userId: row.user.id, action: "organization.switched", meta: { to: "platform", from: row.session.organizationId } });
     }
-    redirect("/plattform");
+    redirect("/admin");
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) redirect("/heute");
   const [m] = await db

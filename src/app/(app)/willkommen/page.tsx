@@ -16,9 +16,21 @@ import { currentViewLevel } from "@/server/view-level";
 import { SERVICE_TEMPLATES } from "@/lib/service-templates";
 import { isPrivateOnly, privateOnlyNote } from "@/lib/features";
 import { inviteMemberAction } from "../einstellungen/actions";
-import { applyServiceTemplateAction, completeStepAction, saveHoursStepAction, savePracticeStepAction, saveViewStepAction } from "./actions";
+import { fiscalIsTestMode } from "@/integrations/tse";
+import { formatIban } from "@/lib/invoice-view";
+import { cashSetupOf, setupChecks } from "@/server/onboarding";
+import { applyServiceTemplateAction, completeStepAction, pauseSetupAction, saveCashStepAction, saveHoursStepAction, saveInvoiceStepAction, savePracticeStepAction, saveViewStepAction } from "./actions";
 
 export const metadata = { title: "Willkommen" };
+
+/** Rundgang: die Bereiche in der Reihenfolge eines Praxistags */
+const TOUR = [
+  { href: "/kalender", title: "1. Termin eintragen", text: "Im Kalender legst du Termine an, verschiebst sie und siehst freie Zeiten." },
+  { href: "/kunden", title: "2. Akte öffnen", text: "Jede Person hat eine Akte mit Kontaktdaten, Anamnese, Einwilligungen, Fotos und allen Behandlungen." },
+  { href: "/doku", title: "3. Behandlung dokumentieren", text: "Nach der Behandlung hältst du hier fest, was du gemacht hast." },
+  { href: "/rechnungen", title: "4. Rechnung schreiben", text: "Aus der Behandlung wird eine Rechnung oder Quittung. Offene Beträge siehst du in der Liste." },
+  { href: "/heute?rundgang=1", title: "5. Tag im Blick", text: "„Heute“ zeigt dir Termine, Aufgaben und offene Punkte. Hier startest du jeden Morgen." },
+];
 
 /** „Später“: Schritt offen lassen und zum nächsten gehen (er bleibt auf „Heute“ in der Einrichtungskarte stehen) */
 function SkipButton({ step }: { step: OnboardingKey }) {
@@ -43,11 +55,14 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
   const step = stepBySlug(schritt) ?? currentStep(progress);
   const privateOnly = isPrivateOnly(org);
   const level = await currentViewLevel();
+  const cash = cashSetupOf(org.settings);
+  const registerInfo = String((org.settings as Record<string, unknown> | null)?.externalCashRegisterInfo ?? "");
+  const checks = step.key === "done" ? await setupChecks(auth, org) : [];
 
   return (
     <div className="max-w-4xl">
       <h1 className="font-display text-3xl font-semibold">Willkommen bei PodoHero</h1>
-      <p className="mt-1 text-muted">In wenigen Schritten ist {org.name} startklar. Was du jetzt nicht brauchst, holst du später in den Einstellungen nach.</p>
+      <p className="mt-1 text-muted">Schritt für Schritt ist {org.name} startklar. Jeder Schritt wird einzeln gespeichert, du kannst jederzeit unterbrechen.</p>
       <ol aria-label="Schritte" className="my-6 flex flex-wrap gap-2">
         {ONBOARDING_STEPS.map((s, i) => (
           <li key={s.key}>
@@ -109,7 +124,6 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
                 <Field label="Ort" className="sm:col-span-2"><Input name="city" defaultValue={org.city ?? ""} /></Field>
                 <Field label="Telefon"><Input name="phone" defaultValue={org.phone ?? ""} /></Field>
                 <Field label="E-Mail"><Input name="email" type="email" defaultValue={org.email ?? ""} /></Field>
-                <Field label="Steuernummer"><Input name="taxNumber" defaultValue={org.taxNumber ?? ""} /></Field>
               </div>
               <Field label="Bundesland" hint="Für Feiertage im Kalender">
                 <Select name="state" defaultValue={org.state}>
@@ -130,6 +144,68 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
                 <p className="text-sm text-muted">{privateOnlyNote()}</p>
               </fieldset>
             </ActionForm>
+          </>
+        ) : step.key === "invoice" ? (
+          <>
+            <h2 className="mb-2 font-display text-xl font-semibold">Angaben für Rechnungen</h2>
+            <p className="mb-4 text-sm text-muted">
+              Steuernummer oder USt-IdNr. ist auf Rechnungen über 250 € Pflicht. Mit IBAN bekommen offene Rechnungen einen GiroCode zum Bezahlen per Banking-App.
+            </p>
+            <ActionForm action={saveInvoiceStepAction} submit="Speichern und weiter">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Steuernummer"><Input name="taxNumber" defaultValue={org.taxNumber ?? ""} /></Field>
+                <Field label="USt-IdNr. (falls vorhanden)"><Input name="vatId" defaultValue={org.vatId ?? ""} /></Field>
+                <Field label="IBAN"><Input name="iban" defaultValue={org.iban ? formatIban(org.iban) : ""} autoComplete="off" spellCheck={false} /></Field>
+                <Field label="BIC (optional)"><Input name="bic" defaultValue={org.bic ?? ""} autoComplete="off" spellCheck={false} /></Field>
+                <Field label="Bank"><Input name="bankName" defaultValue={org.bankName ?? ""} /></Field>
+                <Field label="Kontoinhaber:in" hint="Leer = Name der Praxis"><Input name="accountHolder" defaultValue={org.accountHolder ?? ""} maxLength={70} /></Field>
+              </div>
+            </ActionForm>
+            <SkipButton step="invoice" />
+          </>
+        ) : step.key === "cash" ? (
+          <>
+            <h2 className="mb-2 font-display text-xl font-semibold">Wie nimmst du Bar- und Kartenzahlungen an?</h2>
+            <p className="mb-4 text-sm text-muted">
+              Davon hängt ab, was auf deinen Belegen steht. Ein reines Kartengerät, zum Beispiel von SumUp, ist noch keine Kasse. Bist du unsicher, frag deine Steuerberatung und wähle „Später“.
+            </p>
+            <ActionForm action={saveCashStepAction} submit="Speichern und weiter">
+              <fieldset className="flex flex-col gap-2">
+                <legend className="sr-only">Kasse wählen</legend>
+                {[
+                  { id: "external", label: "Ich habe eine eigene Kasse mit TSE", text: "Jede Zahlung kommt zuerst in deine Kasse, sie druckt auch den Kassenbeleg. PodoHero vermerkt die Zahlung nur an der Rechnung." },
+                  { id: "podohero", label: "Ich möchte PodoHero als Kasse nutzen", text: fiscalIsTestMode() ? "Noch im Testmodus: Die Belege tragen eine Testsignatur und sind keine gültigen Kassenbelege. Bitte noch nicht für echte Zahlungen nutzen." : "PodoHero signiert Zahlungen und erstellt Kassenbeleg und Tagesabschluss." },
+                  { id: "none", label: "Nur Überweisung oder Zahlungslink", text: "Du nimmst weder Bargeld noch Karten an. Dafür brauchst du keine Kasse." },
+                ].map((c) => (
+                  <label key={c.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-input p-3 hover:bg-surface-2 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
+                    <input type="radio" name="cash" value={c.id} required defaultChecked={cash === c.id} className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]" />
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-semibold">{c.label}</span>
+                      <span className="block text-sm text-muted">{c.text}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <Field label="Deine Kasse" hint="Nur bei eigener Kasse: Hersteller, Modell und TSE-Seriennummer"><Input name="register" maxLength={200} autoComplete="off" defaultValue={registerInfo} /></Field>
+            </ActionForm>
+            <SkipButton step="cash" />
+          </>
+        ) : step.key === "tour" ? (
+          <>
+            <h2 className="mb-2 font-display text-xl font-semibold">So läuft ein Tag mit PodoHero</h2>
+            <p className="mb-4 text-sm text-muted">Schau dir die Bereiche kurz an. Sie öffnen sich in einem neuen Tab, die Einrichtung bleibt hier offen.</p>
+            <ol className="flex flex-col gap-2">
+              {TOUR.map((t) => (
+                <li key={t.href} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-border p-4">
+                  <div className="min-w-0 flex-[1_1_16rem]">
+                    <p className="font-semibold">{t.title}</p>
+                    <p className="text-sm text-muted">{t.text}</p>
+                  </div>
+                  <a href={t.href} target="_blank" rel="noreferrer" aria-label={`Ansehen: ${t.title}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Ansehen</a>
+                </li>
+              ))}
+            </ol>
+            <NextButton step="tour" />
           </>
         ) : step.key === "services" ? (
           <>
@@ -184,18 +260,46 @@ export default async function WelcomePage({ searchParams }: PageProps<"/willkomm
           </>
         ) : (
           <>
-            <h2 className="mb-2 font-display text-xl font-semibold">Fertig!</h2>
-            <p className="text-sm text-muted">Deine Praxis ist eingerichtet. Tipp: Aktiviere unter Einstellungen → Sicherheit die Zwei-Faktor-Anmeldung.</p>
+            <h2 className="mb-2 font-display text-xl font-semibold">{checks.every((c) => c.done) ? "Fertig!" : "Fast fertig"}</h2>
+            <p className="text-sm text-muted">{checks.every((c) => c.done) ? "Deine Praxis ist eingerichtet." : "Diese Punkte sind noch offen. Du kannst sie jetzt oder später erledigen."}</p>
+            <ul className="mt-4 flex flex-col divide-y divide-border">
+              {checks.map((c) => (
+                <li key={c.label} className="flex items-start gap-3 py-2">
+                  <span aria-hidden className={c.done ? "text-success" : "text-muted"}>{c.done ? "✓" : "○"}</span>
+                  <div className="min-w-0">
+                    <span className="font-semibold">{c.label}</span>
+                    <span className="sr-only">{c.done ? " (erledigt)" : " (offen)"}</span>
+                    {c.done ? null : <p className="text-sm text-muted">{c.hint} · <Link href={c.href} className="font-semibold text-primary underline underline-offset-2">Ergänzen</Link></p>}
+                  </div>
+                </li>
+              ))}
+            </ul>
             {parseOnlineBookingSettings(org.settings).enabled ? null : (
               <p className="mt-3 text-sm text-muted">
                 Die Online-Buchung ist noch aus. Sollen Patient:innen selbst Termine buchen, schalte sie unter{" "}
                 <Link href="/einstellungen/praxis#online-buchung" className="font-semibold text-primary underline underline-offset-2">Einstellungen → Praxis</Link> ein.
               </p>
             )}
-            <NextButton step="done" label="Zur Startseite" />
+            {checks.every((c) => c.done) ? (
+              <NextButton step="done" label="Zur Startseite" />
+            ) : (
+              <div className="flex flex-wrap items-end gap-x-3">
+                {/* offene Punkte bleiben als Karte auf „Heute“, bis die Einrichtung ausdrücklich abgeschlossen wird */}
+                <form action={pauseSetupAction} className="mt-4"><Button type="submit">Zur Startseite</Button></form>
+                <form action={completeStepAction} className="mt-4">
+                  <input type="hidden" name="step" value="done" />
+                  <Button type="submit" variant="ghost">Einrichtung trotzdem abschließen</Button>
+                </form>
+              </div>
+            )}
           </>
         )}
       </Card>
+      {progress.guided && !progress.done && step.key !== "done" ? (
+        <form action={pauseSetupAction} className="mt-4">
+          <Button type="submit" variant="ghost">Später weitermachen</Button>
+        </form>
+      ) : null}
     </div>
   );
 }

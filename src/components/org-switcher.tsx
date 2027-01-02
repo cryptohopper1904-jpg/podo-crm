@@ -44,7 +44,7 @@ export function OrgSwitcher({ model, variant = "header" }: { model: SwitcherMode
       ) : null}
       {model.platformLink ? (
         <Link
-          href="/plattform"
+          href="/admin"
           aria-label="Zur Plattform-Konsole"
           title="Zur Plattform-Konsole"
           className="inline-flex h-11 items-center gap-2 rounded-xl border border-border bg-surface px-3 text-sm font-semibold hover:bg-surface-2"
@@ -86,7 +86,7 @@ function OrgSwitcherMenu({ model }: { model: SwitcherModel }) {
         </>
       ) : null}
       {model.platformLink ? (
-        <Link href="/plattform" className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium hover:bg-surface-2">
+        <Link href="/admin" className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium hover:bg-surface-2">
           <ShieldCheck size={19} aria-hidden /> Zur Plattform-Konsole
         </Link>
       ) : null}

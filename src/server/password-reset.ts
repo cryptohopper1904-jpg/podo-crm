@@ -58,7 +58,27 @@ async function issueToken(userId: string, ip: string | null, now: Date): Promise
   return token;
 }
 
-async function deliver(to: string, token: string, port?: MailPort, opts: { byPlatform?: boolean } = {}): Promise<boolean> {
+/** Eigener Text statt „Passwort zurücksetzen“ (Einladungen). Nur feste Texte und der Praxisname – Betreff ohne Zeilenumbrüche. */
+type MailText = { subject: string; text: string };
+
+const inviteMail = (subject: string, intro: string, token: string): MailText => ({
+  subject,
+  text: [
+    "Hallo,",
+    "",
+    intro,
+    "Mit diesem Link legst du dein Passwort fest (30 Minuten gültig, nur einmal verwendbar):",
+    "",
+    resetLink(token),
+    "",
+    "Ist der Link abgelaufen, hol dir auf der Anmeldeseite über „Passwort vergessen“ einen neuen.",
+    "Bei der ersten Anmeldung richtest du die Zwei-Faktor-Anmeldung ein.",
+    "",
+    "Wenn du damit nichts anfangen kannst, ignoriere diese E-Mail.",
+  ].join("\n"),
+});
+
+async function deliver(to: string, token: string, port?: MailPort, opts: { byPlatform?: boolean; mail?: MailText } = {}): Promise<boolean> {
   let mail: MailPort;
   try {
     mail = port ?? platformMailPort();
@@ -73,8 +93,8 @@ async function deliver(to: string, token: string, port?: MailPort, opts: { byPla
   try {
     await mail.send({
       to,
-      subject: "Passwort zurücksetzen – PodoHero",
-      text: [
+      subject: opts.mail?.subject ?? "Passwort zurücksetzen – PodoHero",
+      text: opts.mail?.text ?? [
         "Hallo,",
         "",
         opts.byPlatform
@@ -114,15 +134,55 @@ export async function requestPasswordReset(rawEmail: string, meta: { ip: string 
   return { message: RESET_NEUTRAL_MESSAGE, send: () => deliver(user.email, token, deps.port) };
 }
 
+/** Links aus der Konsole: je Admin 30 und je Empfänger:in 5 pro Stunde */
+const platformAdminLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 30 });
+const platformTargetLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 5 });
+
 /** Plattform-Admin (mit 2FA) schickt einer Person einen Link – das Passwort sieht dabei niemand. */
-export async function platformSendPasswordReset(admin: { id: string; isPlatformAdmin: boolean; totpEnabled: boolean }, userId: string, deps: Deps = {}): Promise<{ sent: boolean }> {
+export async function platformSendPasswordReset(admin: { id: string; isPlatformAdmin: boolean; totpEnabled: boolean; isPlatformOwner?: boolean }, userId: string, deps: Deps = {}): Promise<{ sent: boolean }> {
   if (!admin.isPlatformAdmin || !admin.totpEnabled) throw new Error("Nur Plattform-Admins mit aktiver Zwei-Faktor-Anmeldung.");
-  const [user] = await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
+  const [user] = await db.select({ id: users.id, email: users.email, isPlatformAdmin: users.isPlatformAdmin }).from(users).where(eq(users.id, userId)).limit(1);
   if (!user) throw new Error("Konto nicht gefunden.");
+  if (user.isPlatformAdmin && user.id !== admin.id && !admin.isPlatformOwner) {
+    await audit({ userId: admin.id, action: "platform.password_reset_denied", entity: "user", entityId: user.id });
+    throw new Error("Links an Admin-Konten verschickt nur der Hauptadmin.");
+  }
+  if (!platformAdminLimiter.take(admin.id) || !platformTargetLimiter.take(user.id)) throw new Error("Zu viele Links in kurzer Zeit. Bitte in einer Stunde erneut versuchen.");
   const token = await issueToken(user.id, null, deps.now ?? new Date());
   const sent = await deliver(user.email, token, deps.port, { byPlatform: true });
   await audit({ userId: admin.id, action: "platform.password_reset_sent", entity: "user", entityId: user.id, meta: { sent } });
   return { sent };
+}
+
+/** Neu angelegter Plattform-Admin: Link zum Festlegen des ersten Passworts (Rechteprüfung in platform-admins.ts). */
+export async function sendPlatformAdminInvite(userId: string, email: string, deps: Deps = {}): Promise<boolean> {
+  const token = await issueToken(userId, null, deps.now ?? new Date());
+  return deliver(email, token, deps.port, {
+    mail: inviteMail("Dein Admin-Zugang für PodoHero", "für dich wurde ein Admin-Zugang zur Plattform-Konsole von PodoHero angelegt.", token),
+  });
+}
+
+/**
+ * Inhaber:in einer vom Betreiber angelegten Praxis (platform-practices.ts): neues Konto bekommt den Link zum Festlegen des
+ * Passworts, ein vorhandenes nur die Nachricht, dass die Praxis dazugekommen ist (kein Link, Passwort bleibt).
+ */
+export async function sendPracticeOwnerInvite(userId: string, email: string, p: { practice: string; existing: boolean }, deps: Deps = {}): Promise<boolean> {
+  const practice = p.practice.replace(/\s+/g, " ").trim();
+  if (!p.existing) {
+    const token = await issueToken(userId, null, deps.now ?? new Date());
+    return deliver(email, token, deps.port, { mail: inviteMail("Deine Praxis in PodoHero", `der Betreiber von PodoHero hat für dich die Praxis „${practice}“ angelegt.`, token) });
+  }
+  const text = [
+    "Hallo,",
+    "",
+    `der Betreiber von PodoHero hat für dich die Praxis „${practice}“ angelegt.`,
+    "Melde dich wie gewohnt an und wechsle oben im Menü zur neuen Praxis:",
+    "",
+    `${(process.env.PUBLIC_URL || "http://localhost:3000").replace(/\/+$/, "")}/login`,
+    "",
+    "Wenn du das nicht erwartet hast, melde dich bitte beim Betreiber.",
+  ].join("\n");
+  return deliver(email, "", deps.port, { mail: { subject: "Deine neue Praxis in PodoHero", text } });
 }
 
 /** Ist das Token (noch) gültig? Für die Anzeige von /login/passwort-neu. */

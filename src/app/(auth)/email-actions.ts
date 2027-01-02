@@ -43,7 +43,7 @@ export async function platformConfirmEmailAction(_: EmailState, form: FormData):
   if (!row || !row.session.verified || !row.user.isPlatformAdmin || !row.user.totpEnabled) return { error: "Nur Plattform-Admins mit aktiver Zwei-Faktor-Anmeldung." };
   if (form.get("checked") !== "on") return { error: "Bitte bestätige, dass du die Person geprüft hast." };
   const r = await platformConfirmEmail(row.user, String(form.get("email") ?? ""));
-  revalidatePath("/plattform");
+  revalidatePath("/admin");
   if (r === "confirmed") return { ok: "E-Mail-Adresse bestätigt." };
   if (r === "already") return { ok: "Die Adresse war schon bestätigt." };
   if (r === "start_password") return { error: "Dieses Konto hat noch das Startpasswort einer Praxis. Die Person muss zuerst ein eigenes Passwort festlegen." };

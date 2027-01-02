@@ -85,7 +85,7 @@ function describe(e: TimelineEntry): { title: string; detail?: string | null; to
   }
 }
 
-export default async function LeadPage({ params }: PageProps<"/plattform/vertrieb/[id]">) {
+export default async function LeadPage({ params }: PageProps<"/admin/vertrieb/[id]">) {
   await requirePlatformAdmin();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -116,7 +116,7 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_400px]">
       <div className="flex flex-col gap-5">
-        <BackLink href="/plattform/vertrieb" label="Praxen" className="-mb-5 self-start" />
+        <BackLink href="/admin/vertrieb" label="Praxen" className="-mb-5 self-start" />
         <Card>
           <h2 className="mb-2 font-display text-xl font-semibold">{lead.name}</h2>
           {!emailConsentValid(lead) || !phoneConsentValid(lead) ? (
@@ -218,7 +218,7 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
           {org ? (
             <div className="mt-2 text-sm">
               <p>
-                <Link href={`/plattform#praxis-${org.id}`} className="font-semibold text-primary">{org.name}</Link>{" "}
+                <Link href={`/admin#praxis-${org.id}`} className="font-semibold text-primary">{org.name}</Link>{" "}
                 {org.via === "domain" ? <Badge tone="warn">unsicher (Domain)</Badge> : <span className="text-muted">({org.via === "code" ? "persönlicher Aktionscode" : "gleiche E-Mail"})</span>}
               </p>
               <p className="mt-1">
@@ -268,7 +268,7 @@ export default async function LeadPage({ params }: PageProps<"/plattform/vertrie
           <div className="mt-4">
             <Art14Editor template={art14} filename="datenschutzhinweis-art14.txt" />
           </div>
-          <Link href="/plattform/vertrieb/datenschutzhinweis" className="mt-3 inline-block text-sm font-semibold text-primary">Vorlage ohne Praxisdaten</Link>
+          <Link href="/admin/vertrieb/datenschutzhinweis" className="mt-3 inline-block text-sm font-semibold text-primary">Vorlage ohne Praxisdaten</Link>
         </Card>
       </div>
     </div>

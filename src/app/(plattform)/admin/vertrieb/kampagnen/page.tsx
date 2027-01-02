@@ -32,7 +32,7 @@ export default async function CampaignsPage() {
                 return (
                   <tr key={c.id}>
                     <td>
-                      <Link href={`/plattform/vertrieb/kampagnen/${c.id}`} className="font-semibold text-primary">{c.name}</Link>
+                      <Link href={`/admin/vertrieb/kampagnen/${c.id}`} className="font-semibold text-primary">{c.name}</Link>
                       <p className="text-xs text-muted">seit {dateDe(c.createdAt)}{c.templates ? " · eigene Vorlagen" : ""}</p>
                       {!c.active ? <Badge tone="neutral">beendet</Badge> : null}
                     </td>

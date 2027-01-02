@@ -16,7 +16,7 @@ export default async function TotpEnrollPage() {
   if (!row) redirect("/login");
   if (!row.session.verified) redirect("/login/2fa");
   if (row.user.mustChangePassword) redirect(OWN_PASSWORD_PATH);
-  if (row.user.totpEnabled) redirect(row.session.organizationId ? "/heute" : row.user.isPlatformAdmin ? "/plattform" : "/login/einladungen");
+  if (row.user.totpEnabled) redirect(row.session.organizationId ? "/heute" : row.user.isPlatformAdmin ? "/admin" : "/login/einladungen");
   const { twoFactorSetupRequired } = await getAuthState();
   return (
     <>

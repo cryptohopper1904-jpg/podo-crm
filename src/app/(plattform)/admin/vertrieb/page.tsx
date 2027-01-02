@@ -30,10 +30,10 @@ function hrefWith(sp: Record<string, string | string[] | undefined>, patch: Reco
     else p.delete(k);
   }
   const q = p.toString();
-  return `/plattform/vertrieb${q ? `?${q}` : ""}`;
+  return `/admin/vertrieb${q ? `?${q}` : ""}`;
 }
 
-export default async function VertriebPage({ searchParams }: PageProps<"/plattform/vertrieb">) {
+export default async function VertriebPage({ searchParams }: PageProps<"/admin/vertrieb">) {
   await requirePlatformAdmin();
   const sp = await searchParams;
   const today = berlinDateIso();
@@ -176,7 +176,7 @@ export default async function VertriebPage({ searchParams }: PageProps<"/plattfo
         <button className="h-10 rounded-xl border border-border bg-surface px-4 text-sm font-semibold hover:bg-surface-2">Filtern</button>
         {anyFilter ? <Link href={hrefWith({}, { stufe: filter.stage ?? null, ansicht: board ? "board" : null })} className="h-10 px-2 py-2 text-sm font-semibold text-primary">Filter zurücksetzen</Link> : null}
         <div className="ml-auto">
-          <LinkButton href="/plattform/vertrieb/neu" variant="secondary">Praxis anlegen</LinkButton>
+          <LinkButton href="/admin/vertrieb/neu" variant="secondary">Praxis anlegen</LinkButton>
         </div>
       </form>
 
@@ -245,7 +245,7 @@ function Board({ items, filterStage, sp }: { items: PipelineItem[]; filterStage:
             </h2>
             <p className="text-xs text-muted">{STAGE_HINT[s]}</p>
             {col.slice(0, BOARD_LIMIT).map((l) => (
-              <Link key={l.id} href={`/plattform/vertrieb/${l.id}`} className="rounded-xl border border-border bg-surface px-3 py-2 text-sm hover:border-primary">
+              <Link key={l.id} href={`/admin/vertrieb/${l.id}`} className="rounded-xl border border-border bg-surface px-3 py-2 text-sm hover:border-primary">
                 <p className="truncate font-semibold">{l.name}</p>
                 <p className="truncate text-xs text-muted">
                   {[l.city, l.distanceKm != null ? `${l.distanceKm} km` : null, s === "angeschrieben" ? `Mail ${l.step}` : null, l.org ? `Praxis: ${l.org.name}${l.org.via === "domain" ? " (unsicher, Domain)" : ""}` : null].filter(Boolean).join(" · ") || "–"}

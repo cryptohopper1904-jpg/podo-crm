@@ -174,7 +174,7 @@ import { fixtures, TEST_DB } from "./__tests__/db-fixtures";
     expect((await products.getProduct(auth, salbe))!.stock).toBe(start - 6 + 2 - 3 + 2);
 
     // Sammelrechnung: Bezug (Position) und Datum der Behandlung stehen an der Produktposition
-    const year = today.slice(0, 4);
+    const year = Number(today.slice(0, 4)) - 1; // Vorjahr: der 12.01. liegt so immer in der Vergangenheit
     const rec = (day: string, prev: string | null, hash: string) =>
       f.asOrg(org, async (c) =>
         (await c.query("insert into treatment_records (organization_id, patient_id, author_id, treated_at, prev_hash, hash) values ($1,$2,$3,$4,$5,$6) returning id", [org, base.patientId, user, `${year}-01-${day} 10:00+01`, prev, hash])).rows[0].id as string,

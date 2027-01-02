@@ -21,7 +21,7 @@ import { platformMailPort } from "./mail";
 /**
  * Vertrieb des Plattform-Betreibers (kleines CRM für die Ansprache von Praxen per E-Mail-Sequenz).
  * - Kein Mandantenbezug: Tabellen sales_* ohne organization_id/RLS, Zugriff NUR über diese Datei.
- *   Aufrufer (Server Actions/Seiten unter /plattform/vertrieb) prüfen vorher requirePlatformAdmin() (Admin + 2FA).
+ *   Aufrufer (Server Actions/Seiten unter /admin/vertrieb) prüfen vorher requirePlatformAdmin() (Admin + 2FA).
  * - § 7 Abs. 2 Nr. 2 UWG: gesendet wird NUR an Leads mit gültiger E-Mail-Einwilligung (consent_at + Vermerk, nicht
  *   widerrufen), geprüft in eligibility() unter der Versandsperre. Die Einwilligung gilt für die Adresse: ändert sich die
  *   E-Mail, wird sie entfernt. Telefon-Einwilligung getrennt (§ 7 Abs. 2 Nr. 1 UWG): nur sie gibt die Telefonnummer frei.

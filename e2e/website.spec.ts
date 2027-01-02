@@ -60,7 +60,7 @@ test("Unbekannte Adresse: 404 mit Weg zur Startseite, geschützte Seite: Anmeldu
   expect(res?.status()).toBe(404);
   await expect(page).toHaveURL(/\/gibt-es-nicht$/);
   await expect(page.getByRole("link", { name: "Zur Startseite" })).toBeVisible();
-  for (const p of ["/kunden", "/plattform/vertrieb", "/rechnungen/00000000-0000-4000-8000-000000000000"]) {
+  for (const p of ["/kunden", "/admin/vertrieb", "/rechnungen/00000000-0000-4000-8000-000000000000"]) {
     const r = await request.get(p, { maxRedirects: 0 });
     expect(r.status(), p).toBe(307);
     expect(r.headers().location, p).toContain("/login");

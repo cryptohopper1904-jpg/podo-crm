@@ -169,6 +169,14 @@ function serviceCodes(services: PracticeSpec["services"]): string[] {
   });
 }
 
+/** Gibt es noch keinen Hauptadmin (frische Installation), wird es der Admin aus der Server-Konfiguration (Migration 0084). */
+async function ensurePlatformOwner(db: Db, userId: string) {
+  await db
+    .update(schema.users)
+    .set({ isPlatformOwner: true })
+    .where(and(eq(schema.users.id, userId), eq(schema.users.isPlatformAdmin, true), sql`not exists (select 1 from users o where o.is_platform_owner)`));
+}
+
 async function bootstrapAdmin(db: Db, env: Env, warnings: string[]): Promise<BootstrapResult["admin"]> {
   const email = env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
   if (!email) return "skipped";
@@ -176,8 +184,18 @@ async function bootstrapAdmin(db: Db, env: Env, warnings: string[]): Promise<Boo
   const [existing] = await db.select({ id: schema.users.id, isPlatformAdmin: schema.users.isPlatformAdmin }).from(schema.users).where(eq(schema.users.email, email));
   if (existing) {
     // Passwort bleibt unverändert – nur die Rolle wird sichergestellt
-    if (existing.isPlatformAdmin) return "exists";
+    if (existing.isPlatformAdmin) {
+      await ensurePlatformOwner(db, existing.id);
+      return "exists";
+    }
+    // Gibt es schon einen Hauptadmin, entscheidet nur noch er: Sonst bekäme ein entfernter Admin seine Rechte beim nächsten Update zurück
+    const [owner] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.isPlatformOwner, true)).limit(1);
+    if (owner) {
+      warnings.push("BOOTSTRAP_ADMIN_EMAIL: Konto ist kein Admin und wird nicht befördert – es gibt schon einen Hauptadmin (Backend → Benutzer).");
+      return "skipped";
+    }
     await db.update(schema.users).set({ isPlatformAdmin: true }).where(eq(schema.users.id, existing.id));
+    await ensurePlatformOwner(db, existing.id);
     await db.insert(schema.auditLog).values({ userId: existing.id, action: "bootstrap.platform_admin", meta: { promoted: true } });
     return "promoted";
   }
@@ -192,6 +210,7 @@ async function bootstrapAdmin(db: Db, env: Env, warnings: string[]): Promise<Boo
     .onConflictDoNothing({ target: schema.users.email })
     .returning({ id: schema.users.id });
   if (!u) return "exists"; // parallel angelegt
+  await ensurePlatformOwner(db, u.id);
   await db.insert(schema.auditLog).values({ userId: u.id, action: "bootstrap.platform_admin", meta: { created: true } });
   warnings.push("Plattform-Admin angelegt – beim ersten Login 2FA einrichten. BOOTSTRAP_ADMIN_PASSWORD danach aus deploy/.env entfernen.");
   return "created";

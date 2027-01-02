@@ -206,7 +206,7 @@ const redirectOf = async (p: Promise<unknown>) => {
       useToken(t);
       const toPlatform = new FormData();
       toPlatform.set("organizationId", "plattform");
-      expect(await redirectOf(authActions.switchOrganizationAction(toPlatform))).toBe("/plattform");
+      expect(await redirectOf(authActions.switchOrganizationAction(toPlatform))).toBe("/admin");
       const p = jar.get(session.SESSION_COOKIE)!;
       expect(p).not.toBe(t);
       expect(await row(t)).toBeNull();

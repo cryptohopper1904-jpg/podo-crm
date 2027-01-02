@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { greeting } from "@/lib/greeting";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Check, Circle, RotateCcw } from "lucide-react";
@@ -43,6 +44,7 @@ import { currentViewLevel } from "@/server/view-level";
 import { lowStockProducts } from "@/server/products";
 import { newMessagesHint, todayFocus } from "@/lib/today-focus";
 import { lowStockSummary } from "@/lib/stock";
+import { guideToSetup } from "@/server/onboarding";
 import { CHANNEL_LABEL } from "@/lib/reminders";
 
 export const metadata = { title: "Heute" };
@@ -59,6 +61,8 @@ export default async function TodayPage(props: PageProps<"/heute">) {
   const auth = await requireAuth();
   // Direktaufruf eines ausgeblendeten Kassen-Bereichs (Weiterleitung aus src/server/features.ts)
   const sp = await props.searchParams;
+  // Neue Praxis: erst die Einrichtung – außer beim Ansehen aus dem Rundgang (/heute?rundgang=1)
+  if (sp.rundgang !== "1" && (await guideToSetup(auth))) redirect("/willkommen");
   const hiddenArea = sp.ausgeblendet;
   // „Aufgabe“ aus der Akte (?aufgabe=<Patient-ID>) bzw. Schnellaktion (?aufgabe=neu): Formular geöffnet, ggf. mit Link zur Akte
   const taskParam = typeof sp.aufgabe === "string" ? sp.aufgabe : null;

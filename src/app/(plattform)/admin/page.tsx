@@ -1,11 +1,11 @@
 import { Suspense } from "react";
-import { Badge, Card, LinkButton, Table } from "@/components/ui";
+import { Badge, Card, Table } from "@/components/ui";
 import { dateDe } from "@/lib/format";
 import { PLAN_IDS, PLANS, isPlanId, VOICE_ADDON_PLANS } from "@/lib/plans";
 import { audit } from "@/lib/audit";
 import { listPractices, requirePlatformAdmin } from "@/server/platform";
-import { platformUsage } from "@/server/platform-stats";
-import { UsageDashboard } from "./usage-dashboard";
+import { platformHealth } from "@/server/platform-stats";
+import { HealthCard } from "./analytics/usage-dashboard";
 import { SubscriptionTaxCard } from "./subscription-tax";
 import { ManualNoticeForm } from "./manual-notice-form";
 import { MANUAL_NOTICE_VIAS } from "@/lib/readonly-expiry";
@@ -16,7 +16,7 @@ import { ResetButton } from "./reset-button";
 import { WEBSITE_ADDON_PLANS } from "@/lib/website";
 import { enterSupportAction, extendTrialAction, setPlanAction, setVoiceAddonAction, setWebsiteAddonAction } from "./actions";
 
-export const metadata = { title: "Plattform" };
+export const metadata = { title: "Admin" };
 
 const ERR: Record<string, string> = {
   "keine-freigabe": "Für diese Praxis gibt es keine gültige Support-Freigabe. Ohne Freigabe der Praxis ist kein Zugriff möglich.",
@@ -32,20 +32,19 @@ const MAIL_LABELS: Record<string, string> = {
   none: "noch offen",
 };
 
-export default async function PlatformPage({ searchParams }: PageProps<"/plattform">) {
+export default async function PlatformPage({ searchParams }: PageProps<"/admin">) {
   const row = await requirePlatformAdmin();
   const { fehler } = await searchParams;
   const practices = await listPractices(row.user.id);
-  const usage = await platformUsage();
+  const health = await platformHealth();
   const { demoOrgId } = await loadSwitcherModel({ userId: row.user.id, currentOrgId: row.session.organizationId, isPlatformAdmin: true, totpEnabled: true, support: false });
-  // Plattform-weiter Eintrag (ohne Praxisbezug): wer hat wann die Nutzungsdaten angesehen
-  await audit({ userId: row.user.id, action: "platform.view", entity: "platform", meta: { practices: usage.summary.practices } });
+  // Plattform-weiter Eintrag (ohne Praxisbezug): wer hat wann die Praxisliste angesehen
+  await audit({ userId: row.user.id, action: "platform.view", entity: "platform", meta: { area: "overview", practices: practices.length } });
   return (
     <div className="mx-auto max-w-7xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl font-semibold">Plattform</h1>
+        <h1 className="font-display text-3xl font-semibold">Admin</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <LinkButton href="/plattform/vertrieb" variant="secondary">Vertrieb</LinkButton>
           {demoOrgId ? <OpenDemoButton organizationId={demoOrgId} /> : null}
         </div>
       </div>
@@ -119,7 +118,7 @@ export default async function PlatformPage({ searchParams }: PageProps<"/plattfo
         </Card>
       ) : null}
       <Suspense fallback={null}><SubscriptionTaxCard /></Suspense>
-      <UsageDashboard usage={usage} />
+      <div className="mt-6"><HealthCard health={health} /></div>
       <Card className="mt-6">
         <h2 className="font-display text-xl font-semibold">E-Mail-Adresse von Hand bestätigen</h2>
         <p className="mt-1 text-sm text-muted">
