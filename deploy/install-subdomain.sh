@@ -118,8 +118,8 @@ $DOMAIN {
 	@cron path /api/cron /api/cron/*
 	respond @cron 404
 	@formulare path /login /login/* /buchen /buchen/* /anamnese /anamnese/* /portal /portal/*
-	@upload path /api/media /api/ai/voice-report /einstellungen/import /einstellungen/praxis /verordnungen/import /verordnungen/abrechnung/* /plattform/vertrieb/import
-	@uebrige not path /login /login/* /buchen /buchen/* /anamnese /anamnese/* /portal /portal/* /api/media /api/ai/voice-report /einstellungen/import /einstellungen/praxis /verordnungen/import /verordnungen/abrechnung/* /plattform/vertrieb/import
+	@upload path /api/media /api/ai/voice-report /einstellungen/import /einstellungen/praxis /verordnungen/import /verordnungen/abrechnung/* /admin/vertrieb/import
+	@uebrige not path /login /login/* /buchen /buchen/* /anamnese /anamnese/* /portal /portal/* /api/media /api/ai/voice-report /einstellungen/import /einstellungen/praxis /verordnungen/import /verordnungen/abrechnung/* /admin/vertrieb/import
 	request_body @formulare {
 		max_size 256KiB
 	}

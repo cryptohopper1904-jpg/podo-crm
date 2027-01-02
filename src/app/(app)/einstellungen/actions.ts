@@ -438,8 +438,9 @@ export async function deleteCategoryAction(_: CategoryState, form: FormData): Pr
 export async function startTotpAction(): Promise<SettingsState> {
   const auth = await requireAuth();
   if (auth.user.totpEnabled) return { error: "2FA ist bereits aktiv." };
+  const [u] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, auth.user.id));
   const secret = generateTotpSecret();
-  await db.update(users).set({ totpSecretEnc: encryptSecret(secret), totpEnabled: false }).where(eq(users.id, auth.user.id));
+  await db.update(users).set({ totpSecretEnc: encryptSecret(secret), totpEnabled: false }).where(and(eq(users.id, auth.user.id), eq(users.totpEnabled, false), eq(users.passwordHash, u?.hash ?? "")));
   return { secret };
 }
 
@@ -449,7 +450,9 @@ export async function confirmTotpAction(_: SettingsState, form: FormData): Promi
   if (!u.totpSecretEnc) return { error: "Bitte zuerst einrichten." };
   const step = matchTotpStep(decryptSecret(u.totpSecretEnc), String(form.get("code") ?? ""));
   if (step === null) return { error: "Code stimmt nicht." };
-  await db.update(users).set({ totpEnabled: true, totpLastStep: step }).where(eq(users.id, auth.user.id));
+  // nur, wenn das geprüfte Geheimnis noch gilt (das Konto könnte gerade zurückgesetzt worden sein)
+  const [on] = await db.update(users).set({ totpEnabled: true, totpLastStep: step }).where(and(eq(users.id, auth.user.id), eq(users.totpSecretEnc, u.totpSecretEnc))).returning({ id: users.id });
+  if (!on) return { error: "Bitte die Einrichtung neu starten." };
   await audit({ organizationId: auth.organization.id, userId: auth.user.id, action: "2fa.enabled" });
   revalidatePath("/einstellungen/sicherheit");
   return { ok: "Zwei-Faktor-Anmeldung ist aktiv." };
@@ -457,13 +460,20 @@ export async function confirmTotpAction(_: SettingsState, form: FormData): Promi
 
 export async function changePasswordAction(_: SettingsState, form: FormData): Promise<SettingsState> {
   const auth = await requireAuth();
+  const [before] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, auth.user.id));
   const denied = await passwordCheckProblem({ userId: auth.user.id, organizationId: auth.organization.id, via: "password_change" }, String(form.get("current") ?? ""), "Aktuelles Passwort stimmt nicht.");
   if (denied) return { error: denied };
   const next = String(form.get("next") ?? "");
   const p = passwordProblem(next);
   if (p) return { error: p };
   // Kalender-Abo-Link verwerfen (calendarFeedNonce): wer das Passwort ändert, will alte Zugänge schließen
-  await db.update(users).set({ passwordHash: await hashPassword(next), mustChangePassword: false, calendarFeedNonce: null }).where(eq(users.id, auth.user.id));
+  // Nur, solange das geprüfte Passwort noch gilt: Ein parallel zurückgesetztes Konto (Ernennung zum Admin) darf nicht wieder aufgehen
+  const [changed] = await db
+    .update(users)
+    .set({ passwordHash: await hashPassword(next), mustChangePassword: false, calendarFeedNonce: null })
+    .where(and(eq(users.id, auth.user.id), eq(users.passwordHash, before?.hash ?? "")))
+    .returning({ id: users.id });
+  if (!changed) return { error: "Das Passwort wurde gerade an anderer Stelle geändert. Bitte melde dich neu an." };
   // offene Links zum Zurücksetzen könnten das neue Passwort sonst noch 30 Minuten lang überschreiben
   await db.update(passwordResets).set({ usedAt: new Date() }).where(and(eq(passwordResets.userId, auth.user.id), isNull(passwordResets.usedAt)));
   // Alle anderen Sitzungen beenden (z. B. auf einem verlorenen Gerät); die aktuelle bleibt bestehen

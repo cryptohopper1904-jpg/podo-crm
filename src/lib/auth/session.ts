@@ -4,11 +4,12 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { isSafeReturnPath } from "@/lib/safe-path";
-import { and, eq, gt, isNotNull, isNull, ne } from "drizzle-orm";
-import { db, withOrg } from "@/db";
+import { and, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { db, withOrg, type Tx } from "@/db";
 import { auditLog, memberships, organizations, sessions, supportGrants, users } from "@/db/schema";
 import { accessMode, type AccessInfo, type OrgBilling } from "@/lib/plans";
 import { billingModeOf, type BillingMode } from "@/lib/features";
+import { legalPending } from "@/lib/legal";
 import { effectiveCan, isReadPermission, mutationAllowedWithoutPermission, pickActiveGrant, type SupportContext } from "./access";
 import { can, type Permission, type Role } from "./permissions";
 import { clientIpFrom } from "./client-ip";
@@ -19,6 +20,8 @@ import { TWO_FACTOR_SETUP_PATH, twoFactorPending } from "./two-factor";
 
 /** Eigenes Passwort statt des Startpassworts der einladenden Praxis festlegen (users.must_change_password) */
 export const OWN_PASSWORD_PATH = "/login/passwort-festlegen";
+/** AGB und AVV annehmen, bevor eine vom Betreiber angelegte Praxis nutzbar ist */
+export const LEGAL_PATH = "/login/vertraege";
 
 /** Name des Sitzungs-Cookies in dieser Umgebung (Produktion: __Host-podo_session), siehe ./cookie.ts */
 export const SESSION_COOKIE = sessionCookieName();
@@ -42,22 +45,30 @@ async function setSessionCookie(token: string, expiresAt: Date) {
   jar.set(sessionCookieName(), token, sessionCookieOptions(expiresAt));
 }
 
-export async function createSession(userId: string, organizationId: string | null, verified: boolean) {
+/**
+ * `checked`: Stand des Kontos, gegen den das Passwort geprüft wurde. Hat sich Passwort oder 2FA seitdem geändert (z. B.
+ * Zurücksetzen bei der Ernennung zum Admin), entsteht keine Sitzung (false). Die Sperre auf der Kontozeile reiht das ein.
+ */
+export async function createSession(userId: string, organizationId: string | null, verified: boolean, checked?: { passwordHash: string; totpEnabled: boolean }): Promise<boolean> {
   const token = newToken();
   const meta = await requestMeta();
   // Unbestätigte Sitzungen (2FA ausstehend) laufen nach 10 Minuten ab
   const expiresAt = new Date(Date.now() + (verified ? SESSION_HOURS * 3600_000 : 10 * 60_000));
-  await db.insert(sessions).values({
-    id: sha256(token),
-    userId,
-    organizationId,
-    verified,
-    expiresAt,
-    ip: meta.ip,
-    userAgent: meta.userAgent,
+  const created = await db.transaction(async (tx) => {
+    if (checked) {
+      const [u] = await tx.select({ passwordHash: users.passwordHash, totpEnabled: users.totpEnabled }).from(users).where(eq(users.id, userId)).for("update");
+      if (!u || u.passwordHash !== checked.passwordHash || u.totpEnabled !== checked.totpEnabled) return false;
+    }
+    await tx.insert(sessions).values({ id: sha256(token), userId, organizationId, verified, expiresAt, ip: meta.ip, userAgent: meta.userAgent });
+    return true;
   });
-  await setSessionCookie(token, expiresAt);
+  if (created) await setSessionCookie(token, expiresAt);
+  return created;
 }
+
+/** Kontozeile VOR der Sitzung sperren – überall dieselbe Reihenfolge, sonst warten zwei Vorgänge aufeinander (Deadlock) */
+const lockAccountOf = (tx: Tx, sessionId: string) =>
+  tx.select({ id: users.id }).from(users).where(eq(users.id, sql`(select user_id from sessions where id = ${sessionId})`)).for("update");
 
 /**
  * Neues Token beim Wechsel der Praxis (eigene Praxis, Support betreten/verlassen): alte Zeile löschen,
@@ -68,6 +79,8 @@ export async function rotateSession(sessionId: string, userId: string, organizat
   const token = newToken();
   const meta = await requestMeta().catch(() => ({ ip: null, userAgent: null }));
   const created = await db.transaction(async (tx) => {
+    // Kontozeile zuerst sperren: Werden gleichzeitig alle Sitzungen beendet (platform-admins.ts), überlebt die neue nicht
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
     // gesperrte Sitzungen (Übergabe-Modus) werden nie rotiert – sonst wäre die neue Sitzung entsperrt
     const [old] = await tx
       .delete(sessions)
@@ -119,8 +132,20 @@ export async function markSessionVerified() {
   const jar = await cookies();
   const token = readSessionToken(jar);
   if (!token) return;
-  const [old] = await db.delete(sessions).where(and(eq(sessions.id, sha256(token)), isNull(sessions.lockedAt))).returning();
-  if (old) await createSession(old.userId, old.organizationId, true);
+  const [cur] = await db.select({ userId: sessions.userId }).from(sessions).where(eq(sessions.id, sha256(token)));
+  if (!cur) return;
+  const meta = await requestMeta();
+  const next = newToken();
+  const expiresAt = new Date(Date.now() + SESSION_HOURS * 3600_000);
+  // ein Schritt mit Sperre auf der Kontozeile, wie in rotateSession
+  const done = await db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, cur.userId)).for("update");
+    const [old] = await tx.delete(sessions).where(and(eq(sessions.id, sha256(token)), isNull(sessions.lockedAt))).returning();
+    if (!old) return false;
+    await tx.insert(sessions).values({ id: sha256(next), userId: old.userId, organizationId: old.organizationId, verified: true, expiresAt, ip: meta.ip, userAgent: meta.userAgent });
+    return true;
+  });
+  if (done) await setSessionCookie(next, expiresAt);
 }
 
 /**
@@ -216,10 +241,11 @@ export async function findActiveSupportGrant(organizationId: string, userId: str
  * Pflicht-2FA (Inhaber:in, Plattform-Admin, ggf. alle Rollen der Praxis – ./two-factor.ts) ist noch nicht aktiv.
  * Dann gibt es KEINEN Praxis-Zugriff (auch nicht für Route-Handler), Seiten leiten zur 2FA-Einrichtung.
  */
-export type AuthState = { auth: AuthContext | null; twoFactorSetupRequired: boolean; /** Übergabe-Modus aktiv */ locked?: boolean; /** noch das Startpasswort der einladenden Praxis – kein Praxis-Zugriff */ ownPasswordRequired?: boolean };
+export type AuthState = { auth: AuthContext | null; twoFactorSetupRequired: boolean; /** Übergabe-Modus aktiv */ locked?: boolean; /** noch das Startpasswort der einladenden Praxis – kein Praxis-Zugriff */ ownPasswordRequired?: boolean; /** AGB/AVV der Praxis noch nicht angenommen – kein Praxis-Zugriff */ legalRequired?: boolean };
 const NONE: AuthState = { auth: null, twoFactorSetupRequired: false };
 const PENDING_2FA: AuthState = { auth: null, twoFactorSetupRequired: true };
 const START_PASSWORD: AuthState = { auth: null, twoFactorSetupRequired: false, ownPasswordRequired: true };
+const LEGAL: AuthState = { auth: null, twoFactorSetupRequired: false, legalRequired: true };
 const LOCKED: AuthState = { auth: null, twoFactorSetupRequired: false, locked: true };
 
 /** Übergabe-Modus: nach so langer Sperre ist die Sitzung beendet (dann Anmeldung mit Passwort + 2FA) */
@@ -239,6 +265,7 @@ export async function lockCurrentSession(returnPath: string) {
   // keine Praxisseiten mehr aus dem Cache) und macht das alte Token wertlos.
   const token = newToken();
   const moved = await db.transaction(async (tx) => {
+    await lockAccountOf(tx, row.session.id);
     const [old] = await tx.delete(sessions).where(and(eq(sessions.id, row.session.id), isNull(sessions.lockedAt))).returning();
     if (!old) return null;
     await tx.insert(sessions).values({ ...old, id: sha256(token), lockedAt: new Date(), lockReturn: safe, unlockFailures: 0 });
@@ -256,6 +283,7 @@ export async function lockCurrentSession(returnPath: string) {
 export async function unlockAndRotate(sessionId: string): Promise<boolean> {
   const token = newToken();
   const moved = await db.transaction(async (tx) => {
+    await lockAccountOf(tx, sessionId);
     const [old] = await tx.delete(sessions).where(and(eq(sessions.id, sessionId), isNotNull(sessions.lockedAt))).returning();
     if (!old) return null;
     await tx.insert(sessions).values({ ...old, id: sha256(token), lockedAt: null, lockReturn: null, unlockFailures: 0 });
@@ -293,6 +321,7 @@ export const getAuthState = cache(async (): Promise<AuthState> => {
   let support: SupportContext | null = null;
   if (m) {
     if (twoFactorPending({ totpEnabled: row.user.totpEnabled, role: m.membership.role as Role, isPlatformAdmin: row.user.isPlatformAdmin, orgSettings: m.org.settings })) return PENDING_2FA;
+    if (legalPending(m.org.settings)) return LEGAL;
     org = m.org;
     role = m.membership.role as Role;
   } else {
@@ -344,6 +373,7 @@ async function loadOwn(row: SessionRow, orgId: string, req: { mutating: boolean 
     .limit(1);
   if (!m) return NONE;
   if (twoFactorPending({ totpEnabled: row.user.totpEnabled, role: m.membership.role as Role, isPlatformAdmin: row.user.isPlatformAdmin, orgSettings: m.org.settings })) return PENDING_2FA;
+  if (legalPending(m.org.settings)) return LEGAL;
   return { auth: build(row, m.org, m.membership.role as Role, null, req.mutating), twoFactorSetupRequired: false };
 }
 
@@ -386,8 +416,8 @@ export function denyAccess(auth: AuthContext, permission?: Permission): never {
  * ohne Recht werden im Lesemodus ebenfalls abgelehnt.
  */
 export async function requireAuth(permission?: Permission, opts: { allowReadOnly?: boolean } = {}): Promise<AuthContext> {
-  const { auth, twoFactorSetupRequired, locked, ownPasswordRequired } = await getAuthState();
-  if (!auth) redirect(locked ? "/entsperren" : ownPasswordRequired ? OWN_PASSWORD_PATH : twoFactorSetupRequired ? TWO_FACTOR_SETUP_PATH : "/login");
+  const { auth, twoFactorSetupRequired, locked, ownPasswordRequired, legalRequired } = await getAuthState();
+  if (!auth) redirect(locked ? "/entsperren" : ownPasswordRequired ? OWN_PASSWORD_PATH : twoFactorSetupRequired ? TWO_FACTOR_SETUP_PATH : legalRequired ? LEGAL_PATH : "/login");
   if (!mutationAllowedWithoutPermission(auth)) denyAccess(auth, permission);
   if (permission && !auth.can(permission)) {
     const fixingSubscription = opts.allowReadOnly && auth.readOnly && !auth.support && can(auth.role, permission);

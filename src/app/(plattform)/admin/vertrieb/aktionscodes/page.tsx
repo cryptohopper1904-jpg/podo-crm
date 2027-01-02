@@ -11,7 +11,7 @@ import { CopyButton } from "./copy-button";
 
 export const metadata = { title: "Aktionscodes · Vertrieb" };
 
-export default async function PromoCodesPage({ searchParams }: PageProps<"/plattform/vertrieb/aktionscodes">) {
+export default async function PromoCodesPage({ searchParams }: PageProps<"/admin/vertrieb/aktionscodes">) {
   await requirePlatformAdmin();
   const sp = await searchParams;
   const preCampaign = typeof sp.kampagne === "string" && /^[0-9a-f-]{36}$/i.test(sp.kampagne) ? sp.kampagne : "";
@@ -76,7 +76,7 @@ export default async function PromoCodesPage({ searchParams }: PageProps<"/platt
                 <tbody>
                   {reds.map((r) => (
                     <tr key={r.id}>
-                      <td><a href={`/plattform#praxis-${r.organizationId}`} className="font-semibold text-primary">{r.practiceName}</a></td>
+                      <td><a href={`/admin#praxis-${r.organizationId}`} className="font-semibold text-primary">{r.practiceName}</a></td>
                       <td className="font-mono text-sm">{codes.find((c) => c.id === r.codeId)?.code ?? "–"}</td>
                       <td className="text-sm">{dateTimeDe(r.redeemedAt)}</td>
                       <td className="text-sm">{r.via === "signup" ? "Registrierung" : "Abo-Seite"}</td>

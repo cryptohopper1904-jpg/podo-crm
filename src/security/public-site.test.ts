@@ -36,7 +36,7 @@ describe("bfcache: Neuladen bei „Zurück“", () => {
 
   it("jede Seite außerhalb der Website lädt neu – auch Portal, Anamnese, Anmeldung, Plattform und unbekannte Pfade", () => {
     const others = [...routes.map((r) => r.path).filter((p) => !isSite(p)), "/irgendwas", "/preisex", "/appx", "/wissenx/a"];
-    expect(others).toEqual(expect.arrayContaining(["/heute", "/portal", "/login", "/entsperren", "/plattform"]));
+    expect(others).toEqual(expect.arrayContaining(["/heute", "/portal", "/login", "/entsperren", "/admin"]));
     for (const p of others) {
       const b = browser(p);
       b.show(true);

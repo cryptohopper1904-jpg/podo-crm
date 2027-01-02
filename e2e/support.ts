@@ -10,7 +10,7 @@ export async function loginDemoWithFreshTotp(page: Page): Promise<void> {
 }
 
 /** Anmelden (Demo-Passwort) mit Ersteinrichtung der 2FA; die Person darf noch keine 2FA haben. Endet auf /heute. */
-export async function loginAndSetupTotp(page: Page, email: string): Promise<void> {
+export async function loginAndSetupTotp(page: Page, email: string, end: RegExp = /\/heute/): Promise<void> {
   // Jede Anmeldung kommt von einem eigenen Anschluss (Beispielnetz 198.18.0.0/15): Die Drosselung (30 Anmeldungen je
   // Anschluss in 15 Minuten) träfe sonst die ganze Testreihe, sobald ein Test wiederholt wird.
   await page.setExtraHTTPHeaders({ "x-forwarded-for": `198.18.${randomInt(256)}.${randomInt(1, 255)}` });
@@ -23,7 +23,7 @@ export async function loginAndSetupTotp(page: Page, email: string): Promise<void
   const secret = (await page.locator("code").innerText()).replace(/\s/g, "");
   await page.getByLabel("Code", { exact: true }).fill(totpCode(secret));
   await page.getByRole("button", { name: "Bestätigen" }).click();
-  await page.waitForURL(/\/heute/);
+  await page.waitForURL(end);
 }
 
 export const DEMO_EMAIL = "demo@podocrm.local";

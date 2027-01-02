@@ -582,6 +582,13 @@
       "when": 1795091059152,
       "tag": "0083_zahlungslink_abschalten",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1795091259152,
+      "tag": "0084_plattform_hauptadmin",
+      "breakpoints": true
     }
   ]
 }

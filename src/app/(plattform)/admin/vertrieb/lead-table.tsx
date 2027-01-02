@@ -224,7 +224,7 @@ export function LeadTable({ leads, campaigns = [] }: { leads: LeadRow[]; campaig
                 <input type="checkbox" aria-label={`${l.name} auswählen`} className="size-5 accent-[var(--primary)]" checked={selected.has(l.id)} onChange={() => toggle(l.id)} disabled={!!preview} />
               </td>
               <td>
-                <Link href={`/plattform/vertrieb/${l.id}`} className="font-semibold text-primary">{l.name}</Link>
+                <Link href={`/admin/vertrieb/${l.id}`} className="font-semibold text-primary">{l.name}</Link>
                 {l.contactPerson ? <p className="text-xs text-muted">{l.contactPerson}</p> : null}
                 {l.inquiryAt ? <p><Badge tone="info">Anfrage vom {l.inquiryAt}</Badge></p> : null}
                 {l.campaignName ? <p className="text-xs text-muted">Kampagne: {l.campaignName}</p> : null}

@@ -102,7 +102,7 @@ describe("Proxy: Routen-Schutz", () => {
       const res = await call(p);
       expect(redirectsToLogin(res) || isNotFound(res), p).toBe(true);
     }
-    for (const p of ["/plattform", "/plattform/vertrieb", "/plattform/vertrieb/aktionscodes", "/api/webhooksx/a", "/api/voicex"]) expect(redirectsToLogin(await call(p)), p).toBe(true);
+    for (const p of ["/admin", "/admin/vertrieb", "/admin/vertrieb/aktionscodes", "/api/webhooksx/a", "/api/voicex"]) expect(redirectsToLogin(await call(p)), p).toBe(true);
   });
 
   it("die Liste der geschützten obersten Pfade entspricht dem Routenbaum", () => {

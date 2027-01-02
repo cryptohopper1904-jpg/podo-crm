@@ -5,13 +5,13 @@ import { usePathname } from "next/navigation";
 import { cx } from "@/components/ui";
 
 const TABS = [
-  { href: "/plattform/vertrieb", label: "Pipeline" },
-  { href: "/plattform/vertrieb/kampagnen", label: "Kampagnen" },
-  { href: "/plattform/vertrieb/aktionscodes", label: "Aktionscodes" },
-  { href: "/plattform/vertrieb/import", label: "CSV-Import" },
-  { href: "/plattform/vertrieb/vorlagen", label: "Vorlagen" },
-  { href: "/plattform/vertrieb/datenschutzhinweis", label: "Datenschutzhinweis" },
-  { href: "/plattform/vertrieb/einstellungen", label: "Einstellungen & Sperrliste" },
+  { href: "/admin/vertrieb", label: "Pipeline" },
+  { href: "/admin/vertrieb/kampagnen", label: "Kampagnen" },
+  { href: "/admin/vertrieb/aktionscodes", label: "Aktionscodes" },
+  { href: "/admin/vertrieb/import", label: "CSV-Import" },
+  { href: "/admin/vertrieb/vorlagen", label: "Vorlagen" },
+  { href: "/admin/vertrieb/datenschutzhinweis", label: "Datenschutzhinweis" },
+  { href: "/admin/vertrieb/einstellungen", label: "Einstellungen & Sperrliste" },
 ];
 
 export function VertriebTabs() {
@@ -19,7 +19,7 @@ export function VertriebTabs() {
   return (
     <nav aria-label="Vertrieb" className="mt-5 flex flex-wrap gap-2 border-b border-border pb-3">
       {TABS.map((t) => {
-        const active = t.href === "/plattform/vertrieb" ? path === t.href || /^\/plattform\/vertrieb\/(neu|[0-9a-f-]{36})$/.test(path) : path.startsWith(t.href);
+        const active = t.href === "/admin/vertrieb" ? path === t.href || /^\/admin\/vertrieb\/(neu|[0-9a-f-]{36})$/.test(path) : path.startsWith(t.href);
         return (
           <Link
             key={t.href}

@@ -14,7 +14,9 @@ import { isBillingMode } from "@/lib/features";
 import { setBillingMode } from "@/server/features";
 import { isViewLevel } from "@/lib/view-level";
 import { saveViewLevel } from "@/server/view-level";
-import { saveOpeningHoursAction } from "../einstellungen/actions";
+import { CASH_SETUPS, type CashSetup } from "@/server/onboarding";
+import { externalRegisterEnabled, externalRegisterReason, KasseError, setExternalRegister } from "@/server/kasse";
+import { saveBankTaxAction, saveOpeningHoursAction } from "../einstellungen/actions";
 import { optEmail, optZip } from "@/lib/form-fields";
 
 export type WelcomeState = { error?: string; ok?: string } | undefined;
@@ -45,7 +47,7 @@ export async function savePracticeStepAction(_: WelcomeState, form: FormData): P
   const d = z
     .object({
       name: z.string().trim().min(2, "Bitte den Praxisnamen angeben.").max(200),
-      street: opt, zip: optZip, city: opt, phone: opt, email: optEmail, taxNumber: opt,
+      street: opt, zip: optZip, city: opt, phone: opt, email: optEmail,
       state: z.string().length(2),
       smallBusiness: z.string().optional(),
       billingMode: z.string().optional(),
@@ -107,7 +109,60 @@ export async function saveHoursStepAction(_: WelcomeState, form: FormData): Prom
   return goNext("hours");
 }
 
-/** Schritte ohne eigenes Formular (Team, Import, Schnittstellen, Fertig) abhaken bzw. überspringen. */
+/** Schritt „Rechnungen“: Steuer- und Bankangaben, gespeichert wie Einstellungen → Bankverbindung & Steuer */
+export async function saveInvoiceStepAction(_: WelcomeState, form: FormData): Promise<WelcomeState> {
+  const auth = await ownerAuth();
+  const res = await saveBankTaxAction(undefined, form);
+  if (res?.error) return { error: res.error };
+  await markDone(auth.organization.id, "invoice");
+  return goNext("invoice");
+}
+
+/**
+ * Schritt „Kasse“: eigene Kasse mit TSE schaltet „Eigene Praxiskasse verwenden“ ein (gleiche Prüfung und gleiches Protokoll
+ * wie unter Kasse), die anderen Antworten schalten sie aus. Die Antwort steht in settings.cashSetup (src/server/onboarding.ts).
+ */
+export async function saveCashStepAction(_: WelcomeState, form: FormData): Promise<WelcomeState> {
+  const auth = await ownerAuth();
+  const choice = form.get("cash") as CashSetup;
+  if (!CASH_SETUPS.includes(choice)) return { error: "Bitte wähle aus, wie du Bar- und Kartenzahlungen erfasst." };
+  const org = auth.organization.id;
+  const external = choice === "external";
+  const reason = external ? externalRegisterReason.safeParse(form.get("register") ?? "") : null;
+  if (reason && !reason.success) return { error: "Bitte gib dein Kassensystem an, z. B. Hersteller und Modell." };
+  const active = await externalRegisterEnabled(auth);
+  if (active !== external) {
+    try {
+      await setExternalRegister(auth, external, reason?.data ?? "Geändert bei der Einrichtung der Praxis");
+    } catch (e) {
+      if (e instanceof KasseError) return { error: e.message };
+      throw e;
+    }
+  }
+  await withOrg(org, (tx) =>
+    tx
+      .update(organizations)
+      .set({ settings: sql`coalesce(${organizations.settings}, '{}'::jsonb) || ${JSON.stringify({ cashSetup: choice, ...(active && reason?.success ? { externalCashRegisterInfo: reason.data } : {}) })}::jsonb` })
+      .where(eq(organizations.id, org)));
+  await audit({ organizationId: org, userId: auth.user.id, action: "onboarding.cash", meta: { choice } });
+  await markDone(org, "cash");
+  revalidatePath("/kasse");
+  return goNext("cash");
+}
+
+/** „Später weitermachen“: „Heute“ leitet nicht mehr hierher, die Karte „Praxis einrichten“ bleibt dort stehen */
+export async function pauseSetupAction() {
+  const auth = await ownerAuth();
+  await withOrg(auth.organization.id, (tx) =>
+    tx
+      .update(organizations)
+      .set({ onboarding: sql`(${organizations.onboarding} - 'guided') || '{"paused": true}'::jsonb` })
+      .where(eq(organizations.id, auth.organization.id)));
+  revalidatePath("/heute");
+  redirect("/heute");
+}
+
+/** Schritte ohne eigenes Formular (Team, Import, Schnittstellen, Rundgang, Fertig) abhaken bzw. überspringen. */
 export async function completeStepAction(form: FormData) {
   const auth = await ownerAuth();
   const key = form.get("step");

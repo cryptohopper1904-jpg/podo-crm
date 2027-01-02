@@ -25,6 +25,28 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: "2027-01-02-b",
+    date: "2027-01-02",
+    title: "Praxis einrichten: mehr Schritte, klare Übersicht",
+    audience: "owner",
+    items: [
+      { tag: "neu", text: "Die Einrichtung fragt jetzt auch Steuer- und Bankangaben und deine Kasse ab, zeigt einen kurzen Rundgang und am Ende, was noch fehlt.", href: "/willkommen" },
+    ],
+  },
+  {
+    id: "2027-01-02",
+    date: "2027-01-02",
+    title: "Admins verwalten und Praxen anlegen",
+    audience: "platform",
+    items: [
+      { tag: "neu", text: "Vom Backend angelegte Praxen stimmen nach der ersten Anmeldung AGB und AVV zu und werden dann durch die Einrichtung geführt." },
+      { tag: "neu", text: "Neuer Bereich „Analytics“: Umsatz je Monat, Testphasen, Kündigungen, Praxen zum Nachfassen und die Nutzungszahlen." },
+      { tag: "verbessert", text: "Die Plattform-Konsole heißt jetzt Admin und liegt unter /admin. Alte Links führen automatisch dorthin.", href: "/admin" },
+      { tag: "neu", text: "Unter Admin → Benutzer fügt der Hauptadmin weitere Admins hinzu oder entzieht ihnen die Rechte. Zur Sicherheit wird dabei das eigene Passwort abgefragt.", href: "/admin/benutzer" },
+      { tag: "neu", text: "Unter Admin → Praxis anlegen richtest du eine neue Praxis samt Inhaber:in ein. Die Person bekommt einen Link und legt ihr Passwort selbst fest.", href: "/admin/praxis-neu" },
+    ],
+  },
+  {
     id: "2026-12-28",
     date: "2026-12-28",
     title: "Datenauskunft umfangreicher",
@@ -299,8 +321,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Vertrieb: Aktionscodes, Pipeline und Kampagnen",
     audience: "platform",
     items: [
-      { tag: "neu", text: "Aktionscodes anlegen (z. B. 90 Tage kostenlos testen) mit Höchstzahl, Ablaufdatum und optionalem Tarif; Einlösung bei der Registrierung oder auf der Abo-Seite, Aktionsseite /aktion/<Code>.", href: "/plattform/vertrieb/aktionscodes" },
-      { tag: "neu", text: "Vertrieb neu: Pipeline mit Kennzahlen, Board-Ansicht, Filter, Kampagnen und Verlauf je Kontakt. Mails gehen nur an Kontakte mit einzeln dokumentierter Einwilligung und erst, wenn der Versanddienstleister bestätigt ist.", href: "/plattform/vertrieb" },
+      { tag: "neu", text: "Aktionscodes anlegen (z. B. 90 Tage kostenlos testen) mit Höchstzahl, Ablaufdatum und optionalem Tarif; Einlösung bei der Registrierung oder auf der Abo-Seite, Aktionsseite /aktion/<Code>.", href: "/admin/vertrieb/aktionscodes" },
+      { tag: "neu", text: "Vertrieb neu: Pipeline mit Kennzahlen, Board-Ansicht, Filter, Kampagnen und Verlauf je Kontakt. Mails gehen nur an Kontakte mit einzeln dokumentierter Einwilligung und erst, wenn der Versanddienstleister bestätigt ist.", href: "/admin/vertrieb" },
     ],
   },
   {
@@ -349,7 +371,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Vertrieb: nächtliche Praxissuche",
     audience: "platform",
     items: [
-      { tag: "neu", text: "Optional jede Nacht: Suche nach Podologie-Praxen im wachsenden Umkreis (öffentliche Kartendaten, robots.txt beachtet). Übernommen werden nur Praxisname und öffentliche Geschäfts-E-Mail – keine Ansprechpersonen. Standardmäßig aus.", href: "/plattform/vertrieb/einstellungen" },
+      { tag: "neu", text: "Optional jede Nacht: Suche nach Podologie-Praxen im wachsenden Umkreis (öffentliche Kartendaten, robots.txt beachtet). Übernommen werden nur Praxisname und öffentliche Geschäfts-E-Mail – keine Ansprechpersonen. Standardmäßig aus.", href: "/admin/vertrieb/einstellungen" },
     ],
   },
   {
@@ -538,9 +560,9 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Für Betreiber: Plattform-Konsole",
     audience: "platform",
     items: [
-      { tag: "neu", text: "Die Plattform-Konsole zeigt, wie PodoHero genutzt wird – Praxen, Anmeldungen und Aktivität auf einen Blick, ohne Einsicht in Patientendaten.", href: "/plattform" },
-      { tag: "neu", text: "Eine Demo-Praxis mit Beispieldaten lässt sich mit einem Klick anlegen und zurücksetzen – ideal für Vorführungen. Zwischen Praxis und Plattform wechselst du oben im Menü.", href: "/plattform" },
-      { tag: "verbessert", text: "Testphase: Praxen können während des Tests jetzt bis zu 10 Plätze für ihr Team bekommen.", href: "/plattform" },
+      { tag: "neu", text: "Die Plattform-Konsole zeigt, wie PodoHero genutzt wird – Praxen, Anmeldungen und Aktivität auf einen Blick, ohne Einsicht in Patientendaten.", href: "/admin" },
+      { tag: "neu", text: "Eine Demo-Praxis mit Beispieldaten lässt sich mit einem Klick anlegen und zurücksetzen – ideal für Vorführungen. Zwischen Praxis und Plattform wechselst du oben im Menü.", href: "/admin" },
+      { tag: "verbessert", text: "Testphase: Praxen können während des Tests jetzt bis zu 10 Plätze für ihr Team bekommen.", href: "/admin" },
     ],
   },
   {

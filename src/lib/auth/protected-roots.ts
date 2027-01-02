@@ -5,8 +5,8 @@
  * Routenbaum ab und nennt fehlende Einträge.
  */
 export const PROTECTED_ROOTS: ReadonlySet<string> = new Set([
-  "api", "auswertung", "bereiche", "bewertungen", "doku", "einstellungen", "entsperren", "gutscheine", "heute",
-  "hygiene", "kalender", "kasse", "kunden", "neuigkeiten", "news", "nur-lesen", "pflegeheime", "plattform",
+  "admin", "api", "auswertung", "bereiche", "bewertungen", "doku", "einstellungen", "entsperren", "gutscheine", "heute",
+  "hygiene", "kalender", "kasse", "kunden", "neuigkeiten", "news", "nur-lesen", "pflegeheime",
   "posteingang", "produkte", "rechnungen", "team", "telefon", "touren", "verordnungen", "willkommen",
 ]);
 

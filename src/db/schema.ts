@@ -293,6 +293,8 @@ export const users = pgTable("users", {
   totpLastStep: integer("totp_last_step"),
   /** Betreiber der SaaS – hat KEINEN Datenzugriff ohne Freigabe (Break-Glass) */
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
+  /** Hauptadmin der Plattform: darf als Einziger Plattform-Admins ernennen/entfernen; immer auch isPlatformAdmin (CHECK, Migration 0084) */
+  isPlatformOwner: boolean("is_platform_owner").notNull().default(false),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
   /** Fehlversuche der Passwortabfrage in den Einstellungen und Ende des Zeitfensters (src/lib/auth/password-check.ts) */

@@ -51,8 +51,8 @@ Noch offen nach Phase 2: echter SMTP-Versand, fiskaly-Vertrag und DSFinV-K-Expor
 | Bereich | Umgesetzt |
 |---|---|
 | **Tarife & Abo** | Testphase 30 Tage, Starter/Praxis/Plus (Preise vorläufig in `src/lib/plans.ts`), Plätze je Behandler:in, Stripe-Checkout + Kundenportal + signierte Webhooks (idempotent, Reihenfolge geprüft, datensparsam gespeichert). Abo abgelaufen → **Nur-Lesen-Modus**: Lesen und Export bleiben immer möglich |
-| **Onboarding** | Assistent `/willkommen` (Praxisdaten, Leistungsvorlage, Team, Import, Schnittstellen), Checkliste auf „Heute“; Registrierung nur mit AGB+AVV-Zustimmung (versioniert), Rate-Limit |
-| **Plattform-Konsole** | `/plattform` nur für Betreiber mit 2FA: Praxen, Tarife, Testphase verlängern – **ohne Patientendaten** |
+| **Onboarding** | Assistent `/willkommen` (Ansicht, Praxisdaten, Rechnungen, Öffnungszeiten, Leistungsvorlage, Kasse, Team, Import, Schnittstellen, Rundgang), Checkliste auf „Heute“; vom Betreiber angelegte Praxen stimmen vorher unter `/login/vertraege` AGB+AVV zu; Registrierung nur mit AGB+AVV-Zustimmung (versioniert), Rate-Limit |
+| **Plattform-Konsole** | `/admin` nur für Betreiber mit 2FA: Praxen, Tarife, Testphase verlängern – **ohne Patientendaten** |
 | **Support-Zugriff (Break-Glass)** | Praxis gibt Zugriff zeitlich begrenzt frei (1–72 h, standardmäßig nur lesen), jeder Seitenaufruf im Zugriffsprotokoll der Praxis, roter Hinweisbalken, Widerruf jederzeit. Kein Export, keine Kündigung, kein Import im Support-Modus |
 | **Öffentliche Website** | Startseite (mit Erklärvideo vom eigenen Server, lädt erst beim Klick – `public/video`), Funktionen, Preise, Sicherheit, Impressum, Datenschutz, AGB, AVV, Unterauftragnehmer (Texte als **Entwürfe** in `docs/legal/`) |
 | **Daten & Kündigung** | Vollexport der Praxis als ZIP (alle Tabellen + entschlüsselte Fotos), Kündigung mit 30 Tagen Karenz, Lösch-Skript für den Betreiber (`scripts/purge-organizations.ts`, Probelauf als Standard) |

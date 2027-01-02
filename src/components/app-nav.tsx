@@ -60,7 +60,7 @@ const ITEMS: { key: NavKey; href: string; label: string; short?: string; icon: L
   { key: "team", href: "/team", label: "Team-Planung", icon: UsersRound },
   { key: "auswertung", href: "/auswertung", label: "Auswertung", icon: BarChart3 },
   { key: "einstellungen", href: "/einstellungen", label: "Einstellungen", icon: Settings },
-  { key: "plattform", href: "/plattform", label: "Plattform", icon: ShieldAlert },
+  { key: "plattform", href: "/admin", label: "Admin", icon: ShieldAlert },
 ];
 
 type NavItem = (typeof ITEMS)[number];

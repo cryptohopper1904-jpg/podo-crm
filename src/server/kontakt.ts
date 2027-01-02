@@ -125,7 +125,7 @@ export async function submitContactRequest(a: Anfrage, deps: Deps = {}): Promise
   }
 
   const base = (env.PUBLIC_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "");
-  const text = [`Neue Anfrage über das Kontaktformular der Website (Wunsch: ${meta.wunschLabel}).`, "", `Im Vertriebstool ansehen: ${base}/plattform/vertrieb/${r.id}`].join("\n");
+  const text = [`Neue Anfrage über das Kontaktformular der Website (Wunsch: ${meta.wunschLabel}).`, "", `Im Vertriebstool ansehen: ${base}/admin/vertrieb/${r.id}`].join("\n");
   return { outcome: r.merged ? "merged" : "created", leadId: r.id, notify: () => notifyOperator(text, env, deps.port) };
 }
 

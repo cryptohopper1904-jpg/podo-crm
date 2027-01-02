@@ -70,7 +70,7 @@ describe("Service Worker: was gecacht werden darf", () => {
     for (const p of ["/p/praxis-muster", "/p/praxis-muster/impressum", "/portal", "/portal/abc", "/buchen/praxis", "/anamnese/tok", "/abmelden/tok", "/aktion/CODE", "/api/rechnungen/1/pdf", "/robots.txt", "/rechnung.pdf"])
       expect(nav(p), p).toBe("network");
     // ähnlich benannte Praxis-Seiten bleiben App-Seiten
-    for (const p of ["/portalx", "/pflegeheime", "/plattform", "/buchenx"]) expect(nav(p), p).toBe("navigate");
+    for (const p of ["/portalx", "/pflegeheime", "/admin", "/buchenx"]) expect(nav(p), p).toBe("navigate");
   });
 });
 

@@ -14,33 +14,33 @@ import { isoDateField } from "@/lib/form-fields";
 export async function setPlanAction(form: FormData) {
   const row = await requirePlatformAdmin();
   const d = z.object({ organizationId: z.string().uuid(), plan: z.string(), seats: z.coerce.number().int().min(1).max(999) }).safeParse(Object.fromEntries(form));
-  if (!d.success || !isPlanId(d.data.plan)) redirect("/plattform?fehler=eingabe");
+  if (!d.success || !isPlanId(d.data.plan)) redirect("/admin?fehler=eingabe");
   await setPracticePlan(row.user.id, d.data.organizationId, d.data.plan, d.data.seats);
-  revalidatePath("/plattform");
+  revalidatePath("/admin");
 }
 
 export async function extendTrialAction(form: FormData) {
   const row = await requirePlatformAdmin();
   const d = z.object({ organizationId: z.string().uuid(), days: z.coerce.number().int().min(1).max(90) }).safeParse(Object.fromEntries(form));
-  if (!d.success) redirect("/plattform?fehler=eingabe");
+  if (!d.success) redirect("/admin?fehler=eingabe");
   await extendTrial(row.user.id, d.data.organizationId, d.data.days);
-  revalidatePath("/plattform");
+  revalidatePath("/admin");
 }
 
 export async function setVoiceAddonAction(form: FormData) {
   const row = await requirePlatformAdmin();
   const d = z.object({ organizationId: z.string().uuid(), on: z.enum(["0", "1"]) }).safeParse(Object.fromEntries(form));
-  if (!d.success) redirect("/plattform?fehler=eingabe");
+  if (!d.success) redirect("/admin?fehler=eingabe");
   await setVoiceAddon(row.user.id, d.data.organizationId, d.data.on === "1");
-  revalidatePath("/plattform");
+  revalidatePath("/admin");
 }
 
 export async function setWebsiteAddonAction(form: FormData) {
   const row = await requirePlatformAdmin();
   const d = z.object({ organizationId: z.string().uuid(), on: z.enum(["0", "1"]) }).safeParse(Object.fromEntries(form));
-  if (!d.success) redirect("/plattform?fehler=eingabe");
+  if (!d.success) redirect("/admin?fehler=eingabe");
   await setWebsiteAddon(row.user.id, d.data.organizationId, d.data.on === "1");
-  revalidatePath("/plattform");
+  revalidatePath("/admin");
 }
 
 /** Umsatzsteuer im Abo ergänzen: nur nach Bestätigung, dass die Praxis Bescheid weiß (Audit platform.subscription_tax_added) */
@@ -71,7 +71,7 @@ export async function recordManualNoticeAction(_: ManualNoticeState, form: FormD
   if (!d.success) return { error: "Bitte Datum, Weg und Nachweis angeben und die Ankündigung bestätigen." };
   try {
     const r = await recordManualNotice(row.user.id, d.data.organizationId, { receivedOn: d.data.receivedOn, via: d.data.via as ManualNoticeVia, note: d.data.note });
-    revalidatePath("/plattform");
+    revalidatePath("/admin");
     return { ok: `Vermerkt. Angekündigter Löschtermin: ${r.deletionAt.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" })}.` };
   } catch (e) {
     if (e instanceof ManualNoticeError) return { error: e.message };
@@ -83,9 +83,9 @@ export async function recordManualNoticeAction(_: ManualNoticeState, form: FormD
 export async function enterSupportAction(form: FormData) {
   const row = await requirePlatformAdmin();
   const id = z.string().uuid().safeParse(form.get("organizationId"));
-  if (!id.success) redirect("/plattform?fehler=eingabe");
+  if (!id.success) redirect("/admin?fehler=eingabe");
   const ok = await enterSupport(row.user, row.session.id, id.data);
-  if (!ok) redirect("/plattform?fehler=keine-freigabe");
+  if (!ok) redirect("/admin?fehler=keine-freigabe");
   redirect("/heute");
 }
 
@@ -94,5 +94,5 @@ export async function exitSupportAction() {
   const row = await getSession();
   if (!row || !row.session.verified) redirect("/login");
   if (!(await exitSupport(row.user.id, row.session.id, row.session.organizationId))) redirect("/login");
-  redirect(row.user.isPlatformAdmin && row.user.totpEnabled ? "/plattform" : "/heute");
+  redirect(row.user.isPlatformAdmin && row.user.totpEnabled ? "/admin" : "/heute");
 }
