@@ -21,6 +21,32 @@ export function purgeCutoff(now: Date = new Date()): Date {
   return new Date(now.getTime() - DELETION_GRACE_DAYS * DAY);
 }
 
+/**
+ * Löschantrag aus der Plattform-Konsole (settings.deletionReason, nur mit withBillingWrite änderbar). Der Wert enthält den
+ * Zeitpunkt des Antrags und gilt nur für genau diesen: Nimmt die Praxis ihn zurück und stellt später selbst einen, greift
+ * wieder die normale Karenzzeit.
+ *  - „pending“: eingetragen, E-Mail an die Inhaber:in noch nicht zugestellt – wird nie gelöscht
+ *  - „request“: Inhaber:in informiert, 30 Tage Karenzzeit
+ *  - „test“: Testpraxis ohne echte Daten, fällig zwischen TEST_DELETION_MIN_HOURS und TEST_DELETION_MAX_DAYS
+ */
+export type PlatformDeletionKind = "pending" | "request" | "test";
+/** Zeit zur Rücknahme: Der nächtliche Lauf startet auch nach einem Neustart des Servers */
+export const TEST_DELETION_MIN_HOURS = 6;
+/** Danach verfällt die Vormerkung (z. B. nach einem Tarifwechsel), damit sie nicht Wochen später noch greift */
+export const TEST_DELETION_MAX_DAYS = 3;
+
+export function isTestDeletionDue(requestedAt: Date, now: Date = new Date()): boolean {
+  const age = now.getTime() - requestedAt.getTime();
+  return age >= TEST_DELETION_MIN_HOURS * 3600_000 && age <= TEST_DELETION_MAX_DAYS * DAY;
+}
+
+export const platformDeletionReason = (kind: PlatformDeletionKind, requestedAt: Date) => `platform_${kind}:${requestedAt.toISOString()}`;
+
+export function platformDeletion(settings: Record<string, unknown> | null | undefined, requestedAt: Date | null | undefined): PlatformDeletionKind | null {
+  if (!requestedAt) return null;
+  return (["pending", "request", "test"] as const).find((k) => settings?.deletionReason === platformDeletionReason(k, requestedAt)) ?? null;
+}
+
 /** Bestätigung „Praxisname eintippen“: Groß-/Kleinschreibung und Leerraum am Rand egal, sonst exakt. */
 export function confirmsPracticeName(input: string, practiceName: string): boolean {
   const norm = (s: string) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("de-DE");

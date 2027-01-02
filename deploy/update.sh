@@ -20,7 +20,8 @@
 #   --timeout SEK    Wartezeit auf /api/health (Standard 240)
 #   --auto           nicht-interaktiv für den systemd-Timer (deploy/install-autoupdate.sh): keine Farben,
 #                    Zeitstempel, kein --force; ist der Stand aktuell, passiert nichts; läuft schon ein
-#                    Update, wird still beendet
+#                    Update, wird still beendet. Löscht danach Praxen, die im Backend zur Löschung vorgemerkt
+#                    und fällig sind (vorher Sicherung; ohne Stripe-Konto)
 set -euo pipefail
 # --auto muss vor dem Laden von lib.sh bekannt sein (Ausgabeformat)
 for _a in "$@"; do [ "$_a" = "--auto" ] && export PODO_NONINTERACTIVE=1; done
@@ -45,7 +46,7 @@ main() {
       --force) FORCE=1; shift ;;
       --timeout) TIMEOUT="${2:?--timeout braucht einen Wert}"; shift 2 ;;
       --auto) AUTO=1; shift ;;
-      -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+      -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
       -*) die "Unbekannte Option: $1 (siehe --help)" ;;
       *) REF="$1"; shift ;;
     esac
@@ -117,6 +118,7 @@ main() {
     SAME=1
     if [ "$AUTO" = 1 ]; then
       info "Bereits auf dem neuesten Stand – nichts zu tun."
+      [ "$DRY_RUN" = 1 ] || purge_marked
       return 0
     fi
     info "Bereits auf diesem Stand – Container werden nur abgeglichen."
@@ -239,6 +241,7 @@ main() {
     say "Update erfolgreich: $(git log -1 --format='%h %s')"
     [ -n "$BACKUP_FILE" ] && info "Sicherung von vorher: $BACKUP_FILE"
     [ "$caddy_skipped" = 1 ] && warn "Caddy läuft noch mit der bisherigen Konfiguration (Caddyfile ungültig, siehe oben) – nach der Korrektur update.sh erneut ausführen."
+    [ "$AUTO" = 1 ] && purge_marked
     return 0
   fi
 

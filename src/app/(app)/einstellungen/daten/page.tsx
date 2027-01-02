@@ -6,7 +6,7 @@ import { organizations } from "@/db/schema";
 import { Badge, Card, CardTitle } from "@/components/ui";
 import { requireAuth } from "@/lib/auth/session";
 import { dateDe } from "@/lib/format";
-import { CASH_REGISTER_NOTE, DELETION_GRACE_DAYS, deletionDueAt, isWithinGrace } from "@/lib/org-deletion";
+import { CASH_REGISTER_NOTE, DELETION_GRACE_DAYS, deletionDueAt, isWithinGrace, platformDeletion } from "@/lib/org-deletion";
 import { accessMode } from "@/lib/plans";
 import { isAutoDeletion } from "@/lib/readonly-expiry";
 import { CANCEL_FAILED_MESSAGE, cancelStateFromSettings, hasRunningSubscription } from "@/lib/subscription-cancel";
@@ -82,6 +82,7 @@ export default async function DataSettings() {
     .where(eq(organizations.id, auth.organization.id));
   const requestedAt = org?.at ?? null;
   const auto = isAutoDeletion(org?.settings);
+  const platform = platformDeletion(org?.settings, requestedAt);
   const expiry = await readonlyDeletionNotice(auth.organization.id);
   const running = !!org && hasRunningSubscription(org);
   // Abo bzw. Testphase beendet (Nur-Lesen-Modus): bis zur Löschung nur lesen und exportieren (Recht R-6)
@@ -107,11 +108,20 @@ export default async function DataSettings() {
             Tarif (bis 20 Patient:innen auch kostenlos) – dann entfällt die Löschung.
           </p>
         </Card>
+      ) : requestedAt && platform === "test" ? (
+        <Card className="border-danger/50">
+          <CardTitle>Testpraxis wird gelöscht</CardTitle>
+          <p className="text-[15px]">
+            PodoHero hat diese Testpraxis am <strong>{dateDe(requestedAt)}</strong> zur Löschung vorgemerkt. Sie wird im nächsten nächtlichen Lauf mit allen
+            Daten und Zugängen endgültig gelöscht. Enthält sie echte Daten, nimm die Löschung jetzt zurück.
+          </p>
+          <div className="mt-4"><DeletionCancel /></div>
+        </Card>
       ) : requestedAt ? (
         <Card className="border-danger/50">
           <CardTitle>Löschung beantragt <Badge tone="accent">Karenzzeit</Badge></CardTitle>
           <p className="text-[15px]">
-            Beantragt am <strong>{dateDe(requestedAt)}</strong>. Wir löschen die Praxis am <strong>{dateDe(deletionDueAt(requestedAt))}</strong> endgültig
+            {platform ? "Von PodoHero eingetragen am" : "Beantragt am"} <strong>{dateDe(requestedAt)}</strong>. Wir löschen die Praxis am <strong>{dateDe(deletionDueAt(requestedAt))}</strong> endgültig
             (spätestens 14 Tage danach) – mit allen Daten, Fotos und Zugängen. Bis dahin kannst du {readonly ? "lesen" : "weiterarbeiten"} und exportieren.
           </p>
           {running && cancel.cancelAtPeriodEnd ? (

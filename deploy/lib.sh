@@ -154,3 +154,32 @@ latest_db_backup() {
 latest_files_backup() {
   "${COMPOSE[@]}" exec -T backup sh -c 'ls -1t /backups/files-*.tar.gz.gpg 2>/dev/null | head -n1' | tr -d '\r'
 }
+
+# Im Backend (/admin) zur Löschung vorgemerkte, fällige Praxen endgültig löschen: nur im nächtlichen Lauf, nur mit
+# gelungener Sicherung, nie ein Fehler für das Update. Läuft im migrate-Image mit der Eigentümer-Rolle; als Benutzer der
+# App, weil ihr die Dateien gehören.
+purge_marked() {
+  local app uid vol out n i
+  app=$("${COMPOSE[@]}" ps -q app) && [ -n "$app" ] || { warn "Löschlauf übersprungen: App läuft nicht."; return 0; }
+  uid=$("${COMPOSE[@]}" exec -T app id -u) || { warn "Löschlauf übersprungen: App nicht erreichbar."; return 0; }
+  vol=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/storage"}}{{.Name}}{{end}}{{end}}' "$app") || vol=""
+  [ -n "$vol" ] || { warn "Löschlauf übersprungen: Ablage nicht gefunden."; return 0; }
+  purge_run() {
+    "${COMPOSE[@]}" run --rm --no-deps -T --user "$uid" -e HOME=/tmp -e STORAGE_DIR=/data/storage \
+      -e BOOTSTRAP_ADMIN_PASSWORD= -e BOOTSTRAP_PRACTICE_OWNER_PASSWORD= -e SEED_DEMO_PASSWORD= -e DATABASE_SEED_URL= \
+      -v "$APP_DIR/src:/app/src:ro" -v "$vol:/data/storage" migrate node_modules/.bin/tsx scripts/purge-organizations.ts --platform "$@"
+  }
+  out=$(purge_run --count) || { warn "Löschlauf: Prüfung fehlgeschlagen."; return 0; }
+  n=$(printf '%s\n' "$out" | sed -n 's/^FAELLIG=\([0-9]*\)$/\1/p' | tail -n1)
+  [ -n "$n" ] || { warn "Löschlauf: Anzahl nicht erkannt."; return 0; }
+  [ "$n" -gt 0 ] || return 0
+  say "Löschlauf: $n vorgemerkte Praxis(en)"
+  for i in $(seq 1 24); do # nach einem Update installiert der neue backup-Container erst noch gnupg
+    "${COMPOSE[@]}" exec -T backup sh -c 'command -v gpg >/dev/null && pg_isready -q -h db -U podo_owner' 2>/dev/null && break
+    [ "$i" = 24 ] && { warn "backup-Container nicht bereit – es wurde nichts gelöscht."; return 0; }
+    sleep 5
+  done
+  "${COMPOSE[@]}" exec -T backup sh -c "$(cat "$APP_DIR/deploy/backup.sh")" backup.sh \
+    || { warn "Sicherung fehlgeschlagen – es wurde nichts gelöscht."; return 0; }
+  purge_run --execute || warn "Löschlauf mit Fehlern beendet (siehe oben)."
+}

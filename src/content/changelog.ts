@@ -43,6 +43,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       { tag: "neu", text: "Neuer Bereich „Analytics“: Umsatz je Monat, Testphasen, Kündigungen, Praxen zum Nachfassen und die Nutzungszahlen." },
       { tag: "verbessert", text: "Die Plattform-Konsole heißt jetzt Admin und liegt unter /admin. Alte Links führen automatisch dorthin.", href: "/admin" },
       { tag: "neu", text: "Unter Admin → Benutzer fügt der Hauptadmin weitere Admins hinzu oder entzieht ihnen die Rechte. Zur Sicherheit wird dabei das eigene Passwort abgefragt.", href: "/admin/benutzer" },
+      { tag: "neu", text: "Der Hauptadmin kann Praxen löschen: Testpraxen im nächsten nächtlichen Lauf, Praxen mit echten Daten nach 30 Tagen. Bis dahin lässt es sich zurücknehmen.", href: "/admin" },
       { tag: "neu", text: "Unter Admin → Praxis anlegen richtest du eine neue Praxis samt Inhaber:in ein. Die Person bekommt einen Link und legt ihr Passwort selbst fest.", href: "/admin/praxis-neu" },
     ],
   },

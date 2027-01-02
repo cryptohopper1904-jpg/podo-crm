@@ -46,7 +46,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import type { PoolClient } from "pg";
 import { BillingHttpError, type BillingPort, type OpenBillingItems } from "../integrations/stripe/types";
-import { purgeCutoff } from "../lib/org-deletion";
+import { isTestDeletionDue, platformDeletion, purgeCutoff, type PlatformDeletionKind } from "../lib/org-deletion";
 import { earliestAutoDeletion, isAutoDeletion, readonlyExpiry, readonlyExpiryState } from "../lib/readonly-expiry";
 import { STRIPE_LIVE_STATUSES } from "../lib/subscription-cancel";
 
@@ -66,6 +66,10 @@ export type DueOrganization = {
   deletionRequestedAt: Date;
   /** automatischer Antrag (Ende des Nur-Lesen-Modus): Zustand der Ankündigung für den Probelauf, sonst null */
   autoNotice: { noticeSentAt: string | null; noticeMail: string | null; manualNoticeAt: string | null; deletionAt: string | null } | null;
+  /** Antrag aus der Plattform-Konsole; „test“ ist ohne die 30 Tage Karenzzeit fällig */
+  platform: PlatformDeletionKind | null;
+  /** Stripe-Kunde oder -Abo hinterlegt (vor dem Löschen Rechnungen exportieren) */
+  hasStripe: boolean;
 };
 
 export type PurgeReport = {
@@ -122,16 +126,23 @@ export function purgeErrorKind(e: unknown): string {
 
 export async function findDueOrganizations(client: PoolClient, now: Date = new Date()): Promise<DueOrganization[]> {
   const r = await client.query(
-    "select id, slug, deletion_requested_at, settings from organizations where deletion_requested_at is not null and deletion_requested_at < $1 order by deletion_requested_at",
-    [purgeCutoff(now)],
+    "select id, slug, plan, deletion_requested_at, settings, (stripe_customer_id is not null or stripe_subscription_id is not null) as has_stripe from organizations where deletion_requested_at is not null order by deletion_requested_at",
   );
-  return r.rows.map((x) => {
+  const due = (x: { plan: string; settings: Record<string, unknown> | null; deletion_requested_at: Date; has_stripe: boolean }) => {
+    const kind = platformDeletion(x.settings, x.deletion_requested_at);
+    if (kind === "pending") return false;
+    if (kind === "test") return x.plan === "trial" && !x.has_stripe && isTestDeletionDue(x.deletion_requested_at, now);
+    return x.deletion_requested_at < purgeCutoff(now);
+  };
+  return r.rows.filter(due).map((x) => {
     const st = readonlyExpiryState(x.settings);
     return {
       id: x.id,
       slug: x.slug,
       deletionRequestedAt: x.deletion_requested_at,
       autoNotice: isAutoDeletion(x.settings) ? { noticeSentAt: st.noticeSentAt, noticeMail: st.noticeMail, manualNoticeAt: st.manualNoticeAt, deletionAt: st.deletionAt } : null,
+      platform: platformDeletion(x.settings, x.deletion_requested_at),
+      hasStripe: x.has_stripe,
     };
   });
 }
@@ -258,6 +269,16 @@ const ORG_COLUMNS =
 /** Fälligkeit prüfen (Antrag, Karenzzeit, beim automatischen Antrag: weiterhin Nur-Lesen nach Vertragsende + angekündigt) */
 function assertDue(org: Record<string, unknown> & { slug: string; deletion_requested_at: Date | null }, now: Date | undefined) {
   if (!org.deletion_requested_at) throw new PurgeAbortError("not_requested", `Praxis ${org.slug}: keine Löschung beantragt`);
+  const platform = platformDeletion(org.settings as Record<string, unknown> | null, org.deletion_requested_at);
+  if (platform === "pending") throw new PurgeAbortError("platform_deletion_not_announced", `Praxis ${org.slug}: Inhaber:in nicht informiert – Löschung im Backend zurücknehmen und neu eintragen`);
+  // Testpraxis aus der Plattform-Konsole: ohne 30 Tage Karenzzeit, aber nur solange sie in der Testphase und ohne Stripe-Konto ist
+  if (platform === "test") {
+    if (org.plan !== "trial" || org.stripe_customer_id || org.stripe_subscription_id) {
+      throw new PurgeAbortError("test_deletion_obsolete", `Praxis ${org.slug}: keine Testpraxis mehr (Tarif oder Abo) – Löschung im Backend zurücknehmen`);
+    }
+    if (!isTestDeletionDue(org.deletion_requested_at, now)) throw new PurgeAbortError("test_deletion_not_due", `Praxis ${org.slug}: Vormerkung als Testpraxis noch nicht fällig oder verfallen`);
+    return;
+  }
   if (org.deletion_requested_at >= purgeCutoff(now)) throw new PurgeAbortError("grace_period", `Praxis ${org.slug}: Karenzzeit läuft noch`);
   const settings = (org.settings ?? {}) as Record<string, unknown>;
   if (isAutoDeletion(settings)) {
@@ -528,6 +549,7 @@ async function purgeOnce(
     // Plattform-Protokoll (ohne Praxisbezug, ohne Inhalte): ID, Zählwerte, Grund und Stripe-Abschluss (IDs für die
     // Buchhaltung des Betreibers, z. B. Abgleich mit Stripe-Rechnungen bzw. Prüfung einer Erstattung)
     const st = opts.stripe;
+    const platform = platformDeletion(org.settings, org.deletion_requested_at);
     await client.query("select set_config('app.org_id', '', true)");
     await client.query(
       "insert into audit_log (organization_id, user_id, action, entity, entity_id, meta) values (null, null, 'platform.org_purged', 'organization', $1, $2)",
@@ -537,7 +559,8 @@ async function purgeOnce(
           rows,
           usersDeleted,
           usersKept,
-          reason: isAutoDeletion(org.settings) ? "auto_readonly_expiry" : "request",
+          reason: isAutoDeletion(org.settings) ? "auto_readonly_expiry" : platform ? `platform_${platform}` : "request",
+          requestedAt: new Date(org.deletion_requested_at).toISOString(),
           stripe: st ? stripeMeta(st) : null,
         }),
       ],

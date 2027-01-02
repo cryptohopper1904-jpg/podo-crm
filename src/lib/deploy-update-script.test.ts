@@ -102,3 +102,30 @@ describe("deploy/update.sh: neu erstellte Dienste", () => {
     expect(src).not.toMatch(/--no-deps backup cron/);
   });
 });
+
+describe("deploy/lib.sh: nächtlicher Löschlauf (purge_marked)", () => {
+  const docker = (o: { count?: string; backup?: number }) => `case "$*" in
+  *" ps -q app"*) echo c1;;
+  *"exec -T app id -u"*) echo 999;;
+  inspect*) echo deploy_storage;;
+  *--count*) echo "${o.count ?? "FAELLIG=1"}";;
+  *"command -v gpg"*) exit 0;;
+  *"exec -T backup"*) exit ${o.backup ?? 0};;
+  *--execute*) echo GELOESCHT;;
+esac`;
+  const run = (o: { count?: string; backup?: number }) => withLib("echo SICHERN > \"$1/deploy/backup.sh\"; purge_marked; echo ENDE", { docker: docker(o) });
+  it("löscht nach gelungener Sicherung", () => {
+    expect(run({})).toMatch(/1 vorgemerkte Praxis[\s\S]*GELOESCHT[\s\S]*ENDE/);
+  });
+  it("löscht nicht ohne Sicherung, ohne Fällige oder bei unklarer Anzahl – und bricht das Update nie ab", () => {
+    for (const o of [{ backup: 1 }, { count: "FAELLIG=0" }, { count: "kaputt" }]) {
+      const out = run(o);
+      expect(out).not.toContain("GELOESCHT");
+      expect(out).toContain("ENDE");
+    }
+  });
+  it("läuft nur im automatischen Update", () => {
+    const calls = readFileSync("deploy/update.sh", "utf8").split(/\r?\n/).filter((l) => /^\s+[^#]*purge_marked/.test(l)).map((l) => l.trim());
+    expect(calls).toEqual(['[ "$DRY_RUN" = 1 ] || purge_marked', '[ "$AUTO" = 1 ] && purge_marked']);
+  });
+});

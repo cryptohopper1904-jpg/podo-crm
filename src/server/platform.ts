@@ -2,7 +2,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { and, count, desc, eq, gt, gte, inArray, isNull, sql } from "drizzle-orm";
 import { db, withBillingWrite, withOrg } from "@/db";
-import { appointments, auditLog, memberships, organizations, patients, supportGrants, users } from "@/db/schema";
+import { appointments, auditLog, invoices, memberships, organizations, patients, supportGrants, users } from "@/db/schema";
 import { getSession, requestMeta } from "@/lib/auth/session";
 import { BillingNotConfiguredError, getBillingPort, type BillingPort } from "@/integrations/stripe";
 import { log } from "@/lib/log";
@@ -12,6 +12,7 @@ import { isDemoPractice } from "@/lib/demo-practice";
 import { deletionBillingProblem, resumeBillingProblem } from "@/lib/subscription-cancel";
 import { purgeStartedProblem } from "@/lib/org-deletion";
 import { isAutoDeletion, needsManualNotice, readonlyExpiry, readonlyExpiryState, plannedDeletionDate, type MailOutcome, type ManualNoticeVia } from "@/lib/readonly-expiry";
+import { platformDeletion, type PlatformDeletionKind } from "@/lib/org-deletion";
 import { stopAutoDeletion } from "./readonly-expiry";
 
 /**
@@ -49,6 +50,11 @@ export type PracticeOverview = {
    */
   billingProblem: string | null;
   deletionRequestedAt: Date | null;
+  /** Löschantrag aus dieser Konsole (sonst von der Praxis bzw. automatisch) */
+  platformDeletion: PlatformDeletionKind | null;
+  /** Testphase ohne Stripe-Konto: Löschen ohne Wartezeit möglich */
+  canDeleteTest: boolean;
+  invoices: number;
   /** Ende des Nur-Lesen-Modus angekündigt bzw. automatischer Löschantrag (AGB § 9 Nr. 2) */
   readonlyExpiry: {
     deletionAt: Date;
@@ -88,11 +94,12 @@ export async function listPractices(adminUserId: string): Promise<PracticeOvervi
     const c = await withOrg(o.id, async (tx) => {
       const [p] = await tx.select({ n: count() }).from(patients).where(eq(patients.organizationId, o.id));
       const [a] = await tx.select({ n: count() }).from(appointments).where(and(eq(appointments.organizationId, o.id), gte(appointments.startsAt, since)));
+      const [i] = await tx.select({ n: count() }).from(invoices).where(eq(invoices.organizationId, o.id));
       const grants = await tx
         .select({ grantee: supportGrants.granteeUserId })
         .from(supportGrants)
         .where(and(eq(supportGrants.organizationId, o.id), isNull(supportGrants.revokedAt), gt(supportGrants.expiresAt, now)));
-      return { patients: Number(p?.n ?? 0), appointments30d: Number(a?.n ?? 0), grant: grants.some((g) => g.grantee === null || g.grantee === adminUserId) };
+      return { patients: Number(p?.n ?? 0), invoices: Number(i?.n ?? 0), appointments30d: Number(a?.n ?? 0), grant: grants.some((g) => g.grantee === null || g.grantee === adminUserId) };
     });
     out.push({
       id: o.id,
@@ -112,6 +119,9 @@ export async function listPractices(adminUserId: string): Promise<PracticeOvervi
       demo: isDemoPractice(o.settings),
       billingProblem: purgeStartedProblem(o.settings) ?? deletionBillingProblem(o) ?? resumeBillingProblem(o),
       deletionRequestedAt: o.deletionRequestedAt,
+      platformDeletion: platformDeletion(o.settings, o.deletionRequestedAt),
+      invoices: c.invoices,
+      canDeleteTest: o.plan === "trial" && !o.stripeCustomerId && !o.stripeSubscriptionId,
       readonlyExpiry: expiryOverview(o, now),
       owners: ownerRows.filter((r) => r.org === o.id).map(({ id, name, email }) => ({ id, name, email })),
     });
